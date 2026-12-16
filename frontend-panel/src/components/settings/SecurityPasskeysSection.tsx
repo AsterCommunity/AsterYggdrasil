@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCursorList } from "@/hooks/useCursorList";
 import { usePendingAction } from "@/hooks/usePendingAction";
+import { useRecentSignIn } from "@/hooks/useRecentSignIn";
 import {
 	createPasskeyCredential,
 	isWebAuthnSupported,
@@ -76,6 +77,7 @@ export function SecurityPasskeysSection() {
 	const [state, dispatch] = useReducer(passkeysReducer, initialPasskeysState);
 	const supported = useMemo(() => isWebAuthnSupported(), []);
 	const { pending: creating, runWithPending: runCreate } = usePendingAction();
+	const { withRecentSignIn, reverifyDialog } = useRecentSignIn();
 
 	const loadPasskeyPage = useCallback(
 		async ({ cursor }: { cursor: { id: number; value: string } | null }) => {
@@ -105,15 +107,17 @@ export function SecurityPasskeysSection() {
 		}
 		await runCreate(async () => {
 			try {
-				const start = await authService.startPasskeyRegistration({
-					name: state.name.trim() || null,
+				const name = state.name.trim() || null;
+				const outcome = await withRecentSignIn(async () => {
+					const start = await authService.startPasskeyRegistration({ name });
+					const credential = await createPasskeyCredential(start.public_key);
+					await authService.finishPasskeyRegistration(
+						start.flow_id,
+						credential,
+						name,
+					);
 				});
-				const credential = await createPasskeyCredential(start.public_key);
-				await authService.finishPasskeyRegistration(
-					start.flow_id,
-					credential,
-					state.name.trim() || null,
-				);
+				if (outcome.status === "cancelled") return;
 				dispatch({ type: "created" });
 				toast.success(t("personalSettings.passkeysCreated"));
 				await list.reloadFirstPage();
@@ -166,6 +170,7 @@ export function SecurityPasskeysSection() {
 
 	return (
 		<div className="rounded-lg border border-border/70 bg-background/55 p-4 dark:border-white/10 dark:bg-input/10">
+			{reverifyDialog}
 			<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 				<div className="min-w-0">
 					<h3 className="text-sm font-semibold">

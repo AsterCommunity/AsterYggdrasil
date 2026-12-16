@@ -22,6 +22,32 @@ describe("http transport errors", () => {
 		await expect(api.get("/offline")).rejects.toBeInstanceOf(ApiError);
 	});
 
+	it("carries the seconds of a rate limit's Retry-After", async () => {
+		const rateLimited = (headers: Record<string, string>) => () =>
+			Promise.reject(
+				new AxiosError("failed", "ERR_BAD_REQUEST", undefined, null, {
+					config: { headers: {} } as never,
+					data: { code: "rate_limited", msg: "Too Many Requests" },
+					headers,
+					status: 429,
+					statusText: "",
+				}),
+			);
+
+		api.client.defaults.adapter = rateLimited({ "retry-after": "12" });
+		await expect(api.post("/auth/reverify")).rejects.toMatchObject({
+			code: "rate_limited",
+			retryAfterSeconds: 12,
+		});
+
+		api.client.defaults.adapter = rateLimited({
+			"retry-after": "Wed, 21 Oct 2026 07:28:00 GMT",
+		});
+		const dated = await api.post("/auth/reverify").catch((error) => error);
+		expect(dated).toBeInstanceOf(ApiError);
+		expect(dated.retryAfterSeconds).toBeUndefined();
+	});
+
 	it("normalizes request timeouts before generic network failures", async () => {
 		api.client.defaults.adapter = () =>
 			Promise.reject(

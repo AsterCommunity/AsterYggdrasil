@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { useRecentSignIn } from "@/hooks/useRecentSignIn";
 import {
 	AUTH_REDIRECT_STATUS,
 	appendAuthRedirectStatus,
@@ -26,7 +27,6 @@ import {
 	publicPaths,
 } from "@/router/routePaths";
 import { externalAuthService } from "@/services/externalAuthService";
-import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { ExternalAuthLinkDescription } from "@/types/api";
@@ -37,8 +37,8 @@ type LinkView =
 	| { kind: "ready"; description: ExternalAuthLinkDescription }
 	| { kind: "startAgain" };
 
-/** What the page is doing: nothing, linking, declining, or signing out. */
-type Busy = "none" | "link" | "decline" | "signOut";
+/** What the page is doing: nothing, linking, or declining. */
+type Busy = "none" | "link" | "decline";
 
 function readPending(search: string) {
 	return (
@@ -60,10 +60,10 @@ export default function ExternalAuthLinkPage() {
 	const branding = useFrontendConfigStore((state) => state.branding);
 	const checking = useAuthStore((state) => state.checking);
 	const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-	const logout = useAuthStore((state) => state.logout);
 	const pending = readPending(location.search);
 	const [view, setView] = useState<LinkView>({ kind: "loading" });
 	const [busy, setBusy] = useState<Busy>("none");
+	const { withRecentSignIn, reverifyDialog } = useRecentSignIn();
 	const brandTitle = branding.title || t("brand.name");
 	const here = `${location.pathname}${location.search}`;
 
@@ -89,8 +89,11 @@ export default function ExternalAuthLinkPage() {
 	async function link() {
 		setBusy("link");
 		try {
-			const answer = await externalAuthService.completeLink(pending);
-			if (answer.status === "already_linked") {
+			const outcome = await withRecentSignIn(() =>
+				externalAuthService.completeLink(pending),
+			);
+			if (outcome.status === "cancelled") return;
+			if (outcome.value.status === "already_linked") {
 				toast.info(t("login.externalAuthLinkAlreadyLinked"));
 			}
 			navigate(
@@ -101,15 +104,6 @@ export default function ExternalAuthLinkPage() {
 				{ replace: true },
 			);
 		} catch (error) {
-			if (
-				error instanceof ApiError &&
-				error.code === "auth.recent_sign_in_required"
-			) {
-				// The session is too old to link: sign in again and come back here.
-				handleApiError(error);
-				await signInAgain();
-				return;
-			}
 			if (isExternalSignInGone(error)) {
 				setView({ kind: "startAgain" });
 				return;
@@ -117,16 +111,6 @@ export default function ExternalAuthLinkPage() {
 			handleApiError(error);
 		} finally {
 			setBusy("none");
-		}
-	}
-
-	async function signInAgain() {
-		setBusy("signOut");
-		try {
-			await logout();
-			navigate(loginPathWithReturn(here), { replace: true });
-		} catch (error) {
-			handleApiError(error);
 		}
 	}
 
@@ -170,6 +154,7 @@ export default function ExternalAuthLinkPage() {
 			variant="auth"
 			hideLanguageOnMobile
 		>
+			{reverifyDialog}
 			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
 				<AuthFormCard title={title} description={text}>
 					{description && !startAgain ? (

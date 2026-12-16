@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
@@ -11,6 +11,7 @@ import ExternalAuthLinkPage from "./ExternalAuthLinkPage";
 const authServiceMock = vi.hoisted(() => ({
 	logout: vi.fn(),
 	me: vi.fn(),
+	reverify: vi.fn(),
 }));
 
 const externalAuthServiceMock = vi.hoisted(() => ({
@@ -197,23 +198,34 @@ describe("ExternalAuthLinkPage", () => {
 		).not.toBeInTheDocument();
 	});
 
-	it("signs out a session too old to link and returns here after signing in", async () => {
-		externalAuthServiceMock.completeLink.mockRejectedValue(
-			new ApiError("auth.recent_sign_in_required", "sign in again"),
-		);
+	it("confirms a session too old to link in place and links", async () => {
+		externalAuthServiceMock.completeLink
+			.mockRejectedValueOnce(
+				new ApiError("auth.recent_sign_in_required", "confirm it's you"),
+			)
+			.mockResolvedValueOnce({ status: "linked" });
+		authServiceMock.reverify.mockResolvedValue(undefined);
 		signIn();
 		renderPage();
 
 		fireEvent.click(
 			await screen.findByRole("button", { name: "Link account" }),
 		);
+		await screen.findByRole("dialog", { name: "Confirm it's you" });
+		fireEvent.change(screen.getByLabelText("Password"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
-		expect(await screen.findByText("login route")).toBeInTheDocument();
-		expect(authServiceMock.logout).toHaveBeenCalledTimes(1);
-		expect(useAuthStore.getState().isAuthenticated).toBe(false);
-		expect(screen.getByTestId("location")).toHaveTextContent(
-			"/app/login?next=%2Fapp%2Fexternal-auth%2Flink%3Fpending%3Dpending-1",
+		await waitFor(() =>
+			expect(screen.getByTestId("location")).toHaveTextContent(
+				"/app/account/settings",
+			),
 		);
+		expect(authServiceMock.reverify).toHaveBeenCalledWith("secret-password");
+		expect(externalAuthServiceMock.completeLink).toHaveBeenCalledTimes(2);
+		expect(authServiceMock.logout).not.toHaveBeenCalled();
+		expect(useAuthStore.getState().isAuthenticated).toBe(true);
 	});
 
 	it("asks to start again when the sign-in is gone", async () => {

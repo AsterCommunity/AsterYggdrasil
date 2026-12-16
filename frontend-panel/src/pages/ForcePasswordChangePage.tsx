@@ -16,6 +16,7 @@ import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
 import { useAuthRedirectToast } from "@/hooks/useAuthRedirectToast";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { useRecentSignIn } from "@/hooks/useRecentSignIn";
 import { passwordChangeSchema } from "@/lib/validation";
 import { Loading } from "@/router/Loading";
 import { accountPaths, publicPaths } from "@/router/routePaths";
@@ -138,6 +139,7 @@ export default function ForcePasswordChangePage() {
 		(state) => state.user?.must_change_password ?? false,
 	);
 	const [state, dispatch] = useReducer(reducer, initialState);
+	const { withRecentSignIn, reverifyDialog } = useRecentSignIn();
 	const { errors, showPasswords, signingOut, submitting, values } = state;
 	const brandTitle = branding.title || t("brand.name");
 	const canSubmit = passwordChangeSchema.safeParse(values).success;
@@ -166,10 +168,14 @@ export default function ForcePasswordChangePage() {
 
 		dispatch({ type: "submitting", value: true });
 		try {
-			await changePassword(
-				validation.data.currentPassword,
-				validation.data.newPassword,
+			// TODO(AsterForge#861): drop once the password change proves recency itself
+			const outcome = await withRecentSignIn(() =>
+				changePassword(
+					validation.data.currentPassword,
+					validation.data.newPassword,
+				),
 			);
+			if (outcome.status === "cancelled") return;
 			toast.success(t("login.forcePasswordChangeSuccess"));
 			navigate(accountPaths.home, { replace: true });
 		} catch (error) {
@@ -198,6 +204,7 @@ export default function ForcePasswordChangePage() {
 			tagline={t("brand.tagline")}
 			variant="auth"
 		>
+			{reverifyDialog}
 			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
 				<AuthFormCard
 					title={t("login.forcePasswordChangeTitle")}

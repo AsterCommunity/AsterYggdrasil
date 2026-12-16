@@ -394,6 +394,8 @@ export type PasskeyRegisterFinishRequest =
 export type PasskeyLoginStartRequest =
 	OperationRequestBody<"start_passkey_login">;
 export type PasskeyLoginStartResponse = OperationData<"start_passkey_login">;
+export type PasskeyReverifyStartResponse =
+	OperationData<"start_passkey_reverify">;
 export type PatchPasskeyRequest = OperationRequestBody<"rename_passkey">;
 export type RevokeOtherAuthSessionsResponse =
 	OperationData<"revoke_other_auth_sessions">;

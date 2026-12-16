@@ -6611,6 +6611,11 @@ export interface components {
             /** @description Username or email address of the pending registration. */
             identifier: string;
         };
+        /** @description Request body for re-verifying the current user with their password. */
+        ReverifyReq: {
+            /** @description The current user's password. */
+            password: string;
+        };
         /**
          * @description Request body for confirming the signed-in user with the account's password ("confirm it's
          *     you"), before repeating an operation that needs a recent sign-in.

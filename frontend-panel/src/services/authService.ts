@@ -23,6 +23,7 @@ import type {
 	PasskeyRegisterFinishRequest,
 	PasskeyRegisterStartRequest,
 	PasskeyRegisterStartResponse,
+	PasskeyReverifyStartResponse,
 	PasswordResetConfirmRequest,
 	PasswordResetPreview,
 	PasswordResetRequest,
@@ -332,6 +333,20 @@ export const authService = {
 		invalidateAuthServiceCaches();
 		return api.post<void>("/auth/logout");
 	},
+	reverify: (password: string) =>
+		api.post<void, OperationRequestBody<"reverify_with_password">>(
+			"/auth/reverify",
+			{
+				password,
+			},
+		),
+	startPasskeyReverify: () =>
+		api.post<PasskeyReverifyStartResponse>("/auth/reverify/passkey/start"),
+	finishPasskeyReverify: (flowId: string, credential: unknown) =>
+		api.post<void, OperationRequestBody<"finish_passkey_reverify">>(
+			"/auth/reverify/passkey/finish",
+			{ flow_id: flowId, credential },
+		),
 	me,
 	requestEmailChange: (data: RequestEmailChangeRequest) =>
 		api.post<
