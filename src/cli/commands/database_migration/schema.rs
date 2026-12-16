@@ -33,37 +33,6 @@ pub(super) fn validate_backends(
     Ok(())
 }
 
-// TODO(AsterForge#866): call aster_forge_db::check_server instead
-pub(super) async fn validate_server_version<C: ConnectionTrait>(db: &C) -> Result<()> {
-    if db.get_database_backend() != DbBackend::MySql {
-        return Ok(());
-    }
-    let row = db
-        .query_one_raw(Statement::from_string(DbBackend::MySql, "SELECT VERSION()"))
-        .await
-        .map_aster_err(migration_database_error)?
-        .ok_or_else(|| AsterError::database_operation("missing database version"))?;
-    let version: String = row
-        .try_get_by_index(0)
-        .map_aster_err(migration_database_error)?;
-    let mut parts = version.split('-').next().unwrap_or_default().split('.');
-    let parsed = (|| {
-        Some((
-            parts.next()?.parse::<u32>().ok()?,
-            parts.next()?.parse::<u32>().ok()?,
-            parts.next()?.parse::<u32>().ok()?,
-        ))
-    })();
-    if version.to_ascii_lowercase().contains("mariadb")
-        || parsed.is_none_or(|version| version < (8, 0, 19))
-    {
-        return Err(AsterError::validation_error(
-            "offline migration requires MySQL 8.0.19 or newer, the oldest AsterForge runs on; MariaDB and TiDB are not supported",
-        ));
-    }
-    Ok(())
-}
-
 pub(super) async fn load_column_type_rows<C>(
     db: &C,
     backend: DbBackend,
@@ -433,28 +402,7 @@ mod tests {
 
     use sea_orm::{DbBackend, MockDatabase, Value};
 
-    use super::{load_mysql_columns, mysql_column_is_database_generated, validate_server_version};
-
-    #[tokio::test]
-    async fn server_version_preflight_rejects_mariadb_and_old_mysql() {
-        for (version, supported) in [
-            ("11.4.0-MariaDB", false),
-            ("5.7.44", false),
-            ("8.0.13", false),
-            ("8.0.18", false),
-            ("8.0.19", true),
-            ("8.0.11-TiDB-v7.5.0", false),
-            ("8.0.40-commercial", true),
-            ("8.4.0", true),
-            ("9.0.0", true),
-            ("unknown", false),
-        ] {
-            let db = MockDatabase::new(DbBackend::MySql)
-                .append_query_results([vec![BTreeMap::from([("version", Value::from(version))])]])
-                .into_connection();
-            assert_eq!(validate_server_version(&db).await.is_ok(), supported);
-        }
-    }
+    use super::{load_mysql_columns, mysql_column_is_database_generated};
 
     #[test]
     fn mysql_copy_plan_excludes_database_generated_columns_only() {

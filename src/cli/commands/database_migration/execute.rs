@@ -47,7 +47,11 @@ pub async fn execute_database_migration(
     let started_at = Instant::now();
     let progress = ProgressReporter::new();
     let source_db = connect_database(&args.source_database_url, DatabaseAccess::ReadOnly).await?;
-    super::schema::validate_server_version(&source_db).await?;
+    // The CLI opens its own connections (read-only source, one session each), so Forge's
+    // `DatabaseOpen::open` and its server check do not run: run the check here, on each server,
+    // before anything else does. Its refusal (MySQL older than Forge's minimum, MariaDB, TiDB, a
+    // statement binary log) carries Forge's text.
+    aster_forge_db::check_server(&source_db).await?;
     let target_db = if args.dry_run || args.verify_only {
         connect_database(&args.target_database_url, DatabaseAccess::ReadOnly).await?
     } else {
@@ -56,7 +60,7 @@ pub async fn execute_database_migration(
     let source_backend = source_db.get_database_backend();
     let target_backend = target_db.get_database_backend();
     validate_backends(source_backend, target_backend)?;
-    super::schema::validate_server_version(&target_db).await?;
+    aster_forge_db::check_server(&target_db).await?;
     crate::cli::common::database::reject_connected_same_database(&source_db, &target_db).await?;
     let source_pending = pending_migrations(&source_db).await?;
     if !source_pending.is_empty() {
@@ -346,3 +350,6 @@ pub async fn execute_database_migration(
     }
     result
 }
+
+#[cfg(test)]
+mod tests;
