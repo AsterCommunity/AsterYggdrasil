@@ -115,6 +115,7 @@ export type EmailChangeConfirmed =
 	components["schemas"]["EmailChangeConfirmed"];
 export type AdminEmailStanding = components["schemas"]["AdminEmailStanding"];
 export type AuthUserInfo = components["schemas"]["AuthUserInfo"];
+export type CurrentUserInfo = components["schemas"]["CurrentUserInfo"];
 export type AdminUserInfo = components["schemas"]["AdminUserInfo"];
 export type AdminUserListQuery = OperationQuery<"admin_list_users">;
 export type AdminUserPage = OperationData<"admin_list_users">;

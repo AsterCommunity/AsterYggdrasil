@@ -1,4 +1,5 @@
 import { withQuery } from "@/lib/query";
+import { forgetRecentSignIn, recordRecentSignIn } from "@/lib/recentSignIn";
 import type {
 	ActivateAccountRequest,
 	AuthSessionInfo,
@@ -9,6 +10,7 @@ import type {
 	CaptchaChallengeResponse,
 	ChangePasswordRequest,
 	CheckResp,
+	CurrentUserInfo,
 	EmailChangeConfirmed,
 	EmailChangeRequested,
 	LoginRequest,
@@ -99,6 +101,7 @@ export function invalidateMeCache() {
 	cachedMe = null;
 	pendingMeRequest = null;
 	meCacheSerial += 1;
+	forgetRecentSignIn();
 }
 
 export function invalidateSessionsCache() {
@@ -130,9 +133,12 @@ function me(options?: CachedRequestOptions) {
 
 	const requestSerial = ++meCacheSerial;
 	const request = api
-		.get<AuthUserInfo>("/auth/me")
-		.then((user) => {
+		.get<CurrentUserInfo>("/auth/me")
+		.then((answer) => {
+			// The recent window is the session's, measured as it arrives; only the account is cached.
+			const { now, recent_until, ...user } = answer;
 			if (requestSerial === meCacheSerial) {
+				recordRecentSignIn({ now, recent_until });
 				primeMeCache(user);
 			}
 			return cloneUser(user);

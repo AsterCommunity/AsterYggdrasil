@@ -5,9 +5,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
+import { setRecentSignIn } from "@/test/authState";
 import { useRecentSignIn } from "./useRecentSignIn";
 
 const authServiceMock = vi.hoisted(() => ({
+	me: vi.fn(),
 	finishPasskeyReverify: vi.fn(),
 	listPasskeys: vi.fn(),
 	reverify: vi.fn(),
@@ -102,6 +104,8 @@ async function openDialog() {
 describe("useRecentSignIn", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		setRecentSignIn();
+		authServiceMock.me.mockResolvedValue({});
 		webAuthnMock.isWebAuthnSupported.mockReturnValue(true);
 		authServiceMock.listPasskeys.mockResolvedValue([]);
 		authServiceMock.reverify.mockResolvedValue(undefined);
@@ -268,5 +272,67 @@ describe("useRecentSignIn", () => {
 		);
 		expect(useAuthStore.getState().isAuthenticated).toBe(false);
 		expect(action).toHaveBeenCalledTimes(1);
+	});
+
+	it("runs the action without asking while the window has time left", async () => {
+		const action = vi.fn().mockResolvedValue("added");
+		renderHarness(action);
+
+		fireEvent.click(screen.getByRole("button", { name: "Run" }));
+
+		await waitFor(() =>
+			expect(screen.getByTestId("result")).toHaveTextContent("added"),
+		);
+		expect(action).toHaveBeenCalledTimes(1);
+		expect(
+			screen.queryByRole("dialog", { name: "Confirm it's you" }),
+		).not.toBeInTheDocument();
+	});
+
+	it.each([
+		["the window is over", null],
+		["less than a minute is left", 30],
+	])(
+		"asks before the action when %s, then runs it once",
+		async (_case, secondsLeft) => {
+			setRecentSignIn(secondsLeft);
+			const action = vi.fn().mockResolvedValue("added");
+			renderHarness(action);
+
+			await openDialog();
+			expect(action).not.toHaveBeenCalled();
+			fireEvent.change(screen.getByLabelText("Password"), {
+				target: { value: "secret-password" },
+			});
+			fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+			await waitFor(() =>
+				expect(screen.getByTestId("result")).toHaveTextContent("added"),
+			);
+			expect(action).toHaveBeenCalledTimes(1);
+		},
+	);
+
+	it("re-reads /auth/me after the user confirms", async () => {
+		setRecentSignIn(null);
+		const action = vi.fn().mockResolvedValue("added");
+		renderHarness(action);
+
+		await openDialog();
+		fireEvent.change(screen.getByLabelText("Password"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+		await waitFor(() =>
+			expect(screen.getByTestId("result")).toHaveTextContent("added"),
+		);
+		expect(authServiceMock.me).toHaveBeenCalledWith({ force: true });
+		expect(authServiceMock.me.mock.invocationCallOrder[0]).toBeGreaterThan(
+			authServiceMock.reverify.mock.invocationCallOrder[0] ?? 0,
+		);
+		expect(authServiceMock.me.mock.invocationCallOrder[0]).toBeLessThan(
+			action.mock.invocationCallOrder[0] ?? 0,
+		);
 	});
 });

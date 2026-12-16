@@ -5,6 +5,7 @@ import "@/i18n";
 import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
+import { setRecentSignIn } from "@/test/authState";
 import type { AuthUserInfo, ExternalAuthLinkDescription } from "@/types/api";
 import ExternalAuthLinkPage from "./ExternalAuthLinkPage";
 
@@ -107,6 +108,8 @@ function signIn() {
 describe("ExternalAuthLinkPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		setRecentSignIn();
+		authServiceMock.me.mockResolvedValue(user);
 		useAuthStore.getState().clear();
 		useAuthStore.setState({ checking: false });
 		useFrontendConfigStore.getState().invalidate();
