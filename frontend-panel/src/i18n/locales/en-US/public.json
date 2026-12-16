@@ -447,5 +447,15 @@
 		"accepting": "Creating account...",
 		"accepted": "Account created",
 		"backToLogin": "Back to login"
+	},
+	"reverify": {
+		"title": "Confirm it's you",
+		"description": "This change needs a recent sign-in. Enter your password or use a passkey to continue without signing out.",
+		"password": "Password",
+		"usePasskey": "Use a passkey",
+		"confirm": "Confirm",
+		"cancel": "Cancel",
+		"failed": "That password is not right. Try again.",
+		"sessionEnded": "Your session has ended. Sign in again."
 	}
 }

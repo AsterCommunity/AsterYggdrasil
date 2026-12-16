@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { handleApiError } from "@/hooks/useApiError";
+import { useRecentSignIn } from "@/hooks/useRecentSignIn";
 import { cn } from "@/lib/utils";
 import { emailSchema } from "@/lib/validation";
 import { DetailRow } from "@/pages/account/account-settings-page/settingsSection";
@@ -29,6 +30,7 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 	// The server does not tell which address a pending change goes to; this is
 	// the one requested from this page, if any.
 	const [sentTo, setSentTo] = useState<string | null>(null);
+	const { withRecentSignIn, reverifyDialog } = useRecentSignIn();
 	const normalizedCurrent = user.email.trim().toLowerCase();
 	const normalizedNext = newEmail.trim().toLowerCase();
 	const validation = emailSchema.safeParse(newEmail);
@@ -48,10 +50,11 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 		setError(null);
 		setSubmitting(true);
 		try {
-			const answer = await authService.requestEmailChange({
-				new_email: result.data,
-			});
-			if (answer === "same_address") {
+			const outcome = await withRecentSignIn(() =>
+				authService.requestEmailChange({ new_email: result.data }),
+			);
+			if (outcome.status === "cancelled") return;
+			if (outcome.value === "same_address") {
 				toast.info(t("personalSettings.emailChangeSameAddress"));
 				return;
 			}
@@ -93,6 +96,7 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 
 	return (
 		<div className="rounded-lg border border-border/70 bg-background/55 dark:border-white/10 dark:bg-input/10">
+			{reverifyDialog}
 			<div className="flex flex-col gap-3 border-b border-border/70 px-4 py-4 sm:flex-row sm:items-start sm:justify-between dark:border-white/10">
 				<div className="min-w-0">
 					<h3 className="text-sm font-semibold">

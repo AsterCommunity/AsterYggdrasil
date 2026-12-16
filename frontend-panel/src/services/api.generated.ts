@@ -1868,6 +1868,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/reverify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Proves the current user is present again with their password, refreshing the
+         *     session's recent sign-in without signing out.
+         */
+        post: operations["reverify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/reverify/passkey/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verifies a passkey assertion for the current user, refreshing the session's
+         *     recent sign-in without signing out.
+         */
+        post: operations["finish_passkey_reverify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/reverify/passkey/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Begins a passkey re-verification for the current user, returning a WebAuthn
+         *     assertion challenge bound to a flow ID.
+         */
+        post: operations["start_passkey_reverify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/sessions": {
         parameters: {
             query?: never;
@@ -6556,6 +6616,11 @@ export interface components {
             captcha_challenge_id?: string | null;
             /** @description Username or email address of the pending registration. */
             identifier: string;
+        };
+        /** @description Request body for re-verifying the current user with their password. */
+        ReverifyReq: {
+            /** @description The current user's password. */
+            password: string;
         };
         /**
          * @description Request body for reviewing a pending texture-library submission; shared by
@@ -14713,6 +14778,182 @@ export interface operations {
             };
             /** @description Invalid credentials */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reverify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverifyReq"];
+            };
+        };
+        responses: {
+            /** @description Re-verified; the session's recent sign-in is refreshed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
+                        data?: {
+                            /**
+                             * Format: int64
+                             * @description Access token lifetime in seconds.
+                             */
+                            expires_in: number;
+                            /** @description Whether this is a full session or a restricted one. */
+                            status: components["schemas"]["AuthTokenStatus"];
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Wrong password, or the session has ended (`auth.sign_in_again`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF token missing or invalid, or an untrusted request source */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_passkey_reverify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Passkey re-verification challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Start of a WebAuthn (discoverable credential) login ceremony. */
+                        data?: {
+                            /**
+                             * @description Flow id correlating the finish call with the cached challenge; the
+                             *     challenge expires after 300 seconds and is consumed on first finish.
+                             */
+                            flow_id: string;
+                            /**
+                             * @description `PublicKeyCredentialRequestOptions` JSON for the browser's
+                             *     `navigator.credentials.get()` call.
+                             */
+                            public_key: unknown;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The session has ended (`auth.sign_in_again`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF token missing or invalid, or an untrusted request source */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    finish_passkey_reverify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyLoginFinishReq"];
+            };
+        };
+        responses: {
+            /** @description Re-verified; the session's recent sign-in is refreshed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
+                        data?: {
+                            /**
+                             * Format: int64
+                             * @description Access token lifetime in seconds.
+                             */
+                            expires_in: number;
+                            /** @description Whether this is a full session or a restricted one. */
+                            status: components["schemas"]["AuthTokenStatus"];
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The assertion failed, or the session has ended (`auth.sign_in_again`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF token missing or invalid, or an untrusted request source */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

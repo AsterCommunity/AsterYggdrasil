@@ -447,5 +447,15 @@
 		"accepting": "正在创建账户...",
 		"accepted": "账户已创建",
 		"backToLogin": "返回登录"
+	},
+	"reverify": {
+		"title": "确认是你",
+		"description": "这项操作需要你最近登录过。输入密码或使用 Passkey 确认身份，无需退出登录。",
+		"password": "密码",
+		"usePasskey": "使用 Passkey",
+		"confirm": "确认",
+		"cancel": "取消",
+		"failed": "密码不正确，请重试。",
+		"sessionEnded": "会话已失效，请重新登录。"
 	}
 }

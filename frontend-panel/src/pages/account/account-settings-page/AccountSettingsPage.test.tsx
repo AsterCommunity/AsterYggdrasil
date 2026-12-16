@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AccountSettingsPage from "@/pages/account/AccountSettingsPage";
+import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { createAuthUser } from "@/test/fixtures";
@@ -16,6 +17,7 @@ const authServiceMock = vi.hoisted(() => ({
 	me: vi.fn(),
 	requestEmailChange: vi.fn(),
 	resendEmailChange: vi.fn(),
+	reverify: vi.fn(),
 	revokeOtherSessions: vi.fn(),
 	revokeSession: vi.fn(),
 	sessions: vi.fn(),
@@ -249,6 +251,35 @@ describe("AccountSettingsPage", () => {
 		// The address does not change until the link is confirmed.
 		expect(authServiceMock.me).not.toHaveBeenCalled();
 		expect(useAuthStore.getState().user?.email).toBe(baseUser.email);
+	});
+
+	it("confirms a session too old to change the email and sends the link", async () => {
+		authServiceMock.requestEmailChange.mockRejectedValueOnce(
+			new ApiError("auth.recent_sign_in_required", "confirm it's you"),
+		);
+		authServiceMock.reverify.mockResolvedValue({
+			expires_in: 900,
+			status: "authenticated",
+		});
+		renderPage();
+
+		fireEvent.change(screen.getByRole("textbox", { name: "New email" }), {
+			target: { value: "next@example.com" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Send confirmation" }));
+		await screen.findByRole("dialog", { name: "Confirm it's you" });
+		fireEvent.change(screen.getByLabelText("Password"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+		await waitFor(() =>
+			expect(toastMock.success).toHaveBeenCalledWith(
+				"Confirmation email sent. Check the new inbox.",
+			),
+		);
+		expect(authServiceMock.reverify).toHaveBeenCalledWith("secret-password");
+		expect(authServiceMock.requestEmailChange).toHaveBeenCalledTimes(2);
 	});
 
 	it("says so when the address is already the account's own", async () => {
