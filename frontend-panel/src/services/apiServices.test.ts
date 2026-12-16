@@ -318,7 +318,8 @@ describe("authService", () => {
 			now: now.toISOString(),
 			recent_until: new Date(now.getTime() + 300_000).toISOString(),
 		});
-		const { authService, invalidateMeCache } = await import("./authService");
+		const { authService, invalidateAuthServiceCaches, invalidateMeCache } =
+			await import("./authService");
 		const { needsRecentSignIn } = await import("@/lib/recentSignIn");
 
 		const user = await authService.me({ force: true });
@@ -326,7 +327,11 @@ describe("authService", () => {
 		expect(user).not.toHaveProperty("now");
 		expect(user).not.toHaveProperty("recent_until");
 		expect(needsRecentSignIn()).toBe(false);
+		// A profile edit drops the cached account only: the window stays.
 		invalidateMeCache();
+		expect(needsRecentSignIn()).toBe(false);
+		// A sign-in, sign-out or password change may hand the session over.
+		invalidateAuthServiceCaches();
 		expect(needsRecentSignIn()).toBe(true);
 	});
 

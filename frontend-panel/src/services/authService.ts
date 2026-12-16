@@ -101,7 +101,6 @@ export function invalidateMeCache() {
 	cachedMe = null;
 	pendingMeRequest = null;
 	meCacheSerial += 1;
-	forgetRecentSignIn();
 }
 
 export function invalidateSessionsCache() {
@@ -117,6 +116,9 @@ export function invalidatePasskeysCache() {
 }
 
 export function invalidateAuthServiceCaches() {
+	// The session may change hands: its recent window goes with it. A profile edit only drops the
+	// cached account, and keeps the window.
+	forgetRecentSignIn();
 	invalidateMeCache();
 	invalidateSessionsCache();
 	invalidatePasskeysCache();
