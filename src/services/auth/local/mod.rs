@@ -11,6 +11,7 @@ mod flow_policy;
 mod password_change;
 mod password_reset;
 mod registration;
+mod reverify;
 mod session;
 mod sign_in;
 mod signed_in;
@@ -31,6 +32,8 @@ pub use password_reset::{
 pub use registration::{
     RegisterOutcome, RegisterResponse, has_any_user, register, setup_first_admin,
 };
+pub use reverify::{PasswordReverification, reverify_with_password};
+pub(crate) use reverify::{ReverifyMethod, confirm_in_place};
 pub use session::{
     AuthSessionInfo, AuthTokenResponse, AuthTokenStatus, PanelSession, list_sessions_cursor,
     revoke_other_sessions, revoke_session,

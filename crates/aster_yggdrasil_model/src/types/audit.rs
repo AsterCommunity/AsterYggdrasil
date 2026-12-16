@@ -162,6 +162,7 @@ define_audit_wire_enum! {
     YggdrasilSignout => "yggdrasil_signout",
     YggdrasilJoinServer => "yggdrasil_join_server",
     YggdrasilSessionForwardCheck => "yggdrasil_session_forward_check",
+    UserReverify => "user_reverify",
     }
 }
 
@@ -212,6 +213,7 @@ impl AuditAction {
             | Self::UserPasskeyRename
             | Self::UserPasskeyDelete
             | Self::UserPasskeyLogin
+            | Self::UserReverify
             | Self::MinecraftProfileCreate
             | Self::MinecraftProfileRename
             | Self::MinecraftProfileDelete

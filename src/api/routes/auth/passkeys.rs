@@ -119,6 +119,7 @@ pub async fn start_passkey_registration(
         (status = 200, description = "Passkey registered", body = inline(ApiResponse<passkey::PasskeyInfo>)),
         (status = 400, description = "Invalid passkey registration"),
         (status = 401, description = "Not authenticated"),
+        (status = 403, description = "`auth.recent_sign_in_required`: signed in too long ago, confirm it's you (`/auth/reverify`) and repeat"),
         (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),

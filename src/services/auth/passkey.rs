@@ -32,6 +32,10 @@ use aster_forge_utils::numbers::{u32_to_i64, u64_to_i64};
 use aster_yggdrasil_model::entities::passkey;
 use aster_yggdrasil_model::types::passkey::StoredPasskeyCredential;
 
+mod reverify;
+
+pub use reverify::{finish_reverify, start_reverify};
+
 const PASSKEY_CHALLENGE_TTL_SECS: u64 = 300;
 const PASSKEY_NAME_MAX_LEN: usize = 128;
 
@@ -691,7 +695,7 @@ pub async fn finish_registration(
             else {
                 return Err(AsterError::auth_forbidden_code(
                     AsterErrorCode::AuthRecentSignInRequired,
-                    "sign in again to add a passkey",
+                    "confirm it's you to add a passkey",
                 ));
             };
             let txn = held.held().auth().transaction();
@@ -822,18 +826,22 @@ pub async fn start_login(
     })
 }
 
-/// Completes a passkey login: resolves the credential to a stored passkey,
-/// enforces the pinned identifier, account status/activation, and user
-/// verification, updates the credential's counter/backup state, and issues a
-/// fresh session.
-pub async fn finish_login(
+/// A passkey assertion verified against its challenge: the passkey's account, as read before the
+/// assertion was verified, and the passkey.
+struct AssertedPasskey {
+    account: Account,
+    passkey_id: i64,
+    passkey_name: String,
+}
+
+/// Verifies the assertion `credential` for the login challenge `flow_id`: resolves the credential
+/// to a stored passkey, enforces the pinned identifier and user verification, and updates the
+/// credential's counter/backup state. Requires passkey login to be enabled by policy.
+async fn verify_assertion(
     state: &impl SharedRuntimeState,
     flow_id: &str,
     credential: serde_json::Value,
-    checked: SourceChecked,
-    req: &HttpRequest,
-) -> Result<PasskeyLoginResult> {
-    tracing::debug!(flow_id, "finishing passkey login");
+) -> Result<AssertedPasskey> {
     ensure_passkey_login_enabled(state)?;
     let webauthn = build_webauthn(state)?;
     let challenge = take_login_challenge(state, flow_id).await?;
@@ -926,22 +934,45 @@ pub async fn finish_login(
             "touched passkey last-used timestamp"
         );
     }
+    Ok(AssertedPasskey {
+        account,
+        passkey_id: passkey.id,
+        passkey_name: passkey.name,
+    })
+}
+
+/// Completes a passkey login: verifies the assertion (the pinned identifier, the account's
+/// status and activation, user verification, the credential's counter and backup state) and
+/// issues a fresh session.
+pub async fn finish_login(
+    state: &impl SharedRuntimeState,
+    flow_id: &str,
+    credential: serde_json::Value,
+    checked: SourceChecked,
+    req: &HttpRequest,
+) -> Result<PasskeyLoginResult> {
+    tracing::debug!(flow_id, "finishing passkey login");
+    let asserted = verify_assertion(state, flow_id, credential).await?;
 
     let session = local::issue_panel_session(
         state,
         checked,
-        &FirstFactor::passkey(&account, PasskeyVerification::UserVerified),
+        &FirstFactor::passkey(&asserted.account, PasskeyVerification::UserVerified),
         FactorRecheck::Passkey {
-            passkey_id: passkey.id,
+            passkey_id: asserted.passkey_id,
         },
         &RequestClient::of(req)?,
     )
     .await?
     .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"))?;
-    tracing::debug!(flow_id, passkey_id = passkey.id, "finished passkey login");
+    tracing::debug!(
+        flow_id,
+        passkey_id = asserted.passkey_id,
+        "finished passkey login"
+    );
     Ok(PasskeyLoginResult {
         session,
-        passkey_id: passkey.id,
-        passkey_name: passkey.name,
+        passkey_id: asserted.passkey_id,
+        passkey_name: asserted.passkey_name,
     })
 }

@@ -43,6 +43,15 @@ fn sign_in_again() -> AsterError {
     )
 }
 
+/// A request for a new address from a session that signed in too long ago (or ended): the client
+/// confirms it's the user (`/auth/reverify`) and asks again.
+fn recent_sign_in_required() -> AsterError {
+    AsterError::auth_forbidden_code(
+        AsterErrorCode::AuthRecentSignInRequired,
+        "confirm it's you to change your email address",
+    )
+}
+
 fn link_not_valid() -> AsterError {
     AsterError::validation_error_code(
         AsterErrorCode::AuthLinkNotValid,
@@ -50,7 +59,13 @@ fn link_not_valid() -> AsterError {
     )
 }
 
-fn requested(answer: EmailChangeRequest) -> Result<EmailChangeRequested> {
+/// The answer to a request or a resend; `on_sign_in_again` answers Forge's `SignInAgain`, which
+/// for a new address means a sign-in older than the recent window, and for a resend an ended
+/// session.
+fn requested(
+    answer: EmailChangeRequest,
+    on_sign_in_again: fn() -> AsterError,
+) -> Result<EmailChangeRequested> {
     match answer {
         EmailChangeRequest::Sent => Ok(EmailChangeRequested::Sent),
         EmailChangeRequest::SameAddress => Ok(EmailChangeRequested::SameAddress),
@@ -71,7 +86,7 @@ fn requested(answer: EmailChangeRequest) -> Result<EmailChangeRequested> {
         EmailChangeRequest::NothingPending => {
             Err(AsterError::record_not_found("no email change is pending"))
         }
-        EmailChangeRequest::SignInAgain => Err(sign_in_again()),
+        EmailChangeRequest::SignInAgain => Err(on_sign_in_again()),
     }
 }
 
@@ -94,6 +109,7 @@ where
             .flows()
             .request_email_change(proof, new.trim(), origin, info)
             .await?,
+        recent_sign_in_required,
     )
 }
 
@@ -113,6 +129,7 @@ where
             .flows()
             .resend_email_change(proof, origin, info)
             .await?,
+        sign_in_again,
     )
 }
 
