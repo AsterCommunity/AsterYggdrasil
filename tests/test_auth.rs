@@ -2900,9 +2900,7 @@ async fn concurrent_password_changes_abort_the_stale_one() {
     // The scheduler decides whether the loser verifies before or after the
     // winner commits. Before: it must notice at commit that the verified
     // credentials changed (`auth.token_invalid`, or `auth.sign_in_again` once the winner moved
-    // the session version; the password change answers Forge's `SignInAgain` as
-    // `auth.recent_sign_in_required` until AsterForge#861 tells an ended session from an old
-    // sign-in). After: the old password no
+    // the session version). After: the old password no
     // longer verifies (`auth.credentials_failed`). Either way it must never
     // overwrite the winner.
     let change = |new_password: &'static str| {
@@ -2935,7 +2933,6 @@ async fn concurrent_password_changes_abort_the_stale_one() {
     assert!(
         body["code"] == AsterErrorCode::AuthTokenInvalid.as_str()
             || body["code"] == AsterErrorCode::AuthSignInAgain.as_str()
-            || body["code"] == AsterErrorCode::AuthRecentSignInRequired.as_str()
             || body["code"] == AsterErrorCode::AuthCredentialsFailed.as_str(),
         "unexpected loser answer: {body}"
     );
