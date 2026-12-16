@@ -10,7 +10,7 @@ use super::{
     ensure_passkey_login_enabled, new_flow_id, serialize_login_options, store_login_challenge,
     verify_assertion, webauthn_error,
 };
-use crate::errors::{AsterError, Result};
+use crate::errors::Result;
 use crate::runtime::SharedRuntimeState;
 use crate::services::auth::local::{self, FactorRecheck, ReverifyMethod, SignedInUser};
 
@@ -46,9 +46,8 @@ pub async fn start_reverify(state: &impl SharedRuntimeState) -> Result<PasskeyLo
 }
 
 /// Confirms `user`'s session with the passkey assertion `credential` for the challenge
-/// `flow_id`: verified as for the passkey sign-in, then it must be one of the account's own
-/// passkeys, then the session is confirmed in place (the passkey's row read again under the
-/// account's lock).
+/// `flow_id`: verified as for the passkey sign-in, then the session is confirmed in place with it
+/// (the passkey's row read again under the account's lock; Forge takes only the account's own).
 ///
 /// # Errors
 ///
@@ -62,16 +61,8 @@ pub async fn finish_reverify(
     req: &HttpRequest,
 ) -> Result<()> {
     let asserted = verify_assertion(state, flow_id, credential).await?;
-    if asserted.account.id().get() != user.user().id() {
-        tracing::debug!(
-            flow_id,
-            passkey_id = asserted.passkey_id,
-            "passkey confirmation refused: another account's passkey"
-        );
-        return Err(AsterError::auth_invalid_credentials(
-            "the passkey is not this account's",
-        ));
-    }
+    // A passkey of another account is refused by Forge: the confirmation takes only a factor of
+    // the locked account (`NoSecondFactors`), answered `401 auth.credentials_failed`.
     local::confirm_in_place(
         state,
         user,
