@@ -4077,6 +4077,27 @@ export interface components {
              */
             query?: string | null;
         };
+        /**
+         * @description `/auth/me`'s answer: the signed-in user, and the session's recent window with the server's time
+         *     to compare it with.
+         */
+        CurrentUserInfo: components["schemas"]["AuthUserInfo"] & {
+            /**
+             * Format: date-time
+             * @description The server's time when it answered: compare `recent_until` with it, not with the browser's
+             *     clock, which may differ.
+             */
+            now: string;
+            /**
+             * Format: date-time
+             * @description Until when the session counts as recently signed in; `null` once it no longer does. An
+             *     operation that needs a recent sign-in (adding a passkey, linking an external account,
+             *     asking for a new email address) answers `403 auth.recent_sign_in_required` after it: ask
+             *     the user to confirm it's them (`/auth/reverify`) first when it is `null` or about to pass. A
+             *     display value: the operation judges the window again.
+             */
+            recent_until?: string | null;
+        };
         /** @description One page of a cursor listing. */
         CursorPage_AccountUserBanInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
@@ -14550,7 +14571,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current authenticated user */
+            /** @description Current authenticated user, with the session's recent window and the server's time */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14559,37 +14580,25 @@ export interface operations {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
                         /**
-                         * @description Authenticated-user view returned by login, registration, and `/me`
-                         *     endpoints. Never includes credential material.
+                         * @description `/auth/me`'s answer: the signed-in user, and the session's recent window with the server's time
+                         *     to compare it with.
                          */
-                        data?: {
-                            /** @description Normalized account email. */
-                            email: string;
-                            /** @description Whether the account email has been verified. */
-                            email_verified: boolean;
+                        data?: components["schemas"]["AuthUserInfo"] & {
                             /**
-                             * Format: int64
-                             * @description Local user id.
+                             * Format: date-time
+                             * @description The server's time when it answered: compare `recent_until` with it, not with the browser's
+                             *     clock, which may differ.
                              */
-                            id: number;
-                            /** @description Whether the account must change its password before normal use. */
-                            must_change_password: boolean;
+                            now: string;
                             /**
-                             * @description Operator-only scope grants; empty for non-operator accounts unless
-                             *     explicitly loaded.
+                             * Format: date-time
+                             * @description Until when the session counts as recently signed in; `null` once it no longer does. An
+                             *     operation that needs a recent sign-in (adding a passkey, linking an external account,
+                             *     asking for a new email address) answers `403 auth.recent_sign_in_required` after it: ask
+                             *     the user to confirm it's them (`/auth/reverify`) first when it is `null` or about to pass. A
+                             *     display value: the operation judges the window again.
                              */
-                            operator_scopes: components["schemas"]["PermissionId"][];
-                            /**
-                             * @description Display name and avatar for the self audience; left at defaults by
-                             *     constructors that skip the profile lookup.
-                             */
-                            profile: components["schemas"]["UserProfileInfo"];
-                            /** @description Account role (User, Operator, Admin). */
-                            role: components["schemas"]["UserRole"];
-                            /** @description Account status (active, disabled, pending activation). */
-                            status: components["schemas"]["UserStatus"];
-                            /** @description Unique login username (4-16 ASCII letters/digits/`_`/`-`). */
-                            username: string;
+                            recent_until?: string | null;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
@@ -15112,7 +15121,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request names another site as its source; or `auth.recent_sign_in_required`: signed in too long ago, confirm it's you (`/auth/reverify`) and repeat */
+            /** @description The request names another site as its source */
             403: {
                 headers: {
                     [name: string]: unknown;
