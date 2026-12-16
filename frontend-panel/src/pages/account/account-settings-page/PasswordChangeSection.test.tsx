@@ -1,5 +1,4 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { ApiError } from "@/services/http";
@@ -10,7 +9,6 @@ import { PasswordChangeSection } from "./PasswordChangeSection";
 const authServiceMock = vi.hoisted(() => ({
 	changePassword: vi.fn(),
 	me: vi.fn(),
-	reverify: vi.fn(),
 }));
 
 const toastMock = vi.hoisted(() => ({
@@ -36,11 +34,7 @@ function renderSection() {
 		isAuthenticated: true,
 		user,
 	});
-	return render(
-		<MemoryRouter>
-			<PasswordChangeSection />
-		</MemoryRouter>,
-	);
+	return render(<PasswordChangeSection />);
 }
 
 function fill(current: string, next: string, confirm = next) {
@@ -68,7 +62,6 @@ describe("PasswordChangeSection", () => {
 			status: "authenticated",
 		});
 		authServiceMock.me.mockResolvedValue(user);
-		authServiceMock.reverify.mockResolvedValue(undefined);
 	});
 
 	it("changes the password, says other devices signed out and clears the form", async () => {
@@ -86,6 +79,10 @@ describe("PasswordChangeSection", () => {
 			current_password: "old-password",
 			new_password: "new-password",
 		});
+		expect(authServiceMock.changePassword).toHaveBeenCalledTimes(1);
+		expect(
+			screen.queryByRole("dialog", { name: "Confirm it's you" }),
+		).not.toBeInTheDocument();
 		expect(screen.getByLabelText("Current password")).toHaveValue("");
 		expect(screen.getByLabelText("New password")).toHaveValue("");
 		expect(screen.getByLabelText("Confirm password")).toHaveValue("");
@@ -145,28 +142,5 @@ describe("PasswordChangeSection", () => {
 		).toBeDisabled();
 		submit();
 		expect(authServiceMock.changePassword).not.toHaveBeenCalled();
-	});
-
-	it("confirms a session too old to change the password and changes it", async () => {
-		authServiceMock.changePassword.mockRejectedValueOnce(
-			new ApiError("auth.recent_sign_in_required", "confirm it's you"),
-		);
-		renderSection();
-
-		fill("old-password", "new-password");
-		submit();
-		await screen.findByRole("dialog", { name: "Confirm it's you" });
-		fireEvent.change(screen.getByLabelText("Password"), {
-			target: { value: "old-password" },
-		});
-		fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-
-		await waitFor(() =>
-			expect(toastMock.success).toHaveBeenCalledWith(
-				"Password changed. Other devices were signed out.",
-			),
-		);
-		expect(authServiceMock.reverify).toHaveBeenCalledWith("old-password");
-		expect(authServiceMock.changePassword).toHaveBeenCalledTimes(2);
 	});
 });

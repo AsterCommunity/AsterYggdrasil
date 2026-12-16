@@ -6,7 +6,6 @@ import { PasswordStrengthMeter } from "@/components/auth/PasswordStrengthMeter";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
-import { useRecentSignIn } from "@/hooks/useRecentSignIn";
 import { getPasswordScore, passwordStrengthKey } from "@/lib/passwordStrength";
 import { cn } from "@/lib/utils";
 import { passwordChangeSchema } from "@/lib/validation";
@@ -158,7 +157,6 @@ export function PasswordChangeForm({
 	const { t } = useTranslation();
 	const changePassword = useAuthStore((state) => state.changePassword);
 	const [state, dispatch] = useReducer(reducer, initialState);
-	const { withRecentSignIn, reverifyDialog } = useRecentSignIn();
 	const { errors, showPasswords, submitting, values } = state;
 	const canSubmit = passwordChangeSchema.safeParse(values).success;
 	const passwordScore = getPasswordScore(values.newPassword);
@@ -178,16 +176,12 @@ export function PasswordChangeForm({
 
 		dispatch({ type: "submitting", value: true });
 		try {
-			// TODO(AsterForge#861): drop the reverify fallback once the password change proves
-			// recency itself. #861 also answers a typed refusal for accounts with TOTP; the
-			// verification code input it drives belongs here and changes together with this.
-			const outcome = await withRecentSignIn(() =>
-				changePassword(
-					validation.data.currentPassword,
-					validation.data.newPassword,
-				),
+			// The current password is the whole proof: no recent sign-in is asked for. Ygg does
+			// not turn on MFA; with it, a typed refusal would drive a verification code input here.
+			await changePassword(
+				validation.data.currentPassword,
+				validation.data.newPassword,
 			);
-			if (outcome.status === "cancelled") return;
 			dispatch({ type: "reset" });
 			onChanged();
 		} catch (error) {
@@ -199,63 +193,59 @@ export function PasswordChangeForm({
 		}
 	}
 
-	// The dialog stays outside the form: React bubbles its own submit through the portal.
 	return (
-		<>
-			{reverifyDialog}
-			<form className="space-y-4" onSubmit={submit}>
-				<AuthPasswordField
-					id={`${idPrefix}-current-password`}
-					label={t("login.currentPassword")}
-					value={values.currentPassword}
-					error={errors.currentPassword && t(errors.currentPassword)}
-					autoComplete="current-password"
-					placeholder={t("login.passwordPlaceholder")}
-					showPassword={showPasswords}
-					onChange={(value) => update("currentPassword", value)}
-					onToggleShowPassword={() => dispatch({ type: "togglePasswords" })}
-				/>
-				<AuthPasswordField
-					id={`${idPrefix}-new-password`}
-					label={t("login.newPassword")}
-					value={values.newPassword}
-					error={errors.newPassword && t(errors.newPassword)}
-					autoComplete="new-password"
-					placeholder={t("login.passwordPlaceholder")}
-					maxLength={128}
-					showPassword={showPasswords}
-					onChange={(value) => update("newPassword", value)}
-				/>
-				<AuthPasswordField
-					id={`${idPrefix}-confirm-password`}
-					label={t("login.confirmPassword")}
-					value={values.confirmPassword}
-					error={errors.confirmPassword && t(errors.confirmPassword)}
-					autoComplete="new-password"
-					placeholder={t("login.confirmPasswordPlaceholder")}
-					maxLength={128}
-					showPassword={showPasswords}
-					onChange={(value) => update("confirmPassword", value)}
-				/>
-				<PasswordStrengthMeter
-					label={t("login.passwordStrength")}
-					value={t(passwordStrengthKey(passwordScore))}
-					score={passwordScore}
-				/>
-				<div className="pt-1">
-					<Button
-						type="submit"
-						className={submitClassName}
-						disabled={submitting || !canSubmit}
-					>
-						<Icon
-							name={submitting ? "Spinner" : "Key"}
-							className={cn("size-4", submitting && "animate-spin")}
-						/>
-						{submitLabel}
-					</Button>
-				</div>
-			</form>
-		</>
+		<form className="space-y-4" onSubmit={submit}>
+			<AuthPasswordField
+				id={`${idPrefix}-current-password`}
+				label={t("login.currentPassword")}
+				value={values.currentPassword}
+				error={errors.currentPassword && t(errors.currentPassword)}
+				autoComplete="current-password"
+				placeholder={t("login.passwordPlaceholder")}
+				showPassword={showPasswords}
+				onChange={(value) => update("currentPassword", value)}
+				onToggleShowPassword={() => dispatch({ type: "togglePasswords" })}
+			/>
+			<AuthPasswordField
+				id={`${idPrefix}-new-password`}
+				label={t("login.newPassword")}
+				value={values.newPassword}
+				error={errors.newPassword && t(errors.newPassword)}
+				autoComplete="new-password"
+				placeholder={t("login.passwordPlaceholder")}
+				maxLength={128}
+				showPassword={showPasswords}
+				onChange={(value) => update("newPassword", value)}
+			/>
+			<AuthPasswordField
+				id={`${idPrefix}-confirm-password`}
+				label={t("login.confirmPassword")}
+				value={values.confirmPassword}
+				error={errors.confirmPassword && t(errors.confirmPassword)}
+				autoComplete="new-password"
+				placeholder={t("login.confirmPasswordPlaceholder")}
+				maxLength={128}
+				showPassword={showPasswords}
+				onChange={(value) => update("confirmPassword", value)}
+			/>
+			<PasswordStrengthMeter
+				label={t("login.passwordStrength")}
+				value={t(passwordStrengthKey(passwordScore))}
+				score={passwordScore}
+			/>
+			<div className="pt-1">
+				<Button
+					type="submit"
+					className={submitClassName}
+					disabled={submitting || !canSubmit}
+				>
+					<Icon
+						name={submitting ? "Spinner" : "Key"}
+						className={cn("size-4", submitting && "animate-spin")}
+					/>
+					{submitLabel}
+				</Button>
+			</div>
+		</form>
 	);
 }
