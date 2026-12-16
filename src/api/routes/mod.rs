@@ -22,7 +22,7 @@ use actix_web::web;
 /// `rate_limits` is the process-wide per-IP limiter set from `AppState`. Each
 /// route group wraps its routes with exactly one tier: `auth` for credential
 /// and auth-flow endpoints, `public` for anonymous reads, `api` for the
-/// session-authenticated site API, `write` for the admin scope. Generated
+/// session-authenticated site API, the admin scope included. Generated
 /// texture previews carry none (see [`texture_preview::configure`]).
 pub fn configure_api(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.app_data(crate::api::common::project_query_config())
