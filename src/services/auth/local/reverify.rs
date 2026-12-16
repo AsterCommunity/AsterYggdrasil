@@ -1,6 +1,6 @@
 //! "Confirm it's you" in a live session, on Forge's `AccountStore::reverify`: an operation that
-//! needs a recent sign-in (adding a passkey, linking an external account, changing the password or
-//! the address) answers `403 auth.recent_sign_in_required`; the user confirms with a password or a
+//! needs a recent sign-in (adding a passkey, linking an external account, asking for a new address)
+//! answers `403 auth.recent_sign_in_required`; the user confirms with a password or a
 //! passkey, and the same session counts as just signed in. Nothing else changes: no session ends,
 //! no token or cookie is issued, and the client repeats the operation.
 //!

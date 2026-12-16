@@ -57,14 +57,11 @@ where
             "the new password must differ from the current one",
         )),
         PasswordChange::PasswordRejected(rejected) => Err(super::password_rejected(&rejected)),
-        // Forge answers a sign-in older than its recent window, as a session that ended, with
-        // `SignInAgain`: the client confirms it's the user (`/auth/reverify`) and repeats; a
-        // confirmation of an ended session answers `auth.sign_in_again`.
-        // FIXME(AsterForge#861): the verified current password proves the sign-in recent; drop
-        // this answer once Forge counts it.
-        PasswordChange::SignInAgain => Err(AsterError::auth_forbidden_code(
-            AsterErrorCode::AuthRecentSignInRequired,
-            "confirm it's you to change your password",
+        // The change needs no recent sign-in (AsterForge#861): the current password proves who
+        // asks. `SignInAgain` is a session that ended or changed meanwhile.
+        PasswordChange::SignInAgain => Err(AsterError::auth_unauthorized_code(
+            AsterErrorCode::AuthSignInAgain,
+            "sign in again to change your password",
         )),
     }
 }

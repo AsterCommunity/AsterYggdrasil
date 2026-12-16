@@ -39,8 +39,8 @@ pub use session::{
     revoke_other_sessions, revoke_session,
 };
 pub use shared::{
-    AuthUserInfo, auth_request_user_info, auth_user_info, new_password_error, password_rejected,
-    validate_email, validate_username,
+    AuthUserInfo, CurrentUserInfo, auth_request_user_info, auth_user_info, current_user_info,
+    new_password_error, password_rejected, validate_email, validate_username,
 };
 pub(crate) use sign_in::{
     FactorRecheck, PasswordAdmission, RequestClient, admit_password, credential_error,

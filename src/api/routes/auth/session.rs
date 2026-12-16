@@ -42,7 +42,7 @@ pub struct AuthSessionCursorQuery {
         (status = 200, description = "Password updated and fresh session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 400, description = "Invalid new password"),
         (status = 401, description = "Current password is invalid"),
-        (status = 403, description = "The request names another site as its source; or `auth.recent_sign_in_required`: signed in too long ago, confirm it's you (`/auth/reverify`) and repeat"),
+        (status = 403, description = "The request names another site as its source"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),
@@ -264,7 +264,7 @@ pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> Result<Http
     tag = "auth",
     operation_id = "get_current_user",
     responses(
-        (status = 200, description = "Current authenticated user", body = inline(ApiResponse<local::AuthUserInfo>)),
+        (status = 200, description = "Current authenticated user, with the session's recent window and the server's time", body = inline(ApiResponse<local::CurrentUserInfo>)),
         (status = 401, description = "Missing or invalid access token"),
         (status = 403, description = "User is disabled"),
         (status = 429, description = "Per-IP api rate limit"),
@@ -276,8 +276,8 @@ pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> Result<Http
 pub async fn me(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
     tracing::debug!("auth me request received");
     let signed_in = local::current_session(state.get_ref(), &req).await?;
-    let info = local::auth_user_info(state.get_ref(), signed_in.user()).await?;
-    tracing::debug!(user_id = info.id, "auth me request completed");
+    let info = local::current_user_info(state.get_ref(), &signed_in).await?;
+    tracing::debug!(user_id = info.user.id, "auth me request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(info)))
 }
 

@@ -287,6 +287,7 @@ use utoipa::{Modify, OpenApi};
             crate::services::yggdrasil::session_flow::MinecraftProfileInfo,
 
             crate::services::auth::local::AuthUserInfo,
+            crate::services::auth::local::CurrentUserInfo,
             crate::services::user::ban::UserBanInfo,
             crate::services::user::ban::UserBanEventInfo,
             crate::services::user::admin::AdminUserInfo,

@@ -1,6 +1,10 @@
 //! The signed-in user's view and the credential input policies shared by the local flows.
 
 use aster_forge_auth::credentials::{NewPasswordError, PasswordRejected};
+use aster_forge_db::clock::WaitBound;
+use chrono::{DateTime, Utc};
+
+use super::signed_in::SignedInUser;
 
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::user_operator_scope_repo;
@@ -8,6 +12,7 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
 use crate::runtime::{
     DatabaseRuntimeState, PermissionRegistryRuntimeState, RuntimeConfigRuntimeState,
+    SharedRuntimeState,
 };
 use crate::services::user::account::AccountUser;
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
@@ -23,8 +28,6 @@ use utoipa::ToSchema;
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 /// Authenticated-user view returned by login, registration, and `/me`
 /// endpoints. Never includes credential material.
-// FIXME(AsterForge#861): expose `recent_until` (the session's recent window, from Forge's session
-// authentication) so the panel can ask "confirm it's you" before an operation that needs it.
 pub struct AuthUserInfo {
     /// Local user id.
     pub id: i64,
@@ -67,6 +70,45 @@ impl AuthUserInfo {
             profile,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+/// `/auth/me`'s answer: the signed-in user, and the session's recent window with the server's time
+/// to compare it with.
+pub struct CurrentUserInfo {
+    /// The signed-in user.
+    #[serde(flatten)]
+    pub user: AuthUserInfo,
+    /// Until when the session counts as recently signed in; `null` once it no longer does. An
+    /// operation that needs a recent sign-in (adding a passkey, linking an external account,
+    /// asking for a new email address) answers `403 auth.recent_sign_in_required` after it: ask
+    /// the user to confirm it's them (`/auth/reverify`) first when it is `null` or about to pass. A
+    /// display value: the operation judges the window again.
+    pub recent_until: Option<DateTime<Utc>>,
+    /// The server's time when it answered: compare `recent_until` with it, not with the browser's
+    /// clock, which may differ.
+    pub now: DateTime<Utc>,
+}
+
+/// `/auth/me`'s answer for `signed_in`.
+///
+/// # Errors
+///
+/// The database and clock errors.
+pub async fn current_user_info<S: SharedRuntimeState>(
+    state: &S,
+    signed_in: &SignedInUser,
+) -> Result<CurrentUserInfo> {
+    let user = auth_user_info(state, signed_in.user()).await?;
+    // Unlocked: only shown to the client, which compares `recent_until` with it; nothing here
+    // decides on it.
+    let now = state.clock().now_unlocked(WaitBound::NoLock)?;
+    Ok(CurrentUserInfo {
+        user,
+        recent_until: signed_in.live().recent_until(),
+        now,
+    })
 }
 
 fn default_user_profile_info() -> UserProfileInfo {

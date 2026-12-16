@@ -2,7 +2,7 @@
 //! needs a recent sign-in answers `403 auth.recent_sign_in_required` once the session signed in
 //! more than ten minutes ago; confirming with the password or one of the account's passkeys makes
 //! the same session count as just signed in, and the operation goes through on a retry. No session
-//! ends and no cookie is set.
+//! ends and no cookie is set. `/auth/me` shows the window; the password change needs none.
 
 use actix_web::http::{Method, header};
 use actix_web::test;
@@ -105,11 +105,11 @@ where
     .await
 }
 
-/// Changing the password and asking for a new address need a recent sign-in: past the window
-/// both answer `403 auth.recent_sign_in_required`; the password confirms the same session, which
-/// sets no cookie, and both go through on a retry with the same token.
+/// Asking for a new address needs a recent sign-in: past the window it answers
+/// `403 auth.recent_sign_in_required`; the password confirms the same session, which sets no
+/// cookie, and the request goes through on a retry with the same token.
 #[actix_web::test]
-async fn the_password_confirms_a_stale_session_for_the_password_and_address_changes() {
+async fn the_password_confirms_a_stale_session_for_a_new_address() {
     let clock = ManualClock::new(Utc::now());
     let (state, _mailbox) = setup_site_on(&clock).await;
     let app = create_test_app!(state);
@@ -126,9 +126,6 @@ async fn the_password_confirms_a_stale_session_for_the_password_and_address_chan
     .await;
     assert_eq!(address.status, 403, "{}", address.body);
     assert_eq!(address.code(), RECENT);
-    let password = change_password(&app, &access, PASSWORD, NEW_PASSWORD).await;
-    assert_eq!(password.status, 403, "{}", password.body);
-    assert_eq!(password.code(), RECENT);
 
     let (confirmed, sets_cookie) =
         post_seeing_cookies(&app, REVERIFY, &access, json!({ "password": PASSWORD })).await;
@@ -144,8 +141,70 @@ async fn the_password_confirms_a_stale_session_for_the_password_and_address_chan
     )
     .await;
     assert_eq!(address.status, 200, "{}", address.body);
-    let password = change_password(&app, &access, PASSWORD, NEW_PASSWORD).await;
-    assert_eq!(password.status, 200, "{}", password.body);
+}
+
+/// The password change needs no recent sign-in (AsterForge#861): past the window the current
+/// password alone changes it, with no confirmation first.
+#[actix_web::test]
+async fn the_current_password_changes_the_password_of_a_stale_session() {
+    let clock = ManualClock::new(Utc::now());
+    let (state, _mailbox) = setup_site_on(&clock).await;
+    let app = create_test_app!(state);
+    setup_admin!(app);
+    let access = signed_in(&app, "old_session", "old@example.org").await;
+
+    clock.advance(past_the_recent_window());
+    let changed = change_password(&app, &access, PASSWORD, NEW_PASSWORD).await;
+    assert_eq!(changed.status, 200, "{}", changed.body);
+    let signed_in = login(&app, "old_session", NEW_PASSWORD).await;
+    assert_eq!(signed_in.status, 200, "{}", signed_in.body);
+}
+
+/// `/auth/me` shows the session's recent window with the server's time: open right after the
+/// sign-in, `null` once it passed, open again after a confirmation.
+#[actix_web::test]
+async fn me_shows_the_recent_window_with_the_servers_time() {
+    let clock = ManualClock::new(Utc::now());
+    let (state, _mailbox) = setup_site_on(&clock).await;
+    let app = create_test_app!(state);
+    setup_admin!(app);
+    let access = signed_in(&app, "window_user", "window@example.org").await;
+    let me = async |access: &str| {
+        let me = super::send(&app, Method::GET, "/api/v1/auth/me", Some(access)).await;
+        assert_eq!(me.status, 200, "{}", me.body);
+        assert_eq!(me.body["data"]["username"], "window_user");
+        me.body["data"].clone()
+    };
+    let timestamp = |value: &Value| {
+        chrono::DateTime::parse_from_rfc3339(value.as_str().expect("a timestamp"))
+            .expect("an RFC 3339 timestamp")
+    };
+
+    let fresh = me(&access).await;
+    let left = timestamp(&fresh["recent_until"]) - timestamp(&fresh["now"]);
+    assert!(
+        left > TimeDelta::zero() && left <= TimeDelta::minutes(10),
+        "{fresh}"
+    );
+
+    clock.advance(past_the_recent_window());
+    let stale = me(&access).await;
+    assert!(stale["recent_until"].is_null(), "{stale}");
+    assert!(stale["now"].is_string(), "{stale}");
+
+    let confirmed = post(
+        &app,
+        REVERIFY,
+        Some(&access),
+        json!({ "password": PASSWORD }),
+    )
+    .await;
+    assert_eq!(confirmed.status, 200, "{}", confirmed.body);
+    let again = me(&access).await;
+    assert!(
+        timestamp(&again["recent_until"]) > timestamp(&again["now"]),
+        "{again}"
+    );
 }
 
 /// A resend is not gated on a recent sign-in: past the window it still mails, and a session
