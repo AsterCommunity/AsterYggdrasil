@@ -442,11 +442,9 @@
 		"securityDescription": "查看活跃会话，注销不认识的设备。",
 		"emailSecurityTitle": "邮箱安全",
 		"emailSecurityDescription": "变更登录邮箱需要通过新邮箱里的确认链接完成。",
-		"emailVerified": "已验证",
-		"emailUnverified": "未验证",
 		"currentEmail": "当前邮箱",
 		"newEmail": "新邮箱",
-		"newEmailPlaceholder": "new@example.com",
+		"newEmailPlaceholder": "name@example.com",
 		"emailChangeSubmit": "发送确认邮件",
 		"emailChangeRequested": "确认邮件已发送，请检查新邮箱。",
 		"emailChangeResend": "重发确认邮件",
@@ -455,9 +453,8 @@
 		"emailChangePendingHint": "确认链接已发送到 {{email}}。在登录状态下打开它之前，登录邮箱不会变更。",
 		"emailChangeConfirmed": "邮箱已更新。",
 		"emailChangeSameAddress": "这已经是你确认过的邮箱。",
-		"emailChangeEarlierHint": "之前申请过更换？那封邮件的链接在使用或过期前一直有效，可在这里重发或取消。",
 		"emailChangeCancel": "取消更换",
-		"emailChangeCancelled": "已没有待确认的邮箱更换。",
+		"emailChangeCancelled": "已取消邮箱更换。",
 		"emailChangeConfirmTitle": "确认新邮箱",
 		"emailChangeConfirmDescription": "确认后，这个地址将成为你的登录邮箱，旧邮箱会收到通知。",
 		"emailChangeConfirmSubmit": "确认新邮箱",
@@ -489,6 +486,18 @@
 		"passwordChangeTitle": "密码",
 		"passwordChangeDescription": "修改密码后，其他设备都会退出登录，当前浏览器保持登录。",
 		"passwordChangeSubmit": "修改密码",
-		"passwordChanged": "密码已修改，其他设备已退出登录。"
+		"passwordChanged": "密码已修改，其他设备已退出登录。",
+		"emailStanding": {
+			"awaiting_activation": "等待激活",
+			"unchecked": "未核实",
+			"assumed": "默认可信",
+			"proven": "已验证"
+		},
+		"emailChangeAwaitingHint": "登录邮箱的更换正在等待确认。确认链接在使用或过期前一直有效，可在这里重发或取消。",
+		"emailChangeNothingToCancel": "没有待确认的邮箱更换。",
+		"emailVerifyCurrent": "验证当前邮箱",
+		"emailVerifyCurrentHint": "这个地址还没有通过邮件确认。发送一封验证链接，在登录状态下打开即可完成验证。",
+		"emailVerifySent": "验证邮件已发送到当前邮箱。",
+		"emailVerifyPendingHint": "验证链接已发送到 {{email}}。在登录状态下打开即可完成验证。"
 	}
 }

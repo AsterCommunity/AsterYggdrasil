@@ -34,6 +34,7 @@
 		"auth_sign_in_again": "Sign in again to continue.",
 		"auth_link_not_valid": "This link is not valid any more.",
 		"auth_email_change_limited": "Too many email changes. Try again later.",
+		"auth_email_change_not_pending": "No email change is pending.",
 		"auth_session_revocation_failed": "Could not revoke the session.",
 		"auth_captcha_required": "Complete the visual verification first.",
 		"auth_captcha_invalid": "The visual verification code is incorrect. Try again.",

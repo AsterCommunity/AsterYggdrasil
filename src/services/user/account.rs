@@ -5,13 +5,46 @@
 use std::collections::HashMap;
 
 use aster_forge_auth::AccountId;
-use aster_forge_auth::accounts::{Account, AccountStatus, AccountStore, EmailStanding};
+use aster_forge_auth::accounts::{
+    Account, AccountStatus, AccountStore, EmailStanding, StandingKind,
+};
 use aster_yggdrasil_model::entities::account_profile;
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 use sea_orm::ConnectionTrait;
+use serde::Serialize;
+#[cfg(all(debug_assertions, feature = "openapi"))]
+use utoipa::ToSchema;
 
 use crate::db::repository::account_profile_repo;
 use crate::errors::{AsterError, Result};
+
+/// Who stands behind an account's address: shown to its owner (`/auth/me`) and to
+/// administrators alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum UserEmailStanding {
+    /// Registered and not activated yet: cannot sign in.
+    AwaitingActivation,
+    /// Nobody vouched for the address.
+    Unchecked,
+    /// Accepted without a mail (the first administrator at setup, or an administrator created or
+    /// activated the account).
+    Assumed,
+    /// Proven by its owner.
+    Proven,
+}
+
+impl From<StandingKind> for UserEmailStanding {
+    fn from(kind: StandingKind) -> Self {
+        match kind {
+            StandingKind::AwaitingActivation => Self::AwaitingActivation,
+            StandingKind::Unchecked => Self::Unchecked,
+            StandingKind::Assumed => Self::Assumed,
+            StandingKind::Proven => Self::Proven,
+        }
+    }
+}
 
 /// An account with its profile row, read together.
 #[derive(Clone, Debug)]
@@ -104,10 +137,16 @@ impl AccountUser {
         self.account.email()
     }
 
-    /// Whether the owner proved the address.
+    /// Who stands behind the address.
     #[must_use]
-    pub const fn email_verified(&self) -> bool {
-        matches!(self.account.standing(), EmailStanding::Proven { .. })
+    pub fn email_standing(&self) -> UserEmailStanding {
+        self.account.standing().kind().into()
+    }
+
+    /// Whether a change of the address waits for its confirmation link.
+    #[must_use]
+    pub const fn email_change_pending(&self) -> bool {
+        self.account.has_pending_email()
     }
 
     /// Whether the account still waits for its activation.

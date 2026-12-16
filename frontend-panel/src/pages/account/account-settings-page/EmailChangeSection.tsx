@@ -27,6 +27,7 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 	const [submitting, setSubmitting] = useState(false);
 	const [resending, setResending] = useState(false);
 	const [cancelling, setCancelling] = useState(false);
+	const [verifying, setVerifying] = useState(false);
 	// The server does not tell which address a pending change goes to; this is
 	// the one requested from this page, if any.
 	const [sentTo, setSentTo] = useState<string | null>(null);
@@ -38,6 +39,10 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 		validation.success &&
 		normalizedNext.length > 0 &&
 		normalizedNext !== normalizedCurrent;
+	// Shown only while a change waits: the one asked for here, or one the server says is pending.
+	const pending = sentTo !== null || user.email_change_pending;
+	const canVerifyCurrent =
+		mailLinksAvailable && user.email_standing !== "proven";
 
 	async function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
@@ -80,13 +85,41 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 		}
 	}
 
+	/**
+	 * Proves the current address with a link to it: a change to the account's own address. No
+	 * recent sign-in is asked for that one, so it does not go through the "confirm it's you" step.
+	 */
+	async function verifyCurrent() {
+		setVerifying(true);
+		try {
+			const answer = await authService.requestEmailChange({
+				new_email: user.email,
+			});
+			if (answer === "same_address") {
+				toast.info(t("personalSettings.emailChangeSameAddress"));
+			} else {
+				setSentTo(user.email);
+				toast.success(t("personalSettings.emailVerifySent"));
+			}
+			await refreshUser();
+		} catch (nextError) {
+			handleApiError(nextError);
+		} finally {
+			setVerifying(false);
+		}
+	}
+
 	async function cancel() {
 		setCancelling(true);
 		try {
-			await authService.cancelEmailChange();
+			const { cancelled } = await authService.cancelEmailChange();
 			setSentTo(null);
 			await refreshUser();
-			toast.success(t("personalSettings.emailChangeCancelled"));
+			if (cancelled) {
+				toast.success(t("personalSettings.emailChangeCancelled"));
+			} else {
+				toast.info(t("personalSettings.emailChangeNothingToCancel"));
+			}
 		} catch (nextError) {
 			handleApiError(nextError);
 		} finally {
@@ -107,9 +140,7 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 					</p>
 				</div>
 				<Badge variant="outline" className="w-fit rounded-md">
-					{user.email_verified
-						? t("personalSettings.emailVerified")
-						: t("personalSettings.emailUnverified")}
+					{t(`personalSettings.emailStanding.${user.email_standing}`)}
 				</Badge>
 			</div>
 			<div className="grid gap-4 px-4 py-4">
@@ -117,6 +148,27 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 					label={t("personalSettings.currentEmail")}
 					value={<span className="block min-w-0 truncate">{user.email}</span>}
 				/>
+				{canVerifyCurrent ? (
+					<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+						<p className="text-xs leading-5 text-muted-foreground">
+							{t("personalSettings.emailVerifyCurrentHint")}
+						</p>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="shrink-0"
+							disabled={verifying}
+							onClick={() => void verifyCurrent()}
+						>
+							<Icon
+								name={verifying ? "Spinner" : "EnvelopeSimple"}
+								className={cn("mr-2 size-4", verifying && "animate-spin")}
+							/>
+							{t("personalSettings.emailVerifyCurrent")}
+						</Button>
+					</div>
+				) : null}
 				{mailLinksAvailable ? (
 					<form className="grid gap-3" onSubmit={submit}>
 						<div className="grid gap-2">
@@ -171,33 +223,44 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 						{t("personalSettings.emailChangeUnavailable")}
 					</p>
 				)}
-				<div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/18 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-white/10 dark:bg-muted/10">
-					<div className="text-sm leading-6 text-muted-foreground">
-						{sentTo
-							? t("personalSettings.emailChangePendingHint", { email: sentTo })
-							: t("personalSettings.emailChangeEarlierHint")}
+				{pending ? (
+					<div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/18 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-white/10 dark:bg-muted/10">
+						<div className="text-sm leading-6 text-muted-foreground">
+							{sentTo === null
+								? t("personalSettings.emailChangeAwaitingHint")
+								: sentTo === user.email
+									? t("personalSettings.emailVerifyPendingHint", {
+											email: sentTo,
+										})
+									: t("personalSettings.emailChangePendingHint", {
+											email: sentTo,
+										})}
+						</div>
+						<div className="flex shrink-0 gap-2">
+							{mailLinksAvailable ? (
+								<RefreshButton
+									loading={resending}
+									onClick={() => void resend()}
+								>
+									{t("personalSettings.emailChangeResend")}
+								</RefreshButton>
+							) : null}
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={cancelling}
+								onClick={() => void cancel()}
+							>
+								<Icon
+									name={cancelling ? "Spinner" : "X"}
+									className={cn("mr-2 size-4", cancelling && "animate-spin")}
+								/>
+								{t("personalSettings.emailChangeCancel")}
+							</Button>
+						</div>
 					</div>
-					<div className="flex shrink-0 gap-2">
-						{mailLinksAvailable ? (
-							<RefreshButton loading={resending} onClick={() => void resend()}>
-								{t("personalSettings.emailChangeResend")}
-							</RefreshButton>
-						) : null}
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							disabled={cancelling}
-							onClick={() => void cancel()}
-						>
-							<Icon
-								name={cancelling ? "Spinner" : "X"}
-								className={cn("mr-2 size-4", cancelling && "animate-spin")}
-							/>
-							{t("personalSettings.emailChangeCancel")}
-						</Button>
-					</div>
-				</div>
+				) : null}
 			</div>
 		</div>
 	);

@@ -14,7 +14,7 @@ use crate::runtime::{
     DatabaseRuntimeState, PermissionRegistryRuntimeState, RuntimeConfigRuntimeState,
     SharedRuntimeState,
 };
-use crate::services::user::account::AccountUser;
+use crate::services::user::account::{AccountUser, UserEmailStanding};
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 
 use aster_yggdrasil_model::types::{
@@ -35,8 +35,12 @@ pub struct AuthUserInfo {
     pub username: String,
     /// Normalized account email.
     pub email: String,
-    /// Whether the account email has been verified.
-    pub email_verified: bool,
+    /// Who stands behind the address: proven by its owner, assumed (accepted without a mail),
+    /// unchecked, or awaiting activation.
+    pub email_standing: UserEmailStanding,
+    /// Whether a change of the address waits for its confirmation link (the address it goes to
+    /// is not shown).
+    pub email_change_pending: bool,
     /// Account role (User, Operator, Admin).
     pub role: UserRole,
     /// Operator-only scope grants; empty for non-operator accounts unless
@@ -62,7 +66,8 @@ impl AuthUserInfo {
             id: user.id(),
             username: user.username().to_owned(),
             email: user.email().to_owned(),
-            email_verified: user.email_verified(),
+            email_standing: user.email_standing(),
+            email_change_pending: user.email_change_pending(),
             role: user.role(),
             operator_scopes,
             status: user.user_status(),
