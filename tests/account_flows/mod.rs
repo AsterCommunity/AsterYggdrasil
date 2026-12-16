@@ -7,6 +7,7 @@ pub mod email_change;
 pub mod invitation;
 pub mod registration_window;
 pub mod reset;
+pub mod reverify;
 pub mod setup;
 pub mod source;
 
