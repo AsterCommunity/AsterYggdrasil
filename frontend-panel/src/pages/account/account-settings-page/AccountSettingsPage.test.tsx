@@ -81,6 +81,8 @@ vi.mock("@/components/settings/AvatarCropDialog", () => ({
 }));
 
 const baseUser: AuthUserInfo = createAuthUser();
+const pendingUser: AuthUserInfo = { ...baseUser, email_change_pending: true };
+const assumedUser: AuthUserInfo = { ...baseUser, email_standing: "assumed" };
 
 const emptyAuthSessionPage: AuthSessionPage = {
 	items: [],
@@ -124,9 +126,7 @@ describe("AccountSettingsPage", () => {
 		authServiceMock.me.mockResolvedValue(baseUser);
 		authServiceMock.requestEmailChange.mockResolvedValue("sent");
 		authServiceMock.resendEmailChange.mockResolvedValue("sent");
-		authServiceMock.cancelEmailChange.mockResolvedValue({
-			message: "No email change is pending",
-		});
+		authServiceMock.cancelEmailChange.mockResolvedValue({ cancelled: true });
 		authServiceMock.revokeOtherSessions.mockResolvedValue({ removed: 0 });
 		authServiceMock.revokeSession.mockResolvedValue(undefined);
 		authServiceMock.sessions.mockResolvedValue([]);
@@ -317,7 +317,7 @@ describe("AccountSettingsPage", () => {
 	});
 
 	it("resends a pending email change confirmation", async () => {
-		renderPage();
+		renderPage(pendingUser);
 
 		fireEvent.click(
 			screen.getByRole("button", { name: "Resend confirmation" }),
@@ -333,7 +333,7 @@ describe("AccountSettingsPage", () => {
 
 	it("offers no email change when the site sends no mail", () => {
 		useFrontendConfigStore.setState({ mailLinksAvailable: false });
-		renderPage();
+		renderPage(pendingUser);
 
 		expect(
 			screen.getByText(
@@ -353,16 +353,121 @@ describe("AccountSettingsPage", () => {
 	});
 
 	it("cancels a pending email change", async () => {
-		renderPage();
+		renderPage(pendingUser);
 
 		fireEvent.click(screen.getByRole("button", { name: "Cancel change" }));
 
 		await waitFor(() =>
 			expect(authServiceMock.cancelEmailChange).toHaveBeenCalledTimes(1),
 		);
-		expect(toastMock.success).toHaveBeenCalledWith(
-			"No email change is pending.",
+		expect(toastMock.success).toHaveBeenCalledWith("Email change cancelled.");
+		expect(authServiceMock.me).toHaveBeenCalled();
+	});
+
+	it("says so when a cancel found nothing pending any more", async () => {
+		authServiceMock.cancelEmailChange.mockResolvedValueOnce({
+			cancelled: false,
+		});
+		renderPage(pendingUser);
+
+		fireEvent.click(screen.getByRole("button", { name: "Cancel change" }));
+
+		await waitFor(() =>
+			expect(toastMock.info).toHaveBeenCalledWith(
+				"No email change is pending.",
+			),
 		);
+		expect(toastMock.success).not.toHaveBeenCalled();
+	});
+
+	it("names a resend without a pending change", async () => {
+		authServiceMock.resendEmailChange.mockRejectedValueOnce(
+			new ApiError(
+				"auth.email_change_not_pending",
+				"no email change is pending",
+			),
+		);
+		renderPage(pendingUser);
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "Resend confirmation" }),
+		);
+
+		await waitFor(() =>
+			expect(toastMock.error).toHaveBeenCalledWith(
+				"No email change is pending.",
+			),
+		);
+	});
+
+	it("offers resend and cancel only while a change is pending", () => {
+		renderPage();
+
+		expect(
+			screen.queryByRole("button", { name: "Resend confirmation" }),
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "Cancel change" }),
+		).not.toBeInTheDocument();
+	});
+
+	it.each([
+		["proven", "Verified"],
+		["assumed", "Assumed"],
+		["unchecked", "Unchecked"],
+	] as const)("shows a %s address as %s", (standing, label) => {
+		renderPage({ ...baseUser, email_standing: standing });
+
+		expect(screen.getByText(label)).toBeInTheDocument();
+	});
+
+	it("offers to verify the current address only while it is not proven and mail goes out", () => {
+		const { unmount } = renderPage();
+		expect(
+			screen.queryByRole("button", { name: "Verify current email" }),
+		).not.toBeInTheDocument();
+		unmount();
+
+		useFrontendConfigStore.setState({ mailLinksAvailable: false });
+		const noMail = renderPage(assumedUser);
+		expect(
+			screen.queryByRole("button", { name: "Verify current email" }),
+		).not.toBeInTheDocument();
+		noMail.unmount();
+
+		useFrontendConfigStore.setState({ mailLinksAvailable: true });
+		renderPage(assumedUser);
+		expect(
+			screen.getByRole("button", { name: "Verify current email" }),
+		).toBeInTheDocument();
+	});
+
+	it("sends a link to the current address without asking to confirm it's you", async () => {
+		// The recent window is over: a new address would ask first, the own one never does.
+		setRecentSignIn(null);
+		renderPage(assumedUser);
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "Verify current email" }),
+		);
+
+		await waitFor(() =>
+			expect(toastMock.success).toHaveBeenCalledWith(
+				"Verification email sent to your current address.",
+			),
+		);
+		expect(authServiceMock.requestEmailChange).toHaveBeenCalledWith({
+			new_email: "alex@example.com",
+		});
+		expect(
+			screen.queryByRole("dialog", { name: "Confirm it's you" }),
+		).not.toBeInTheDocument();
+		expect(authServiceMock.me).toHaveBeenCalled();
+		expect(
+			await screen.findByText(
+				"A verification link was sent to alex@example.com. Open it while signed in to verify the address.",
+			),
+		).toBeInTheDocument();
 	});
 
 	it("renders the personal settings page with account details and session entry", () => {

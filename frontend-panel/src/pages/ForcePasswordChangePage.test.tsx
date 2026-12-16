@@ -28,7 +28,8 @@ vi.mock("sonner", () => ({
 
 const forcedUser: AuthUserInfo = {
 	email: "alex@example.com",
-	email_verified: true,
+	email_change_pending: false,
+	email_standing: "proven",
 	id: 7,
 	must_change_password: true,
 	profile: {

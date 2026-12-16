@@ -443,11 +443,9 @@
 		"securityDescription": "Review active sessions and revoke devices you do not recognize.",
 		"emailSecurityTitle": "Email security",
 		"emailSecurityDescription": "Changing your sign-in email requires confirming the link sent to the new address.",
-		"emailVerified": "Verified",
-		"emailUnverified": "Unverified",
 		"currentEmail": "Current email",
 		"newEmail": "New email",
-		"newEmailPlaceholder": "new@example.com",
+		"newEmailPlaceholder": "name@example.com",
 		"emailChangeSubmit": "Send confirmation",
 		"emailChangeRequested": "Confirmation email sent. Check the new inbox.",
 		"emailChangeResend": "Resend confirmation",
@@ -456,9 +454,8 @@
 		"emailChangePendingHint": "A confirmation link was sent to {{email}}. Your sign-in email will not change until you open it while signed in.",
 		"emailChangeConfirmed": "Email updated.",
 		"emailChangeSameAddress": "That is already your confirmed address.",
-		"emailChangeEarlierHint": "Asked for a change earlier? Its link keeps working until it is used or expires; resend or cancel it here.",
 		"emailChangeCancel": "Cancel change",
-		"emailChangeCancelled": "No email change is pending.",
+		"emailChangeCancelled": "Email change cancelled.",
 		"emailChangeConfirmTitle": "Confirm your new email",
 		"emailChangeConfirmDescription": "Confirm to make this address your sign-in email. The old address gets a notice.",
 		"emailChangeConfirmSubmit": "Confirm new email",
@@ -490,6 +487,18 @@
 		"passwordChangeTitle": "Password",
 		"passwordChangeDescription": "Changing the password signs out every other device. This browser stays signed in.",
 		"passwordChangeSubmit": "Change password",
-		"passwordChanged": "Password changed. Other devices were signed out."
+		"passwordChanged": "Password changed. Other devices were signed out.",
+		"emailStanding": {
+			"awaiting_activation": "Awaiting activation",
+			"unchecked": "Unchecked",
+			"assumed": "Assumed",
+			"proven": "Verified"
+		},
+		"emailChangeAwaitingHint": "A change of your sign-in email waits for its confirmation link. The link keeps working until it is used or expires; resend or cancel it here.",
+		"emailChangeNothingToCancel": "No email change is pending.",
+		"emailVerifyCurrent": "Verify current email",
+		"emailVerifyCurrentHint": "Nobody has confirmed this address by mail yet. Send a link to it and open it while signed in to verify it.",
+		"emailVerifySent": "Verification email sent to your current address.",
+		"emailVerifyPendingHint": "A verification link was sent to {{email}}. Open it while signed in to verify the address."
 	}
 }

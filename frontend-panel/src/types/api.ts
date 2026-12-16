@@ -113,7 +113,7 @@ export type EmailChangeRequested =
 	components["schemas"]["EmailChangeRequested"];
 export type EmailChangeConfirmed =
 	components["schemas"]["EmailChangeConfirmed"];
-export type AdminEmailStanding = components["schemas"]["AdminEmailStanding"];
+export type UserEmailStanding = components["schemas"]["UserEmailStanding"];
 export type AuthUserInfo = components["schemas"]["AuthUserInfo"];
 export type CurrentUserInfo = components["schemas"]["CurrentUserInfo"];
 export type AdminUserInfo = components["schemas"]["AdminUserInfo"];

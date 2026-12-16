@@ -56,7 +56,7 @@ async fn an_invitation_is_mailed_accepted_once_and_proves_the_address() {
     assert_eq!(accepted.body["data"]["username"], "invited_user");
     assert_eq!(accepted.body["data"]["email"], "invitee@example.org");
     assert_eq!(
-        accepted.body["data"]["email_verified"], true,
+        accepted.body["data"]["email_standing"], "proven",
         "accepting proves the mailbox"
     );
     assert!(accepted.access.is_none(), "the invitee signs in next");

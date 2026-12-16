@@ -34,6 +34,7 @@
 		"auth_sign_in_again": "请重新登录后继续。",
 		"auth_link_not_valid": "这个链接已失效。",
 		"auth_email_change_limited": "邮箱更换次数过多，请稍后再试。",
+		"auth_email_change_not_pending": "没有待确认的邮箱更换。",
 		"auth_session_revocation_failed": "会话注销失败。",
 		"auth_captcha_required": "请先完成图形验证码。",
 		"auth_captcha_invalid": "图形验证码不正确，请重新输入。",

@@ -158,6 +158,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::user::account::UserEmailStanding;
     use crate::services::user::profile::{AvatarInfo, UserProfileInfo};
     use actix_web::HttpResponse;
     use actix_web::dev::fn_service;
@@ -169,7 +170,8 @@ mod tests {
             id: 42,
             username: "scope-user".to_string(),
             email: "scope-user@example.com".to_string(),
-            email_verified: true,
+            email_standing: UserEmailStanding::Proven,
+            email_change_pending: false,
             role,
             operator_scopes,
             status: UserStatus::Active,

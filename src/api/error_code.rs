@@ -112,6 +112,7 @@ define_error_codes! {
     AuthSignInAgain => "auth.sign_in_again",
     AuthLinkNotValid => "auth.link_not_valid",
     AuthEmailChangeLimited => "auth.email_change_limited",
+    AuthEmailChangeNotPending => "auth.email_change_not_pending",
     AuthSessionRevocationFailed => "auth.session_revocation_failed",
     AuthCsrfMissing => "auth.csrf_missing",
     AuthCsrfInvalid => "auth.csrf_invalid",

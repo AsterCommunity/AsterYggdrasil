@@ -66,7 +66,7 @@ async fn activation_takes_the_password_signs_in_and_proves_the_address() {
     let access = activated.access.expect("the activation signs in");
     let me = send(&app, Method::GET, "/api/v1/auth/me", Some(&access)).await;
     assert_eq!(me.body["data"]["username"], "pending_user");
-    assert_eq!(me.body["data"]["email_verified"], true);
+    assert_eq!(me.body["data"]["email_standing"], "proven");
     let view = admin_view(&app, &admin, "pending_user")
         .await
         .expect("account");

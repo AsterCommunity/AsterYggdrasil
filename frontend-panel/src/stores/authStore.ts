@@ -29,13 +29,22 @@ import type {
 	RegisterResponse,
 	UpdateAvatarSourceRequest,
 	UpdateProfileRequest,
+	UserEmailStanding,
 	UserProfileInfo,
 } from "@/types/api";
+
+const EMAIL_STANDINGS: readonly UserEmailStanding[] = [
+	"awaiting_activation",
+	"unchecked",
+	"assumed",
+	"proven",
+];
 
 type CachedAuthUser = Pick<
 	AuthUserInfo,
 	| "email"
-	| "email_verified"
+	| "email_change_pending"
+	| "email_standing"
 	| "id"
 	| "must_change_password"
 	| "operator_scopes"
@@ -167,10 +176,13 @@ function sanitizeCachedUser(value: unknown): CachedAuthUser | null {
 	}
 	return {
 		email: typeof source.email === "string" ? source.email : "",
-		email_verified:
-			typeof source.email_verified === "boolean"
-				? source.email_verified
-				: false,
+		email_change_pending: source.email_change_pending === true,
+		// A user cached before the standing existed reads as unchecked until `/auth/me` answers.
+		email_standing: EMAIL_STANDINGS.includes(
+			source.email_standing as UserEmailStanding,
+		)
+			? (source.email_standing as UserEmailStanding)
+			: "unchecked",
 		id: source.id,
 		must_change_password:
 			typeof source.must_change_password === "boolean"
@@ -385,7 +397,7 @@ function syncAdminUser(
 		{
 			...currentUser,
 			email: adminUser.email,
-			email_verified: Boolean(adminUser.email_verified_at),
+			email_standing: adminUser.email_standing,
 			profile: adminUser.profile,
 			must_change_password: adminUser.must_change_password,
 			operator_scopes: adminUser.operator_scopes,

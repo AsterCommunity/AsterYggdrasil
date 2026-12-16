@@ -299,6 +299,7 @@ use utoipa::{Modify, OpenApi};
             crate::services::auth::local::PasswordResetPreview,
             crate::services::auth::local::EmailChangeRequested,
             crate::services::auth::local::EmailChangeConfirmed,
+            crate::services::auth::local::EmailChangeCancelled,
             crate::services::auth::captcha::CaptchaChallengeResponse,
             crate::services::user::invitation::AdminUserInvitationInfo,
             crate::services::user::invitation::PublicUserInvitationInfo,
