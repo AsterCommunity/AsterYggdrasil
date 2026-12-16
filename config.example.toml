@@ -109,13 +109,21 @@ trusted_proxies = []
 [rate_limit]
 enabled = true
 
-# Per client IP on login, registration, password/email flows, passkey login,
-# external-auth flows and Yggdrasil authenticate/signout. Launcher token
-# traffic (Yggdrasil refresh/validate/invalidate) is exempt. Behind a reverse
-# proxy, list it in network_trust.trusted_proxies or all players share its IP.
+# Per client IP on the site's login, registration, password/email flows,
+# passkey login and external-auth flows; also the per-username attempt bucket
+# every password attempt draws from. Behind a reverse proxy, list it in
+# network_trust.trusted_proxies or all players share its IP.
 [rate_limit.auth]
 seconds_per_request = 2
 burst_size = 5
+
+# Per client IP on the launcher's password endpoints (Yggdrasil authenticate
+# and signout), looser than auth: players behind one address add accounts in
+# their launchers together. Launcher token traffic (Yggdrasil
+# refresh/validate/invalidate) is exempt.
+[rate_limit.yggdrasil_auth]
+seconds_per_request = 1
+burst_size = 20
 
 # Per client IP on anonymous site reads: texture library browsing, the
 # frontend bootstrap config, session check, captcha and external-auth provider

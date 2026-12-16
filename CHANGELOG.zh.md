@@ -83,6 +83,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **启动器登录有了自己的限流档** — Yggdrasil `authenticate` 与 `signout` 改读新增的 `[rate_limit.yggdrasil_auth]` 档(默认每个客户端 IP 突发 20 次，之后每秒一次),不再借用 `rate_limit.auth`(突发 5 次，之后每 2s 一次)。同一出口地址后的玩家会一起在启动器里添加账号，站点那档更紧的限制会拒绝他们。站点登录仍走 `rate_limit.auth`,每次密码尝试都要经过的按用户名尝试桶也仍跟随它。`config.toml` 里没有这一节时取默认值。
+
 - **Redis 故障期间的登录限流** — 共享的 Redis 存储不可用时,登录相关限流(面板凭据接口、Yggdrasil `authenticate` 与 `signout`,按地址和按用户名)改为在各实例本地继续计数,不再拒绝请求。单实例部署没有变化;多实例部署在 Redis 恢复前由各实例分别执行限额。
 
 - **材质 blob 反查命中自校验** — 共享的 hash → blob 反查缓存命中后,先用一条走索引的查询回 DB 确认再返回;陈旧条目会被删除并重新回填。失效丢失或与写入竞争时只多一次读:删除提交之后才开始的反查,在共享缓存的任何节点上都不会再解析到已删除材质或已退役的 blob 代次(提交前已完成校验的在途请求仍可能完成)。内容寻址的字节 LRU 不变。已评估 AsterDrive 的事件总线失效方案并决定不采纳:`CommitEffects` 已按事务结果集中失效(见 `developer-docs/zh-CN/architecture/caching.md`)。(#89)

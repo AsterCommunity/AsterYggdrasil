@@ -87,6 +87,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Launcher sign-ins have their own rate limit tier** — Yggdrasil `authenticate` and `signout` now read the new `[rate_limit.yggdrasil_auth]` tier (burst 20, then one request per second per client IP by default) instead of borrowing `rate_limit.auth` (burst 5, then one per 2s). Players behind one address add accounts in their launchers together, which the site's tighter tier refused. The site sign-in keeps `rate_limit.auth`, and so does the per-username attempt bucket every password attempt draws from. A `config.toml` without the new section takes its defaults.
+
 - **Sign-in rate limits during a Redis outage** — While the shared Redis store is unavailable, the sign-in rate limits (panel credential endpoints, Yggdrasil `authenticate` and `signout`, per address and per username) continue per instance instead of refusing requests. With one instance nothing changes; with several, each instance applies the limit on its own until Redis is back.
 
 - **Explicit texture lifecycles** — Logical assets share reference-counted physical blobs; upload reservation, publication, and retryable cleanup are separate states, so a delayed cleanup cannot delete a re-uploaded generation. Asset deletion removes dependent records transactionally and invalidates cached projections even when commit confirmation is lost. Review dialogs retain the opened round identity, and reports target the publication that was actually reported rather than a later resubmission. Historical duplicate assets, profile bindings, labels, and moderation records survive migration. Offline database migration copies the new product tables in dependency order while retaining its exclusive target session.

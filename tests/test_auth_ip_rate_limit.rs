@@ -19,18 +19,34 @@ use serde_json::{Value, json};
 
 const TRUSTED_PROXY: &str = "10.0.0.5:40000";
 
-/// An `auth` tier of one request per minute, so the second request from an
-/// IP is always over the limit; the backoff needs the memory cache.
+/// A tier of `burst` requests per minute: no token refills while a test runs.
+fn per_minute(burst: u32) -> aster_forge_cache::GcraLimitConfig {
+    aster_forge_cache::GcraLimitConfig::new(
+        NonZeroU64::new(60).unwrap(),
+        NonZeroU32::new(burst).unwrap(),
+    )
+    .unwrap()
+}
+
+/// `auth` and `yggdrasil_auth` tiers of one request per minute, so the second
+/// request from an IP is always over the limit; the backoff needs the memory
+/// cache.
 async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppState {
+    setup_with_tiers(enabled, trusted_proxies, per_minute(1), per_minute(1)).await
+}
+
+async fn setup_with_tiers(
+    enabled: bool,
+    trusted_proxies: &[&str],
+    auth: aster_forge_cache::GcraLimitConfig,
+    yggdrasil_auth: aster_forge_cache::GcraLimitConfig,
+) -> AppState {
     let trusted_proxies = aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
     let state = common::setup_with_config(|config| {
         config.rate_limit = RateLimitConfig {
             enabled,
-            auth: aster_forge_cache::GcraLimitConfig::new(
-                NonZeroU64::new(60).unwrap(),
-                NonZeroU32::new(1).unwrap(),
-            )
-            .unwrap(),
+            auth,
+            yggdrasil_auth,
             ..Default::default()
         };
         config.network_trust.trusted_proxies = trusted_proxies;
@@ -317,6 +333,39 @@ async fn yggdrasil_password_endpoints_are_ip_limited_with_the_protocol_body() {
         let limited = send(&app, ygg_password_request(path, &two, &peer)).await;
         assert_yggdrasil_limited(path, &limited);
     }
+}
+
+/// The launcher's password endpoints take their own `yggdrasil_auth`
+/// thresholds and the site sign-in keeps `auth`'s: from one IP, 20 launcher
+/// sign-ins pass and the 21st is refused with the protocol body, while the
+/// site refuses the 6th. Every attempt names another account, so only the
+/// per-IP tiers can refuse.
+#[actix_web::test]
+async fn the_launcher_and_the_site_sign_in_have_their_own_thresholds() {
+    let state = setup_with_tiers(true, &[], per_minute(5), per_minute(20)).await;
+    let app = create_test_app!(state);
+    let peer = "198.51.100.160:12345";
+
+    for attempt in 1..=20 {
+        let username = format!("launcher-{attempt}@example.com");
+        let (status, retry_after, body) =
+            send(&app, ygg_password_request(AUTHENTICATE, &username, peer)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "attempt {attempt}: {body}");
+        assert!(retry_after.is_none(), "attempt {attempt}");
+    }
+    let limited = send(
+        &app,
+        ygg_password_request(AUTHENTICATE, "launcher-21@example.com", peer),
+    )
+    .await;
+    assert_yggdrasil_limited(AUTHENTICATE, &limited);
+
+    for attempt in 1..=5 {
+        let (status, _, body) = send(&app, login_as(&format!("site-{attempt}"), peer)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "login {attempt}: {body}");
+    }
+    let limited = send(&app, login_as("site-6", peer)).await;
+    assert_web_limited(LOGIN, &limited);
 }
 
 /// The site and Yggdrasil tiers share one bucket per IP each: switching

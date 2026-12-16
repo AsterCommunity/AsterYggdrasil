@@ -26,6 +26,7 @@ async fn setup_with_backoff() -> AppState {
         config.rate_limit = aster_yggdrasil::config::RateLimitConfig {
             enabled: true,
             auth: wide,
+            yggdrasil_auth: wide,
             public: wide,
             api: wide,
             ..Default::default()

@@ -258,8 +258,11 @@ impl ValidatableConfig for NetworkTrustConfig {
 
 /// Rate limiting configuration.
 ///
-/// Three tiers let request classes use different thresholds:
-/// - `auth`: authentication and password verification.
+/// Four tiers let request classes use different thresholds:
+/// - `auth`: the site's sign-in and auth flows, and the per-username attempt
+///   bucket.
+/// - `yggdrasil_auth`: the launcher's password endpoints (Yggdrasil
+///   `authenticate` and `signout`).
 /// - `public`: unauthenticated public endpoints.
 /// - `api`: authenticated reads and writes, the admin API included.
 ///
@@ -276,17 +279,27 @@ pub struct RateLimitConfig {
     /// that may evict rate-limit buckets.
     #[serde(default)]
     pub redis_eviction: RedisEvictionPolicy,
-    /// Per-client-IP tier for the credential and auth-flow endpoints (site
-    /// login, registration, password and email flows, passkey login,
-    /// external-auth flows, Yggdrasil `authenticate`/`signout`); defaults to
-    /// 2 seconds per request with a burst of 5. Yggdrasil `refresh`,
-    /// `validate` and `invalidate` are exempt, so launcher token traffic never
-    /// reaches it. Also the per-username Yggdrasil bucket's thresholds.
+    /// Per-client-IP tier for the site's credential and auth-flow endpoints
+    /// (login, registration, password and email flows, passkey login,
+    /// external-auth flows); defaults to 2 seconds per request with a burst
+    /// of 5. Also the thresholds of the per-username attempt bucket, which
+    /// every password attempt (site and launcher) draws from.
     #[serde(
         default = "RateLimitConfig::default_auth",
         deserialize_with = "RateLimitConfig::deserialize_auth"
     )]
     pub auth: GcraLimitConfig,
+    /// Per-client-IP tier for the launcher's password endpoints (Yggdrasil
+    /// `authenticate` and `signout`); defaults to 1 second per request with a
+    /// burst of 20. Players behind one address add accounts in launchers
+    /// together, so it is looser than `auth`. Yggdrasil `refresh`, `validate`
+    /// and `invalidate` are exempt, so launcher token traffic never reaches
+    /// it.
+    #[serde(
+        default = "RateLimitConfig::default_yggdrasil_auth",
+        deserialize_with = "RateLimitConfig::deserialize_yggdrasil_auth"
+    )]
+    pub yggdrasil_auth: GcraLimitConfig,
     /// Tier for unauthenticated public endpoints; defaults to 1 second per
     /// request with a burst of 30.
     #[serde(
@@ -309,6 +322,7 @@ impl Default for RateLimitConfig {
             enabled: Self::default_enabled(),
             redis_eviction: RedisEvictionPolicy::default(),
             auth: Self::default_auth(),
+            yggdrasil_auth: Self::default_yggdrasil_auth(),
             public: Self::default_public(),
             api: Self::default_api(),
         }
@@ -321,6 +335,9 @@ impl RateLimitConfig {
     }
     fn default_auth() -> GcraLimitConfig {
         DEFAULT_AUTH_TIER
+    }
+    fn default_yggdrasil_auth() -> GcraLimitConfig {
+        DEFAULT_YGGDRASIL_AUTH_TIER
     }
     fn default_public() -> GcraLimitConfig {
         DEFAULT_PUBLIC_TIER
@@ -337,6 +354,11 @@ impl RateLimitConfig {
         d: D,
     ) -> Result<GcraLimitConfig, D::Error> {
         PartialRateLimitTier::deserialize(d)?.or(Self::default_auth())
+    }
+    fn deserialize_yggdrasil_auth<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<GcraLimitConfig, D::Error> {
+        PartialRateLimitTier::deserialize(d)?.or(Self::default_yggdrasil_auth())
     }
     fn deserialize_public<'de, D: serde::Deserializer<'de>>(
         d: D,
@@ -370,6 +392,7 @@ const fn default_tier(seconds_per_request: u64, burst_size: u32) -> GcraLimitCon
 }
 
 const DEFAULT_AUTH_TIER: GcraLimitConfig = default_tier(2, 5);
+const DEFAULT_YGGDRASIL_AUTH_TIER: GcraLimitConfig = default_tier(1, 20);
 const DEFAULT_PUBLIC_TIER: GcraLimitConfig = default_tier(1, 30);
 const DEFAULT_API_TIER: GcraLimitConfig = default_tier(1, 120);
 
@@ -405,6 +428,18 @@ impl ValidatableConfig for RateLimitConfig {
 #[cfg(test)]
 mod tests {
     use super::{Config, RateLimitConfig};
+
+    /// A file without `[rate_limit.yggdrasil_auth]` (every earlier release) takes the defaults.
+    #[test]
+    fn a_missing_yggdrasil_auth_tier_takes_its_defaults() {
+        let config: Config = toml::from_str("[rate_limit.auth]\nburst_size = 7\n").unwrap();
+        let tier = config.rate_limit.yggdrasil_auth;
+        assert_eq!(
+            (tier.seconds_per_request().get(), tier.burst_size().get()),
+            (1, 20)
+        );
+        assert_eq!(config.rate_limit.auth.burst_size().get(), 7);
+    }
 
     #[test]
     fn rate_limit_defaults_to_enabled() {

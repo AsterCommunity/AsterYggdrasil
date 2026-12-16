@@ -208,6 +208,7 @@ async fn limits(enabled: bool) -> IpRateLimits {
     limits_with(&RateLimitConfig {
         enabled,
         auth: tier(1),
+        yggdrasil_auth: tier(1),
         public: tier(1),
         api: tier(1),
         ..Default::default()
@@ -360,9 +361,12 @@ async fn every_tier_is_its_own_bucket_with_its_own_response_shape() {
 
 #[actix_web::test]
 async fn tiers_read_their_own_thresholds_from_config() {
-    // public burst 2, api burst 3: each admits exactly its own burst.
+    // Each tier admits exactly its own burst; the launcher's password tier
+    // reads its own thresholds, not the site sign-in's.
     let limits = limits_with(&RateLimitConfig {
         enabled: true,
+        auth: tier(4),
+        yggdrasil_auth: tier(5),
         public: tier(2),
         api: tier(3),
         ..Default::default()
@@ -371,6 +375,12 @@ async fn tiers_read_their_own_thresholds_from_config() {
     let app = actix_test::init_service(
         App::new()
             .wrap(client_address(&[]))
+            .service(web::resource("/auth").wrap(limits.auth()).route(ok()))
+            .service(
+                web::resource("/ygg-auth")
+                    .wrap(limits.yggdrasil_auth())
+                    .route(ok()),
+            )
             .service(web::resource("/public").wrap(limits.public()).route(ok()))
             .service(web::resource("/api").wrap(limits.api()).route(ok()))
             .service(
@@ -380,7 +390,13 @@ async fn tiers_read_their_own_thresholds_from_config() {
             ),
     )
     .await;
-    for (path, burst) in [("/public", 2), ("/api", 3), ("/ygg-api", 3)] {
+    for (path, burst) in [
+        ("/auth", 4),
+        ("/ygg-auth", 5),
+        ("/public", 2),
+        ("/api", 3),
+        ("/ygg-api", 3),
+    ] {
         for attempt in 1..=burst {
             let request = actix_test::TestRequest::post()
                 .uri(path)

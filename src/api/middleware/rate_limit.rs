@@ -54,9 +54,11 @@ pub type IpRateLimitMiddleware = Condition<RateLimit<ClientAddressKeyExtractor>>
 ///   with the API envelope (`rate_limited`).
 /// - [`Self::yggdrasil_auth`]: the Yggdrasil endpoints that take a password
 ///   (`authenticate`, `signout`), answered with the protocol body
-///   (`TooManyRequestsException`). Same `rate_limit.auth` thresholds, separate
-///   bucket: the response shapes differ, and a player signing in to the site
-///   and the launcher from one address should not split one budget.
+///   (`TooManyRequestsException`), on their own `rate_limit.yggdrasil_auth`
+///   thresholds: players behind one address add accounts in their launchers
+///   together, which the site's tighter `auth` burst would refuse. A player
+///   signing in to the site and the launcher from one address draws from two
+///   buckets.
 /// - [`Self::public`]: anonymous site reads (texture library browsing,
 ///   bootstrap reads such as the frontend config, session check, captcha and
 ///   external-auth provider discovery).
@@ -115,7 +117,11 @@ impl IpRateLimits {
         Self {
             enabled: rate_limit.enabled,
             auth: site(AUTH_TIER, rate_limit.auth, GcraFallback::Local),
-            yggdrasil_auth: protocol(YGGDRASIL_AUTH_TIER, rate_limit.auth, GcraFallback::Local),
+            yggdrasil_auth: protocol(
+                YGGDRASIL_AUTH_TIER,
+                rate_limit.yggdrasil_auth,
+                GcraFallback::Local,
+            ),
             public: site(PUBLIC_TIER, rate_limit.public, GcraFallback::Local),
             api: site(API_TIER, rate_limit.api, GcraFallback::Local),
             yggdrasil_api: protocol(YGGDRASIL_API_TIER, rate_limit.api, GcraFallback::Local),
