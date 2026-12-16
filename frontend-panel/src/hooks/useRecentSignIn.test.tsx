@@ -104,10 +104,7 @@ describe("useRecentSignIn", () => {
 		vi.clearAllMocks();
 		webAuthnMock.isWebAuthnSupported.mockReturnValue(true);
 		authServiceMock.listPasskeys.mockResolvedValue([]);
-		authServiceMock.reverify.mockResolvedValue({
-			expires_in: 900,
-			status: "authenticated",
-		});
+		authServiceMock.reverify.mockResolvedValue(undefined);
 	});
 
 	it("confirms with the password and retries the action once", async () => {
@@ -142,10 +139,7 @@ describe("useRecentSignIn", () => {
 			public_key: { publicKey: { challenge: "c" } },
 		});
 		webAuthnMock.getPasskeyCredential.mockResolvedValue({ id: "cred" });
-		authServiceMock.finishPasskeyReverify.mockResolvedValue({
-			expires_in: 900,
-			status: "authenticated",
-		});
+		authServiceMock.finishPasskeyReverify.mockResolvedValue(undefined);
 		const action = vi
 			.fn()
 			.mockRejectedValueOnce(recentSignInRequired())
@@ -198,10 +192,43 @@ describe("useRecentSignIn", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
 		expect(
-			await screen.findByText("That password is not right. Try again."),
+			await screen.findByText(
+				"That did not confirm it's you. Check the password or passkey and try again.",
+			),
 		).toBeInTheDocument();
 		expect(screen.getByTestId("result")).toHaveTextContent("idle");
 		expect(action).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the dialog open and says how long to wait when rate limited", async () => {
+		authServiceMock.reverify
+			.mockRejectedValueOnce(
+				new ApiError("rate_limited", "Too Many Requests", {
+					retryAfterSeconds: 8,
+				}),
+			)
+			.mockRejectedValueOnce(new ApiError("rate_limited", "Too Many Requests"));
+		const action = vi.fn().mockRejectedValue(recentSignInRequired());
+		renderHarness(action);
+
+		await openDialog();
+		fireEvent.change(screen.getByLabelText("Password"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+		expect(
+			await screen.findByText("Too many attempts. Try again in 8 seconds."),
+		).toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+		expect(
+			await screen.findByText("Too many attempts. Try again later."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("dialog", { name: "Confirm it's you" }),
+		).toBeInTheDocument();
+		expect(screen.getByTestId("result")).toHaveTextContent("idle");
+		expect(toastMock.error).not.toHaveBeenCalled();
 	});
 
 	it("abandons the action when the user cancels", async () => {

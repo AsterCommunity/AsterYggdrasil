@@ -64,6 +64,14 @@ export function ReverifyDialog({
 
 type Busy = "none" | "password" | "passkey";
 
+/** Why the last confirmation was refused, shown under the password field. */
+type Refusal =
+	| { kind: "none" }
+	| { kind: "failed" }
+	| { kind: "rateLimited"; seconds: number | undefined };
+
+const NO_REFUSAL: Refusal = { kind: "none" };
+
 function ReverifyForm({
 	onVerified,
 	onCancel,
@@ -73,7 +81,7 @@ function ReverifyForm({
 	const navigate = useNavigate();
 	const clear = useAuthStore((state) => state.clear);
 	const [password, setPassword] = useState("");
-	const [failed, setFailed] = useState(false);
+	const [refusal, setRefusal] = useState<Refusal>(NO_REFUSAL);
 	const [busy, setBusy] = useState<Busy>("none");
 	const [hasPasskey, setHasPasskey] = useState(false);
 	const passkeySupported = isWebAuthnSupported();
@@ -106,7 +114,11 @@ function ReverifyForm({
 			return true;
 		}
 		if (error.code === "auth.credentials_failed") {
-			setFailed(true);
+			setRefusal({ kind: "failed" });
+			return true;
+		}
+		if (error.code === "rate_limited") {
+			setRefusal({ kind: "rateLimited", seconds: error.retryAfterSeconds });
 			return true;
 		}
 		return false;
@@ -116,7 +128,7 @@ function ReverifyForm({
 		event.preventDefault();
 		if (password.length === 0) return;
 		setBusy("password");
-		setFailed(false);
+		setRefusal(NO_REFUSAL);
 		try {
 			await authService.reverify(password);
 			onVerified();
@@ -129,7 +141,7 @@ function ReverifyForm({
 
 	async function confirmWithPasskey() {
 		setBusy("passkey");
-		setFailed(false);
+		setRefusal(NO_REFUSAL);
 		try {
 			const start = await authService.startPasskeyReverify();
 			const credential = await getPasskeyCredential(start.public_key);
@@ -148,6 +160,15 @@ function ReverifyForm({
 		}
 	}
 
+	const refusalText =
+		refusal.kind === "failed"
+			? t("reverify.failed")
+			: refusal.kind === "rateLimited"
+				? refusal.seconds === undefined
+					? t("reverify.rateLimited")
+					: t("reverify.rateLimitedFor", { seconds: refusal.seconds })
+				: null;
+
 	return (
 		<form className="grid gap-4" onSubmit={confirmWithPassword}>
 			<div className="grid gap-2">
@@ -163,16 +184,20 @@ function ReverifyForm({
 					value={password}
 					onChange={(event) => {
 						setPassword(event.currentTarget.value);
-						setFailed(false);
+						setRefusal(NO_REFUSAL);
 					}}
 					autoComplete="current-password"
 					autoFocus
-					aria-invalid={failed}
-					aria-describedby={failed ? "reverify-error" : undefined}
+					aria-invalid={refusal.kind === "failed"}
+					aria-describedby={refusalText ? "reverify-error" : undefined}
 				/>
-				{failed ? (
-					<p id="reverify-error" className="text-xs leading-5 text-destructive">
-						{t("reverify.failed")}
+				{refusalText ? (
+					<p
+						id="reverify-error"
+						role="alert"
+						className="text-xs leading-5 text-destructive"
+					>
+						{refusalText}
 					</p>
 				) : null}
 			</div>

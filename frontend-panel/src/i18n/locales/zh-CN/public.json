@@ -455,7 +455,9 @@
 		"usePasskey": "使用 Passkey",
 		"confirm": "确认",
 		"cancel": "取消",
-		"failed": "密码不正确，请重试。",
-		"sessionEnded": "会话已失效，请重新登录。"
+		"failed": "未能确认身份，请检查密码或 Passkey 后重试。",
+		"sessionEnded": "会话已失效，请重新登录。",
+		"rateLimited": "尝试太频繁，请稍后再试。",
+		"rateLimitedFor": "尝试太频繁，请 {{seconds}} 秒后再试。"
 	}
 }

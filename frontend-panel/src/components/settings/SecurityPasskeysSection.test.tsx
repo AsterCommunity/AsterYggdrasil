@@ -237,10 +237,7 @@ describe("SecurityPasskeysSection", () => {
 				public_key: { publicKey: { challenge: "challenge" } },
 			});
 		authServiceMock.listPasskeys.mockResolvedValue([]);
-		authServiceMock.reverify.mockResolvedValue({
-			expires_in: 900,
-			status: "authenticated",
-		});
+		authServiceMock.reverify.mockResolvedValue(undefined);
 		render(
 			<MemoryRouter>
 				<SecurityPasskeysSection />

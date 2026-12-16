@@ -39,15 +39,18 @@ type RetriableRequestConfig = InternalAxiosRequestConfig & {
 export class ApiError extends Error {
 	code: ApiClientErrorCode;
 	retryable?: boolean;
+	/** Seconds the server asked to wait (`Retry-After`), when it named any. */
+	retryAfterSeconds?: number;
 
 	constructor(
 		code: ApiClientErrorCode,
 		message: string,
-		details: { retryable?: boolean } = {},
+		details: { retryable?: boolean; retryAfterSeconds?: number } = {},
 	) {
 		super(message);
 		this.code = code;
 		this.retryable = details.retryable ?? undefined;
+		this.retryAfterSeconds = details.retryAfterSeconds ?? undefined;
 	}
 }
 
@@ -92,8 +95,23 @@ function extractApiError(error: unknown): ApiError | null {
 	return new ApiError(
 		data.code as AsterErrorCode,
 		data.msg || "API request failed",
-		normalizeApiErrorInfo(data.error),
+		{
+			...normalizeApiErrorInfo(data.error),
+			retryAfterSeconds: retryAfterSeconds(response),
+		},
 	);
+}
+
+/** The whole seconds of a response's `Retry-After`; an HTTP date is not read. */
+function retryAfterSeconds(response: object | null): number | undefined {
+	const headers = response && "headers" in response ? response.headers : null;
+	if (typeof headers !== "object" || headers === null) return undefined;
+	const value = (headers as Record<string, unknown>)["retry-after"];
+	if (typeof value !== "string" || !/^\d+$/.test(value.trim())) {
+		return undefined;
+	}
+	const seconds = Number.parseInt(value, 10);
+	return seconds > 0 ? seconds : undefined;
 }
 
 export function isApiConnectionError(error: unknown): boolean {

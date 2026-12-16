@@ -3510,7 +3510,7 @@ export interface components {
          *     the admin audit view; never rename an existing entry.
          * @enum {string}
          */
-        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_activation_mailed" | "user_activation_failed" | "user_activation_refused" | "user_address_taken_noticed" | "user_password_reset_refused" | "user_credentials_removed" | "user_cancel_email_change" | "user_email_change_refused" | "user_finish_access_review" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_change_refused" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "task_cancel" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "user_external_auth_create" | "user_external_auth_email_proven" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check";
+        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_activation_mailed" | "user_activation_failed" | "user_activation_refused" | "user_address_taken_noticed" | "user_password_reset_refused" | "user_credentials_removed" | "user_cancel_email_change" | "user_email_change_refused" | "user_finish_access_review" | "user_reverify" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_change_refused" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "task_cancel" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "user_external_auth_create" | "user_external_auth_email_proven" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check";
         /**
          * @description Kind of the entity an audit entry points at, paired with the entry's
          *     entity id.
@@ -14810,39 +14810,23 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
-                        data?: {
-                            /**
-                             * Format: int64
-                             * @description Access token lifetime in seconds.
-                             */
-                            expires_in: number;
-                            /** @description Whether this is a full session or a restricted one. */
-                            status: components["schemas"]["AuthTokenStatus"];
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
+                content?: never;
             };
-            /** @description Wrong password, or the session has ended (`auth.sign_in_again`) */
+            /** @description Wrong password (`auth.credentials_failed`), or the session has ended (`auth.sign_in_again`) */
             401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description CSRF token missing or invalid, or an untrusted request source */
+            /** @description CSRF token missing or invalid, an untrusted request source, or a restricted session (`auth.password_change_required`, `auth.access_review_required`) */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Per-IP auth rate limit */
+            /** @description Login failure backoff or per-IP auth rate limit (`rate_limited`, with `Retry-After`) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -14893,14 +14877,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description CSRF token missing or invalid, or an untrusted request source */
+            /** @description CSRF token missing or invalid, an untrusted request source, or a restricted session (`auth.password_change_required`, `auth.access_review_required`) */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Per-IP auth rate limit */
+            /** @description Login failure backoff or per-IP auth rate limit (`rate_limited`, with `Retry-After`) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -14927,39 +14911,23 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
-                        data?: {
-                            /**
-                             * Format: int64
-                             * @description Access token lifetime in seconds.
-                             */
-                            expires_in: number;
-                            /** @description Whether this is a full session or a restricted one. */
-                            status: components["schemas"]["AuthTokenStatus"];
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
+                content?: never;
             };
-            /** @description The assertion failed, or the session has ended (`auth.sign_in_again`) */
+            /** @description The assertion failed or names another account's passkey (`auth.credentials_failed`), or the session has ended (`auth.sign_in_again`) */
             401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description CSRF token missing or invalid, or an untrusted request source */
+            /** @description CSRF token missing or invalid, an untrusted request source, or a restricted session (`auth.password_change_required`, `auth.access_review_required`) */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Per-IP auth rate limit */
+            /** @description Login failure backoff or per-IP auth rate limit (`rate_limited`, with `Retry-After`) */
             429: {
                 headers: {
                     [name: string]: unknown;

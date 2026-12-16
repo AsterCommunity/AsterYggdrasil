@@ -78,6 +78,7 @@
 				"user_request_email_change": "请求邮箱变更",
 				"user_request_password_reset": "请求密码重置",
 				"user_resend_email_change": "重发邮箱变更确认",
+				"user_reverify": "确认身份",
 				"user_revoke_other_sessions": "注销其他会话",
 				"user_revoke_session": "注销会话",
 				"user_update_profile": "更新用户资料",

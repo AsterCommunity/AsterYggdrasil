@@ -78,6 +78,7 @@
 				"user_request_email_change": "Requested email change",
 				"user_request_password_reset": "Requested password reset",
 				"user_resend_email_change": "Resent email change confirmation",
+				"user_reverify": "Confirmed identity",
 				"user_revoke_other_sessions": "Revoked other sessions",
 				"user_revoke_session": "Revoked session",
 				"user_update_profile": "Updated user profile",

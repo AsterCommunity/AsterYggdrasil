@@ -218,10 +218,7 @@ describe("ForcePasswordChangePage", () => {
 		authServiceMock.changePassword.mockRejectedValueOnce(
 			new ApiError("auth.recent_sign_in_required", "confirm it's you"),
 		);
-		authServiceMock.reverify.mockResolvedValue({
-			expires_in: 900,
-			status: "authenticated",
-		});
+		authServiceMock.reverify.mockResolvedValue(undefined);
 		setAuthState(forcedUser);
 		renderPage();
 

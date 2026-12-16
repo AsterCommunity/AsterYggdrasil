@@ -257,10 +257,7 @@ describe("AccountSettingsPage", () => {
 		authServiceMock.requestEmailChange.mockRejectedValueOnce(
 			new ApiError("auth.recent_sign_in_required", "confirm it's you"),
 		);
-		authServiceMock.reverify.mockResolvedValue({
-			expires_in: 900,
-			status: "authenticated",
-		});
+		authServiceMock.reverify.mockResolvedValue(undefined);
 		renderPage();
 
 		fireEvent.change(screen.getByRole("textbox", { name: "New email" }), {

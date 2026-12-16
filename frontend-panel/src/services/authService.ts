@@ -334,17 +334,16 @@ export const authService = {
 		return api.post<void>("/auth/logout");
 	},
 	reverify: (password: string) =>
-		api.post<AuthTokenResponse, OperationRequestBody<"reverify">>(
-			"/auth/reverify",
-			{ password },
-		),
+		api.post<void, OperationRequestBody<"reverify">>("/auth/reverify", {
+			password,
+		}),
 	startPasskeyReverify: () =>
 		api.post<PasskeyReverifyStartResponse>("/auth/reverify/passkey/start"),
 	finishPasskeyReverify: (flowId: string, credential: unknown) =>
-		api.post<
-			AuthTokenResponse,
-			OperationRequestBody<"finish_passkey_reverify">
-		>("/auth/reverify/passkey/finish", { flow_id: flowId, credential }),
+		api.post<void, OperationRequestBody<"finish_passkey_reverify">>(
+			"/auth/reverify/passkey/finish",
+			{ flow_id: flowId, credential },
+		),
 	me,
 	requestEmailChange: (data: RequestEmailChangeRequest) =>
 		api.post<
