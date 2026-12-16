@@ -7,6 +7,7 @@ import type { LoginFormCardProps } from "@/components/auth/LoginFormCard";
 import { useAuthCallbackToasts } from "@/components/auth/useAuthCallbackToasts";
 import { useCaptchaChallenge } from "@/hooks/useCaptchaChallenge";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { getPasswordScore, passwordStrengthKey } from "@/lib/passwordStrength";
 import {
 	confirmPasswordRequiredSchema,
 	emailSchema,
@@ -141,17 +142,6 @@ function zodErrorToFormErrors(error: z.ZodError): RegisterFieldErrors {
 
 function firstZodIssueMessage(result: z.ZodSafeParseResult<unknown>) {
 	return result.success ? null : (result.error.issues[0]?.message ?? "");
-}
-
-function getPasswordScore(password: string) {
-	if (!password) return 0;
-	let score = 0;
-	if (password.length >= 8) score += 1;
-	if (password.length >= 12) score += 1;
-	if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
-	if (/\d/.test(password)) score += 1;
-	if (/[^A-Za-z0-9]/.test(password)) score += 1;
-	return Math.min(score, 4);
 }
 
 export function useRegisterPageController() {
@@ -299,12 +289,7 @@ export function useRegisterPageController() {
 	}
 
 	const passwordScore = getPasswordScore(password);
-	const passwordStrengthKey =
-		passwordScore <= 1
-			? "login.passwordStrengthWeak"
-			: passwordScore <= 3
-				? "login.passwordStrengthMedium"
-				: "login.passwordStrengthStrong";
+	const passwordStrength = passwordStrengthKey(passwordScore);
 	const canSubmit = registerFormSchema.safeParse({
 		username,
 		email,
@@ -343,7 +328,7 @@ export function useRegisterPageController() {
 		submitDisabled,
 		submitLabel: t("login.registerNow"),
 		passwordScore,
-		passwordStrengthLabel: t(passwordStrengthKey),
+		passwordStrengthLabel: t(passwordStrength),
 		allowUserRegistration,
 		captchaAnswer: captcha.answer,
 		captchaImageBase64: captcha.imageBase64,

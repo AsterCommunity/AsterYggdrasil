@@ -3,6 +3,7 @@ import { LoginDevicesSection } from "@/components/settings/LoginDevicesSection";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { EmailChangeSection } from "@/pages/account/account-settings-page/EmailChangeSection";
+import { PasswordChangeSection } from "@/pages/account/account-settings-page/PasswordChangeSection";
 import {
 	DetailRow,
 	SectionBlock,
@@ -73,6 +74,9 @@ export function AccountSecuritySection({ user }: { user: AuthUserInfo }) {
 					<div className="text-sm leading-6 text-muted-foreground">
 						{t("personalSettings.securityDescription")}
 					</div>
+				</div>
+				<div className="mt-4">
+					<PasswordChangeSection />
 				</div>
 				<div className="mt-4">
 					<EmailChangeSection user={user} />

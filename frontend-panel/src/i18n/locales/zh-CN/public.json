@@ -459,5 +459,9 @@
 		"sessionEnded": "会话已失效，请重新登录。",
 		"rateLimited": "尝试太频繁，请稍后再试。",
 		"rateLimitedFor": "尝试太频繁，请 {{seconds}} 秒后再试。"
+	},
+	"passwordChange": {
+		"currentPasswordIncorrect": "当前密码不正确。",
+		"newPasswordRejected": "新密码不符合密码策略。"
 	}
 }
