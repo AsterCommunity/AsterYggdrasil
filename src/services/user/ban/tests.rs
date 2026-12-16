@@ -147,3 +147,58 @@ async fn a_ban_expiring_during_the_wait_is_not_revoked() {
         .expect_err("the ban expired under the lock");
     assert_eq!(error.api_error_code(), AsterErrorCode::UserBanNotActive);
 }
+
+/// Deletes `target` as an administrator, leaving the purge queued.
+async fn delete(state: &AppState, target: i64) {
+    crate::services::user::admin::delete_user(
+        state,
+        aster_forge_auth::sessions::Actor::Offline,
+        target,
+        &crate::services::ops::audit::AuditRequestInfo {
+            ip_address: None,
+            user_agent: None,
+        },
+    )
+    .await
+    .expect("the target is deleted");
+}
+
+async fn ban_refusal(state: &AppState, admin: i64, target: i64) -> crate::errors::AsterError {
+    create_user_ban(
+        state,
+        admin,
+        CreateUserBanInput {
+            target_user_id: target,
+            scopes: vec![capability::texture::UPLOAD],
+            reason: "deleted target".to_string(),
+            public_reason: None,
+            admin_note: None,
+            starts_at: None,
+            expires_at: None,
+        },
+    )
+    .await
+    .expect_err("only a live account can be banned")
+}
+
+/// A deleted account still has its profile row until its purge, but it is not banned: only a
+/// live account can be.
+#[tokio::test]
+async fn a_deleted_account_is_not_found_for_a_ban() {
+    let (state, _manual, admin, target) = manual_clock_state().await;
+    delete(&state, target).await;
+
+    let error = ban_refusal(&state, admin, target).await;
+    assert_eq!(error.api_error_code(), AsterErrorCode::NotFound);
+}
+
+/// A purged account is not found for a ban either.
+#[tokio::test]
+async fn a_purged_account_is_not_found_for_a_ban() {
+    let (state, _manual, admin, target) = manual_clock_state().await;
+    delete(&state, target).await;
+    crate::services::ops::task::test_support::run_due(&state).await;
+
+    let error = ban_refusal(&state, admin, target).await;
+    assert_eq!(error.api_error_code(), AsterErrorCode::NotFound);
+}

@@ -318,31 +318,33 @@ where
         // scope serialize here instead of both passing the duplicate-scope
         // check and stacking two effective bans the revoke path cannot
         // fully lift.
-        let Some(target) = account_profile_repo::lock_by_id(txn, input.target_user_id).await?
-        else {
-            // Only a live account without its profile row breaks the invariant; an unknown id
-            // and a purged account have no row to ban.
-            if state
-                .accounts()
-                .accounts()
-                .find_in(txn, AccountId::new(input.target_user_id))
-                .await?
-                .is_some()
-            {
-                tracing::error!(
-                    user_id = input.target_user_id,
-                    "live account has no account_profiles row"
-                );
-                return Err(AsterError::internal_error(format!(
-                    "live account #{} has no account_profiles row",
-                    input.target_user_id
-                )));
-            }
+        // Only a live account can be banned (47's product rule): an unknown id, a deleted
+        // account and a purged one are all not found.
+        if state
+            .accounts()
+            .accounts()
+            .find_in(txn, AccountId::new(input.target_user_id))
+            .await?
+            .is_none()
+        {
             return Err(AsterError::record_not_found(format!(
                 "user #{}",
                 input.target_user_id
             )));
-        };
+        }
+        // A live account always has its profile row: a missing one is an inconsistent database.
+        let target = account_profile_repo::lock_by_id(txn, input.target_user_id)
+            .await?
+            .ok_or_else(|| {
+                tracing::error!(
+                    user_id = input.target_user_id,
+                    "live account has no account_profiles row"
+                );
+                AsterError::internal_error(format!(
+                    "live account #{} has no account_profiles row",
+                    input.target_user_id
+                ))
+            })?;
         let now = state.clock().now(&target)?;
         // A ban without a start starts at the reading under the target's lock.
         let starts_at = input.starts_at.unwrap_or(now);
