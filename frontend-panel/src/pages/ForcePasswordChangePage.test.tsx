@@ -2,7 +2,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
-import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { AuthUserInfo } from "@/types/api";
@@ -12,7 +11,6 @@ const authServiceMock = vi.hoisted(() => ({
 	changePassword: vi.fn(),
 	logout: vi.fn(),
 	me: vi.fn(),
-	reverify: vi.fn(),
 }));
 
 const toastMock = vi.hoisted(() => ({
@@ -214,11 +212,7 @@ describe("ForcePasswordChangePage", () => {
 		expect(await screen.findByText("account route")).toBeInTheDocument();
 	});
 
-	it("confirms a session too old to change the password and changes it", async () => {
-		authServiceMock.changePassword.mockRejectedValueOnce(
-			new ApiError("auth.recent_sign_in_required", "confirm it's you"),
-		);
-		authServiceMock.reverify.mockResolvedValue(undefined);
+	it("changes the password with the current password alone, never asking to confirm it's you", async () => {
 		setAuthState(forcedUser);
 		renderPage();
 
@@ -232,16 +226,12 @@ describe("ForcePasswordChangePage", () => {
 			target: { value: "new-password" },
 		});
 		fireEvent.click(screen.getByRole("button", { name: "Change password" }));
-		await screen.findByRole("dialog", { name: "Confirm it's you" });
-		fireEvent.change(screen.getByLabelText("Password"), {
-			target: { value: "old-password" },
-		});
-		fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
 		expect(await screen.findByText("account route")).toBeInTheDocument();
-		expect(authServiceMock.reverify).toHaveBeenCalledWith("old-password");
-		expect(authServiceMock.changePassword).toHaveBeenCalledTimes(2);
-		expect(toastMock.success).toHaveBeenCalledWith("Password changed");
+		expect(authServiceMock.changePassword).toHaveBeenCalledTimes(1);
+		expect(
+			screen.queryByRole("dialog", { name: "Confirm it's you" }),
+		).not.toBeInTheDocument();
 	});
 
 	it("logs out from the forced password change page", async () => {

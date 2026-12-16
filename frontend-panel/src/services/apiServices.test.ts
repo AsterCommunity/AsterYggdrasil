@@ -311,6 +311,30 @@ describe("authService", () => {
 		expect(refreshed.username).toBe("alex");
 	});
 
+	it("records the recent window /auth/me answers and caches only the account", async () => {
+		const now = new Date();
+		apiMock.get.mockResolvedValueOnce({
+			...authUser(),
+			now: now.toISOString(),
+			recent_until: new Date(now.getTime() + 300_000).toISOString(),
+		});
+		const { authService, invalidateAuthServiceCaches, invalidateMeCache } =
+			await import("./authService");
+		const { needsRecentSignIn } = await import("@/lib/recentSignIn");
+
+		const user = await authService.me({ force: true });
+
+		expect(user).not.toHaveProperty("now");
+		expect(user).not.toHaveProperty("recent_until");
+		expect(needsRecentSignIn()).toBe(false);
+		// A profile edit drops the cached account only: the window stays.
+		invalidateMeCache();
+		expect(needsRecentSignIn()).toBe(false);
+		// A sign-in, sign-out or password change may hand the session over.
+		invalidateAuthServiceCaches();
+		expect(needsRecentSignIn()).toBe(true);
+	});
+
 	it("deduplicates pending session requests and invalidates them after revocation", async () => {
 		let resolveSessions:
 			| ((sessions: CursorPageFixture<ReturnType<typeof authSession>>) => void)

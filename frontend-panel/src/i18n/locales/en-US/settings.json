@@ -486,6 +486,10 @@
 		"passkeysCreated": "Passkey added",
 		"passkeysRenamed": "Passkey renamed",
 		"passkeysDeleted": "Passkey deleted",
-		"passkeysCancelled": "Passkey operation canceled"
+		"passkeysCancelled": "Passkey operation canceled",
+		"passwordChangeTitle": "Password",
+		"passwordChangeDescription": "Changing the password signs out every other device. This browser stays signed in.",
+		"passwordChangeSubmit": "Change password",
+		"passwordChanged": "Password changed. Other devices were signed out."
 	}
 }

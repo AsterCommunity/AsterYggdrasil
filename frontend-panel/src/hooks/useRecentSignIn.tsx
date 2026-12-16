@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ReverifyDialog } from "@/components/auth/ReverifyDialog";
-import { type RecentSignInOutcome, withRecentSignIn } from "@/lib/recentSignIn";
+import {
+	needsRecentSignIn,
+	type RecentSignInOutcome,
+	withRecentSignIn,
+} from "@/lib/recentSignIn";
 
 /**
- * Runs actions that may need a recent sign-in: on
- * `auth.recent_sign_in_required` it opens the "confirm it's you" dialog and
- * retries the action once after the user confirms. Render `reverifyDialog`
+ * Runs actions that may need a recent sign-in: when the window `/auth/me`
+ * answered is over or about to be, it opens the "confirm it's you" dialog
+ * before the action; otherwise an `auth.recent_sign_in_required` answer opens
+ * it and the action runs once more after the user confirms. Render `reverifyDialog`
  * in the calling component.
  */
 export function useRecentSignIn() {
@@ -40,7 +45,7 @@ export function useRecentSignIn() {
 
 	const run = useCallback(
 		<T,>(action: () => Promise<T>): Promise<RecentSignInOutcome<T>> =>
-			withRecentSignIn(action, reverify),
+			withRecentSignIn(action, reverify, needsRecentSignIn),
 		[reverify],
 	);
 

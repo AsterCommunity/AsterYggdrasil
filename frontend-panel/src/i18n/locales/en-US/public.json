@@ -459,5 +459,9 @@
 		"sessionEnded": "Your session has ended. Sign in again.",
 		"rateLimited": "Too many attempts. Try again later.",
 		"rateLimitedFor": "Too many attempts. Try again in {{seconds}} seconds."
+	},
+	"passwordChange": {
+		"currentPasswordIncorrect": "The current password is incorrect.",
+		"newPasswordRejected": "The new password does not meet the password policy."
 	}
 }

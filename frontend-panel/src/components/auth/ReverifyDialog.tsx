@@ -101,6 +101,16 @@ function ReverifyForm({
 		};
 	}, [passkeySupported]);
 
+	/**
+	 * Re-reads `/auth/me` for the window the confirmation renewed, then hands
+	 * over. A failed read only leaves the old window: the operation still judges
+	 * it, and the fallback asks again if needed.
+	 */
+	async function verified() {
+		await authService.me({ force: true }).catch(() => undefined);
+		onVerified();
+	}
+
 	/** Handles a refused confirmation; `true` when the error was handled. */
 	function refused(error: unknown) {
 		if (!(error instanceof ApiError)) return false;
@@ -131,7 +141,7 @@ function ReverifyForm({
 		setRefusal(NO_REFUSAL);
 		try {
 			await authService.reverify(password);
-			onVerified();
+			await verified();
 		} catch (error) {
 			if (!refused(error)) handleApiError(error);
 		} finally {
@@ -146,7 +156,7 @@ function ReverifyForm({
 			const start = await authService.startPasskeyReverify();
 			const credential = await getPasskeyCredential(start.public_key);
 			await authService.finishPasskeyReverify(start.flow_id, credential);
-			onVerified();
+			await verified();
 		} catch (error) {
 			if (error instanceof WebAuthnUnsupportedError) {
 				toast.error(t("login.passkeyUnsupported"));

@@ -22,6 +22,7 @@ import { Icon } from "@/components/ui/icon";
 import { useCaptchaChallenge } from "@/hooks/useCaptchaChallenge";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { readLinkToken } from "@/lib/linkToken";
+import { getPasswordScore, passwordStrengthKey } from "@/lib/passwordStrength";
 import {
 	confirmPasswordRequiredSchema,
 	passwordSchema,
@@ -32,17 +33,6 @@ import { authService } from "@/services/authService";
 import { formatUnknownError } from "@/services/http";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { PublicUserInvitationInfo } from "@/types/api";
-
-function getPasswordScore(password: string) {
-	if (!password) return 0;
-	let score = 0;
-	if (password.length >= 8) score += 1;
-	if (password.length >= 12) score += 1;
-	if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
-	if (/\d/.test(password)) score += 1;
-	if (/[^A-Za-z0-9]/.test(password)) score += 1;
-	return Math.min(score, 4);
-}
 
 type InviteState = {
 	username: string;
@@ -182,12 +172,7 @@ export default function InvitePage() {
 
 	const brandTitle = branding.title || t("brand.name");
 	const passwordScore = getPasswordScore(state.password);
-	const passwordStrengthKey =
-		passwordScore <= 1
-			? "login.passwordStrengthWeak"
-			: passwordScore <= 3
-				? "login.passwordStrengthMedium"
-				: "login.passwordStrengthStrong";
+	const passwordStrength = passwordStrengthKey(passwordScore);
 	const canSubmit =
 		Boolean(state.invitation) &&
 		acceptInvitationFormSchema.safeParse({
@@ -323,7 +308,7 @@ export default function InvitePage() {
 				<InviteCard
 					state={state}
 					passwordScore={passwordScore}
-					passwordStrengthLabel={t(passwordStrengthKey)}
+					passwordStrengthLabel={t(passwordStrength)}
 					submitDisabled={submitDisabled}
 					captchaAnswer={captcha.answer}
 					captchaImageBase64={captcha.imageBase64}

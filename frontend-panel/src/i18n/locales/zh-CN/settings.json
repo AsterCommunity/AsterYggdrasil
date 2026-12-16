@@ -485,6 +485,10 @@
 		"passkeysCreated": "Passkey 已添加",
 		"passkeysRenamed": "Passkey 已重命名",
 		"passkeysDeleted": "Passkey 已删除",
-		"passkeysCancelled": "Passkey 操作已取消"
+		"passkeysCancelled": "Passkey 操作已取消",
+		"passwordChangeTitle": "密码",
+		"passwordChangeDescription": "修改密码后，其他设备都会退出登录，当前浏览器保持登录。",
+		"passwordChangeSubmit": "修改密码",
+		"passwordChanged": "密码已修改，其他设备已退出登录。"
 	}
 }

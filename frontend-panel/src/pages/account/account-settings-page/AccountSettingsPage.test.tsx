@@ -5,6 +5,7 @@ import AccountSettingsPage from "@/pages/account/AccountSettingsPage";
 import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
+import { setRecentSignIn } from "@/test/authState";
 import { createAuthUser } from "@/test/fixtures";
 import type {
 	AuthSessionPage,
@@ -117,6 +118,7 @@ function renderPage(
 describe("AccountSettingsPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		setRecentSignIn();
 		useAuthStore.getState().clear();
 		useFrontendConfigStore.setState({ mailLinksAvailable: true });
 		authServiceMock.me.mockResolvedValue(baseUser);
