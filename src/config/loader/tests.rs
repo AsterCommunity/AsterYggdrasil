@@ -516,12 +516,13 @@ burst_size = 9
         ),
         (7, 9)
     );
+    // A tier the file does not name keeps both defaults.
     assert_eq!(
         (
-            tiers.public.seconds_per_request().get(),
-            tiers.public.burst_size().get()
+            tiers.yggdrasil_auth.seconds_per_request().get(),
+            tiers.yggdrasil_auth.burst_size().get()
         ),
-        (1, 30)
+        (1, 20)
     );
 
     let _ = std::fs::remove_dir_all(dir);
