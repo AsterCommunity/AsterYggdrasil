@@ -7385,15 +7385,15 @@ export interface components {
          */
         UserBanStatus: "active" | "revoked" | "expired";
         /**
-         * @description Lifecycle state of an invitation, as an administrator's list shows it.
-         * @enum {string}
-         */
-        /**
          * @description Who stands behind an account's address: shown to its owner (`/auth/me`) and to
          *     administrators alike.
          * @enum {string}
          */
         UserEmailStanding: "awaiting_activation" | "unchecked" | "assumed" | "proven";
+        /**
+         * @description Lifecycle state of an invitation, as an administrator's list shows it.
+         * @enum {string}
+         */
         UserInvitationStatus: "pending" | "accepted" | "expired" | "revoked";
         /** @description Display profile attached to user views. */
         UserProfileInfo: {
