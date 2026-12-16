@@ -21,6 +21,13 @@ const externalAuthServiceMock = vi.hoisted(() => ({
 	startAuthAlias: vi.fn(),
 }));
 
+const landingMock = vi.hoisted(() => ({
+	goToLanding: vi.fn(),
+	goToLandingPage: vi.fn(),
+}));
+
+vi.mock("@/lib/landing", () => landingMock);
+
 const toastMock = vi.hoisted(() => ({
 	error: vi.fn(),
 	success: vi.fn(),
@@ -139,6 +146,46 @@ describe("LoginPage", () => {
 			}),
 		);
 		expect(toastMock.success).toHaveBeenCalledWith("login.loginSuccess");
+	});
+
+	async function signInWithPassword() {
+		fireEvent.change(await screen.findByLabelText("login.identifier"), {
+			target: { value: "alex" },
+		});
+		fireEvent.change(screen.getByLabelText("login.password"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "nav.login" }));
+		await waitFor(() => expect(authServiceMock.login).toHaveBeenCalled());
+	}
+
+	// The app does not know the landing mode: a library page is left to the
+	// server with a full document load, never rendered by the app's router.
+	it("returns a sign-in to a texture library page with a full document load", async () => {
+		const next = `/app/login?next=${encodeURIComponent("/textures/21")}`;
+		renderLoginPage(next);
+
+		await signInWithPassword();
+
+		await waitFor(() =>
+			expect(landingMock.goToLandingPage).toHaveBeenCalledWith("/textures/21"),
+		);
+		expect(screen.getByTestId("location")).toHaveTextContent(next);
+	});
+
+	it("returns a sign-in to an app path through the app's router", async () => {
+		renderLoginPage(
+			`/app/login?next=${encodeURIComponent("/app/account/wardrobe")}`,
+		);
+
+		await signInWithPassword();
+
+		await waitFor(() =>
+			expect(screen.getByTestId("location")).toHaveTextContent(
+				"/app/account/wardrobe",
+			),
+		);
+		expect(landingMock.goToLandingPage).not.toHaveBeenCalled();
 	});
 
 	it("points a sign-in refused for a pending access review to the reset's session", async () => {

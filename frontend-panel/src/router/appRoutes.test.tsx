@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
@@ -27,6 +27,13 @@ vi.mock("@/pages/LoginPage", () => ({
 vi.mock("@/pages/account/AccountOverviewPage", () => ({
 	default: () => <div data-testid="account-home">account</div>,
 }));
+
+const landingMock = vi.hoisted(() => ({
+	goToLanding: vi.fn(),
+	goToLandingPage: vi.fn(),
+}));
+
+vi.mock("@/lib/landing", () => landingMock);
 
 vi.mock("@/pages/public-texture-library/PublicTextureLibraryPage", () => ({
 	default: () => <div data-testid="library">library</div>,
@@ -139,13 +146,17 @@ describe("app route tree", () => {
 		expect(router.state.location.pathname).toBe("/app/login");
 	});
 
-	it("returns signed-in visitors of the login page to the texture library", async () => {
+	it("leaves the login page for a texture library page with a full document load", async () => {
 		signIn();
 		const router = renderAt(
 			`/app/login?next=${encodeURIComponent("/textures/21")}`,
 		);
-		expect(await screen.findByTestId("library-detail")).toBeInTheDocument();
-		expect(router.state.location.pathname).toBe("/textures/21");
+		await waitFor(() =>
+			expect(landingMock.goToLandingPage).toHaveBeenCalledWith("/textures/21"),
+		);
+		// The server decides the library page by the landing mode; the app never renders it here.
+		expect(screen.queryByTestId("library-detail")).not.toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/app/login");
 	});
 
 	it("returns signed-in visitors of the login page to the requested app path", async () => {
@@ -155,6 +166,7 @@ describe("app route tree", () => {
 		);
 		expect(await screen.findByTestId("wardrobe")).toBeInTheDocument();
 		expect(router.state.location.pathname).toBe("/app/account/wardrobe");
+		expect(landingMock.goToLandingPage).not.toHaveBeenCalled();
 	});
 });
 

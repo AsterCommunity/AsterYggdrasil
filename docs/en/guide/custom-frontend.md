@@ -40,7 +40,13 @@ Environment overrides work as usual, e.g. `ASTER__FRONTEND__LANDING_MODE=disable
 | `disabled` | 302 to `/app` | 302 to `/app`; files 404 |
 | `redirect` | 200 bridge page (`meta refresh` to the external URL) | 302 to the external URL; files 404 |
 
-The public texture library belongs to the landing side. The built-in landing serves it at `/textures` and `/textures/{id}`, the addresses earlier releases published. In the `dir`, `disabled` and `redirect` modes those paths belong to that landing like any other path, and the app's links to the library (navigation, footer) lead there: a custom landing page that wants a texture library builds it on the public endpoints below.
+The public texture library belongs to the landing side. The built-in landing serves it at `/textures` and `/textures/{id}`, the addresses earlier releases published. In the other modes those paths belong to that landing like any other path, and the app's links to the library (navigation, footer, and the return after signing in from a library page) still lead there, as full page loads:
+
+- `dir`: `/textures` and `/textures/{id}` are served by `landing_dir` with the rules above: the exact file, then `textures/index.html` or `textures/{id}/index.html` (after the 302 that adds the trailing slash). Without one, the page 302s to `/`. A static site therefore needs a page per address it wants to serve, or a page of its own that reads the id from the query.
+- `redirect`: they 302 to the external URL.
+- `disabled`: they 302 to `/app`.
+
+A custom landing page that wants a texture library builds it on the public endpoints below; without one, the app's library links end on that landing's home page (or the app, when the landing page is disabled).
 
 In `redirect` mode `/` deliberately does not answer with a 3xx: launchers such as HMCL and PCL follow redirects and only read `X-Authlib-Injector-API-Location` from the **final** response, so a redirect to another site would hide the Yggdrasil API. `/` therefore returns a 200 page carrying that header and lets the browser move on.
 

@@ -40,7 +40,13 @@ landing_csp = ""            # dir/redirect 模式首页的 Content-Security-Poli
 | `disabled` | 302 到 `/app` | 302 到 `/app`；文件 404 |
 | `redirect` | 200 跳转页（`meta refresh` 到外部地址） | 302 到外部地址；文件 404 |
 
-公开材质库属于首页一侧。内置首页在 `/textures` 与 `/textures/{id}` 提供材质库，即以往版本发布过的地址。`dir`、`disabled`、`redirect` 模式下，这两个路径和其他首页路径一样归该首页处理，app 里指向材质库的链接(导航、页脚)也会去到那里：自定义首页如果想提供材质库，需要基于下文的公开接口自己实现。
+公开材质库属于首页一侧。内置首页在 `/textures` 与 `/textures/{id}` 提供材质库，即以往版本发布过的地址。其他模式下，这两个路径和其他首页路径一样归该首页处理，app 里指向材质库的链接(导航、页脚，以及在材质页登录后的回跳)仍然整页跳到那里：
+
+- `dir`:`/textures` 与 `/textures/{id}` 按上面的规则由 `landing_dir` 提供：先找同名文件，再找 `textures/index.html` 或 `textures/{id}/index.html`(先 302 补上尾部斜杠)。都没有时 302 回 `/`。因此静态站点要为想提供的每个地址准备页面，或者用自己的页面从查询参数读取 id。
+- `redirect`:302 到外部地址。
+- `disabled`:302 到 `/app`。
+
+自定义首页如果想提供材质库，需要基于下文的公开接口自己实现;没有提供时,app 里的材质库链接会落到该首页的首页(首页关闭时落到 app)。
 
 `redirect` 模式下 `/` 不返回 3xx：HMCL、PCL 等启动器会跟随重定向，只读取**最终响应**上的 `X-Authlib-Injector-API-Location` 头，跳到外部站点后就再也找不到 Yggdrasil API。所以 `/` 返回一个带该头的 200 页面，浏览器再由页面跳转。
 

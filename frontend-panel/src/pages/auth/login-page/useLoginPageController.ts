@@ -14,6 +14,7 @@ import {
 	WebAuthnCancelledError,
 	WebAuthnUnsupportedError,
 } from "@/lib/webauthn";
+import { leaveForReturnTarget } from "@/router/returnTarget";
 import { RETURN_TO_PARAM, safeReturnTo } from "@/router/routePaths";
 import { authService } from "@/services/authService";
 import { externalAuthService } from "@/services/externalAuthService";
@@ -242,7 +243,7 @@ export function useLoginPageController() {
 					: undefined,
 			);
 			toast.success(t("login.loginSuccess"));
-			navigate(returnTo, { replace: true });
+			leaveForReturnTarget(navigate, returnTo);
 		} catch (nextError) {
 			toast.error(signInErrorMessage(nextError));
 			if (captchaRequired) void captcha.refresh();
@@ -281,7 +282,7 @@ export function useLoginPageController() {
 			const credential = await getPasskeyCredential(start.public_key);
 			await loginWithPasskey(start.flow_id, credential);
 			toast.success(t("login.loginSuccess"));
-			navigate(returnTo, { replace: true });
+			leaveForReturnTarget(navigate, returnTo);
 		} catch (nextError) {
 			if (nextError instanceof WebAuthnUnsupportedError) {
 				toast.error(t("login.passkeyUnsupported"));

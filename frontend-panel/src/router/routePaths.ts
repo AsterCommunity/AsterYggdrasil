@@ -139,6 +139,11 @@ export function safeReturnTo(value: string | null | undefined) {
 	return value;
 }
 
+/** Whether `path`, a checked return target, is a texture library page (landing side). */
+export function isTextureLibraryPath(path: string) {
+	return isWithin(normalizedPathname(path) ?? "", TEXTURE_LIBRARY_BASE_PATH);
+}
+
 /** Login route that returns to `target` (an app or library path) after signing in. */
 export function loginPathWithReturn(target: string) {
 	const returnTo = safeReturnTo(target);

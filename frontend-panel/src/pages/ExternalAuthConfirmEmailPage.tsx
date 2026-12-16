@@ -16,12 +16,12 @@ import { handleApiError } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { isExternalSignInGone } from "@/lib/externalSignIn";
 import { emailSchema } from "@/lib/validation";
+import { leaveForReturnTarget } from "@/router/returnTarget";
 import {
 	accountPaths,
 	EXTERNAL_AUTH_PENDING_PARAM,
 	externalAuthLinkPath,
 	publicPaths,
-	safeReturnTo,
 } from "@/router/routePaths";
 import { externalAuthService } from "@/services/externalAuthService";
 import { useAuthStore } from "@/stores/authStore";
@@ -112,7 +112,7 @@ export default function ExternalAuthConfirmEmailPage() {
 			switch (answer.status) {
 				case "authenticated":
 					toast.success(t("login.loginSuccess"));
-					navigate(safeReturnTo(answer.return_path), { replace: true });
+					leaveForReturnTarget(navigate, answer.return_path);
 					return;
 				case "password_change_required":
 					navigate(accountPaths.forcePasswordChange, { replace: true });

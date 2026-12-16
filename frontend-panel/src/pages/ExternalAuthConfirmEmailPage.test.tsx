@@ -35,6 +35,13 @@ vi.mock("sonner", () => ({
 	toast: toastMock,
 }));
 
+const landingMock = vi.hoisted(() => ({
+	goToLanding: vi.fn(),
+	goToLandingPage: vi.fn(),
+}));
+
+vi.mock("@/lib/landing", () => landingMock);
+
 const user: AuthUserInfo = {
 	email: "alex@example.com",
 	email_verified: true,
@@ -156,6 +163,25 @@ describe("ExternalAuthConfirmEmailPage", () => {
 			token: "token-1",
 		});
 		expect(useAuthStore.getState().isAuthenticated).toBe(true);
+	});
+
+	it("returns to a texture library page with a full document load", async () => {
+		externalAuthServiceMock.confirmMailStep.mockResolvedValue({
+			expires_in: 3600,
+			return_path: "/textures/21",
+			status: "authenticated",
+		});
+		renderPage(
+			"/app/external-auth/confirm-email#token=token-1&pending=pending-1",
+		);
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Confirm and sign in" }),
+		);
+
+		await waitFor(() =>
+			expect(landingMock.goToLandingPage).toHaveBeenCalledWith("/textures/21"),
+		);
 	});
 
 	it("never follows a return path outside the app", async () => {
