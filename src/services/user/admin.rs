@@ -38,6 +38,7 @@ use crate::services::user::profile::{self, AvatarAudience, UserProfileInfo};
 
 pub use create::create_user;
 pub use delete::delete_user;
+pub(in crate::services::user) use update::sign_in_again;
 pub use update::{revoke_user_sessions, update_user};
 
 /// Who stands behind an account's address, as an administrator sees it.

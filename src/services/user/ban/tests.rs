@@ -12,13 +12,15 @@ use aster_yggdrasil_model::types::user::UserRole;
 use chrono::{DateTime, Duration, Utc};
 use tokio::sync::Notify;
 
+use aster_forge_auth::sessions::Actor;
+
 use super::{CreateUserBanInput, UserBanInfo, create_user_ban, revoke_user_ban};
 use crate::api::error_code::AsterErrorCode;
 use crate::errors::Result;
 use crate::runtime::{AppState, test_support};
 
-/// A state on a manual clock, an administrator and a target account.
-async fn manual_clock_state() -> (AppState, ManualClock, i64, i64) {
+/// A state on a manual clock and a target account; the ban writes act as the command line.
+async fn manual_clock_state() -> (AppState, ManualClock, i64) {
     let manual = ManualClock::new(
         crate::runtime::clock::system_clock()
             .now_unlocked(WaitBound::NoLock)
@@ -29,13 +31,6 @@ async fn manual_clock_state() -> (AppState, ManualClock, i64, i64) {
     let state =
         test_support::setup_state_with_config(database, Arc::new(crate::config::Config::default()))
             .await;
-    let admin = test_support::create_account(
-        &state,
-        "ban-admin",
-        "ban-admin@example.test",
-        UserRole::Admin,
-    )
-    .await;
     let target = test_support::create_account(
         &state,
         "ban-target",
@@ -43,7 +38,7 @@ async fn manual_clock_state() -> (AppState, ManualClock, i64, i64) {
         UserRole::User,
     )
     .await;
-    (state, manual, admin.id(), target.id())
+    (state, manual, target.id())
 }
 
 fn reading(manual: &ManualClock) -> DateTime<Utc> {
@@ -54,14 +49,13 @@ fn reading(manual: &ManualClock) -> DateTime<Utc> {
 
 async fn ban(
     state: &AppState,
-    admin: i64,
     target: i64,
     starts_at: DateTime<Utc>,
     expires_at: Option<DateTime<Utc>>,
 ) -> UserBanInfo {
     create_user_ban(
         state,
-        admin,
+        Actor::Offline,
         CreateUserBanInput {
             target_user_id: target,
             scopes: vec![capability::texture::UPLOAD],
@@ -81,7 +75,6 @@ async fn ban(
 async fn revoke_after_a_wait(
     state: &AppState,
     manual: &ManualClock,
-    admin: i64,
     ban_id: i64,
     during_wait: DateTime<Utc>,
 ) -> Result<UserBanInfo> {
@@ -102,7 +95,7 @@ async fn revoke_after_a_wait(
     held.notified().await;
     let revocation = tokio::spawn({
         let state = state.clone();
-        async move { revoke_user_ban(&state, admin, ban_id, None).await }
+        async move { revoke_user_ban(&state, Actor::Offline, ban_id, None).await }
     });
     // Let the revocation reach the pool and wait for the held connection.
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -115,12 +108,12 @@ async fn revoke_after_a_wait(
 /// A ban that starts while the revocation waits is effective under the lock: revoked.
 #[tokio::test]
 async fn a_ban_starting_during_the_wait_is_revoked() {
-    let (state, manual, admin, target) = manual_clock_state().await;
+    let (state, manual, target) = manual_clock_state().await;
     let starts_at = reading(&manual) + Duration::minutes(1);
-    let created = ban(&state, admin, target, starts_at, None).await;
+    let created = ban(&state, target, starts_at, None).await;
     assert!(!created.effective);
 
-    let revoked = revoke_after_a_wait(&state, &manual, admin, created.id, starts_at)
+    let revoked = revoke_after_a_wait(&state, &manual, created.id, starts_at)
         .await
         .expect("the ban started under the lock, so it is revocable");
     assert!(!revoked.effective);
@@ -129,20 +122,13 @@ async fn a_ban_starting_during_the_wait_is_revoked() {
 /// A ban that expires while the revocation waits is no longer effective under the lock.
 #[tokio::test]
 async fn a_ban_expiring_during_the_wait_is_not_revoked() {
-    let (state, manual, admin, target) = manual_clock_state().await;
+    let (state, manual, target) = manual_clock_state().await;
     let now = reading(&manual);
     let expires_at = now + Duration::minutes(1);
-    let created = ban(
-        &state,
-        admin,
-        target,
-        now - Duration::minutes(1),
-        Some(expires_at),
-    )
-    .await;
+    let created = ban(&state, target, now - Duration::minutes(1), Some(expires_at)).await;
     assert!(created.effective);
 
-    let error = revoke_after_a_wait(&state, &manual, admin, created.id, expires_at)
+    let error = revoke_after_a_wait(&state, &manual, created.id, expires_at)
         .await
         .expect_err("the ban expired under the lock");
     assert_eq!(error.api_error_code(), AsterErrorCode::UserBanNotActive);
@@ -163,10 +149,10 @@ async fn delete(state: &AppState, target: i64) {
     .expect("the target is deleted");
 }
 
-async fn ban_refusal(state: &AppState, admin: i64, target: i64) -> crate::errors::AsterError {
+async fn ban_refusal(state: &AppState, target: i64) -> crate::errors::AsterError {
     create_user_ban(
         state,
-        admin,
+        Actor::Offline,
         CreateUserBanInput {
             target_user_id: target,
             scopes: vec![capability::texture::UPLOAD],
@@ -185,20 +171,20 @@ async fn ban_refusal(state: &AppState, admin: i64, target: i64) -> crate::errors
 /// live account can be.
 #[tokio::test]
 async fn a_deleted_account_is_not_found_for_a_ban() {
-    let (state, _manual, admin, target) = manual_clock_state().await;
+    let (state, _manual, target) = manual_clock_state().await;
     delete(&state, target).await;
 
-    let error = ban_refusal(&state, admin, target).await;
+    let error = ban_refusal(&state, target).await;
     assert_eq!(error.api_error_code(), AsterErrorCode::NotFound);
 }
 
 /// A purged account is not found for a ban either.
 #[tokio::test]
 async fn a_purged_account_is_not_found_for_a_ban() {
-    let (state, _manual, admin, target) = manual_clock_state().await;
+    let (state, _manual, target) = manual_clock_state().await;
     delete(&state, target).await;
     crate::services::ops::task::test_support::run_due(&state).await;
 
-    let error = ban_refusal(&state, admin, target).await;
+    let error = ban_refusal(&state, target).await;
     assert_eq!(error.api_error_code(), AsterErrorCode::NotFound);
 }

@@ -6,8 +6,7 @@
 
 mod common;
 
-use std::time::Duration;
-
+use aster_forge_auth::sessions::Actor;
 use aster_forge_db::clock::{Clock, WaitBound};
 use aster_forge_db::transaction::with_transaction;
 use aster_forge_utils::time::ManualClock;
@@ -25,13 +24,11 @@ use aster_yggdrasil::types::yggdrasil::{
     MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility,
 };
 use chrono::{DateTime, Utc};
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
+use common::row_locks::{DEADLINE, extra_connection, until_waiting};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
-
-/// How long any step may take before the test fails instead of hanging.
-const DEADLINE: Duration = Duration::from_secs(30);
 
 /// A state on a manual clock, with two more connections to its database: one to hold row
 /// locks, one to watch for lock waits. `None` on SQLite.
@@ -58,16 +55,8 @@ async fn fixture() -> Option<Fixture> {
     if state.writer_db().get_database_backend() == DbBackend::Sqlite {
         return None;
     }
-    let url = state
-        .config()
-        .database
-        .url
-        .as_ref()
-        .and_then(|url| url.as_url())
-        .expect("the test configuration holds the database URL")
-        .to_owned();
-    let holder = common::database::open_writer(&url).await.writer().clone();
-    let probe = common::database::open_writer(&url).await.writer().clone();
+    let holder = extra_connection(&state).await;
+    let probe = extra_connection(&state).await;
     Some(Fixture {
         state,
         manual,
@@ -151,52 +140,8 @@ impl HeldRow {
     }
 }
 
-/// Returns once another transaction in the test's own database waits for a lock, as the
-/// database itself reports it.
-async fn until_a_transaction_waits(probe: &DatabaseConnection) {
-    let backend = probe.get_database_backend();
-    let sql = match backend {
-        // A row lock waiter waits on the holder's transaction id: an ungranted lock.
-        DbBackend::Postgres => {
-            "SELECT COUNT(*) FROM pg_locks l \
-             JOIN pg_stat_activity a ON a.pid = l.pid \
-             WHERE NOT l.granted AND a.datname = current_database()"
-        }
-        DbBackend::MySql => {
-            "SELECT COUNT(*) FROM performance_schema.data_lock_waits w \
-             JOIN performance_schema.data_locks l \
-               ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID \
-             WHERE l.OBJECT_SCHEMA = DATABASE()"
-        }
-        other => panic!("{other:?} does not lock rows"),
-    };
-    timeout(DEADLINE, async {
-        loop {
-            let waiting: i64 = probe
-                .query_one_raw(Statement::from_string(backend, sql))
-                .await
-                .expect("the lock wait view should be readable")
-                .expect("a count returns a row")
-                .try_get_by_index(0)
-                .expect("the count is an integer");
-            if waiting > 0 {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the call under test should wait for the held row");
-}
-
-async fn ban_accounts(state: &AppState) -> (i64, i64) {
-    let admin = common::accounts::create_account(
-        state,
-        "lock-admin",
-        "lock-admin@example.test",
-        UserRole::Admin,
-    )
-    .await;
+/// The account the ban tests ban; they act as the command line (`Actor::Offline`).
+async fn ban_target(state: &AppState) -> i64 {
     let target = common::accounts::create_account(
         state,
         "lock-target",
@@ -204,19 +149,18 @@ async fn ban_accounts(state: &AppState) -> (i64, i64) {
         UserRole::User,
     )
     .await;
-    (admin.id(), target.id())
+    target.id()
 }
 
 async fn ban(
     state: &AppState,
-    admin: i64,
     target: i64,
     starts_at: DateTime<Utc>,
     expires_at: Option<DateTime<Utc>>,
 ) -> UserBanInfo {
     create_user_ban(
         state,
-        admin,
+        Actor::Offline,
         CreateUserBanInput {
             target_user_id: target,
             scopes: vec![capability::texture::UPLOAD],
@@ -235,7 +179,6 @@ async fn ban(
 /// once the database reports the revocation waiting.
 async fn revoke_after_a_wait(
     fixture: Fixture,
-    admin: i64,
     ban_id: i64,
     during_wait: DateTime<Utc>,
 ) -> (AppState, Result<UserBanInfo>) {
@@ -248,9 +191,9 @@ async fn revoke_after_a_wait(
     let held = HeldRow::ban(holder, ban_id).await;
     let revocation = tokio::spawn({
         let state = state.clone();
-        async move { revoke_user_ban(&state, admin, ban_id, None).await }
+        async move { revoke_user_ban(&state, Actor::Offline, ban_id, None).await }
     });
-    until_a_transaction_waits(&probe).await;
+    until_waiting(&probe, 1).await;
     manual.set(during_wait);
     held.commit().await;
     let revoked = timeout(DEADLINE, revocation)
@@ -267,12 +210,12 @@ async fn a_ban_starting_during_the_lock_wait_is_revoked() {
     let Some(fixture) = fixture().await else {
         return;
     };
-    let (admin, target) = ban_accounts(&fixture.state).await;
+    let target = ban_target(&fixture.state).await;
     let starts_at = reading(&fixture.manual) + chrono::Duration::minutes(1);
-    let created = ban(&fixture.state, admin, target, starts_at, None).await;
+    let created = ban(&fixture.state, target, starts_at, None).await;
     assert!(!created.effective);
 
-    let (_state, revoked) = revoke_after_a_wait(fixture, admin, created.id, starts_at).await;
+    let (_state, revoked) = revoke_after_a_wait(fixture, created.id, starts_at).await;
     let revoked = revoked.expect("the ban started under the lock, so it is revocable");
     assert_eq!(revoked.status, UserBanStatus::Revoked);
     assert_eq!(revoked.revoked_at, Some(starts_at));
@@ -286,12 +229,11 @@ async fn a_ban_expiring_during_the_lock_wait_is_not_revoked() {
     let Some(fixture) = fixture().await else {
         return;
     };
-    let (admin, target) = ban_accounts(&fixture.state).await;
+    let target = ban_target(&fixture.state).await;
     let now = reading(&fixture.manual);
     let expires_at = now + chrono::Duration::minutes(1);
     let created = ban(
         &fixture.state,
-        admin,
         target,
         now - chrono::Duration::minutes(1),
         Some(expires_at),
@@ -299,7 +241,7 @@ async fn a_ban_expiring_during_the_lock_wait_is_not_revoked() {
     .await;
     assert!(created.effective);
 
-    let (state, refused) = revoke_after_a_wait(fixture, admin, created.id, expires_at).await;
+    let (state, refused) = revoke_after_a_wait(fixture, created.id, expires_at).await;
     let error = refused.expect_err("the ban expired under the lock");
     assert_eq!(error.api_error_code(), AsterErrorCode::UserBanNotActive);
     let row = user_ban_repo::find_by_id(state.writer_db(), created.id)
@@ -375,7 +317,7 @@ async fn a_deletion_dates_the_released_blob_reference_after_its_lock_wait() {
         let texture_id = deleted.texture.id;
         async move { delete_wardrobe_texture(&state, owner, texture_id).await }
     });
-    until_a_transaction_waits(&probe).await;
+    until_waiting(&probe, 1).await;
     let after_wait = reading(&manual) + chrono::Duration::minutes(5);
     manual.set(after_wait);
     held.commit().await;

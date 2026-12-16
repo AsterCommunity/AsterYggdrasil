@@ -10,6 +10,7 @@ use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::{auth::local, ops::audit, user};
 use aster_forge_api::{LimitQuery, parse_datetime_id_cursor};
+use aster_forge_auth::sessions::Actor;
 
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
@@ -85,7 +86,7 @@ pub async fn get_user_ban(
     responses(
         (status = 200, description = "Created user capability ban", body = inline(ApiResponse<user::ban::UserBanInfo>)),
         (status = 400, description = "Invalid user ban request"),
-        (status = 401, description = "Unauthorized"),
+        (status = 401, description = "Unauthorized, or sign in again"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "Target user not found"),
     ),
@@ -100,12 +101,13 @@ pub async fn create_user_ban(
     body: web::Json<CreateUserBanReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let actor = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
+    let signed_in = local::current_user(state.get_ref(), &req).await?;
+    // Forge judges the administrator's session again under the account locks.
+    let proof = signed_in.proof()?;
+    let actor = signed_in.into_user();
     let ban = user::ban::create_user_ban(
         state.get_ref(),
-        actor.id(),
+        Actor::Session(&proof),
         user::ban::CreateUserBanInput {
             target_user_id: path.into_inner(),
             scopes: body.scopes.clone(),
@@ -138,7 +140,7 @@ pub async fn create_user_ban(
     responses(
         (status = 200, description = "Updated user capability ban", body = inline(ApiResponse<user::ban::UserBanInfo>)),
         (status = 400, description = "Invalid user ban request"),
-        (status = 401, description = "Unauthorized"),
+        (status = 401, description = "Unauthorized, or sign in again"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "User ban not found"),
     ),
@@ -153,12 +155,13 @@ pub async fn update_user_ban(
     body: web::Json<UpdateUserBanReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let actor = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
+    let signed_in = local::current_user(state.get_ref(), &req).await?;
+    // Forge judges the administrator's session again under the account locks.
+    let proof = signed_in.proof()?;
+    let actor = signed_in.into_user();
     let ban = user::ban::update_user_ban(
         state.get_ref(),
-        actor.id(),
+        Actor::Session(&proof),
         path.into_inner(),
         user::ban::UpdateUserBanInput {
             scopes: body.scopes.clone(),
@@ -191,7 +194,7 @@ pub async fn update_user_ban(
     responses(
         (status = 200, description = "Revoked user capability ban", body = inline(ApiResponse<user::ban::UserBanInfo>)),
         (status = 400, description = "Invalid user ban state"),
-        (status = 401, description = "Unauthorized"),
+        (status = 401, description = "Unauthorized, or sign in again"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "User ban not found"),
     ),
@@ -206,12 +209,13 @@ pub async fn revoke_user_ban(
     body: web::Json<RevokeUserBanReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let actor = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
+    let signed_in = local::current_user(state.get_ref(), &req).await?;
+    // Forge judges the administrator's session again under the account locks.
+    let proof = signed_in.proof()?;
+    let actor = signed_in.into_user();
     let ban = user::ban::revoke_user_ban(
         state.get_ref(),
-        actor.id(),
+        Actor::Session(&proof),
         path.into_inner(),
         body.revoke_note.clone(),
     )

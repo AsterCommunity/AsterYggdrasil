@@ -8,6 +8,7 @@
 pub mod accounts;
 pub mod database;
 pub mod request;
+pub mod row_locks;
 
 use aster_forge_audit::{AuditLogStore, AuditWriter};
 use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore, SystemConfigStoreConfig};

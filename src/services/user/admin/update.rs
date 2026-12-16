@@ -178,7 +178,7 @@ pub(super) fn last_administrator() -> AsterError {
     )
 }
 
-pub(super) fn sign_in_again() -> AsterError {
+pub(in crate::services::user) fn sign_in_again() -> AsterError {
     AsterError::auth_unauthorized_code(
         AsterErrorCode::AuthSignInAgain,
         "sign in again to manage accounts",
