@@ -33,6 +33,7 @@ pub(super) fn validate_backends(
     Ok(())
 }
 
+// TODO(AsterForge#866): call aster_forge_db::check_server instead
 pub(super) async fn validate_server_version<C: ConnectionTrait>(db: &C) -> Result<()> {
     if db.get_database_backend() != DbBackend::MySql {
         return Ok(());
