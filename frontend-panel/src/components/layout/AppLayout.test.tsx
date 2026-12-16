@@ -24,9 +24,9 @@ const toastMock = vi.hoisted(() => ({
 	warning: vi.fn(),
 }));
 
-const goToLandingMock = vi.hoisted(() => vi.fn());
+const goToLandingPageMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/landing", () => ({ goToLanding: goToLandingMock }));
+vi.mock("@/lib/landing", () => ({ goToLandingPage: goToLandingPageMock }));
 
 vi.mock("@/services/authService", () => ({
 	authService: authServiceMock,
@@ -722,7 +722,8 @@ describe("AppLayout", () => {
 		});
 		expect(toastMock.success).toHaveBeenCalledWith("Logged out");
 		// Leaving the app is a full navigation: `/` may be a custom landing page.
-		await waitFor(() => expect(goToLandingMock).toHaveBeenCalledTimes(1));
+		await waitFor(() => expect(goToLandingPageMock).toHaveBeenCalledTimes(1));
+		expect(goToLandingPageMock).toHaveBeenCalledWith("/");
 	});
 
 	it("warns but still leaves the shell when logout revocation fails", async () => {
@@ -764,6 +765,6 @@ describe("AppLayout", () => {
 		// but leave the protected area.
 		expect(await screen.findByText("login-route")).toBeInTheDocument();
 		expect(router.state.location.pathname).toBe("/app/login");
-		expect(goToLandingMock).not.toHaveBeenCalled();
+		expect(goToLandingPageMock).not.toHaveBeenCalled();
 	});
 });

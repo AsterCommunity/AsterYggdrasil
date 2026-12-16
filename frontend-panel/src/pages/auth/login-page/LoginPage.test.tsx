@@ -22,7 +22,6 @@ const externalAuthServiceMock = vi.hoisted(() => ({
 }));
 
 const landingMock = vi.hoisted(() => ({
-	goToLanding: vi.fn(),
 	goToLandingPage: vi.fn(),
 }));
 

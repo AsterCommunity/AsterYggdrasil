@@ -36,7 +36,6 @@ vi.mock("sonner", () => ({
 }));
 
 const landingMock = vi.hoisted(() => ({
-	goToLanding: vi.fn(),
 	goToLandingPage: vi.fn(),
 }));
 

@@ -29,7 +29,6 @@ vi.mock("@/pages/account/AccountOverviewPage", () => ({
 }));
 
 const landingMock = vi.hoisted(() => ({
-	goToLanding: vi.fn(),
 	goToLandingPage: vi.fn(),
 }));
 
