@@ -28,7 +28,6 @@ async fn setup_with_backoff() -> AppState {
             auth: wide,
             public: wide,
             api: wide,
-            write: wide,
             ..Default::default()
         };
         config.cache = common::memory_cache_config();

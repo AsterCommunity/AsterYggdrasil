@@ -64,7 +64,7 @@ pub use yggdrasil::{
 /// grouped per operator scope (overview, config, audit logs, tasks, texture
 /// library, users and bans, Minecraft profiles, external auth, session forward).
 pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFactory + use<> {
-    web::scope("/admin").wrap(rate_limits.write()).service(
+    web::scope("/admin").wrap(rate_limits.api()).service(
         web::scope("")
             .wrap(JwtAuth)
             .service(

@@ -54,7 +54,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 - **The admin overview counts temporarily invalid launcher tokens as active.** A launcher token that is temporarily invalid after a profile rename is still a live session, so the active launcher token count includes it.
 - **Database errors no longer show driver text** in responses.
 - **API clients:** new error codes `auth.access_review_required`, `auth.access_review_not_due`, `auth.recent_sign_in_required`, `auth.sign_in_again`, `auth.link_not_valid`, and `auth.email_change_limited`; an administrator's `must_change_password: false` clears a required password change; `POST /api/v1/auth/logout` no longer reads a request body; the activation link is `POST /api/v1/auth/register/activate` (with the password), the email change is confirmed with `POST /api/v1/auth/email/change/confirm` and cancelled with `DELETE /api/v1/auth/email/change`, a reset link is checked with `GET /api/v1/auth/password/reset/preview`, and the access review after a reset is finished with `POST /api/v1/auth/access-review/finish` (when no review is due it answers HTTP 409 `auth.access_review_not_due` and changes no cookie: clients just continue); `GET /api/v1/auth/contact-verification/confirm` is removed.
-- **`config.toml` is rewritten** on the first start into the new layout; the previous file is kept as `config.toml.bak-*`.
+- **`config.toml` is rewritten** on the first start into the new layout; the previous file is kept as `config.toml.bak-*`. The `[rate_limit.write]` section is removed: the admin API now takes the `[rate_limit.api]` tier.
 
 ## Setting bounds
 

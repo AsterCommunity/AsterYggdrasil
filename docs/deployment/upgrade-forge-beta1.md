@@ -54,7 +54,7 @@
 - **管理概览把暂时失效的启动器令牌计为活跃。** 因档案改名而暂时失效的启动器令牌仍是有效会话，所以计入活跃启动器令牌数。
 - **数据库错误不再在响应中暴露驱动文本。**
 - **API 客户端：** 新增错误码 `auth.access_review_required`、`auth.access_review_not_due`、`auth.recent_sign_in_required`、`auth.sign_in_again`、`auth.link_not_valid`、`auth.email_change_limited`；管理员传 `must_change_password: false` 会取消已要求的改密；`POST /api/v1/auth/logout` 不再读取请求体；激活改为 `POST /api/v1/auth/register/activate`（附带密码），邮箱更换用 `POST /api/v1/auth/email/change/confirm` 确认、用 `DELETE /api/v1/auth/email/change` 取消，重置链接可用 `GET /api/v1/auth/password/reset/preview` 预检，重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成（没有待完成的检查时返回 HTTP 409 `auth.access_review_not_due`，不改任何 cookie，客户端直接继续）；`GET /api/v1/auth/contact-verification/confirm` 已移除。
-- **首次启动会把 `config.toml` 重写为新格式**，原文件保留为 `config.toml.bak-*`。
+- **首次启动会把 `config.toml` 重写为新格式**，原文件保留为 `config.toml.bak-*`。`[rate_limit.write]` 一节会被删除：管理 API 现在走 `[rate_limit.api]` 档。
 
 ## 设置取值范围
 

@@ -10,8 +10,9 @@ use aster_forge_config::file::migrations::{
 pub(super) const ENV_PREFIX: &str = "ASTER";
 
 // TODO(1.0): config.toml keys of AsterYggdrasil releases before the Forge adoption: the flat
-// [logging] keys and [config_sync].topic; remove when every supported upgrade starts from a
-// release that writes [[logging.outputs]] and no topic (AF #399).
+// [logging] keys, [config_sync].topic and [rate_limit.write]; remove when every supported
+// upgrade starts from a release that writes [[logging.outputs]], no topic and no write tier
+// (AF #399).
 pub(super) const CONFIG_MIGRATIONS: ConfigMigrations<'static> = ConfigMigrations {
     env_prefix: ENV_PREFIX,
     migrations: &[
@@ -19,6 +20,10 @@ pub(super) const CONFIG_MIGRATIONS: ConfigMigrations<'static> = ConfigMigrations
         ConfigMigration::Remove {
             key: &["config_sync", "topic"],
             reason: "the reload channel is derived from the product namespace and the Redis database",
+        },
+        ConfigMigration::Remove {
+            key: &["rate_limit", "write"],
+            reason: "the admin API takes the [rate_limit.api] tier",
         },
     ],
 };

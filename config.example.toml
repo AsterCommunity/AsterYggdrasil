@@ -125,17 +125,12 @@ burst_size = 5
 seconds_per_request = 1
 burst_size = 30
 
-# Per client IP on the signed-in site API outside /admin (account, profiles,
-# wardrobe, profile and session management), plus the Yggdrasil texture
-# upload/delete API in its own bucket.
+# Per client IP on the signed-in site API (account, profiles, wardrobe,
+# profile and session management) and the admin API, plus the Yggdrasil
+# texture upload/delete API in its own bucket.
 [rate_limit.api]
 seconds_per_request = 1
 burst_size = 120
-
-# Per client IP on the admin API.
-[rate_limit.write]
-seconds_per_request = 2
-burst_size = 10
 
 [frontend]
 # Directory replacing the embedded app served under /app/ (build it with the

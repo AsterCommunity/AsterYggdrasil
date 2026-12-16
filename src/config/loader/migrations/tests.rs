@@ -63,3 +63,44 @@ fn an_environment_variable_for_a_removed_key_is_refused() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A file that still has the dropped `[rate_limit.write]` tier loses it, keeps the other tiers,
+/// and loads.
+#[test]
+fn the_dropped_write_tier_is_removed_and_the_file_loads() {
+    let (dir, path) = temp_config(
+        "[rate_limit]\nenabled = true\n\n[rate_limit.api]\nburst_size = 200\n\n\
+         [rate_limit.write]\nseconds_per_request = 2\nburst_size = 10\n",
+    );
+    aster_forge_config::file::migrations::migrate_config(
+        &path,
+        &CONFIG_MIGRATIONS,
+        |_| false,
+        &aster_forge_utils::time::SystemClock,
+    )
+    .unwrap();
+    let migrated = std::fs::read_to_string(&path).unwrap();
+    assert!(!migrated.contains("write"), "{migrated}");
+    let config: crate::config::Config = toml::from_str(&migrated).unwrap();
+    assert!(config.rate_limit.enabled);
+    assert_eq!(config.rate_limit.api.burst_size().get(), 200);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// An environment variable that still sets the dropped tier refuses startup.
+#[test]
+fn an_environment_variable_for_the_write_tier_is_refused() {
+    let (dir, path) = temp_config("[rate_limit]\nenabled = true\n");
+    let error = aster_forge_config::file::migrations::migrate_config(
+        &path,
+        &CONFIG_MIGRATIONS,
+        |key| key == ["rate_limit", "write"],
+        &aster_forge_utils::time::SystemClock,
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("ASTER__RATE_LIMIT__WRITE"),
+        "{error}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

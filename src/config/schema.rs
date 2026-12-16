@@ -258,11 +258,10 @@ impl ValidatableConfig for NetworkTrustConfig {
 
 /// Rate limiting configuration.
 ///
-/// Four tiers let request classes use different thresholds:
+/// Three tiers let request classes use different thresholds:
 /// - `auth`: authentication and password verification.
 /// - `public`: unauthenticated public endpoints.
-/// - `api`: general authenticated reads and writes.
-/// - `write`: expensive write or administrative operations.
+/// - `api`: authenticated reads and writes, the admin API included.
 ///
 /// On a Redis cache every tier enforces one limit across all instances; on
 /// the memory cache each instance enforces it on its own.
@@ -295,20 +294,13 @@ pub struct RateLimitConfig {
         deserialize_with = "RateLimitConfig::deserialize_public"
     )]
     pub public: GcraLimitConfig,
-    /// Tier for general authenticated reads and writes; defaults to 1 second
-    /// per request with a burst of 120.
+    /// Tier for authenticated reads and writes, the admin API included;
+    /// defaults to 1 second per request with a burst of 120.
     #[serde(
         default = "RateLimitConfig::default_api",
         deserialize_with = "RateLimitConfig::deserialize_api"
     )]
     pub api: GcraLimitConfig,
-    /// Tier for expensive write or administrative operations; defaults to 2
-    /// seconds per request with a burst of 10.
-    #[serde(
-        default = "RateLimitConfig::default_write",
-        deserialize_with = "RateLimitConfig::deserialize_write"
-    )]
-    pub write: GcraLimitConfig,
 }
 
 impl Default for RateLimitConfig {
@@ -319,7 +311,6 @@ impl Default for RateLimitConfig {
             auth: Self::default_auth(),
             public: Self::default_public(),
             api: Self::default_api(),
-            write: Self::default_write(),
         }
     }
 }
@@ -336,9 +327,6 @@ impl RateLimitConfig {
     }
     fn default_api() -> GcraLimitConfig {
         DEFAULT_API_TIER
-    }
-    fn default_write() -> GcraLimitConfig {
-        DEFAULT_WRITE_TIER
     }
 
     // A tier section that sets only one field takes the other from that
@@ -359,11 +347,6 @@ impl RateLimitConfig {
         d: D,
     ) -> Result<GcraLimitConfig, D::Error> {
         PartialRateLimitTier::deserialize(d)?.or(Self::default_api())
-    }
-    fn deserialize_write<'de, D: serde::Deserializer<'de>>(
-        d: D,
-    ) -> Result<GcraLimitConfig, D::Error> {
-        PartialRateLimitTier::deserialize(d)?.or(Self::default_write())
     }
 }
 
@@ -389,7 +372,6 @@ const fn default_tier(seconds_per_request: u64, burst_size: u32) -> GcraLimitCon
 const DEFAULT_AUTH_TIER: GcraLimitConfig = default_tier(2, 5);
 const DEFAULT_PUBLIC_TIER: GcraLimitConfig = default_tier(1, 30);
 const DEFAULT_API_TIER: GcraLimitConfig = default_tier(1, 120);
-const DEFAULT_WRITE_TIER: GcraLimitConfig = default_tier(2, 10);
 
 /// A tier section as written in the config file; omitted fields fall back to
 /// the enclosing tier's default (see [`RateLimitConfig`]).

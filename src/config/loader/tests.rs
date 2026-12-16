@@ -482,7 +482,7 @@ fn partial_rate_limit_tiers_fill_missing_fields_from_their_own_tier() {
         br#"[rate_limit.auth]
 seconds_per_request = 3
 
-[rate_limit.write]
+[rate_limit.public]
 burst_size = 4
 
 [rate_limit.api]
@@ -494,7 +494,7 @@ burst_size = 9
     let cfg = load_from_dir(&dir, None, false).unwrap().config;
     let tiers = &cfg.rate_limit;
     // Only the written field changes; the other keeps the tier default
-    // (auth burst 5, write 2s), never a generic field default.
+    // (auth burst 5, public 1s), never a generic field default.
     assert_eq!(
         (
             tiers.auth.seconds_per_request().get(),
@@ -504,10 +504,10 @@ burst_size = 9
     );
     assert_eq!(
         (
-            tiers.write.seconds_per_request().get(),
-            tiers.write.burst_size().get()
+            tiers.public.seconds_per_request().get(),
+            tiers.public.burst_size().get()
         ),
-        (2, 4)
+        (1, 4)
     );
     assert_eq!(
         (

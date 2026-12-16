@@ -210,7 +210,6 @@ async fn limits(enabled: bool) -> IpRateLimits {
         auth: tier(1),
         public: tier(1),
         api: tier(1),
-        write: tier(1),
         ..Default::default()
     })
     .await
@@ -238,11 +237,10 @@ async fn disabled_limits_leave_every_tier_unlimited() {
                 web::resource("/ygg-api")
                     .wrap(limits.yggdrasil_api())
                     .route(ok()),
-            )
-            .service(web::resource("/admin").wrap(limits.write()).route(ok())),
+            ),
     )
     .await;
-    for path in ["/auth", "/ygg", "/public", "/api", "/ygg-api", "/admin"] {
+    for path in ["/auth", "/ygg", "/public", "/api", "/ygg-api"] {
         for _ in 0..3 {
             let request = actix_test::TestRequest::post()
                 .uri(path)
@@ -260,7 +258,7 @@ async fn disabled_limits_leave_every_tier_unlimited() {
 #[actix_web::test]
 async fn auth_tier_is_one_bucket_across_routes_and_separate_from_the_others() {
     // Two routes behind `auth()` share the bucket, so spreading attempts
-    // across endpoints buys nothing; `yggdrasil_auth()` and `write()` keep
+    // across endpoints buys nothing; `yggdrasil_auth()` and `api()` keep
     // their own buckets for the same client.
     let limits = limits(true).await;
     let app = actix_test::init_service(
@@ -273,7 +271,7 @@ async fn auth_tier_is_one_bucket_across_routes_and_separate_from_the_others() {
                     .wrap(limits.yggdrasil_auth())
                     .route(ok()),
             )
-            .service(web::resource("/admin").wrap(limits.write()).route(ok())),
+            .service(web::resource("/api").wrap(limits.api()).route(ok())),
     )
     .await;
     let request = |path: &str| {
@@ -302,11 +300,11 @@ async fn auth_tier_is_one_bucket_across_routes_and_separate_from_the_others() {
         "the Yggdrasil auth bucket is independent"
     );
     assert_eq!(
-        actix_test::call_service(&app, request("/admin"))
+        actix_test::call_service(&app, request("/api"))
             .await
             .status(),
         200,
-        "the write bucket is independent"
+        "the api bucket is independent"
     );
 }
 
@@ -330,8 +328,7 @@ async fn every_tier_is_its_own_bucket_with_its_own_response_shape() {
                 web::resource("/ygg-api")
                     .wrap(limits.yggdrasil_api())
                     .route(ok()),
-            )
-            .service(web::resource("/admin").wrap(limits.write()).route(ok())),
+            ),
     )
     .await;
     let request = |path: &str| {
@@ -340,14 +337,7 @@ async fn every_tier_is_its_own_bucket_with_its_own_response_shape() {
             .peer_addr("198.51.100.44:12345".parse().unwrap())
             .to_request()
     };
-    let paths = [
-        "/auth",
-        "/ygg-auth",
-        "/public",
-        "/api",
-        "/ygg-api",
-        "/admin",
-    ];
+    let paths = ["/auth", "/ygg-auth", "/public", "/api", "/ygg-api"];
     for path in paths {
         assert_eq!(
             actix_test::call_service(&app, request(path)).await.status(),

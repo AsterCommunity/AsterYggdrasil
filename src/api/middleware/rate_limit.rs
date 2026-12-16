@@ -40,7 +40,6 @@ const PUBLIC_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-li
 const API_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.api");
 const YGGDRASIL_API_TIER: ReverseDns =
     ReverseDns::new("com.astercosm.yggdrasil.rate-limit.yggdrasil-api");
-const WRITE_TIER: ReverseDns = ReverseDns::new("com.astercosm.yggdrasil.rate-limit.write");
 
 /// The per-request middleware an [`IpRateLimits`] tier installs; a no-op
 /// when `rate_limit.enabled` is off.
@@ -61,13 +60,13 @@ pub type IpRateLimitMiddleware = Condition<RateLimit<ClientAddressKeyExtractor>>
 /// - [`Self::public`]: anonymous site reads (texture library browsing,
 ///   bootstrap reads such as the frontend config, session check, captcha and
 ///   external-auth provider discovery).
-/// - [`Self::api`]: the session-authenticated site API outside the admin
-///   scope (account, profiles, wardrobe, profile and session management,
-///   library copy and report).
+/// - [`Self::api`]: the session-authenticated site API (account, profiles,
+///   wardrobe, profile and session management, library copy and report) and
+///   the administrator API. One admin page loads several lists at once, so the
+///   admin API takes this tier's burst rather than a tighter one of its own.
 /// - [`Self::yggdrasil_api`]: the token-authenticated Yggdrasil texture
 ///   upload and delete, answered with the protocol body. Same `rate_limit.api`
 ///   thresholds, separate bucket, for the same reason as `yggdrasil_auth`.
-/// - [`Self::write`]: the administrator API.
 ///
 /// Every tier, the credential tiers (`auth`, `yggdrasil_auth`) included, falls
 /// back to per-instance buckets while a shared Redis store is unavailable.
@@ -87,7 +86,6 @@ pub struct IpRateLimits {
     public: RateLimiterConfig<ClientAddressKeyExtractor>,
     api: RateLimiterConfig<ClientAddressKeyExtractor>,
     yggdrasil_api: RateLimiterConfig<ClientAddressKeyExtractor>,
-    write: RateLimiterConfig<ClientAddressKeyExtractor>,
 }
 
 impl IpRateLimits {
@@ -121,7 +119,6 @@ impl IpRateLimits {
             public: site(PUBLIC_TIER, rate_limit.public, GcraFallback::Local),
             api: site(API_TIER, rate_limit.api, GcraFallback::Local),
             yggdrasil_api: protocol(YGGDRASIL_API_TIER, rate_limit.api, GcraFallback::Local),
-            write: site(WRITE_TIER, rate_limit.write, GcraFallback::Local),
         }
     }
 
@@ -140,7 +137,7 @@ impl IpRateLimits {
         self.middleware(&self.public)
     }
 
-    /// Middleware for the session-authenticated site API outside `/admin`.
+    /// Middleware for the session-authenticated site API, `/admin` included.
     pub fn api(&self) -> IpRateLimitMiddleware {
         self.middleware(&self.api)
     }
@@ -149,11 +146,6 @@ impl IpRateLimits {
     /// delete endpoints.
     pub fn yggdrasil_api(&self) -> IpRateLimitMiddleware {
         self.middleware(&self.yggdrasil_api)
-    }
-
-    /// Middleware for the administrator API.
-    pub fn write(&self) -> IpRateLimitMiddleware {
-        self.middleware(&self.write)
     }
 
     fn middleware(

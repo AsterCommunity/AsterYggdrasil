@@ -1,6 +1,7 @@
 //! Per-IP `public` and `api` tiers: anonymous site reads and the
-//! session-authenticated site API answer `429` with `Retry-After` once a client
-//! IP exceeds its tier, each tier is one bucket per client IP shared by its
+//! session-authenticated site API, the admin API included, answer `429` with
+//! `Retry-After` once a client IP exceeds its tier, each tier is one bucket per
+//! client IP shared by its
 //! routes and independent of the other tiers, the limit follows
 //! `rate_limit.enabled`, forwarding headers count only from trusted proxies,
 //! launcher/game-server protocol traffic and texture previews are never
@@ -32,8 +33,8 @@ fn tier(burst: u32) -> aster_forge_cache::GcraLimitConfig {
     .unwrap()
 }
 
-/// `public` and `api` tiers of [`BURST`] requests per minute; `auth` and
-/// `write` keep their defaults so login and setup work for the fixtures.
+/// `public` and `api` tiers of [`BURST`] requests per minute; `auth` keeps
+/// its default so login and setup work for the fixtures.
 async fn setup_with_tiers(enabled: bool, trusted_proxies: &[&str]) -> AppState {
     let trusted_proxies = aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
     common::setup_with_config(|config| {
@@ -95,8 +96,9 @@ const PUBLIC_LIMITED: &[Endpoint] = &[
     get("/api/v1/auth/external-auth/oidc/providers"),
 ];
 
-/// Session-authenticated routes behind the `api` tier (requests here carry no
-/// credentials, so the admitted ones fail authentication).
+/// Session-authenticated routes behind the `api` tier, the admin API included
+/// (requests here carry no credentials, so the admitted ones fail
+/// authentication).
 const API_LIMITED: &[Endpoint] = &[
     ACCOUNT_OVERVIEW,
     get("/api/v1/account/audit-logs"),
@@ -117,6 +119,9 @@ const API_LIMITED: &[Endpoint] = &[
     get("/api/v1/auth/passkeys"),
     with_body("POST", "/api/v1/auth/passkeys/register/start", "{}"),
     get("/api/v1/auth/external-auth/links"),
+    get("/api/v1/admin/overview"),
+    get("/api/v1/admin/audit-logs"),
+    with_body("POST", "/api/v1/admin/tasks/cleanup", "{}"),
 ];
 
 /// Launcher and game-server protocol traffic plus generated previews: no
@@ -337,9 +342,9 @@ async fn yggdrasil_texture_api_uses_api_thresholds_with_the_protocol_body() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-/// Within a tier every route draws from one bucket per client IP; across
-/// tiers (`public`, `api`, `auth`, `write`) the buckets are independent, and
-/// another client IP has its own.
+/// Within a tier every route draws from one bucket per client IP, the admin API
+/// and the rest of the signed-in API alike; across tiers (`public`, `api`,
+/// `auth`) the buckets are independent, and another client IP has its own.
 #[actix_web::test]
 async fn tiers_share_one_bucket_within_and_are_isolated_between() {
     let state = setup_with_tiers(true, &[]).await;
@@ -374,9 +379,14 @@ async fn tiers_share_one_bucket_within_and_are_isolated_between() {
             .insert_header(common::bearer_header(&admin_token)),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "write bucket is independent");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the admin API draws from the api bucket"
+    );
 
-    for _ in 1..BURST {
+    // The overview and the admin request took two of the api bucket's tokens.
+    for _ in 2..BURST {
         assert_admitted(
             "wardrobe",
             &send(&app, request(WARDROBE_TEXTURES, peer)).await,
@@ -400,6 +410,39 @@ async fn tiers_share_one_bucket_within_and_are_isolated_between() {
         "api, other client",
         &send(&app, request(ACCOUNT_OVERVIEW, other_client)).await,
     );
+}
+
+/// One admin page loads several lists at once: with the default tiers, a burst
+/// of admin reads well past the old write tier's 10 stays under the api tier.
+#[actix_web::test]
+async fn an_admin_page_burst_stays_under_the_default_api_tier() {
+    let state = common::setup_with_config(|config| {
+        config.rate_limit = RateLimitConfig {
+            enabled: true,
+            ..Default::default()
+        };
+    })
+    .await;
+    let app = create_test_app!(state);
+    let token = setup_admin!(app);
+    let peer = "198.51.100.90:12345";
+
+    for attempt in 1..=30 {
+        let endpoint = [
+            get("/api/v1/admin/overview"),
+            get("/api/v1/admin/users"),
+            get("/api/v1/admin/audit-logs"),
+            get("/api/v1/admin/tasks"),
+            get("/api/v1/admin/config"),
+        ][attempt % 5];
+        let (status, retry_after, body) = send(
+            &app,
+            request(endpoint, peer).insert_header(common::bearer_header(&token)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{endpoint:?} {attempt}: {body}");
+        assert!(retry_after.is_none());
+    }
 }
 
 /// Launcher and game-server traffic and the texture previews stay unlimited,
