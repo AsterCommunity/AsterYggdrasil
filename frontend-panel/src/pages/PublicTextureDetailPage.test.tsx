@@ -337,7 +337,8 @@ describe("PublicTextureDetailPage", () => {
 			id: 7,
 			username: "alex",
 			email: "alex@example.com",
-			email_verified: true,
+			email_change_pending: false,
+			email_standing: "proven",
 			must_change_password: false,
 			operator_scopes: [],
 			profile: {

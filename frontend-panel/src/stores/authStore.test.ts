@@ -21,7 +21,8 @@ const fullUser = {
 	id: 7,
 	username: "steve",
 	email: "steve@example.com",
-	email_verified: false,
+	email_change_pending: false,
+	email_standing: "unchecked",
 	must_change_password: false,
 	operator_scopes: [],
 	role: "admin",
@@ -197,7 +198,8 @@ describe("authStore persistence", () => {
 		expect(raw).not.toBeNull();
 		expect(JSON.parse(raw ?? "{}")).toEqual({
 			email: "steve@example.com",
-			email_verified: false,
+			email_change_pending: false,
+			email_standing: "unchecked",
 			id: 7,
 			must_change_password: false,
 			operator_scopes: [],

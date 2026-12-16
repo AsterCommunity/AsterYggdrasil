@@ -80,6 +80,21 @@ describe("EmailChangeConfirmPage", () => {
 		expect(await screen.findByText("settings")).toBeInTheDocument();
 		expect(useAuthStore.getState().user?.email).toBe("next@example.com");
 		expect(toastMock.success).toHaveBeenCalledWith("Email updated.");
+		expect(toastMock.success).not.toHaveBeenCalledWith("Email verified.");
+	});
+
+	it("says the current address is verified when the link proved it", async () => {
+		authServiceMock.confirmEmailChange.mockResolvedValueOnce("proven");
+		renderPage("/app/confirm-email#token=change-token");
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "Confirm new email" }),
+		);
+
+		expect(await screen.findByText("settings")).toBeInTheDocument();
+		expect(authServiceMock.me).toHaveBeenCalled();
+		expect(toastMock.success).toHaveBeenCalledWith("Email verified.");
+		expect(toastMock.success).not.toHaveBeenCalledWith("Email updated.");
 	});
 
 	it("asks for another address when it was taken meanwhile", async () => {

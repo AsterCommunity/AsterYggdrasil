@@ -60,6 +60,7 @@
 				"user_confirm_registration": "确认注册",
 				"user_credentials_removed": "重置后移除登录方式",
 				"user_email_change_refused": "拒绝邮箱变更",
+				"user_email_proven": "通过邮件链接验证邮箱",
 				"user_external_auth_create": "通过外部登录创建账号",
 				"user_external_auth_email_proven": "通过外部登录验证邮箱",
 				"user_external_auth_link": "绑定外部身份",

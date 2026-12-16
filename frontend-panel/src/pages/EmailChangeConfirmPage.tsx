@@ -50,7 +50,13 @@ export default function EmailChangeConfirmPage() {
 				return;
 			}
 			await refreshUser();
-			toast.success(t("personalSettings.emailChangeConfirmed"));
+			toast.success(
+				t(
+					answer === "proven"
+						? "personalSettings.emailChangeProven"
+						: "personalSettings.emailChangeConfirmed",
+				),
+			);
 			navigate(accountPaths.settings, { replace: true });
 		} catch (error) {
 			if (error instanceof ApiError && error.code === "auth.link_not_valid") {

@@ -17,7 +17,7 @@ use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::{
     Account, AccountCursor, AccountFilter, AccountOrder, AccountPageQuery, AccountScope,
-    AccountSearch, AccountSortValue, AccountStatus, EmailStanding, PAGE_LIMIT_MAX, StandingKind,
+    AccountSearch, AccountSortValue, AccountStatus, EmailStanding, PAGE_LIMIT_MAX,
 };
 use aster_yggdrasil_model::entities::account_profile;
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
@@ -33,39 +33,13 @@ use crate::db::repository::{
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
-use crate::services::user::account::AccountUser;
+use crate::services::user::account::{AccountUser, UserEmailStanding};
 use crate::services::user::profile::{self, AvatarAudience, UserProfileInfo};
 
 pub use create::create_user;
 pub use delete::delete_user;
 pub(in crate::services::user) use update::sign_in_again;
 pub use update::{revoke_user_sessions, update_user};
-
-/// Who stands behind an account's address, as an administrator sees it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum AdminEmailStanding {
-    /// Registered and not activated yet: cannot sign in.
-    AwaitingActivation,
-    /// Nobody vouched for the address.
-    Unchecked,
-    /// Accepted without a mail (an administrator created or activated the account).
-    Assumed,
-    /// Proven by its owner.
-    Proven,
-}
-
-impl From<StandingKind> for AdminEmailStanding {
-    fn from(kind: StandingKind) -> Self {
-        match kind {
-            StandingKind::AwaitingActivation => Self::AwaitingActivation,
-            StandingKind::Unchecked => Self::Unchecked,
-            StandingKind::Assumed => Self::Assumed,
-            StandingKind::Proven => Self::Proven,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
@@ -78,7 +52,7 @@ pub struct AdminUserInfo {
     /// Normalized address.
     pub email: String,
     /// Who stands behind the address.
-    pub email_standing: AdminEmailStanding,
+    pub email_standing: UserEmailStanding,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     /// When the owner proved the address, if they did.
     pub email_verified_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -389,7 +363,7 @@ fn admin_info(
         id,
         username: account.username().to_owned(),
         email: account.email().to_owned(),
-        email_standing: standing.kind().into(),
+        email_standing: user.email_standing(),
         email_verified_at: match standing {
             EmailStanding::Proven { at } => Some(at),
             EmailStanding::AwaitingActivation

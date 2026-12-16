@@ -2,8 +2,8 @@
 
 use crate::api::cache::{conditional_response, weak_etag_for_bytes};
 use crate::api::dto::{
-    ActionMessageResp, ConfirmEmailChangeReq, RequestEmailChangeReq, UpdateAvatarSourceReq,
-    UpdateProfileReq, validate_request,
+    ConfirmEmailChangeReq, RequestEmailChangeReq, UpdateAvatarSourceReq, UpdateProfileReq,
+    validate_request,
 };
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
@@ -62,7 +62,7 @@ pub async fn request_email_change(
         (status = 200, description = "Confirmation sent again", body = inline(ApiResponse<local::EmailChangeRequested>)),
         (status = 400, description = "Too many changes"),
         (status = 401, description = "Missing access token, or sign in again"),
-        (status = 404, description = "No email change is pending"),
+        (status = 404, description = "No email change is pending (`auth.email_change_not_pending`)"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),
@@ -85,7 +85,7 @@ pub async fn resend_email_change(
     tag = "auth",
     operation_id = "cancel_email_change",
     responses(
-        (status = 200, description = "No email change is pending any more", body = inline(ApiResponse<ActionMessageResp>)),
+        (status = 200, description = "No email change is pending any more; `cancelled` says whether one was", body = inline(ApiResponse<local::EmailChangeCancelled>)),
         (status = 401, description = "Missing access token, or sign in again"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
@@ -98,10 +98,8 @@ pub async fn cancel_email_change(
 ) -> Result<HttpResponse> {
     let proof = email_change_session(state.get_ref(), &req).await?;
     let info = audit::AuditRequestInfo::from_request(&req);
-    local::cancel_email_change(state.get_ref(), &proof, &info).await?;
-    Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
-        message: "No email change is pending".to_string(),
-    })))
+    let answer = local::cancel_email_change(state.get_ref(), &proof, &info).await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(answer)))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -111,7 +109,7 @@ pub async fn cancel_email_change(
     operation_id = "confirm_email_change",
     request_body = ConfirmEmailChangeReq,
     responses(
-        (status = 200, description = "The address changed, or was taken meanwhile", body = inline(ApiResponse<local::EmailChangeConfirmed>)),
+        (status = 200, description = "The address changed, the account's own address was proven, or the new one was taken meanwhile", body = inline(ApiResponse<local::EmailChangeConfirmed>)),
         (status = 400, description = "The link is not valid any more"),
         (status = 401, description = "Missing access token, or sign in again"),
         (status = 429, description = "Per-IP auth rate limit"),

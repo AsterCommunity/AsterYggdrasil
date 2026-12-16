@@ -20,8 +20,8 @@ mod tokens;
 pub use access_review::finish_access_review;
 pub use activation::{ActivationOutcome, confirm_activation, request_activation};
 pub use email_change::{
-    EmailChangeConfirmed, EmailChangeRequested, cancel_email_change, confirm_email_change,
-    request_email_change, resend_email_change,
+    EmailChangeCancelled, EmailChangeConfirmed, EmailChangeRequested, cancel_email_change,
+    confirm_email_change, request_email_change, resend_email_change,
 };
 pub use flow_policy::flow_policy;
 pub use password_change::change_password;

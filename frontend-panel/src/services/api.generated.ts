@@ -2936,11 +2936,6 @@ export interface components {
             token: string;
         };
         /**
-         * @description Who stands behind an account's address, as an administrator sees it.
-         * @enum {string}
-         */
-        AdminEmailStanding: "awaiting_activation" | "unchecked" | "assumed" | "proven";
-        /**
          * @description Admin view of a configured external auth provider. The client secret is
          *     always redacted to [`REDACTED_SECRET`]; use `client_secret_configured` to
          *     know whether a real secret is stored.
@@ -3327,7 +3322,7 @@ export interface components {
             /** @description Normalized address. */
             email: string;
             /** @description Who stands behind the address. */
-            email_standing: components["schemas"]["AdminEmailStanding"];
+            email_standing: components["schemas"]["UserEmailStanding"];
             /** @description When the owner proved the address, if they did. */
             email_verified_at?: string | null;
             /**
@@ -3496,7 +3491,7 @@ export interface components {
             retryable: boolean;
         };
         /** @enum {string} */
-        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.access_review_required" | "auth.access_review_not_due" | "auth.access_review_pending" | "auth.recent_sign_in_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.sign_in_again" | "auth.link_not_valid" | "auth.email_change_limited" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.value_too_large" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_public" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
+        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.access_review_required" | "auth.access_review_not_due" | "auth.access_review_pending" | "auth.recent_sign_in_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.sign_in_again" | "auth.link_not_valid" | "auth.email_change_limited" | "auth.email_change_not_pending" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.value_too_large" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_public" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
         /**
          * @description One auditable operation, persisted with its stable snake_case name.
          *
@@ -3504,7 +3499,7 @@ export interface components {
          *     the admin audit view; never rename an existing entry.
          * @enum {string}
          */
-        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_activation_mailed" | "user_activation_failed" | "user_activation_refused" | "user_address_taken_noticed" | "user_password_reset_refused" | "user_credentials_removed" | "user_cancel_email_change" | "user_email_change_refused" | "user_finish_access_review" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_change_refused" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "task_cancel" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "user_external_auth_create" | "user_external_auth_email_proven" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check" | "user_reverify";
+        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_activation_mailed" | "user_activation_failed" | "user_activation_refused" | "user_address_taken_noticed" | "user_password_reset_refused" | "user_credentials_removed" | "user_cancel_email_change" | "user_email_change_refused" | "user_finish_access_review" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_change_refused" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "task_cancel" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "user_external_auth_create" | "user_external_auth_email_proven" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check" | "user_reverify" | "user_email_proven";
         /**
          * @description Kind of the entity an audit entry points at, paired with the entry's
          *     entity id.
@@ -3674,8 +3669,16 @@ export interface components {
         AuthUserInfo: {
             /** @description Normalized account email. */
             email: string;
-            /** @description Whether the account email has been verified. */
-            email_verified: boolean;
+            /**
+             * @description Whether a change of the address waits for its confirmation link (the address it goes to
+             *     is not shown).
+             */
+            email_change_pending: boolean;
+            /**
+             * @description Who stands behind the address: proven by its owner, assumed (accepted without a mail),
+             *     unchecked, or awaiting activation.
+             */
+            email_standing: components["schemas"]["UserEmailStanding"];
             /**
              * Format: int64
              * @description Local user id.
@@ -4310,7 +4313,7 @@ export interface components {
                 /** @description Normalized address. */
                 email: string;
                 /** @description Who stands behind the address. */
-                email_standing: components["schemas"]["AdminEmailStanding"];
+                email_standing: components["schemas"]["UserEmailStanding"];
                 /** @description When the owner proved the address, if they did. */
                 email_verified_at?: string | null;
                 /**
@@ -5222,11 +5225,16 @@ export interface components {
             /** @description Snapshot of the account just before deletion. */
             user: components["schemas"]["AdminUserInfo"];
         };
+        /** @description What a cancellation did. Cancelling is idempotent: nothing pending is not an error. */
+        EmailChangeCancelled: {
+            /** @description Whether a change was pending and is not any more; `false` when none was. */
+            cancelled: boolean;
+        };
         /**
          * @description What a confirmation did.
          * @enum {string}
          */
-        EmailChangeConfirmed: "changed" | "choose_another";
+        EmailChangeConfirmed: "changed" | "proven" | "choose_another";
         /**
          * @description What an email change request (or resend) did.
          * @enum {string}
@@ -7376,6 +7384,12 @@ export interface components {
          * @enum {string}
          */
         UserBanStatus: "active" | "revoked" | "expired";
+        /**
+         * @description Who stands behind an account's address: shown to its owner (`/auth/me`) and to
+         *     administrators alike.
+         * @enum {string}
+         */
+        UserEmailStanding: "awaiting_activation" | "unchecked" | "assumed" | "proven";
         /**
          * @description Lifecycle state of an invitation, as an administrator's list shows it.
          * @enum {string}
@@ -12333,7 +12347,7 @@ export interface operations {
                             /** @description Normalized address. */
                             email: string;
                             /** @description Who stands behind the address. */
-                            email_standing: components["schemas"]["AdminEmailStanding"];
+                            email_standing: components["schemas"]["UserEmailStanding"];
                             /** @description When the owner proved the address, if they did. */
                             email_verified_at?: string | null;
                             /**
@@ -12482,7 +12496,7 @@ export interface operations {
                             /** @description Normalized address. */
                             email: string;
                             /** @description Who stands behind the address. */
-                            email_standing: components["schemas"]["AdminEmailStanding"];
+                            email_standing: components["schemas"]["UserEmailStanding"];
                             /** @description When the owner proved the address, if they did. */
                             email_verified_at?: string | null;
                             /**
@@ -13557,7 +13571,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No email change is pending any more */
+            /** @description No email change is pending any more; `cancelled` says whether one was */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13565,10 +13579,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Generic response carrying a single human-readable message. */
+                        /** @description What a cancellation did. Cancelling is idempotent: nothing pending is not an error. */
                         data?: {
-                            /** @description Message describing the completed action. */
-                            message: string;
+                            /** @description Whether a change was pending and is not any more; `false` when none was. */
+                            cancelled: boolean;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
@@ -13604,7 +13618,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The address changed, or was taken meanwhile */
+            /** @description The address changed, the account's own address was proven, or the new one was taken meanwhile */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13616,7 +13630,7 @@ export interface operations {
                          * @description What a confirmation did.
                          * @enum {string}
                          */
-                        data?: "changed" | "choose_another";
+                        data?: "changed" | "proven" | "choose_another";
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
@@ -13686,7 +13700,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description No email change is pending */
+            /** @description No email change is pending (`auth.email_change_not_pending`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -14413,8 +14427,16 @@ export interface operations {
                         data?: {
                             /** @description Normalized account email. */
                             email: string;
-                            /** @description Whether the account email has been verified. */
-                            email_verified: boolean;
+                            /**
+                             * @description Whether a change of the address waits for its confirmation link (the address it goes to
+                             *     is not shown).
+                             */
+                            email_change_pending: boolean;
+                            /**
+                             * @description Who stands behind the address: proven by its owner, assumed (accepted without a mail),
+                             *     unchecked, or awaiting activation.
+                             */
+                            email_standing: components["schemas"]["UserEmailStanding"];
                             /**
                              * Format: int64
                              * @description Local user id.

@@ -60,6 +60,7 @@
 				"user_confirm_registration": "Confirmed registration",
 				"user_credentials_removed": "Removed sign-in methods after reset",
 				"user_email_change_refused": "Email change refused",
+				"user_email_proven": "Email verified by link",
 				"user_external_auth_create": "Account created through external sign-in",
 				"user_external_auth_email_proven": "Email proven through external sign-in",
 				"user_external_auth_link": "Linked external identity",

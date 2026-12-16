@@ -25,6 +25,14 @@ pub enum EmailChangeRequested {
     SameAddress,
 }
 
+/// What a cancellation did. Cancelling is idempotent: nothing pending is not an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct EmailChangeCancelled {
+    /// Whether a change was pending and is not any more; `false` when none was.
+    pub cancelled: bool,
+}
+
 /// What a confirmation did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
@@ -32,6 +40,9 @@ pub enum EmailChangeRequested {
 pub enum EmailChangeConfirmed {
     /// The account has the new address, proven; the former one got a notice.
     Changed,
+    /// The link was for the account's own address: it is proven now and unchanged, and no notice
+    /// went out.
+    Proven,
     /// The new address was taken meanwhile: choose another. Nothing is pending any more.
     ChooseAnother,
 }
@@ -83,9 +94,10 @@ fn requested(
                 retry_after.as_secs().max(1)
             ),
         )),
-        EmailChangeRequest::NothingPending => {
-            Err(AsterError::record_not_found("no email change is pending"))
-        }
+        EmailChangeRequest::NothingPending => Err(AsterError::record_not_found_code(
+            AsterErrorCode::AuthEmailChangeNotPending,
+            "no email change is pending",
+        )),
         EmailChangeRequest::SignInAgain => Err(on_sign_in_again()),
     }
 }
@@ -133,12 +145,12 @@ where
     )
 }
 
-/// Cancels the pending change; its link stops working. Returns whether one was pending.
+/// Cancels the pending change; its link stops working. Says whether one was pending.
 pub async fn cancel_email_change<S>(
     state: &S,
     proof: &SessionProof,
     info: &AuditRequestInfo,
-) -> Result<bool>
+) -> Result<EmailChangeCancelled>
 where
     S: SharedRuntimeState,
 {
@@ -148,13 +160,15 @@ where
         .cancel_email_change(proof, info)
         .await?
     {
-        EmailChangeCancel::Cancelled => Ok(true),
-        EmailChangeCancel::NothingPending => Ok(false),
+        EmailChangeCancel::Cancelled => Ok(EmailChangeCancelled { cancelled: true }),
+        EmailChangeCancel::NothingPending => Ok(EmailChangeCancelled { cancelled: false }),
         EmailChangeCancel::SignInAgain => Err(sign_in_again()),
     }
 }
 
-/// Confirms the change with its mailed link, in a signed-in session of the account.
+/// Confirms the change with its mailed link, in a signed-in session of the account: a link to a
+/// new address changes the address ([`EmailChangeConfirmed::Changed`]); a link to the account's
+/// own address, asked for to prove an unproven one, proves it ([`EmailChangeConfirmed::Proven`]).
 pub async fn confirm_email_change<S>(
     state: &S,
     token: &str,
@@ -171,6 +185,7 @@ where
         .await?
     {
         EmailChangeConfirmation::Changed => Ok(EmailChangeConfirmed::Changed),
+        EmailChangeConfirmation::Proven => Ok(EmailChangeConfirmed::Proven),
         EmailChangeConfirmation::ChooseAnother => Ok(EmailChangeConfirmed::ChooseAnother),
         EmailChangeConfirmation::LinkNotValid => Err(link_not_valid()),
         EmailChangeConfirmation::SignInAgain => Err(sign_in_again()),

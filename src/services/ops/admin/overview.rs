@@ -30,6 +30,7 @@ const USER_ACTIVITY_ACTIONS: &[AuditAction] = &[
     AuditAction::UserRequestEmailChange,
     AuditAction::UserResendEmailChange,
     AuditAction::UserConfirmEmailChange,
+    AuditAction::UserEmailProven,
     AuditAction::UserRequestPasswordReset,
     AuditAction::UserConfirmPasswordReset,
     AuditAction::UserUpdateProfile,

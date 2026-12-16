@@ -21,11 +21,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **确认是你** — 需要近期登录的操作(添加 passkey、关联外部账号、申请更换为新邮箱)不再需要重新登录:用 `POST /api/v1/auth/reverify`(`{password}`),或用账号自己的 passkey 走 `POST /api/v1/auth/reverify/passkey/start` 和 `/finish`,确认当前会话，此后该会话算作刚刚登录，客户端重试原操作即可。不会结束任何会话，cookie 和 token 都不变。密码错误计入登录失败退避;会话已结束时返回 `401 auth.sign_in_again`。审计日志记为 `user_reverify`。`GET /api/v1/auth/me` 新增 `recent_until`(会话在此之前算作近期登录，超过后为 `null`)和 `now`(服务端当前时间，用来和前者比较),客户端可以在打开这类表单之前先请用户确认。修改密码不再要求近期登录：当前密码即可证明身份。
 
+- **验证当前邮箱** — 还没有被证明的地址(首个管理员的邮箱，或管理员创建的账号)可以在设置页验证：系统向当前地址发送一封链接，在登录状态下打开即完成验证：地址保持不变，不会再收到"邮箱已更换"通知，审计日志记为 `user_email_proven`。不要求最近登录。设置页会显示邮箱状态，只在有待确认的更换时才提供重发和取消。
+
 ### Breaking Changes
 
 - **MySQL 最低 8.0.19,拒绝 MariaDB 和 TiDB** — 服务连上数据库后、执行任何迁移之前会先检查服务器:低于 8.0.19 的 MySQL、MariaDB(即使用 `mysql://` 连接)、TiDB,以及读不出版本的服务器，都会拒绝启动并在错误中写明原因。AsterForge 依赖 `CHECK` 约束(MySQL 8.0.16 起才真正执行)和派生表行构造器(8.0.19 起支持);MariaDB 和 TiDB 的版本号体系不同，表达式索引和这些特性也不兼容。`database-migrate` 对两端 MySQL 同样要求 8.0.19(此前接受 8.0.13)。PostgreSQL 和 SQLite 不变。详见部署总览里的支持的数据库表。
 
 - **管理 API 改走 `api` 档,`write` 档删除** — 管理后台一个页面会同时加载多个列表，管理 API 自己的 `[rate_limit.write]` 档(默认每个客户端 IP 突发 10 次，之后每 2s 一次)在正常使用中就会返回 `429`。管理 API(`/api/v1/admin/*`)现在和其他需要登录的 API 共用 `rate_limit.api` 的桶(默认突发 120,之后每秒一次),读写都算在内。`[rate_limit.write]` 被删除：首次启动会把它从 `config.toml` 中删掉(备份为 `config.toml.bak-*`),仍设置 `ASTER__RATE_LIMIT__WRITE__*` 环境变量时拒绝启动。依赖原来更紧的管理端限制的站点可以调低 `rate_limit.api`,它作用于全部需要登录的 API。
+
+- **`/auth/me` 返回邮箱状态和待确认的更换** — 当前用户信息(`GET /api/v1/auth/me`,以及接受邀请的返回)删除 `email_verified`,改为 `email_standing`(`awaiting_activation`、`unchecked`、`assumed`、`proven`,与管理后台用户列表已有的取值相同，schema 现名 `UserEmailStanding`)和 `email_change_pending`。首个管理员的邮箱是 `assumed`(初始化时不发邮件),设置页以前把它显示成未验证。没有待确认的更换时重发，现在返回 `404 auth.email_change_not_pending`,不再是通用的 `not_found`;取消返回 `{ "cancelled": bool }`(是否真的有待确认的更换),不再是固定文案。确认邮箱更换(`POST /api/v1/auth/email/change/confirm`)除了 `changed` 和 `choose_another`,现在还可能返回 `proven`(链接指向的是当前地址)。读取 `email_verified` 的客户端改为判断 `email_standing == "proven"`。
 
 - **账号、会话及其流程迁到 AsterForge beta.1** — 请先阅读新的升级指南（部署 → 升级到 Forge beta.1）。升级前停掉所有实例（不支持滚动升级）并安排维护窗口；备份数据库和对象存储（迁移不可回滚）。
   - 所有人需要在面板和启动器中重新登录。升级前寄出的激活、密码重置、邮箱更换链接失效，尚未发出的这类邮件和待确认的邮箱更换被丢弃，请重新申请。尚未被接受的邀请在升级时作废，未发出的邀请邮件被丢弃，管理员需要重新发送。进行中的外部登录需要重新开始。卡在 `processing` 的邮件会被丢弃。
