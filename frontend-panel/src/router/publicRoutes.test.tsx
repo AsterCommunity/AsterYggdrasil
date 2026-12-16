@@ -160,12 +160,15 @@ describe("fixed public routes", () => {
 			publicPaths.resetPassword,
 		]);
 		expect(publicRoutes.map((route) => route.path)).not.toContain("/connect");
+		// The library is on the landing side, at the addresses earlier releases published.
+		expect(publicPaths.textureLibrary).toBe("/textures");
+		expect(publicPaths.textureLibraryDetail).toBe("/textures/:textureId");
 	});
 
 	it.each([
 		[publicPaths.home, "public-connect-page"],
 		[publicPaths.textureLibrary, "public-texture-library-page"],
-		["/app/textures/21", "public-texture-detail-page"],
+		["/textures/21", "public-texture-detail-page"],
 		[publicPaths.tos, "terms-page"],
 		[publicPaths.privacy, "privacy-page"],
 		[publicPaths.login, "login-page"],
@@ -194,7 +197,7 @@ describe("fixed public routes", () => {
 	it.each([
 		publicPaths.home,
 		publicPaths.textureLibrary,
-		"/app/textures/21",
+		"/textures/21",
 		publicPaths.tos,
 		publicPaths.privacy,
 		publicPaths.login,

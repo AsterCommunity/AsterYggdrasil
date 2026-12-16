@@ -6,8 +6,9 @@
 //!   embedded build or from `frontend.app_dir`; unknown app paths always get
 //!   the app shell so the client router decides what to render.
 //! - Every other non-backend path belongs to the landing side. The built-in
-//!   landing is the app's own public home page: `/` serves the app shell,
-//!   whose router renders the public entry page there. A deployment can
+//!   landing is the app's own public pages: `/` and the public texture library
+//!   (`/textures`, `/textures/{id}`, the addresses earlier releases published)
+//!   serve the app shell, whose router renders them. A deployment can
 //!   instead serve its own site from `frontend.landing_dir`, send `/` to the
 //!   app, or point at an external site (`frontend.landing_mode`). Unknown
 //!   extensionless landing paths redirect to `/`; missing files answer 404.
@@ -265,10 +266,17 @@ fn looks_like_file(relative: &str) -> bool {
         .is_some_and(|segment| segment.contains('.'))
 }
 
+/// Whether the built-in landing renders `relative` (sanitized, no leading `/`): the public
+/// texture library. The other landing modes leave these paths to their own site.
+fn is_builtin_landing_page(relative: &str) -> bool {
+    relative == "textures" || relative.starts_with("textures/")
+}
+
 /// How the landing side answers.
 #[derive(Debug, Clone)]
 enum LandingSite {
-    /// `/` serves the app shell, which renders the public home page.
+    /// `/` and the texture library serve the app shell, which renders the
+    /// public home page and the library ([`is_builtin_landing_page`]).
     AppHome,
     /// A deployment-provided static site.
     Root(AssetRoot),
@@ -388,6 +396,9 @@ impl FrontendSite {
         match &self.landing {
             LandingSite::AppHome if relative.is_empty() => self.serve_app_index(state).await,
             LandingSite::AppHome if looks_like_file(&relative) => not_found(),
+            LandingSite::AppHome if is_builtin_landing_page(&relative) => {
+                self.serve_app_index(state).await
+            }
             LandingSite::AppHome => redirect_response("/"),
             LandingSite::Root(root) => self.serve_landing_root(root, state, req, &relative).await,
             LandingSite::Disabled if looks_like_file(&relative) => not_found(),

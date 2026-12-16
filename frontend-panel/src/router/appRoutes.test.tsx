@@ -28,6 +28,14 @@ vi.mock("@/pages/account/AccountOverviewPage", () => ({
 	default: () => <div data-testid="account-home">account</div>,
 }));
 
+vi.mock("@/pages/public-texture-library/PublicTextureLibraryPage", () => ({
+	default: () => <div data-testid="library">library</div>,
+}));
+
+vi.mock("@/pages/PublicTextureDetailPage", () => ({
+	default: () => <div data-testid="library-detail">library detail</div>,
+}));
+
 vi.mock("@/pages/account/texture-wardrobe-page/TextureWardrobePage", () => ({
 	default: () => <div data-testid="wardrobe">wardrobe</div>,
 }));
@@ -75,6 +83,18 @@ describe("app route tree", () => {
 		expect(await screen.findByTestId("public-home")).toBeInTheDocument();
 	});
 
+	it.each([
+		["/textures", "library"],
+		["/textures/21", "library-detail"],
+	])(
+		"renders the texture library at %s (the built-in landing side)",
+		async (path, testId) => {
+			const router = renderAt(path);
+			expect(await screen.findByTestId(testId)).toBeInTheDocument();
+			expect(router.state.location.pathname).toBe(path);
+		},
+	);
+
 	it.each(["/account", "/admin/users", "/nope"])(
 		"sends unknown non-app path %s to the landing home",
 		async (path) => {
@@ -84,15 +104,19 @@ describe("app route tree", () => {
 		},
 	);
 
-	it.each(["/app", "/app/unknown", "/app/account/nope/deeper"])(
-		"sends app path %s to the app home",
-		async (path) => {
-			signIn();
-			const router = renderAt(path);
-			expect(await screen.findByTestId("account-home")).toBeInTheDocument();
-			expect(router.state.location.pathname).toBe("/app/account");
-		},
-	);
+	// The library is not an app page: its former unreleased app address is an unknown app path.
+	it.each([
+		"/app",
+		"/app/unknown",
+		"/app/account/nope/deeper",
+		"/app/textures",
+		"/app/textures/21",
+	])("sends app path %s to the app home", async (path) => {
+		signIn();
+		const router = renderAt(path);
+		expect(await screen.findByTestId("account-home")).toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/app/account");
+	});
 
 	it("sends signed-out deep links to login and back after signing in", async () => {
 		const router = renderAt("/app/account/wardrobe");
@@ -115,6 +139,15 @@ describe("app route tree", () => {
 		expect(router.state.location.pathname).toBe("/app/login");
 	});
 
+	it("returns signed-in visitors of the login page to the texture library", async () => {
+		signIn();
+		const router = renderAt(
+			`/app/login?next=${encodeURIComponent("/textures/21")}`,
+		);
+		expect(await screen.findByTestId("library-detail")).toBeInTheDocument();
+		expect(router.state.location.pathname).toBe("/textures/21");
+	});
+
 	it("returns signed-in visitors of the login page to the requested app path", async () => {
 		signIn();
 		const router = renderAt(
@@ -126,12 +159,15 @@ describe("app route tree", () => {
 });
 
 describe("post-login return targets", () => {
-	it("accepts only paths inside the app", () => {
+	it("accepts only paths inside the app or the texture library", () => {
 		expect(safeReturnTo("/app/account/wardrobe?x=1")).toBe(
 			"/app/account/wardrobe?x=1",
 		);
+		for (const value of ["/textures", "/textures/21", "/textures?tag=3"]) {
+			expect(safeReturnTo(value)).toBe(value);
+		}
 		// Dot segments are only rejected in the path, not in the query.
-		expect(safeReturnTo("/app/textures?q=..")).toBe("/app/textures?q=..");
+		expect(safeReturnTo("/textures?q=..")).toBe("/textures?q=..");
 		for (const value of [
 			null,
 			"",
@@ -151,6 +187,17 @@ describe("post-login return targets", () => {
 			"/app/login#retry",
 			"/app/login/",
 			"/app/LOGIN",
+			"//evil.example/textures",
+			"https://evil.example/textures",
+			"/texturesX",
+			"/textures-x/1",
+			"/textures/../app",
+			"/textures/../../evil",
+			"/textures/%2e%2e/app",
+			"/textures%2F..",
+			"/textures%2f%2fevil.example",
+			"/%2F%2Fevil.example",
+			"/textures\\..\\app",
 		]) {
 			expect(safeReturnTo(value)).toBe("/app/account");
 		}
@@ -160,6 +207,9 @@ describe("post-login return targets", () => {
 		expect(loginPathWithReturn("/app/account")).toBe("/app/login");
 		expect(loginPathWithReturn("/app/tos")).toBe(
 			`/app/login?next=${encodeURIComponent("/app/tos")}`,
+		);
+		expect(loginPathWithReturn("/textures/21")).toBe(
+			`/app/login?next=${encodeURIComponent("/textures/21")}`,
 		);
 	});
 });

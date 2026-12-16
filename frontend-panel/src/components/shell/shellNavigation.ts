@@ -10,6 +10,8 @@ export type ShellNavItem = {
 	labelKey: string;
 	icon: IconName;
 	end?: boolean;
+	/** A landing-side page: navigate with a full document load, the server decides it. */
+	reloadDocument?: boolean;
 	operatorScope?: PermissionId;
 	preload?: () => Promise<unknown>;
 };
@@ -45,8 +47,7 @@ export const accountNavItems: ShellNavItem[] = [
 		to: publicPaths.textureLibrary,
 		labelKey: "nav.textureLibrary",
 		icon: "Images",
-		preload: () =>
-			import("@/pages/public-texture-library/PublicTextureLibraryPage"),
+		reloadDocument: true,
 	},
 	{
 		to: accountPaths.audit,

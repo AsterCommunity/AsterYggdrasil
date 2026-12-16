@@ -5,7 +5,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PublicTextureDetailPage from "@/pages/PublicTextureDetailPage";
 import { ApiError } from "@/services/http";
@@ -165,18 +165,24 @@ function copiedTexture(
 	};
 }
 
-async function renderPage(path = "/app/textures/21") {
+function LoginProbe() {
+	const location = useLocation();
+	return <div data-testid="login-probe">{location.search}</div>;
+}
+
+async function renderPage(path = "/textures/21") {
 	render(
 		<MemoryRouter initialEntries={[path]}>
 			<Routes>
 				<Route
-					path="/app/textures/:textureId"
+					path="/textures/:textureId"
 					element={<PublicTextureDetailPage />}
 				/>
+				<Route path="/app/login" element={<LoginProbe />} />
 			</Routes>
 		</MemoryRouter>,
 	);
-	if (path === "/app/textures/21") {
+	if (path === "/textures/21") {
 		await screen.findByRole("heading", { name: "Shared Slim" });
 	}
 }
@@ -233,7 +239,7 @@ describe("PublicTextureDetailPage", () => {
 		).toHaveBeenCalledWith(21);
 		expect(
 			screen.getByRole("link", { name: "library.backToLibrary" }),
-		).toHaveAttribute("href", "/app/textures");
+		).toHaveAttribute("href", "/textures");
 		expect(screen.getByTestId("public-texture-detail-preview")).toHaveAttribute(
 			"data-skin-url",
 			"/textures/shared-slim.png",
@@ -309,8 +315,9 @@ describe("PublicTextureDetailPage", () => {
 		).toHaveValue("Shared Slim");
 	});
 
-	it("requires sign-in before reporting a texture", async () => {
-		await renderPage();
+	it("requires sign-in before reporting a texture and comes back after it", async () => {
+		await renderPage("/textures/21?from=card");
+		await screen.findByRole("heading", { name: "Shared Slim" });
 
 		fireEvent.click(
 			screen.getByRole("button", { name: "library.reportAction" }),
@@ -320,6 +327,9 @@ describe("PublicTextureDetailPage", () => {
 		expect(
 			screen.queryByText("library.reportDialogTitle"),
 		).not.toBeInTheDocument();
+		expect(await screen.findByTestId("login-probe")).toHaveTextContent(
+			`?next=${encodeURIComponent("/textures/21?from=card")}`,
+		);
 	});
 
 	it("submits a texture report for signed-in users", async () => {
@@ -378,7 +388,7 @@ describe("PublicTextureDetailPage", () => {
 	});
 
 	it("rejects invalid route params without calling the backend", async () => {
-		await renderPage("/app/textures/not-a-number");
+		await renderPage("/textures/not-a-number");
 
 		expect(
 			yggdrasilServiceMock.getPublicTextureLibraryTexture,

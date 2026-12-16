@@ -98,7 +98,7 @@ describe("AppLayout", () => {
 			"/app/account",
 			"/app/account/profiles",
 			"/app/account/wardrobe",
-			"/app/textures",
+			"/textures",
 			"/app/account/audit",
 			"/app/account/settings",
 			"/app/admin",

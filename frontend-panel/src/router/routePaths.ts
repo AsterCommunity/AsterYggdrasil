@@ -1,9 +1,16 @@
 /**
  * The site is split by the first path segment: everything under `/app` is
  * this app, every other path belongs to the landing side. The built-in
- * landing is the app's own public home page at `/` (`publicPaths.home`).
+ * landing is the app's own public pages: the home page at `/`
+ * (`publicPaths.home`) and the texture library at `/textures`
+ * (`TEXTURE_LIBRARY_BASE_PATH`). In the other landing modes those paths
+ * belong to the deployment's own landing, so the app links to them with a
+ * full document navigation.
  */
 export const APP_BASE_PATH = "/app";
+
+/** The public texture library, on the landing side. */
+export const TEXTURE_LIBRARY_BASE_PATH = "/textures";
 
 export const publicPaths = {
 	home: "/",
@@ -11,8 +18,8 @@ export const publicPaths = {
 	register: "/app/register",
 	activate: "/app/activate",
 	resetPassword: "/app/reset-password",
-	textureLibrary: "/app/textures",
-	textureLibraryDetail: "/app/textures/:textureId",
+	textureLibrary: TEXTURE_LIBRARY_BASE_PATH,
+	textureLibraryDetail: `${TEXTURE_LIBRARY_BASE_PATH}/:textureId`,
 	invite: "/app/invite",
 	init: "/app/init",
 	tos: "/app/tos",
@@ -30,7 +37,7 @@ export function externalAuthLinkPath(pending: string) {
 }
 
 export function publicTexturePath(textureId: number | string) {
-	return `/app/textures/${encodeURIComponent(String(textureId))}`;
+	return `${TEXTURE_LIBRARY_BASE_PATH}/${encodeURIComponent(String(textureId))}`;
 }
 
 export const accountPaths = {
@@ -101,8 +108,14 @@ function normalizedPathname(value: string) {
 /** Query parameter carrying the app route to return to after signing in. */
 export const RETURN_TO_PARAM = "next";
 
+/** Whether `pathname` is `base` itself or a path below it. */
+function isWithin(pathname: string, base: string) {
+	return pathname === base || pathname.startsWith(`${base}/`);
+}
+
 /**
- * Accepts only paths inside the app (`/app` or `/app/...`) as post-login
+ * Accepts only paths inside the app (`/app` or `/app/...`) or the public
+ * texture library (`/textures` or `/textures/...`) as post-login
  * destinations; anything else (other sites, protocol-relative URLs, dot
  * segments in any encoding, backslash tricks, the login page itself with or
  * without a query or fragment) falls back to the account home.
@@ -114,7 +127,10 @@ export function safeReturnTo(value: string | null | undefined) {
 	const pathname = normalizedPathname(value);
 	if (
 		!pathname ||
-		!(pathname === APP_BASE_PATH || pathname.startsWith(`${APP_BASE_PATH}/`)) ||
+		!(
+			isWithin(pathname, APP_BASE_PATH) ||
+			isWithin(pathname, TEXTURE_LIBRARY_BASE_PATH)
+		) ||
 		// Route matching is case-insensitive, so compare the same way.
 		pathname.replace(/\/+$/, "").toLowerCase() === publicPaths.login
 	) {
@@ -123,7 +139,7 @@ export function safeReturnTo(value: string | null | undefined) {
 	return value;
 }
 
-/** Login route that returns to `target` (an app path) after signing in. */
+/** Login route that returns to `target` (an app or library path) after signing in. */
 export function loginPathWithReturn(target: string) {
 	const returnTo = safeReturnTo(target);
 	if (returnTo === accountPaths.home) return publicPaths.login;

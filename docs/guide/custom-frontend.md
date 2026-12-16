@@ -12,7 +12,7 @@ AsterYggdrasil 的站点按**第一个路径段**分成两半：
 | `/api/**`、`/health/**` 以及 Yggdrasil 协议、外部登录回调等后端路由 | 后端，前端永远不接管 |
 | `/static/**`、`/favicon.svg` | app 的公共文件（登录提供商图标、品牌图标） |
 | `/sw.js`、`/registerSW.js` | 保留：用于清理旧版本注册在 `/` 的 Service Worker |
-| 其余所有路径（`/`、`/robots.txt`……） | 首页（landing）；默认是 app 自带的公开入口页 |
+| 其余所有路径（`/`、`/textures`、`/robots.txt`……） | 首页（landing）；默认是 app 自带的公开入口页和材质库 |
 
 两半都可以在不重新编译二进制的情况下替换。
 
@@ -35,10 +35,12 @@ landing_csp = ""            # dir/redirect 模式首页的 Content-Security-Poli
 
 | 模式 | `/` | 其他首页路径 |
 | --- | --- | --- |
-| `builtin` | app 的 `index.html`，由 app 渲染公开入口页 | 页面 302 回 `/`；文件 404 |
+| `builtin` | app 的 `index.html`，由 app 渲染公开入口页 | `/textures` 与 `/textures/{id}`：app 的 `index.html`，由 app 渲染公开材质库；其他页面 302 回 `/`；文件 404 |
 | `dir` | `landing_dir/index.html` | 先找同名文件，再找 `路径/index.html`（不带尾部斜杠时先 302 到 `路径/`）；否则同上 |
 | `disabled` | 302 到 `/app` | 302 到 `/app`；文件 404 |
 | `redirect` | 200 跳转页（`meta refresh` 到外部地址） | 302 到外部地址；文件 404 |
+
+公开材质库属于首页一侧。内置首页在 `/textures` 与 `/textures/{id}` 提供材质库，即以往版本发布过的地址。`dir`、`disabled`、`redirect` 模式下，这两个路径和其他首页路径一样归该首页处理，app 里指向材质库的链接(导航、页脚)也会去到那里：自定义首页如果想提供材质库，需要基于下文的公开接口自己实现。
 
 `redirect` 模式下 `/` 不返回 3xx：HMCL、PCL 等启动器会跟随重定向，只读取**最终响应**上的 `X-Authlib-Injector-API-Location` 头，跳到外部站点后就再也找不到 Yggdrasil API。所以 `/` 返回一个带该头的 200 页面，浏览器再由页面跳转。
 
@@ -78,8 +80,9 @@ landing_csp = ""            # dir/redirect 模式首页的 Content-Security-Poli
 | --- | --- |
 | `GET /api/v1/public/frontend-config` | 站点标题、描述、图标、是否开放注册、材质库开关、Yggdrasil 配置 |
 | `GET /api/v1/auth/check` | 站点是否已完成初始化 |
-| `GET /api/v1/texture-library/textures`、`/tags`、`/textures/{id}` | 公开材质库 |
+| `GET /api/v1/texture-library/tags`、`/textures`、`/textures/{id}` | 公开材质库：标签、已发布的材质列表、单个材质 |
 | `GET /api/v1/texture-previews/{hash}/{file}` | 后端渲染的材质预览图 |
+| `GET /api/yggdrasil/textures/{hash}` | 材质图片字节(即材质库条目的 `url`) |
 | `/api/yggdrasil/**` | Yggdrasil / authlib-injector 协议 |
 
 其余 `/api/v1/**` 是内置 app 使用的接口，可以调用但不承诺兼容。完整的 OpenAPI 描述作为每个版本的 release 附件发布。
