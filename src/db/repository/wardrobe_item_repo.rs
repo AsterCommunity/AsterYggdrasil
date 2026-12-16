@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use crate::db::repository::minecraft_texture_repo::TextureAsset;
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_db::clock::Clock;
+use aster_forge_db::clock::TxnClock;
 use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use sea_orm::sea_query::OnConflict;
@@ -99,7 +99,7 @@ pub async fn collect_or_find_duplicate<C: InTransaction>(
     db: &C,
     texture: &Locked<'_, TextureAsset>,
     display_name: Option<&str>,
-    clock: &Clock,
+    clock: &TxnClock,
 ) -> Result<CollectOutcome> {
     let now = clock.now(texture)?;
     if let Some(entry) = find_by_texture(db, texture.id).await? {

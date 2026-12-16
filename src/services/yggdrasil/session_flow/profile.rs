@@ -273,7 +273,7 @@ pub(crate) async fn delete_profile_on(
     txn: &impl InTransaction,
     effects: &mut CommitEffects,
     profile: &minecraft_profile::Model,
-    clock: &aster_forge_db::clock::Clock,
+    clock: &aster_forge_db::clock::TxnClock,
 ) -> Result<DeleteMinecraftProfileResult> {
     let deleted_textures =
         texture::delete_all_textures_for_profile_on(txn, effects, profile.id, clock).await?;

@@ -21,7 +21,7 @@ use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRunt
 use crate::services::commit_effects::CommitEffects;
 use crate::services::texture::shared::is_valid_texture_hash;
 use crate::services::user;
-use aster_forge_db::clock::{Clock, WaitBound};
+use aster_forge_db::clock::{TxnClock, WaitBound};
 use aster_forge_db::transaction::{InTransaction, with_transaction_effects};
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{permission::capability, yggdrasil::MinecraftTextureType};
@@ -64,7 +64,7 @@ pub(in crate::services::texture) async fn delete_asset_on(
     texture_id: i64,
     guard: AssetDeletionGuard,
     reason: &'static str,
-    clock: &Clock,
+    clock: &TxnClock,
 ) -> Result<Option<DeletedAsset>> {
     let Some(texture) = minecraft_texture_repo::lock_by_id(txn, texture_id).await? else {
         return Ok(None);
@@ -136,7 +136,7 @@ async fn unbind_profile_texture_on(
     profile_id: i64,
     texture_type: MinecraftTextureType,
     reason: &'static str,
-    clock: &Clock,
+    clock: &TxnClock,
 ) -> Result<Option<minecraft_profile_texture_repo::ProfileTexture>> {
     let Some(current) =
         minecraft_profile_texture_repo::find_by_profile_and_type(txn, profile_id, texture_type)
@@ -337,7 +337,7 @@ pub(crate) async fn delete_all_textures_for_profile_on(
     txn: &impl InTransaction,
     effects: &mut CommitEffects,
     profile_id: i64,
-    clock: &Clock,
+    clock: &TxnClock,
 ) -> Result<Vec<minecraft_profile_texture_repo::ProfileTexture>> {
     let mut deleted = Vec::new();
     for texture in minecraft_profile_texture_repo::list_by_profile(txn, profile_id).await? {
@@ -381,7 +381,7 @@ pub(crate) async fn delete_all_assets_for_user_on(
     txn: &impl InTransaction,
     effects: &mut CommitEffects,
     user_id: i64,
-    clock: &Clock,
+    clock: &TxnClock,
 ) -> Result<DeletedUserAssets> {
     let mut deleted = DeletedUserAssets::default();
     for texture_id in minecraft_texture_repo::list_ids_by_owner(txn, user_id).await? {

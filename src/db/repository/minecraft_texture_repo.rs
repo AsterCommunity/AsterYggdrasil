@@ -968,7 +968,7 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     texture: TextureAsset,
     user_id: i64,
     input: UpdateWardrobeTextureMetadata,
-    clock: &aster_forge_db::clock::Clock,
+    clock: &aster_forge_db::clock::TxnClock,
 ) -> Result<Option<TextureAsset>> {
     if texture.user_id != user_id {
         return Ok(None);
