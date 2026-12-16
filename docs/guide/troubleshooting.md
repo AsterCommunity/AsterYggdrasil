@@ -17,6 +17,7 @@ description: AsterYggdrasil 故障排查，按启动、登录、进服、材质�
 | 皮肤或披风不显示 | `textures` property 里的 URL 是否公网可访问，`skinDomains` 是否覆盖 host |
 | 服务端验签失败 | 服务端是否缓存旧 metadata，签名 key 是否刚轮换 |
 | 材质 404 | hash 是否存在，storage 文件是否被删，公开 URL path 是否正确 |
+| 很多玩家同时在启动器登录时收到 `429` | 服务在反向代理或 CDN 后面时，[trusted proxies](/deployment/docker#trusted-proxies) 是否列全了每一跳 |
 | 一致性检查失败 | 数据库和 object storage 是否只恢复了一半，或有人直接删了 storage 文件 |
 
 ## 启动器找不到认证服务器

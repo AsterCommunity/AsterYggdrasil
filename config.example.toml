@@ -103,6 +103,11 @@ timeout_seconds = 5
 [observability.otlp_metrics.headers]
 # Optional HTTP headers, such as Authorization. Use HTTPS with credentials.
 
+# Proxies whose X-Forwarded-For (and X-Forwarded-Proto/Host) are honored.
+# Leave empty when the service faces the internet directly. Behind a reverse
+# proxy or CDN, list every proxy hop in front of this service (the proxy's
+# address as this service sees it, plus the CDN's published ranges), or all
+# players share the proxy's IP. See docs/deployment/docker.md.
 [network_trust]
 trusted_proxies = []
 
