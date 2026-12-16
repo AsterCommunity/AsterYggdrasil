@@ -208,6 +208,31 @@ async fn a_deletion_waits_for_a_ban_holding_the_account() {
     );
 }
 
+/// A request carrying `access`, as Forge's client-address middleware leaves it.
+fn signed_in_request(access: &str) -> actix_web::HttpRequest {
+    use actix_web::HttpMessage as _;
+    use aster_forge_utils::net::{OriginFields, Scheme, TrustedProxies};
+
+    let request = actix_web::test::TestRequest::default()
+        .insert_header(common::bearer_header(access))
+        .to_http_request();
+    let peer = std::net::IpAddr::from([198, 51, 100, 7]);
+    let trusted = TrustedProxies::default();
+    request
+        .extensions_mut()
+        .insert(trusted.client_address(peer, []));
+    request.extensions_mut().insert(trusted.request_origin(
+        peer,
+        OriginFields {
+            scheme: Scheme::Http,
+            host: Some("panel.test"),
+            forwarded_proto: None,
+            forwarded_host: None,
+        },
+    ));
+    request
+}
+
 /// An administrator whose session ended after the request was authenticated is asked to sign
 /// in again by every ban write: Forge judges the session again under the account locks.
 #[actix_web::test]
@@ -215,9 +240,7 @@ async fn ban_writes_with_a_revoked_session_ask_to_sign_in_again() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
     let access = setup_admin!(app);
-    let request = actix_web::test::TestRequest::default()
-        .insert_header(common::bearer_header(&access))
-        .to_http_request();
+    let request = signed_in_request(&access);
     let proof = aster_yggdrasil::services::auth::local::current_user(&state, &request)
         .await
         .expect("the administrator is signed in")
