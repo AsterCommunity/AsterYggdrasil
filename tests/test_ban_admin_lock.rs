@@ -23,7 +23,7 @@ use aster_yggdrasil::services::user::ban::{
 use aster_yggdrasil::types::permission::capability;
 use aster_yggdrasil::types::user::UserRole;
 use common::row_locks::{DEADLINE, database_url, extra_connection, until_waiting};
-use sea_orm::{ConnectionTrait as _, DbBackend};
+use sea_orm::DbBackend;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
 

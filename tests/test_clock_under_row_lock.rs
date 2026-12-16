@@ -25,7 +25,7 @@ use aster_yggdrasil::types::yggdrasil::{
 };
 use chrono::{DateTime, Utc};
 use common::row_locks::{DEADLINE, extra_connection, until_waiting};
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend};
+use sea_orm::{DatabaseConnection, DbBackend};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
