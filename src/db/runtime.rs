@@ -111,7 +111,9 @@ pub async fn prepare_database(
 pub(crate) fn migration_error(error: &MigrateError) -> AsterError {
     match error {
         MigrateError::Migrations(failed) => match failed.kind() {
-            ForgeMigrationsErrorKind::RefusedHistory | ForgeMigrationsErrorKind::Misconfigured => {
+            ForgeMigrationsErrorKind::RefusedHistory
+            | ForgeMigrationsErrorKind::RefusedData
+            | ForgeMigrationsErrorKind::Misconfigured => {
                 AsterError::config_error(failed.to_string())
             }
             ForgeMigrationsErrorKind::Failed => AsterError::database_operation(failed.to_string()),
