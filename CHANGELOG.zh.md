@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **可配置的前端目录** — 新增静态配置段 `[frontend]`，取代写死的 `./frontend-override`：`app_dir` 替换内置 app，`landing_mode = "builtin" | "dir" | "disabled" | "redirect"` 配合 `landing_dir` / `landing_redirect_url` 控制首页，`landing_csp` 设置首页的 CSP。配置的目录整体替换对应一侧，不再逐文件回退到内置资源；文件查找限制在规范化后的根目录内（允许根目录本身是符号链接，拒绝越界符号链接和点文件）。详见新增的「自定义前端」文档。本版本仍兼容 `./frontend-override` 并输出弃用警告，下个版本移除；放在其中的构建需要按 `/app/` 公共路径重新构建。
 
+- **离线数据库迁移** — `database-migrate` 在 SQLite、PostgreSQL 与 MySQL 8.0.13+ 之间复制实例的全部表,支持只读预览/校验、显式写入确认、独占目标执行、原子批次检查点与断点续传、序列重置,以及行数/唯一/外键检查。与 Drive 一样,执行时在产品迁移之外按需创建 CLI 私有的检查点表。源库必须是当前的产品 schema 且主键稳定;SQLite 端点必须是持久文件,PostgreSQL 目标需要直连或会话级连接池。SQLite 只读检查可能生成 WAL 附属文件。有损转换、不受支持的 schema 语义和未完成的收尾会阻止迁移或切换就绪。报告区分「跳过了约束检查」与「零冲突」,迁移已被取代时引导改用全新的空目标,而不是无法完成的续传。URL 支持从环境变量输入,并在报告、错误和检查点中脱敏。材质对象不会移动,存储 key 保持不变。(#69)
+
 - **后端持有的权限标签翻译** — 权限标签翻译与描述符一起放在 model crate 中，任何已登录账号都可通过 `GET /api/v1/permissions/localizations?locale=` 获取。locale 依次按精确匹配、父标签（`zh-CN` → `zh`）、`en` 解析；响应返回 `requested_locale` / `resolved_locale`，并带强 ETag、`304 Not Modified` 与 `Cache-Control: private, no-cache`。翻译缺失或 key 不一致时启动直接失败，不会把原始 key 暴露给用户。面板按语言安装该翻译包，缺失时回退到前端静态 key，再回退到描述符的英文 `label`。描述符 `label` 现在也来自同一张表，部分英文标签随之变化（例如 `Overview` → `Admin overview`）。（#47）
 
 - **构建身份** — `aster_yggdrasil version [--json]` 无需加载实例配置，即可查看包版本、Git revision、可判定的工作树状态、目标平台、构建 profile、已编译 feature 和构建时间。与 AsterDrive 一致，Cargo 监听 `src/`、`crates/`、已知 Git 文件及 Git 元数据，提交和显式 revision 覆盖会刷新身份；`target/` 产物及根目录新建的临时文件不触发构建。（#68）
@@ -84,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **站点拆分为首页与 `/app` 应用，旧面板地址失效** — 玩家与管理面板移到 `/app/*`，其余路径都属于首页一侧，默认就是原有的公开入口页（在 `/` 提供）。路由只看第一个路径段：未知的 `/app/*` 路由回到 `/app`；首页一侧在默认的 `builtin` 模式下，未匹配的无扩展名路径回到 `/`（`/missing.png` 这类缺失文件返回 404，API 和健康检查路径从不属于首页一侧），`landing_mode = "disabled"` 时则跳到 `/app`。旧面板地址没有指向新地址的兼容重定向，因此指向 `/account`、`/account/*`、`/admin/*`、`/login`、`/settings/security` 等旧地址的书签和链接现在会落到 `/`（首页关闭时落到 `/app`）；新位置是加上 `/app` 前缀的同名路径（`/app/account`、`/app/admin/*`、`/app/login`、`/app/settings/security` 等）；`/` 仍然显示公开入口页。公开材质库保留在以往版本发布的地址 `/textures` 与 `/textures/{id}`，现在属于首页一侧：默认的 `builtin` 首页提供它，换成其他首页模式时这两个路径归该首页处理(自定义首页可基于公开的材质库接口自行实现)。服务端生成的链接（重置密码与邀请邮件、联系方式验证、外部登录的返回与错误跳转、Yggdrasil `meta.links.register`）均改为 `/app/...`。升级前已经发出的重置/邀请邮件仍是旧地址，升级后请重新发送。API、Yggdrasil 协议和外部登录回调地址不变，`/` 继续返回 `X-Authlib-Injector-API-Location`（现在 `HEAD` 也会返回）。旧版本注册在 `/` 的 Service Worker 会被自注销的 `/sw.js` 自动清理。
 
+- **材质 schema 与审核寻址** — 合并后不可回滚的迁移 `m20261129_000001_texture_assets_and_blobs` 把对象元数据移入 `minecraft_texture_blobs`,收藏关系移入 `wardrobe_items`,审核历史移入 `texture_library_rounds`,并删除被吸收的材质列。启动时的升级沿用现有的 Forge 迁移锁;SQLite 升级使用单个写连接,提交前校验外键,无论成功还是失败都恢复原来的外键约束模式。升级前请备份数据库和对象存储,回滚需要恢复该备份。审核端点改为 `/admin/texture-library/rounds/{round_id}/approve|reject|unpublish`,请重新构建面板并更新客户端。新上传使用不可变的 `{shard}/{hash}/{generation}.png` 对象 key;已有对象 key 仍可读取。
+
 - **凭据与认证流程端点的按 IP 限流** — `rate_limit.auth` 档(默认每个客户端 IP 突发 5 次,之后每 2s 一次)现在真正保护 Web 登录、初始化、注册及重发激活邮件、联系方式验证、密码重置与修改、邀请、邮箱变更及重发、Passkey 登录、外部认证流程端点,以及 Yggdrasil `authenticate` 与 `signout`;此前它没有接到任何路由。超限时返回 `429` 并带 `Retry-After`(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。Yggdrasil `refresh`、`validate`、`invalidate` 保持豁免,启动器(HMCL、PCL)刷新和校验 token 不会被限流;站点会话刷新不走此档,改为较宽松的 `api` 档(#122)。客户端 IP 只采信 `network_trust.trusted_proxies` 内对端提供的 `X-Forwarded-For`;部署在反向代理之后时必须把代理列入其中,否则所有玩家会共用代理地址的桶。该限流先于验证码和登录失败退避执行,并跟随 `rate_limit.enabled`。限流状态现由所有 HTTP worker 共享。`[rate_limit.*]` 某一档只写一个字段时,另一个字段现在取该档自己的默认值(此前所有档缺省的 `burst_size` 都变成 60、`seconds_per_request` 变成 1)。共享同一出口地址(NAT、学校、局域网活动)的玩家共用一个桶,此类站点应调大 `rate_limit.auth.burst_size`。(#119)
 
 - **登录退避按标识符与客户端来源计数** — 登录退避现在按提交的标识符与客户端来源(IPv6 取 /64)分别计数,一个来源的失败不再延迟其他来源的登录。每次密码尝试(面板登录、Yggdrasil `authenticate` 与 `signout`)还会跨来源消耗该标识符的一个令牌桶,档位为 `rate_limit.auth`;Yggdrasil 自己为 `authenticate` 和 `signout` 设的按用户名令牌桶已移除(两者现在共用该标识符的额度)。按 IP 的 `rate_limit.auth` 档与 Web 登录验证码不变。
@@ -95,6 +99,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **启动器登录有了自己的限流档** — Yggdrasil `authenticate` 与 `signout` 改读新增的 `[rate_limit.yggdrasil_auth]` 档(默认每个客户端 IP 突发 20 次，之后每秒一次),不再借用 `rate_limit.auth`(突发 5 次，之后每 2s 一次)。同一出口地址后的玩家会一起在启动器里添加账号，站点那档更紧的限制会拒绝他们。站点登录仍走 `rate_limit.auth`,每次密码尝试都要经过的按用户名尝试桶也仍跟随它。`config.toml` 里没有这一节时取默认值。
 
 - **Redis 故障期间的登录限流** — 共享的 Redis 存储不可用时,登录相关限流(面板凭据接口、Yggdrasil `authenticate` 与 `signout`,按地址和按用户名)改为在各实例本地继续计数,不再拒绝请求。单实例部署没有变化;多实例部署在 Redis 恢复前由各实例分别执行限额。
+
+- **显式的材质生命周期** — 逻辑资产共享按引用计数的物理 blob;上传预留、发布与可重试的清理是相互独立的状态,延迟的清理不会删除重新上传的代次。删除资产时在事务内移除依赖记录,即使提交确认丢失也会使缓存投影失效。审核对话框保留打开时的轮次标识,举报指向实际被举报的那次发布,而不是之后的重新提交。历史上重复的资产、档案绑定、标签和审核记录在迁移后都会保留。离线数据库迁移按依赖顺序复制新的产品表,并保持对目标的独占会话。
 
 - **材质 blob 反查命中自校验** — 共享的 hash → blob 反查缓存命中后,先用一条走索引的查询回 DB 确认再返回;陈旧条目会被删除并重新回填。失效丢失或与写入竞争时只多一次读:删除提交之后才开始的反查,在共享缓存的任何节点上都不会再解析到已删除材质或已退役的 blob 代次(提交前已完成校验的在途请求仍可能完成)。内容寻址的字节 LRU 不变。已评估 AsterDrive 的事件总线失效方案并决定不采纳:`CommitEffects` 已按事务结果集中失效(见 `developer-docs/zh-CN/architecture/caching.md`)。(#89)
 
