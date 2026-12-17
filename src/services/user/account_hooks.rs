@@ -29,6 +29,7 @@ use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 use aster_yggdrasil_model::types::user::UserRole;
 use serde::Serialize;
 
+use super::admin_actor::{self, AdminAct};
 use super::admin_guard::{self, GuardedAction};
 use crate::config::RuntimeConfig;
 use crate::config::auth_runtime::AUTH_USER_INVITATION_TTL_SECS;
@@ -519,12 +520,27 @@ impl AccountHooks for YggdrasilAccountHooks {
     async fn may_administer_in(
         &self,
         txn: TransactionRef<'_>,
-        _actor: AdminActor,
+        actor: AdminActor,
         request: AdminRequest<'_>,
     ) -> Result<Permission> {
-        // Any administrator may create, change and delete accounts, release names and invite
-        // (the route's guard, as before the adoption): only taking the last active administrator
-        // away is refused.
+        // Who may do it to whom first (`admin_actor`), then the last active administrator.
+        let act = match request {
+            AdminRequest::Change { target, .. } | AdminRequest::Delete { target } => {
+                AdminAct::Manage {
+                    target: admin_actor::role_in(&txn, target.id()).await?,
+                }
+            }
+            // Forge's creation carries no role: the role is Yggdrasil's, judged as the creation
+            // writes it (`admin::create_user`). An operator may create ordinary users.
+            AdminRequest::Create { .. } => AdminAct::Create {
+                role: UserRole::User,
+            },
+            AdminRequest::Invite { .. } => AdminAct::Invite,
+            AdminRequest::ReleaseName { .. } => AdminAct::ReleaseName,
+        };
+        if !admin_actor::may(admin_actor::standing_in(&txn, actor).await?, act) {
+            return Ok(Permission::Refused);
+        }
         let (target, action) = match request {
             AdminRequest::Change { target, change } => match admin_guard::guarded_change(change) {
                 Some(action) => (target, action),

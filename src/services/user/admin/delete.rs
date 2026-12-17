@@ -19,7 +19,7 @@ use aster_forge_auth::flows::AccountDeletion;
 use aster_forge_auth::sessions::{Actor, AdminLock, Recency};
 use aster_forge_db::transaction::with_transaction;
 
-use super::update::{last_administrator, sign_in_again};
+use super::update::{administration_refused, sign_in_again};
 use super::{DeleteAdminUserOutput, get_user};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{SharedRuntimeState, TaskQueueRuntimeState};
@@ -64,7 +64,7 @@ where
     )
     .await?;
     if refused {
-        return Err(last_administrator());
+        return Err(administration_refused());
     }
     // The purge was queued with the deletion: wake the consumers instead of waiting for a poll.
     state.task_queue().wake();

@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **操作员只管理普通用户** — 拥有用户管理权限的操作员可以管理普通用户：修改、禁用、删除、登出和封禁，以及创建、邀请普通用户。操作员不能通过管理接口修改管理员、其他操作员或自己的账号(自己的账号在个人设置中修改)，不能修改任何人的角色和权限，也不能创建管理员或操作员，这些请求返回 `403`。账号拥有的资源同样适用这条规则：拥有档案或材质库权限的操作员只能对普通用户的 Minecraft 档案改名、删除，移除档案材质，以及删除材质(按哈希或从材质库);对管理员或操作员的这些资源，相应接口返回 `403`。管理员之间可以互相管理，包括密码、邮箱和用户名;只有最后一个活跃管理员不能被禁用、降级或删除。操作员不再获得设置权限：设置(`/api/v1/admin/config`)和会话转发服务器(`/api/v1/admin/yggdrasil/session-forward-servers`)仅限管理员，该权限已从操作员权限中移除，升级时会从持有它的操作员身上删除(其他权限保留)。管理后台只展示当前登录者可以执行的账号操作，并对操作员隐藏设置和会话转发入口。
+
 - **AsterForge 暂时锁定 git revision;beta.1 发布前不发版** — 由于 AsterForge 0.1.0-beta.1 还没有发布，全部 `aster_forge_*` crate 暂时来自同一个 AsterForge git revision(`9be6817a1`),不再来自 crates.io。`Cargo.lock` 从这个 git 源解析，`deny.toml` 只放行 AsterForge 仓库这一个 git 源。依赖 git revision 期间 AsterYggdrasil 不能发版，这个状态下的构建只用于测试。0.1.0-beta.1 发布到 crates.io 后改回 `=0.1.0-beta.1`。
 
 - **MySQL 最低 8.0.19,拒绝 MariaDB 和 TiDB** — 服务连上数据库后、执行任何迁移之前会先检查服务器:低于 8.0.19 的 MySQL、MariaDB(即使用 `mysql://` 连接)、TiDB,以及读不出版本的服务器，都会拒绝启动并在错误中写明原因。AsterForge 依赖 `CHECK` 约束(MySQL 8.0.16 起才真正执行)和派生表行构造器(8.0.19 起支持);MariaDB 和 TiDB 的版本号体系不同，表达式索引和这些特性也不兼容。`database-migrate` 对两端 MySQL 同样要求 8.0.19(此前接受 8.0.13)。PostgreSQL 和 SQLite 不变。详见部署总览里的支持的数据库表。
@@ -113,6 +115,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **账号级登录失败退避** — Web 登录与 Yggdrasil `authenticate` 按提交的标识符与客户端来源退避(见破坏性变更):15 分钟内第 3 次失败起拒绝 2s,逐次翻倍至 60s,以各 API 现有的限流形态返回 `429` + `Retry-After`。未知标识符与密码错误同样计数,密码正确但账号被禁用、待激活或封禁时不计数且清零;验证码先于退避校验;被拦截的尝试不计数也不延长退避;登录成功即重置。Yggdrasil `authenticate` 改为先校验密码再判断账号状态,未知、禁用、待激活、被封禁账号的拒绝耗时一致。跟随 `rate_limit.enabled`,需要 memory 或 Redis 缓存。(#96)
 
 - **运维 CLI 构建** — 默认构建、发布二进制和容器镜像均启用 `operations-cli`。使用 `--no-default-features --features server` 构建仍支持 `serve`、`version` 和管道输入的 `hash-password`。终端掩码输入需要 `operations-cli`。（#70）
+
+### Fixed
+
+- **被拒绝的管理端材质删除返回 `403`** — 管理端删除材质(档案材质、按哈希删除或材质库材质)被拒绝时，接口现在返回 `403`,不再返回 `500`。
 
 ## [v0.1.0-beta.2] - 2026-11-28
 

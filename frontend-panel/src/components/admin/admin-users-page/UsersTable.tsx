@@ -18,8 +18,10 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { canAdminister } from "@/lib/adminActor";
 import { getNormalizedDisplayName, getUserDisplayName } from "@/lib/user";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/stores/authStore";
 import type { AdminUserInfo } from "@/types/api";
 
 export function UsersTableHeader() {
@@ -64,6 +66,10 @@ export function UsersTableRow({
 	user: AdminUserInfo;
 }) {
 	const { t } = useTranslation();
+	const manageable = canAdminister(
+		useAuthStore((state) => state.user),
+		user,
+	);
 	const revoking = revokingId === user.id;
 	const deleting = deletingId === user.id;
 	const displayName = getUserDisplayName(user);
@@ -148,7 +154,7 @@ export function UsersTableRow({
 								type="button"
 								variant="ghost"
 								size="icon"
-								disabled={revoking}
+								disabled={revoking || !manageable}
 								onClick={() => onRevokeSessions(user)}
 								aria-label={t("admin.users.revokeSessions")}
 							>
@@ -163,7 +169,7 @@ export function UsersTableRow({
 								type="button"
 								variant="ghost"
 								size="icon"
-								disabled={deleting}
+								disabled={deleting || !manageable}
 								onClick={() => onDelete(user)}
 								aria-label={t("admin.users.delete")}
 								className="text-destructive hover:text-destructive"

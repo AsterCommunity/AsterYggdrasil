@@ -11,6 +11,7 @@ use crate::db::repository::{account_profile_repo, user_ban_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{AccountRuntimeState, DatabaseRuntimeState, PermissionRegistryRuntimeState};
 use crate::services::user::admin::sign_in_again;
+use crate::services::user::admin_actor::{self, AdminAct};
 use aster_forge_api::{CursorPage, DateTimeIdCursor, NullablePatch, PageLimit};
 use aster_forge_auth::accounts::AdminHeld;
 use aster_forge_auth::sessions::{Actor, AdminLock, Recency};
@@ -350,6 +351,15 @@ where
             // cannot both pass the duplicate-scope check. A live account always has the row: a
             // missing one is an inconsistent database.
             let target = locked_profile(txn, input.target_user_id).await?;
+            // Bans don't go through Forge's administration: the same rule is asked here.
+            admin_actor::ensure_in(
+                txn,
+                &actor,
+                AdminAct::Manage {
+                    target: target.role,
+                },
+            )
+            .await?;
             let now = state.clock().now(&target)?;
             // A ban without a start starts at the reading under the target's lock.
             let starts_at = input.starts_at.unwrap_or(now);
@@ -427,7 +437,8 @@ where
         async |auth| -> Result<user_ban::Model> {
             let held = lock_ban_owner(state, auth, &actor, target_user_id, ban_id).await?;
             let txn = &held.auth().transaction();
-            let _owner = locked_profile(txn, target_user_id).await?;
+            let owner = locked_profile(txn, target_user_id).await?;
+            admin_actor::ensure_in(txn, &actor, AdminAct::Manage { target: owner.role }).await?;
             let ban = user_ban_repo::find_by_id_locked(txn, ban_id)
                 .await?
                 .ok_or_else(|| {
@@ -585,7 +596,8 @@ where
             // revoke either completes before it or sees the revoked row.
             let held = lock_ban_owner(state, auth, &actor, target_user_id, ban_id).await?;
             let txn = &held.auth().transaction();
-            let _owner = locked_profile(txn, target_user_id).await?;
+            let owner = locked_profile(txn, target_user_id).await?;
+            admin_actor::ensure_in(txn, &actor, AdminAct::Manage { target: owner.role }).await?;
             let ban = user_ban_repo::find_by_id_locked(txn, ban_id)
                 .await?
                 .ok_or_else(|| {

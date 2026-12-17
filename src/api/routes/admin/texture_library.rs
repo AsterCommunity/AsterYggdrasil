@@ -519,10 +519,14 @@ pub async fn delete_texture_library_texture(
     let actor = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
-    let deleted = texture::delete_texture_library_texture(state.get_ref(), path.into_inner())
-        .await
-        .inspect_err(|error| tracing::warn!(?error, "admin texture library delete failed"))
-        .map_err(texture_library_delete_error_to_api_error)?;
+    let deleted = texture::delete_texture_library_texture(
+        state.get_ref(),
+        aster_forge_auth::AccountId::new(actor.id()),
+        path.into_inner(),
+    )
+    .await
+    .inspect_err(|error| tracing::warn!(?error, "admin texture library delete failed"))
+    .map_err(texture_library_delete_error_to_api_error)?;
     log_texture_library_delete_audit(state.get_ref(), &req, actor.id(), &deleted).await;
     Ok(HttpResponse::NoContent().finish())
 }
@@ -606,6 +610,8 @@ fn texture_library_delete_error_to_api_error(error: texture::TextureError) -> As
         // Database and other internal failures are not object storage failures;
         // the response stays generic and the original error is logged server-side.
         texture::TextureErrorKind::Internal => AsterError::internal_error(error.protocol_message()),
+        // The texture's owner is not the signed-in staff's to manage.
+        texture::TextureErrorKind::ForbiddenProfile => error.into_internal_error(),
         _ => AsterError::internal_error(error.protocol_message()),
     }
 }

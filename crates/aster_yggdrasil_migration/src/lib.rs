@@ -61,6 +61,7 @@ mod m20261211_000007_external_auth_provider_policy;
 mod m20261211_000008_drop_external_auth_operator_scope;
 mod m20261212_000001_mail_only_switches;
 mod m20261212_000002_stage_sealed_settings;
+mod m20261212_000004_drop_settings_operator_scope;
 pub mod secrets;
 #[cfg(test)]
 mod test_support;
@@ -119,6 +120,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261211_000008_drop_external_auth_operator_scope::Migration),
             Box::new(m20261212_000001_mail_only_switches::Migration),
             Box::new(m20261212_000002_stage_sealed_settings::Migration),
+            Box::new(m20261212_000004_drop_settings_operator_scope::Migration),
         ]
     }
 }

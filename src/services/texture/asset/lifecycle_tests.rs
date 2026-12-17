@@ -691,6 +691,14 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
         MinecraftTextureLibraryRoundOrigin, MinecraftTextureLibraryRoundStatus,
     };
     let (state, owner, root) = state_and_owner().await;
+    let staff = crate::runtime::test_support::create_account(
+        &state,
+        "hash-admin",
+        "hash-admin@example.test",
+        UserRole::Admin,
+    )
+    .await;
+    let staff = aster_forge_auth::AccountId::new(staff.id());
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     let profile = minecraft_profile_repo::create(
         state.writer_db(),
@@ -734,7 +742,7 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
     // round were already deleted in the same transaction by then.
     state.writer_db().execute_unprepared_sql("CREATE TRIGGER fail_asset_delete BEFORE DELETE ON minecraft_textures BEGIN SELECT RAISE(ABORT, 'injected asset delete failure'); END", None).await.unwrap();
     assert!(
-        delete_textures_by_hash(&state, &stored.texture.hash)
+        delete_textures_by_hash(&state, staff, &stored.texture.hash)
             .await
             .is_err()
     );
@@ -773,7 +781,7 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
         .execute_unprepared_sql("DROP TRIGGER fail_asset_delete", None)
         .await
         .unwrap();
-    let deleted = delete_textures_by_hash(&state, &stored.texture.hash)
+    let deleted = delete_textures_by_hash(&state, staff, &stored.texture.hash)
         .await
         .unwrap();
     assert_eq!(deleted.len(), 1);

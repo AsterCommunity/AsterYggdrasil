@@ -3,7 +3,12 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UserDetailPanel } from "@/components/admin/admin-users-page/UserDetailPanel";
 import { i18next } from "@/i18n";
-import { createAdminUser, createUserBanPage } from "@/test/fixtures";
+import { setAuthenticatedUser } from "@/test/authState";
+import {
+	createAdminUser,
+	createAuthUser,
+	createUserBanPage,
+} from "@/test/fixtures";
 import type { AdminUserInfo } from "@/types/api";
 
 const adminMinecraftProfileServiceMock = vi.hoisted(() => ({
@@ -84,6 +89,7 @@ function LocationStateProbe() {
 describe("UserDetailPanel", () => {
 	beforeEach(async () => {
 		vi.clearAllMocks();
+		setAuthenticatedUser(createAuthUser({ id: 1, role: "admin" }));
 		await i18next.changeLanguage("zh-CN");
 		adminMinecraftProfileServiceMock.listByUserPage.mockResolvedValue({
 			items: [],
@@ -512,5 +518,27 @@ describe("UserDetailPanel", () => {
 		fireEvent.click(screen.getByRole("button", { name: "返回用户列表" }));
 
 		expect(onBack).toHaveBeenCalledTimes(1);
+	});
+
+	it("shows an operator an administrator's account read-only", () => {
+		setAuthenticatedUser(createAuthUser({ id: 9, role: "operator" }));
+		renderPanel({ role: "admin" });
+
+		expect(screen.getByLabelText("新密码")).toBeDisabled();
+		expect(
+			document.getElementById("admin-user-detail-username"),
+		).toBeDisabled();
+	});
+
+	it("lets an operator edit an ordinary user but not the role", () => {
+		setAuthenticatedUser(createAuthUser({ id: 9, role: "operator" }));
+		renderPanel({ role: "user" });
+
+		expect(screen.getByLabelText("新密码")).toBeEnabled();
+		expect(document.getElementById("admin-user-detail-username")).toBeEnabled();
+		const roleTrigger = screen
+			.getAllByRole("combobox")
+			.find((element) => element.textContent?.includes("用户"));
+		expect(roleTrigger).toBeDisabled();
 	});
 });

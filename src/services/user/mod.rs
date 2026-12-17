@@ -3,6 +3,8 @@
 pub mod account;
 pub mod account_hooks;
 pub mod admin;
+mod admin_actor;
+pub use admin_actor::ResourceWriter;
 mod admin_guard;
 pub mod ban;
 pub mod invitation;
