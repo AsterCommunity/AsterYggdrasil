@@ -4,6 +4,7 @@ pub use crate::db::repository::minecraft_texture_repo::WardrobeTextureListFilter
 /// Filter shape accepted by the wardrobe and public-library listings;
 /// re-exported as part of this module's API so callers do not import the
 /// repository directly.
+use crate::services::texture::TEXTURE_TRANSACTIONS;
 use crate::services::texture::asset::deletion;
 
 use crate::db::repository::{
@@ -22,8 +23,8 @@ use crate::services::texture::validation::{
     normalize_texture_display_name_patch, normalize_texture_tag_ids,
 };
 use crate::services::user;
-use aster_forge_api::{CursorPage, NullablePatch};
-use aster_forge_db::transaction::with_effects;
+use aster_forge_api::{CursorPage, NullablePatch, PageLimit};
+use aster_forge_db::transaction::with_transaction_effects;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
@@ -46,6 +47,7 @@ pub async fn update_wardrobe_texture_metadata<S>(
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
     S: CacheRuntimeState
+        + crate::runtime::AccountRuntimeState
         + DatabaseRuntimeState
         + RuntimeConfigRuntimeState
         + TextureStorageRuntimeState,
@@ -89,7 +91,7 @@ where
     // visibility switch to `Private` also removes the library entry inside
     // `update_wardrobe_metadata_for_user`, so a partial failure must not
     // leave a public texture without its moderation history.
-    let updated = with_effects(
+    let updated = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async move |txn, effects| -> Result<Option<minecraft_texture_repo::TextureAsset>> {
@@ -102,6 +104,7 @@ where
                     texture_model,
                     visibility,
                 },
+                state.clock(),
             )
             .await?;
             // `display_name` is `Option<NullablePatch<String>>`: a present
@@ -171,7 +174,7 @@ pub async fn replace_wardrobe_texture_tags<S>(
     tag_ids: &[i64],
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     user::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD).await?;
     if texture_id <= 0 {
@@ -206,29 +209,30 @@ where
             "one or more texture library tags were not found",
         ));
     }
+    // No lock: the texture's tag links are replaced without a lock on the texture.
+    let now = state.clock().now_unlocked(TEXTURE_TRANSACTIONS)?;
     minecraft_texture_tag_repo::replace_texture_tags(
         state.writer_db(),
         texture.id,
         &unique_tag_ids,
+        now,
     )
     .await?;
     // Post-write response: derived rows come from the writer.
     wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &texture, tags).await
 }
 
-/// Cursor page over one user's wardrobe textures with tags included;
-/// `limit` is clamped to 1-100.
+/// Cursor page over one user's wardrobe textures with tags included.
 pub async fn list_wardrobe_textures_cursor<S>(
     state: &S,
     user_id: i64,
-    limit: u64,
+    limit: PageLimit,
     after: Option<minecraft_texture_repo::TextureListPosition>,
     filter: minecraft_texture_repo::WardrobeTextureListFilter,
 ) -> Result<CursorPage<MinecraftWardrobeTextureMetadata, TextureListCursor>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
-    let limit = limit.clamp(1, 100);
     let slice = minecraft_texture_repo::list_by_user_cursor(
         state.reader_db(),
         user_id,
@@ -237,9 +241,14 @@ where
         filter,
     )
     .await?;
-    let next_cursor = slice.next.map(TextureListCursor::from);
+    let next_cursor = slice.next_cursor.map(TextureListCursor::from);
     let textures = wardrobe_texture_metadata_by_texture_ids(state, &slice.items).await?;
-    Ok(CursorPage::new(textures, slice.total, limit, next_cursor))
+    Ok(CursorPage::new(
+        textures,
+        slice.total,
+        slice.limit,
+        next_cursor,
+    ))
 }
 
 /// Deletes one of the user's wardrobe textures (with blob cleanup when
@@ -305,7 +314,7 @@ pub async fn wardrobe_texture_metadata_from_writer<S>(
     texture: &minecraft_texture_repo::TextureAsset,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     let tags = minecraft_texture_tag_repo::list_for_texture(state.writer_db(), texture.id).await?;
     wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), texture, tags).await
@@ -394,6 +403,11 @@ where
             texture_id: wardrobe_texture.id,
             texture_type,
         },
+        // No lock: one upsert statement; waiting for the slot's writers only ages the stamp.
+        state
+            .clock()
+            .now_unlocked(TEXTURE_TRANSACTIONS)
+            .map_err(AsterError::from)?,
     )
     .await
     .map_err(|error| {

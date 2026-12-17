@@ -11,7 +11,8 @@ use crate::services::texture::validation::{
     pending_admin_texture_report, texture_report_info, texture_report_infos_by_reports,
 };
 use crate::services::user;
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
+use aster_forge_db::clock::WaitBound;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureLibraryRoundStatus, yggdrasil::MinecraftTextureReportReason,
@@ -32,7 +33,7 @@ pub async fn create_texture_library_report<S>(
     message: Option<String>,
 ) -> Result<TextureReportInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(
@@ -46,6 +47,8 @@ where
         let texture = minecraft_texture_repo::lock_by_id(txn, texture_id).await?
             .filter(|texture| texture.visibility == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility::Public)
             .ok_or_else(|| AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable, "texture is no longer public"))?;
+        let now = state.clock().now(&texture)?;
+        let texture = texture.into_row();
         let round = texture_library_round_repo::find_active_by_texture(txn, texture_id).await?
             .filter(|round| round.status == MinecraftTextureLibraryRoundStatus::Published)
             .ok_or_else(|| AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable, "texture is no longer published"))?;
@@ -57,7 +60,7 @@ where
         }
         minecraft_texture_report_repo::create(txn, minecraft_texture_report_repo::CreateTextureReport {
             texture_id, round_id: round.id, reporter_user_id, reason, message,
-        }).await
+        }, now).await
     }).await?;
     texture_report_info(state, &report).await
 }
@@ -66,29 +69,21 @@ where
 /// set; entries carry reporter, handler, and texture snapshots.
 pub async fn list_admin_texture_library_reports_cursor<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     filter: minecraft_texture_report_repo::AdminTextureReportListFilter,
     cursor: Option<(DateTime<Utc>, i64)>,
 ) -> Result<CursorPage<TextureReportInfo, DateTimeIdCursor>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     let page = minecraft_texture_report_repo::list_cursor(state.reader_db(), limit, filter, cursor)
         .await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|report| DateTimeIdCursor {
-            value: report.created_at,
-            id: report.id,
-        })
-    } else {
-        None
-    };
     let items = texture_report_infos_by_reports(state, &page.items).await?;
     Ok(CursorPage::new(
         items,
         page.total,
-        limit.clamp(1, 100),
-        next_cursor,
+        page.limit,
+        page.next_cursor,
     ))
 }
 
@@ -98,7 +93,7 @@ pub async fn get_admin_texture_library_report<S>(
     report_id: i64,
 ) -> Result<TextureReportInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     let report = admin_texture_report(state, report_id).await?;
     texture_report_info(state, &report).await
@@ -113,12 +108,11 @@ pub async fn accept_texture_library_report<S>(
     admin_note: Option<String>,
 ) -> Result<TextureReportInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;
     let note = normalize_admin_report_note(admin_note)?;
-    let now = chrono::Utc::now();
     // The takedown and the report disposition commit together. The asset
     // row is locked first (shared lock order with the submission path), then
     // the report's own round is read under lock. When that round is still
@@ -133,10 +127,21 @@ where
             async move |txn| -> Result<
                 aster_yggdrasil_model::entities::minecraft_texture_report::Model,
             > {
-                minecraft_texture_repo::lock_by_id(txn, report.texture_id).await?;
+                let texture = minecraft_texture_repo::lock_by_id(txn, report.texture_id).await?;
+                let now = match &texture {
+                    Some(texture) => state.clock().now(texture)?,
+                    // No lock: the texture is gone, and its rounds with it (their foreign key
+                    // restricts its deletion), so nothing is taken down and nothing more is
+                    // locked. The report's fenced UPDATE below is the only write, as in
+                    // rejection; waiting for the report's writers only ages the stamp.
+                    None => state
+                        .clock()
+                        .now_unlocked(WaitBound::RowLocksOf("a texture report transaction"))?,
+                };
                 // An old report may resolve its own publication only. It
                 // must never take down a newer reviewed publication.
-                if let Some(round_id) = report.round_id
+                if texture.is_some()
+                    && let Some(round_id) = report.round_id
                     && let Some(round) =
                         texture_library_round_repo::find_by_id_locked(txn, round_id)
                             .await?
@@ -193,7 +198,7 @@ pub async fn reject_texture_library_report<S>(
     admin_note: Option<String>,
 ) -> Result<TextureReportInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;
@@ -206,7 +211,10 @@ where
             status: MinecraftTextureReportStatus::Rejected,
             admin_note: normalize_admin_report_note(admin_note)?,
             handled_by_user_id: handler_user_id,
-            handled_at: chrono::Utc::now(),
+            // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
+            handled_at: state
+                .clock()
+                .now_unlocked(WaitBound::RowLocksOf("a texture report transaction"))?,
         },
     )
     .await?

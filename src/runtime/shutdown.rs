@@ -61,17 +61,20 @@ pub(super) async fn shutdown_metrics(
 #[cfg(test)]
 mod tests {
     use std::io;
+    use std::sync::Arc;
 
     use super::finish_runtime;
+    #[cfg(feature = "metrics")]
+    use aster_forge_audit::AuditFinishError;
     use aster_forge_audit::AuditWriter;
 
-    /// A fresh audit writer over an in-memory database; the tail stops it
-    /// without pending records, so it never disturbs the result chain.
-    async fn test_writer() -> AuditWriter {
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
-        writer.start().await.unwrap();
-        writer
+    /// The started audit writer of a test state; the tail stops it without
+    /// pending records, so it never disturbs the result chain.
+    async fn test_writer() -> Arc<AuditWriter> {
+        crate::runtime::test_support::setup_state()
+            .await
+            .audit_writer()
+            .clone()
     }
 
     #[tokio::test]
@@ -111,37 +114,13 @@ mod tests {
         assert!(recorder.provider().unwrap().shutdown_result().is_some());
     }
 
-    /// A writer that cannot confirm its records: the drain deadline passes with
-    /// the record still unconfirmed.
+    /// The audit tail's typed error inside the `io::Error` the shutdown tail returns.
     #[cfg(feature = "metrics")]
-    async fn failed_audit_writer() -> AuditWriter {
-        use crate::services::ops::audit::AuditEntityType;
-        use aster_forge_db::AuditLogCreate;
-
-        let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        let writer = AuditWriter::new(db);
-        writer.start().await.unwrap();
-        writer
-            .record(AuditLogCreate {
-                user_id: 0,
-                action: "server_shutdown".into(),
-                entity_type: AuditEntityType::SystemConfig.as_str().into(),
-                entity_id: None,
-                entity_name: None,
-                details: None,
-                ip_address: None,
-                user_agent: None,
-                created_at: chrono::Utc::now(),
-            })
-            .await
-            .unwrap();
-        assert!(
-            writer
-                .flush(tokio::time::Instant::now() + std::time::Duration::from_secs(5))
-                .await
-                .is_err()
-        );
-        writer
+    fn audit_finish_error(error: &io::Error) -> &AuditFinishError<io::Error> {
+        error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<AuditFinishError<io::Error>>())
+            .unwrap_or_else(|| panic!("expected the audit tail's error: {error:?}"))
     }
 
     #[cfg(feature = "metrics")]
@@ -157,7 +136,7 @@ mod tests {
     async fn audit_error_wins_and_metrics_still_drains_on_any_platform() {
         use super::finish_runtime_with_recovery;
 
-        let writer = failed_audit_writer().await;
+        let writer = crate::runtime::test_support::failed_audit_writer().await;
         let recorder = prometheus_recorder();
 
         let temp = aster_forge_test::temp::TestTempDir::new("shutdown-audit-recovery");
@@ -165,9 +144,13 @@ mod tests {
         let error = finish_runtime_with_recovery(Ok(()), &writer, &recorder, &recovery_dir)
             .await
             .expect_err("unconfirmed audit records must fail the shutdown tail");
+        // Saved on unix; other platforms fail closed without writing.
         assert!(
-            error.to_string().contains("unconfirmed audit records"),
-            "{error}"
+            matches!(
+                audit_finish_error(&error),
+                AuditFinishError::Preserved { .. } | AuditFinishError::PreserveFailed { .. }
+            ),
+            "{error:?}"
         );
         assert!(
             recorder.provider().unwrap().shutdown_result().is_some(),
@@ -182,7 +165,7 @@ mod tests {
     async fn audit_preservation_writes_exactly_one_recovery_envelope() {
         use super::finish_runtime_with_recovery;
 
-        let writer = failed_audit_writer().await;
+        let writer = crate::runtime::test_support::failed_audit_writer().await;
         let recorder = prometheus_recorder();
 
         // Forge opens every path component with NOFOLLOW, so the target must be
@@ -192,9 +175,12 @@ mod tests {
         let error = finish_runtime_with_recovery(Ok(()), &writer, &recorder, &recovery_dir)
             .await
             .expect_err("unconfirmed audit records must fail the shutdown tail");
+        let AuditFinishError::Preserved { path, .. } = audit_finish_error(&error) else {
+            panic!("unix drains preserve the records: {error:?}");
+        };
         assert!(
-            error.to_string().contains("saved to"),
-            "unix drains report the preservation path: {error}"
+            path.starts_with(&recovery_dir),
+            "unix drains report the preservation path: {path:?}"
         );
         assert_eq!(
             std::fs::read_dir(&recovery_dir)

@@ -83,14 +83,102 @@ Do not strip this response header in the reverse proxy. It lets users enter the 
 
 ## trusted proxies
 
-When running behind a reverse proxy, configure trusted proxies so the service does not trust forged forwarded headers from clients.
+AsterYggdrasil rate-limits sign-ins, applies the login failure backoff and records audit entries by client IP. When the service faces the internet directly, the client IP is the peer of the TCP connection, and `trusted_proxies` stays empty. Behind a reverse proxy or a CDN the peer is the proxy, so every proxy hop in the chain must be listed in `trusted_proxies` for the service to read the player's address from the forwarding headers.
+
+::: warning If it is not configured correctly
+Every player is seen as the proxy's exit address (one or a few of them) and shares one rate-limit bucket. Launcher sign-ins (`authenticate`) get frequent `429 TooManyRequestsException` responses, and the audit log records the proxy's address for everyone.
+:::
+
+### How the client address is chosen
+
+| Case | Result |
+| --- | --- |
+| The peer is not in `trusted_proxies` | The peer is the client; all forwarding headers are ignored |
+| The peer is trusted | `X-Forwarded-For` is read from right to left, skipping trusted addresses; the first untrusted address is the client |
+| The peer is trusted, but `X-Forwarded-For` is missing, empty or malformed, or every address in it is trusted | The peer address is used |
+
+- Only `X-Forwarded-For` is read. `CF-Connecting-IP`, `X-Real-IP` and `Forwarded` are not.
+- `X-Forwarded-Proto` and `X-Forwarded-Host` are likewise honored only from a trusted peer, using their last value; they decide which site a request comes from.
+- An entry is a single address (`192.0.2.10`) or a network (`10.0.0.0/8`, `2001:db8::/32`). Any entry that is not a valid address refuses the startup.
+- An IPv4-mapped address that a dual-stack listener reports, such as `::ffff:172.17.0.1`, is compared as IPv4, so an IPv4 entry matches it.
+
+Each proxy hop appends the peer address it saw to the end of `X-Forwarded-For`. Every hop in the chain therefore has to be trusted for the client address to make it through.
+
+### What to list, by deployment
+
+| Deployment | Peer the service sees | `trusted_proxies` |
+| --- | --- | --- |
+| Directly on the internet, no proxy | The player | `[]` |
+| Reverse proxy and service both on the host, talking over loopback | `127.0.0.1` or `::1` | `["127.0.0.1", "::1"]` |
+| Service in a Docker container, reverse proxy on the host | The Docker network's gateway, such as `172.17.0.1` | The gateway address |
+| Reverse proxy also in a container, on the same Docker network as the service | The proxy container's address (changes when it is recreated) | The network's subnet |
+| Cloudflare forwards to a reverse proxy, which forwards to the service | The reverse proxy | The reverse proxy's address plus all Cloudflare ranges |
+| Cloudflare forwards to the service directly | A Cloudflare node | All Cloudflare ranges |
+
+`127.0.0.1` fits only the loopback case. When the service runs on a Docker bridge network, a proxy on the host connects through the gateway, and the container sees the gateway address, not `127.0.0.1`.
+
+### Docker gateway and subnet
+
+With `docker compose` the network is usually named `<project>_default`. Find the network the service is on, then its gateway and subnet:
+
+```bash
+docker inspect <container> --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.Gateway}}{{"\n"}}{{end}}'
+docker network inspect <network> --format '{{range .IPAM.Config}}{{.Gateway}} {{.Subnet}}{{"\n"}}{{end}}'
+```
+
+For a proxy on the host that connects to the published port, list the gateway address, for example:
 
 ```toml
 [network_trust]
-trusted_proxies = ["127.0.0.1"]
+trusted_proxies = ["172.18.0.1"]
 ```
 
-Use the real source address or CIDR used between the proxy and the application.
+Trusting a whole subnet lets every other container on that network write `X-Forwarded-For`. Keep only your own services on it.
+
+### Cloudflare in front of a reverse proxy
+
+The chain is "player → Cloudflare → reverse proxy → AsterYggdrasil". Cloudflare writes the player's address into `X-Forwarded-For`, and the reverse proxy appends the Cloudflare node's address. Reading from the right, both the reverse proxy and the Cloudflare node must be trusted to reach the player's address.
+
+Cloudflare's official lists are authoritative:
+
+- <https://www.cloudflare.com/ips-v4>
+- <https://www.cloudflare.com/ips-v6>
+- Overview: <https://www.cloudflare.com/ips/>
+
+This command prints the configuration with the reverse proxy's address first (here the service runs in Docker and the gateway is `172.18.0.1`):
+
+```bash
+{
+  echo '[network_trust]'
+  echo 'trusted_proxies = ['
+  echo '  "172.18.0.1",'
+  for list in ips-v4 ips-v6; do
+    curl -fsS "https://www.cloudflare.com/$list"
+    echo
+  done | sed '/^$/d; s/.*/  "&",/'
+  echo ']'
+}
+```
+
+Cloudflare changes its ranges occasionally; sync with the official lists regularly. Players arriving through a missing range share one bucket.
+
+Nginx example:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+- Set `X-Forwarded-For` with `$proxy_add_x_forwarded_for`, which appends to the existing chain. Do not use `$remote_addr`: it overwrites the player address Cloudflare wrote, and every player becomes a Cloudflare node.
+- `X-Forwarded-Proto` carries the protocol of the Cloudflare-to-Nginx leg. Use Cloudflare's Full (strict) SSL mode so that leg is HTTPS too and the service sees an `https` origin.
+
+### Check
+
+After configuring, sign in to the site from two devices on different networks, then look up the IPs of both sign-ins in the admin audit log. If both show the proxy's or Cloudflare's address, a hop in the chain is still missing from the list; if each shows its own public address, the configuration is correct.
 
 ## Multiple Instances
 

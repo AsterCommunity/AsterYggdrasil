@@ -2,15 +2,15 @@
 //! wardrobe moderation flows.
 
 use crate::db::repository::wardrobe_item_repo;
-use aster_forge_utils::text::char_count;
 
 use crate::db::repository::{
-    minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo, user_repo,
+    minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo,
 };
 use crate::errors::{AsterError, Result};
-use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use crate::runtime::{AccountRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};
 use aster_forge_api::NullablePatch;
-use aster_yggdrasil_model::entities::{minecraft_texture_report, user};
+use aster_forge_auth::accounts::Account;
+use aster_yggdrasil_model::entities::minecraft_texture_report;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureReportStatus;
 use std::collections::BTreeSet;
 
@@ -98,6 +98,7 @@ pub(in crate::services::texture) async fn replace_library_texture_tags_on<
     db: &C,
     texture_id: i64,
     tag_ids: &[i64],
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<()> {
     let unique_tag_ids = normalize_texture_tag_ids(tag_ids)?;
     let tags = minecraft_texture_tag_repo::find_by_ids(db, &unique_tag_ids).await?;
@@ -107,7 +108,7 @@ pub(in crate::services::texture) async fn replace_library_texture_tags_on<
             "one or more texture library tags were not found",
         ));
     }
-    minecraft_texture_tag_repo::replace_texture_tags(db, texture_id, &unique_tag_ids).await
+    minecraft_texture_tag_repo::replace_texture_tags(db, texture_id, &unique_tag_ids, now).await
 }
 
 pub(in crate::services::texture) async fn texture_report_info<S>(
@@ -115,7 +116,7 @@ pub(in crate::services::texture) async fn texture_report_info<S>(
     report: &minecraft_texture_report::Model,
 ) -> Result<TextureReportInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     let infos = texture_report_infos_by_reports(state, std::slice::from_ref(report)).await?;
     infos.into_iter().next().ok_or_else(|| {
@@ -131,7 +132,7 @@ pub(in crate::services::texture) async fn texture_report_infos_by_reports<S>(
     reports: &[minecraft_texture_report::Model],
 ) -> Result<Vec<TextureReportInfo>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     use std::collections::HashMap;
 
@@ -153,9 +154,16 @@ where
         }
     }
     let textures = minecraft_texture_repo::find_by_ids(state.reader_db(), &texture_ids).await?;
-    let users =
-        user_repo::find_by_ids(state.reader_db(), &user_ids.into_iter().collect::<Vec<_>>())
-            .await?;
+    let account_ids = user_ids
+        .into_iter()
+        .map(aster_forge_auth::AccountId::new)
+        .collect::<Vec<_>>();
+    let users = state
+        .accounts()
+        .accounts()
+        .find_many_in(state.reader_db(), &account_ids)
+        .await?
+        .items;
 
     let textures_by_id = textures
         .into_iter()
@@ -163,7 +171,7 @@ where
         .collect::<HashMap<_, _>>();
     let users_by_id = users
         .into_iter()
-        .map(|user| (user.id, user))
+        .map(|user| (user.id().get(), user))
         .collect::<HashMap<_, _>>();
 
     let existing_textures = reports
@@ -202,10 +210,10 @@ where
         .collect())
 }
 
-fn texture_report_user_info(user: &user::Model) -> TextureReportUserInfo {
+fn texture_report_user_info(user: &Account) -> TextureReportUserInfo {
     TextureReportUserInfo {
-        public_uuid: user.public_uuid.clone(),
-        name: user.username.clone(),
+        public_uuid: user.public_id().get().simple().to_string(),
+        name: user.username().to_owned(),
     }
 }
 
@@ -213,9 +221,7 @@ pub(in crate::services::texture) fn ensure_texture_library_enabled<S>(state: &S)
 where
     S: RuntimeConfigRuntimeState,
 {
-    let policy = crate::config::texture_library::RuntimeTextureLibraryPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
+    let policy = state.runtime_config().texture_library();
     if !policy.enabled {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryDisabled,
@@ -252,7 +258,7 @@ fn normalize_review_note(value: &str) -> Result<Option<String>> {
     if value.is_empty() {
         return Ok(None);
     }
-    if char_count(value) > 512 {
+    if value.chars().count() > 512 {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryReviewNoteInvalid,
             "review note must not exceed 512 characters",
@@ -270,7 +276,7 @@ pub(in crate::services::texture) fn normalize_report_message(
             if value.is_empty() {
                 return Ok(None);
             }
-            if char_count(value) > 1000 {
+            if value.chars().count() > 1000 {
                 return Err(AsterError::validation_error_code(
                     crate::api::error_code::AsterErrorCode::TextureReportMessageInvalid,
                     "report message must not exceed 1000 characters",
@@ -291,7 +297,7 @@ pub(in crate::services::texture) fn normalize_admin_report_note(
             if value.is_empty() {
                 return Ok(None);
             }
-            if char_count(value) > 512 {
+            if value.chars().count() > 512 {
                 return Err(AsterError::validation_error_code(
                     crate::api::error_code::AsterErrorCode::TextureReportMessageInvalid,
                     "admin note must not exceed 512 characters",
@@ -320,7 +326,7 @@ pub fn normalize_texture_display_name(value: &str) -> Result<Option<String>> {
     if value.is_empty() {
         return Ok(None);
     }
-    if char_count(value) > 96 {
+    if value.chars().count() > 96 {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::WardrobeTextureNameInvalid,
             "texture display name must not exceed 96 characters",
@@ -347,7 +353,7 @@ pub(in crate::services::texture) fn normalize_texture_tag_name(
     value: &str,
 ) -> Result<(String, String)> {
     let name = value.trim();
-    if name.is_empty() || char_count(name) > 64 {
+    if name.is_empty() || name.chars().count() > 64 {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryTagNameInvalid,
             "texture library tag name must be 1-64 characters",

@@ -74,7 +74,9 @@ describe("UserDialog", () => {
 		});
 
 		expect(
-			screen.getByText("Password must be 8-128 characters."),
+			screen.getByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Create" })).toBeDisabled();
 		expect(onSubmit).not.toHaveBeenCalled();

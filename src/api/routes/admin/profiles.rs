@@ -13,7 +13,9 @@ use crate::services::user::profile::{
 };
 use crate::services::{ops::audit, texture, yggdrasil::session_flow};
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
-use aster_forge_api::{CursorPage, IdCursor, LimitQuery, parse_id_cursor};
+#[cfg(all(debug_assertions, feature = "openapi"))]
+use aster_forge_api::IdCursor;
+use aster_forge_api::{CursorPage, LimitQuery, parse_id_cursor};
 
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_yggdrasil_protocol::YggdrasilProfile;
@@ -49,7 +51,7 @@ pub async fn list_minecraft_profiles(
     let after_id = parse_id_cursor(query.after_id, "minecraft profile")?;
     let limit = page.limit_or(50, 100);
     tracing::debug!(
-        limit,
+        limit = limit.get(),
         has_cursor = after_id.is_some(),
         user_id = query.user_id,
         has_name = query.name.is_some(),
@@ -64,14 +66,6 @@ pub async fn list_minecraft_profiles(
         query: query.query.clone(),
     };
     let slice = list_profiles(state.get_ref(), filters, limit, after_id).await?;
-    let next_cursor = if slice.has_more {
-        slice
-            .items
-            .last()
-            .map(|profile| IdCursor { id: profile.id })
-    } else {
-        None
-    };
     let items = slice
         .items
         .iter()
@@ -80,14 +74,14 @@ pub async fn list_minecraft_profiles(
     tracing::debug!(
         returned = items.len(),
         total = slice.total,
-        has_next_cursor = next_cursor.is_some(),
+        has_next_cursor = slice.next_cursor.is_some(),
         "admin listed minecraft profiles cursor page"
     );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(CursorPage::new(
         items,
         slice.total,
-        limit,
-        next_cursor,
+        slice.limit,
+        slice.next_cursor,
     ))))
 }
 
@@ -119,20 +113,12 @@ pub async fn list_user_minecraft_profiles(
     let limit = page.limit_or(50, 100);
     tracing::debug!(
         user_id,
-        limit,
+        limit = limit.get(),
         has_cursor = after_id.is_some(),
         "admin listing user minecraft profiles"
     );
     user_admin::ensure_user_exists(state.get_ref(), user_id).await?;
     let slice = list_profiles_for_user(state.get_ref(), user_id, None, limit, after_id).await?;
-    let next_cursor = if slice.has_more {
-        slice
-            .items
-            .last()
-            .map(|profile| IdCursor { id: profile.id })
-    } else {
-        None
-    };
     let profiles = slice
         .items
         .iter()
@@ -142,15 +128,15 @@ pub async fn list_user_minecraft_profiles(
         user_id,
         returned = profiles.len(),
         total = slice.total,
-        has_next_cursor = next_cursor.is_some(),
+        has_next_cursor = slice.next_cursor.is_some(),
         "admin listed user minecraft profiles"
     );
 
     Ok(HttpResponse::Ok().json(ApiResponse::ok(CursorPage::new(
         profiles,
         slice.total,
-        limit,
-        next_cursor,
+        slice.limit,
+        slice.next_cursor,
     ))))
 }
 

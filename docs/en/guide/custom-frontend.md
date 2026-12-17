@@ -12,7 +12,7 @@ AsterYggdrasil splits the site by the **first path segment**:
 | `/api/**`, `/health/**`, the Yggdrasil protocol, external-login callbacks and other backend routes | The backend; the frontend never answers them |
 | `/static/**`, `/favicon.svg` | App public files (login provider logos, brand icon) |
 | `/sw.js`, `/registerSW.js` | Reserved: retire the service worker that older releases registered at `/` |
-| Every other path (`/`, `/robots.txt`, ...) | The landing page; by default the app's own public entry page |
+| Every other path (`/`, `/textures`, `/robots.txt`, ...) | The landing page; by default the app's own public entry page and texture library |
 
 Both halves can be replaced without recompiling the binary.
 
@@ -35,10 +35,18 @@ Environment overrides work as usual, e.g. `ASTER__FRONTEND__LANDING_MODE=disable
 
 | Mode | `/` | Other landing paths |
 | --- | --- | --- |
-| `builtin` | The app's `index.html`, which renders the public entry page | Pages 302 to `/`; files 404 |
+| `builtin` | The app's `index.html`, which renders the public entry page | `/textures` and `/textures/{id}`: the app's `index.html`, which renders the public texture library; other pages 302 to `/`; files 404 |
 | `dir` | `landing_dir/index.html` | Exact file, then `path/index.html` (a request without the trailing slash first gets a 302 to `path/`); otherwise as above |
 | `disabled` | 302 to `/app` | 302 to `/app`; files 404 |
 | `redirect` | 200 bridge page (`meta refresh` to the external URL) | 302 to the external URL; files 404 |
+
+The public texture library belongs to the landing side. The built-in landing serves it at `/textures` and `/textures/{id}`, the addresses earlier releases published. In the other modes those paths belong to that landing like any other path, and the app's links to the library (navigation, footer, and the return after signing in from a library page) still lead there, as full page loads:
+
+- `dir`: `/textures` and `/textures/{id}` are served by `landing_dir` with the rules above: the exact file, then `textures/index.html` or `textures/{id}/index.html` (after the 302 that adds the trailing slash). Without one, the page 302s to `/`. A static site therefore needs a page per address it wants to serve, or a page of its own that reads the id from the query.
+- `redirect`: they 302 to the external URL.
+- `disabled`: they 302 to `/app`.
+
+A custom landing page that wants a texture library builds it on the public endpoints below; without one, the app's library links end on that landing's home page (or the app, when the landing page is disabled).
 
 In `redirect` mode `/` deliberately does not answer with a 3xx: launchers such as HMCL and PCL follow redirects and only read `X-Authlib-Injector-API-Location` from the **final** response, so a redirect to another site would hide the Yggdrasil API. `/` therefore returns a 200 page carrying that header and lets the browser move on.
 
@@ -78,8 +86,9 @@ These anonymous endpoints are a stable contract:
 | --- | --- |
 | `GET /api/v1/public/frontend-config` | Site title, description, icons, registration switch, texture library switch, Yggdrasil settings |
 | `GET /api/v1/auth/check` | Whether the site has been initialized |
-| `GET /api/v1/texture-library/textures`, `/tags`, `/textures/{id}` | Public texture library |
+| `GET /api/v1/texture-library/tags`, `/textures`, `/textures/{id}` | Public texture library: tags, the published textures, one texture |
 | `GET /api/v1/texture-previews/{hash}/{file}` | Server-rendered texture previews |
+| `GET /api/yggdrasil/textures/{hash}` | Texture image bytes (a library texture's `url`) |
 | `/api/yggdrasil/**` | The Yggdrasil / authlib-injector protocol |
 
 Other `/api/v1/**` endpoints serve the built-in app; they can be called but carry no compatibility promise. The full OpenAPI description is attached to every release.

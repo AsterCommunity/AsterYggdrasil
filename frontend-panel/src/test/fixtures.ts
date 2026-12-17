@@ -1,6 +1,5 @@
 import type {
 	AccountAuditLogPage,
-	AdminTaskPage,
 	AdminUserBanPage,
 	AdminUserInfo,
 	AdminUserInvitationInfo,
@@ -71,14 +70,13 @@ export function createAdminUser(
 		id: 7,
 		username: "alex",
 		email: "alex@example.com",
-		pending_email: null,
+		email_standing: "proven",
 		email_verified_at: "2026-06-18T00:00:00.000Z",
 		role: "user",
 		status: "active",
 		must_change_password: false,
 		session_version: 1,
 		profile_count: 0,
-		active_session_count: 0,
 		operator_scopes: [],
 		profile: createUserProfileInfo(),
 		created_at: "2026-06-18T00:00:00.000Z",
@@ -94,8 +92,8 @@ export function createAuthUser(
 		id: 7,
 		username: "alex",
 		email: "alex@example.com",
-		pending_email: null,
-		email_verified: true,
+		email_change_pending: false,
+		email_standing: "proven",
 		must_change_password: false,
 		role: "user",
 		status: "active",
@@ -126,7 +124,6 @@ export function createAuthSession(
 		ip_address: "127.0.0.1",
 		user_agent: "TestBrowser/1.0",
 		is_current: false,
-		revoked: false,
 		created_at: new Date(now - 60_000).toISOString(),
 		last_seen_at: new Date(now - 30_000).toISOString(),
 		refresh_expires_at: new Date(now + 86_400_000).toISOString(),
@@ -239,15 +236,11 @@ export function createAdminInvitation(
 		id: 42,
 		email: "invitee@example.com",
 		status: "pending",
-		invitation_url: "http://localhost:3300/invite/token",
 		invited_by: 1,
-		mail_queued: true,
-		accepted_at: null,
 		accepted_user_id: null,
-		revoked_at: null,
 		expires_at: "2026-06-25T00:00:00.000Z",
 		created_at: "2026-06-18T00:00:00.000Z",
-		updated_at: "2026-06-18T00:00:00.000Z",
+		ended_at: null,
 		...overrides,
 	};
 }
@@ -268,10 +261,14 @@ export function createTask(overrides: Partial<TaskInfo> = {}): TaskInfo {
 	const now = Date.now();
 	return {
 		id: 1,
-		kind: "system_runtime",
-		display_name: "Runtime cleanup",
+		kind: "texture_preview_generate",
+		display_name: "Texture preview",
 		status: "succeeded",
-		payload: { kind: "system_runtime", task_name: "system_cleanup" },
+		payload: {
+			kind: "texture_preview_generate",
+			texture_hash: "a".repeat(64),
+			texture_model: "default",
+		},
 		steps: [],
 		progress_current: 0,
 		progress_total: 0,
@@ -290,19 +287,6 @@ export function createTask(overrides: Partial<TaskInfo> = {}): TaskInfo {
 		presentation: null,
 		created_at: new Date(now - 60_000).toISOString(),
 		updated_at: new Date(now - 10_000).toISOString(),
-		expires_at: new Date(now + 86_400_000).toISOString(),
-		...overrides,
-	};
-}
-
-export function createTaskPage(
-	items: TaskInfo[] = [],
-	overrides: Partial<AdminTaskPage> = {},
-): AdminTaskPage {
-	return {
-		items,
-		limit: 20,
-		total: items.length,
 		...overrides,
 	};
 }

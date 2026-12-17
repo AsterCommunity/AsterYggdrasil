@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use aster_forge_db::ExecuteSql as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait, Query};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, Value};
 
@@ -78,7 +79,7 @@ pub(super) async fn copy_tables_with_resume(
                 )));
             }
 
-            let txn = aster_forge_db::transaction::begin(target)
+            let txn = aster_forge_db::transaction::begin_write(target)
                 .await
                 .map_aster_err(migration_database_error)?;
             if target.get_database_backend() == DbBackend::MySql {
@@ -301,10 +302,10 @@ async fn prepare_mysql_batch<C: ConnectionTrait>(target: &C) -> Result<()> {
     // NUMBER counts stored conditions, so retain at least the first warning
     // even when the server default is max_error_count=0.
     target
-        .execute_unprepared("SET SESSION max_error_count=65535")
+        .execute_sql("SET SESSION max_error_count=65535")
         .await
         .map_aster_err(migration_database_error)?;
-    target.execute_unprepared("SET SESSION sql_mode = CONCAT_WS(',', @@SESSION.sql_mode, 'STRICT_ALL_TABLES', 'NO_AUTO_VALUE_ON_ZERO')").await.map_aster_err(migration_database_error)?;
+    target.execute_sql("SET SESSION sql_mode = CONCAT_WS(',', @@SESSION.sql_mode, 'STRICT_ALL_TABLES', 'NO_AUTO_VALUE_ON_ZERO')").await.map_aster_err(migration_database_error)?;
     Ok(())
 }
 
@@ -372,9 +373,13 @@ where
         if target.get_database_backend() == DbBackend::MySql {
             // warning_count/SHOW WARNINGS cannot use MySQL's prepared protocol.
             // Capture diagnostics through the text protocol before another SQL
-            // statement can replace the insert's diagnostic area.
+            // statement can replace the insert's diagnostic area. The command line
+            // keeps no database metrics, so there is no recorder to give it.
             target
-                .execute_unprepared("GET DIAGNOSTICS @aster_migration_warning_count = NUMBER")
+                .execute_unprepared_sql(
+                    "GET DIAGNOSTICS @aster_migration_warning_count = NUMBER",
+                    None,
+                )
                 .await
                 .map_aster_err(migration_database_error)?;
             if scalar_i64(
@@ -769,13 +774,14 @@ mod tests {
         let mut options = sea_orm::ConnectOptions::new(container.root_url());
         options.max_connections(1).min_connections(1);
         let db = sea_orm::Database::connect(options).await.unwrap();
-        db.execute_unprepared(
+        db.execute_unprepared_sql(
             "CREATE TEMPORARY TABLE migration_warning_fixture (value VARCHAR(2))",
+            None,
         )
         .await
         .unwrap();
-        let txn = aster_forge_db::transaction::begin(&db).await.unwrap();
-        txn.execute_unprepared("SET SESSION max_error_count=0")
+        let txn = aster_forge_db::transaction::begin_write(&db).await.unwrap();
+        txn.execute_unprepared_sql("SET SESSION max_error_count=0", None)
             .await
             .unwrap();
         prepare_mysql_batch(&txn).await.unwrap();
@@ -817,7 +823,7 @@ mod tests {
         );
         assert!(insert_row_limit(DbBackend::Sqlite, 0).is_err());
         let db = sea_orm::Database::connect("sqlite::memory:").await.unwrap();
-        db.execute_unprepared("CREATE TABLE fixture (id BIGINT PRIMARY KEY)")
+        db.execute_unprepared_sql("CREATE TABLE fixture (id BIGINT PRIMARY KEY)", None)
             .await
             .unwrap();
         let plan = TablePlan {
@@ -833,7 +839,7 @@ mod tests {
             sequence_reset: false,
         };
         let mut rows: Vec<_> = (0_i64..40_000).map(|id| vec![Value::from(id)]).collect();
-        let transaction = aster_forge_db::transaction::begin(&db).await.unwrap();
+        let transaction = aster_forge_db::transaction::begin_write(&db).await.unwrap();
         insert_batch(&transaction, &plan, &rows, &BTreeMap::new())
             .await
             .unwrap();
@@ -846,9 +852,11 @@ mod tests {
                 .unwrap(),
             40_000
         );
-        db.execute_unprepared("DELETE FROM fixture").await.unwrap();
+        db.execute_unprepared_sql("DELETE FROM fixture", None)
+            .await
+            .unwrap();
         rows[39_999] = rows[0].clone();
-        let transaction = aster_forge_db::transaction::begin(&db).await.unwrap();
+        let transaction = aster_forge_db::transaction::begin_write(&db).await.unwrap();
         assert!(
             insert_batch(&transaction, &plan, &rows, &BTreeMap::new())
                 .await

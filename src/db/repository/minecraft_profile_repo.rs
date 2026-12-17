@@ -1,9 +1,10 @@
 //! Minecraft profile repository.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::CursorSlice;
-use aster_forge_db::lock::LockingSelect;
+use aster_forge_api::{CursorPage, IdCursor, PageLimit};
+use aster_forge_db::lock::{Locked, LockedOne, LockingSelect};
 use aster_forge_db::search_query;
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::minecraft_profile::{self, Entity as MinecraftProfile};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
 use chrono::{DateTime, Utc};
@@ -33,8 +34,8 @@ pub async fn create<C: ConnectionTrait>(
     name: &str,
     texture_model: MinecraftTextureModel,
     uploadable_textures: &str,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<minecraft_profile::Model> {
-    let now = chrono::Utc::now();
     minecraft_profile::ActiveModel {
         user_id: Set(user_id),
         uuid: Set(uuid.to_string()),
@@ -155,13 +156,14 @@ pub async fn delete_by_id<C: ConnectionTrait>(
 /// (`SELECT ... FOR UPDATE` on PostgreSQL/MySQL; a plain read on SQLite, where
 /// the single-writer model provides the same serialization). Returns `None`
 /// when the id is unknown.
-pub async fn lock_by_id<C: ConnectionTrait>(
+pub async fn lock_by_id<C: InTransaction>(
     db: &C,
     id: i64,
-) -> Result<Option<minecraft_profile::Model>> {
+) -> Result<Option<Locked<'_, minecraft_profile::Model>>> {
     MinecraftProfile::find_by_id(id)
         .one_for_update(db)
         .await
+        .map(LockedOne::into_option)
         .map_aster_err(AsterError::database_operation)
 }
 
@@ -172,6 +174,7 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
     db: &C,
     id: i64,
     name: &str,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<minecraft_profile::Model>> {
     let Some(existing) = MinecraftProfile::find_by_id(id)
         .one(db)
@@ -182,7 +185,7 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
     };
     let mut active: minecraft_profile::ActiveModel = existing.into();
     active.name = Set(name.to_string());
-    active.updated_at = Set(chrono::Utc::now());
+    active.updated_at = Set(now);
     // Keep the classified database error kind: callers map name collisions.
     let updated = active.update(db).await.map_err(AsterError::from)?;
     Ok(Some(updated))
@@ -194,6 +197,7 @@ pub async fn update_name_by_id<C: ConnectionTrait>(
 pub async fn touch_by_id<C: ConnectionTrait>(
     db: &C,
     id: i64,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<minecraft_profile::Model>> {
     let Some(existing) = MinecraftProfile::find_by_id(id)
         .one(db)
@@ -203,7 +207,7 @@ pub async fn touch_by_id<C: ConnectionTrait>(
         return Ok(None);
     };
     let mut active: minecraft_profile::ActiveModel = existing.into();
-    active.updated_at = Set(chrono::Utc::now());
+    active.updated_at = Set(now);
     // Keep the classified database error kind: callers map name collisions.
     let updated = active.update(db).await.map_err(AsterError::from)?;
     Ok(Some(updated))
@@ -224,23 +228,20 @@ pub async fn list_by_user<C: ConnectionTrait>(
 
 /// Paginates profiles using a keyset cursor over ascending id with the given filters.
 ///
-/// The returned [`CursorSlice`] carries the filtered total count; its next cursor is the last
-/// item's id (absent on the last page). `limit` 0 yields an empty page.
+/// The page carries the filtered total count; its next cursor is the last item's id (absent on
+/// the last page).
 pub async fn list_cursor<C: ConnectionTrait>(
     db: &C,
     filters: MinecraftProfileFilters,
-    limit: u64,
+    limit: PageLimit,
     after_id: Option<i64>,
-) -> Result<CursorSlice<minecraft_profile::Model>> {
+) -> Result<CursorPage<minecraft_profile::Model, IdCursor>> {
     let base = apply_filters(MinecraftProfile::find(), &filters);
     let total = base
         .clone()
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    if total == 0 || limit == 0 {
-        return Ok(CursorSlice::empty(total));
-    }
 
     let mut query = base;
     if let Some(after_id) = after_id {
@@ -249,11 +250,13 @@ pub async fn list_cursor<C: ConnectionTrait>(
 
     let items = query
         .order_by_asc(minecraft_profile::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.overfetch())
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorPage::from_overfetch(items, total, limit, |profile| {
+        IdCursor { id: profile.id }
+    }))
 }
 
 fn apply_filters(
@@ -312,4 +315,36 @@ pub async fn list_by_names<C: ConnectionTrait>(
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)
+}
+
+/// Counts Minecraft profiles per user in one grouped query.
+///
+/// Returns a map keyed by user id; users in `user_ids` without profiles are absent from the
+/// map, and an empty slice returns an empty map without querying.
+pub async fn count_by_user_ids<C: ConnectionTrait>(
+    db: &C,
+    user_ids: &[i64],
+) -> Result<std::collections::HashMap<i64, u64>> {
+    if user_ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+
+    let rows = MinecraftProfile::find()
+        .select_only()
+        .column(minecraft_profile::Column::UserId)
+        .column_as(minecraft_profile::Column::Id.count(), "profile_count")
+        .filter(minecraft_profile::Column::UserId.is_in(user_ids.iter().copied()))
+        .group_by(minecraft_profile::Column::UserId)
+        .into_tuple::<(i64, i64)>()
+        .all(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+
+    rows.into_iter()
+        .map(|(user_id, count)| {
+            aster_forge_utils::numbers::i64_to_u64(count, "profile count")
+                .map_err(AsterError::from)
+                .map(|count| (user_id, count))
+        })
+        .collect()
 }

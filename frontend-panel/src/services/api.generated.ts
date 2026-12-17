@@ -84,6 +84,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/audit-logs/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Streams every audit log entry matching the filters as a CSV file, newest first. */
+        get: operations["export_audit_logs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/avatars/users/{id}/{size}": {
         parameters: {
             query?: never;
@@ -488,8 +505,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Lists background tasks with optional kind/status filters and cursor
-         *     pagination, for administrator inspection of task records.
+         * Lists background tasks newest first with optional kind/status filters and id-cursor
+         *     pagination; a task whose row does not decode is listed by its id.
          */
         get: operations["admin_list_tasks"];
         put?: never;
@@ -520,6 +537,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/tasks/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Requests the cancellation of a queued or running background task: a worker finishes it as
+         *     canceled. Records the cancellation in the audit log.
+         */
+        post: operations["admin_cancel_task"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/tasks/{id}/retry": {
         parameters: {
             query?: never;
@@ -530,8 +567,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Resets a failed background task so it can be dispatched again, and records
-         *     the administrative retry in the audit log.
+         * Queues a failed background task again, and records the administrative retry in the audit
+         *     log.
          */
         post: operations["admin_retry_task"];
         delete?: never;
@@ -892,8 +929,8 @@ export interface paths {
         get: operations["admin_list_user_invitations"];
         put?: never;
         /**
-         * Creates a registration invitation for the given email, queues an
-         *     invitation mail, and records the action in the audit log.
+         * Invites an address: Forge mails the invitation's link to it (and nowhere else), revoking any
+         *     pending invitation to the same address; the issue is recorded in the audit log.
          */
         post: operations["admin_create_user_invitation"];
         delete?: never;
@@ -912,8 +949,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Revokes a pending registration invitation so it can no longer be accepted,
-         *     and records the revocation in the audit log.
+         * Revokes a pending invitation so its link stops working, and records the revocation in the
+         *     audit log.
          */
         post: operations["admin_revoke_user_invitation"];
         delete?: never;
@@ -937,8 +974,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Deletes a user along with their Minecraft profiles, textures, sessions,
-         *     and Yggdrasil tokens, reporting per-category removal counts.
+         * Deletes a user: their sessions, launcher sessions, passkeys and linked sign-ins end at once,
+         *     and a purge task removes their Minecraft profiles, textures and avatar.
          */
         delete: operations["admin_delete_user"];
         options?: never;
@@ -1059,6 +1096,26 @@ export interface paths {
         patch: operations["admin_update_yggdrasil_session_forward_server"];
         trace?: never;
     };
+    "/api/v1/auth/access-review/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finishes the access review a password reset opened: every other session of the account and
+         *     its pending second-factor sign-ins end, and this session goes on with new auth cookies.
+         */
+        post: operations["finish_access_review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/captcha": {
         parameters: {
             query?: never;
@@ -1119,27 +1176,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/contact-verification/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Consumes a contact verification token (registration activation, email
-         *     change, or password reset) and redirects the browser to a frontend page that
-         *     reflects the verification outcome.
-         */
-        get: operations["confirm_contact_verification"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/auth/email/change": {
         parameters: {
             query?: never;
@@ -1149,11 +1185,26 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Starts an email change for the current user by sending a confirmation
-         *     email to the new address.
-         */
+        /** Starts an email change for the current user: the confirmation link goes to the new address. */
         post: operations["request_email_change"];
+        /** Cancels the pending email change; its link stops working. */
+        delete: operations["cancel_email_change"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/email/change/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirms the email change with its mailed link, in a signed-in session of the account. */
+        post: operations["confirm_email_change"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1169,10 +1220,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Re-sends the confirmation email for a pending email change; the response
-         *     does not reveal whether a change is actually pending.
-         */
+        /** Re-sends the confirmation of the pending email change, within the resend allowance. */
         post: operations["resend_email_change"];
         delete?: never;
         options?: never;
@@ -1187,13 +1235,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Consumes an external-login email verification token, completing the login
-         *     with session cookies or redirecting to a status-bearing login URL.
-         */
-        get: operations["auth_external_auth_confirm_email_verification"];
+        get?: never;
         put?: never;
-        post?: never;
+        /** Confirms the mail step with its mailed link, in the browser that started the sign-in. */
+        post: operations["auth_external_auth_confirm_email_verification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1209,11 +1254,43 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Queues the verification email for a pending external login so the address
-         *     can be confirmed before the session is issued.
-         */
+        /** Mails a link confirming an address for a pending sign-in started in this browser. */
         post: operations["auth_external_auth_start_email_verification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/external-auth/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Describes the pending sign-in started in this browser, for the signed-in account's link page. */
+        get: operations["auth_external_auth_describe_link"];
+        put?: never;
+        /** Links the pending sign-in started in this browser to the signed-in account. */
+        post: operations["auth_external_auth_complete_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/external-auth/link/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Declines the pending sign-in started in this browser. */
+        post: operations["auth_external_auth_decline_link"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1252,26 +1329,6 @@ export interface paths {
         post?: never;
         /** Unlinks one external identity from the current user's account. */
         delete: operations["auth_external_auth_delete_link"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/external-auth/password-link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Links an external identity from a pending login flow to an existing account
-         *     by password confirmation, issuing session cookies on success.
-         */
-        post: operations["auth_external_auth_link_with_password"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1322,9 +1379,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Completes an external login from the provider callback: issues session
-         *     cookies on success or redirects into email verification / a status-bearing
-         *     login URL when the flow requires it.
+         * Takes the provider's callback in the browser that started the sign-in: signs in with session
+         *     cookies, or sends the browser to the mail step (an address to confirm) or the link page (an
+         *     account has the address: its owner signs in and links).
          */
         get: operations["auth_external_auth_finish_login"];
         put?: never;
@@ -1345,8 +1402,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Starts an external login for the given provider, returning the provider's
-         *     authorization target with the flow state carried through the callback.
+         * Starts a sign-in through the given provider: answers its authorization URL and binds the
+         *     sign-in to this browser with a cookie of its own.
          */
         post: operations["auth_external_auth_start_login"];
         delete?: never;
@@ -1363,8 +1420,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Validates an invitation token and returns its public info for the
-         *     invitation acceptance page.
+         * Returns the invited address and the invitation's end for the acceptance page, before its
+         *     form. The token is the one the mailed link's fragment carries.
          */
         get: operations["verify_user_invitation"];
         put?: never;
@@ -1385,8 +1442,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Consumes an invitation token to create the invited account with the
-         *     supplied username and password, returning the new user's info.
+         * Accepts an invitation with its mailed link's token: creates the invited account with the
+         *     supplied username and password (Forge audits it) and returns the new user's info. It issues
+         *     no session: the invitee signs in next.
          */
         post: operations["accept_user_invitation"];
         delete?: never;
@@ -1425,8 +1483,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Revokes the presented refresh token when one is present and clears the auth
-         *     cookies regardless of revocation outcome.
+         * Signs out the session the session cookies name (by the refresh cookie once
+         *     the access token expired), whatever its restriction, and clears the cookies.
          */
         post: operations["logout"];
         delete?: never;
@@ -1444,7 +1502,7 @@ export interface paths {
         };
         /**
          * Returns the authenticated user's account info, resolving the caller from
-         *     the access cookie or bearer token.
+         *     the access cookie or bearer token; a restricted session gets it too.
          */
         get: operations["get_current_user"];
         put?: never;
@@ -1585,8 +1643,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Changes the current user's password after verifying the existing one and
-         *     issues a fresh session with new auth cookies.
+         * Changes the current user's password after verifying the existing one: this session goes on
+         *     with new auth cookies, every other session ends.
          */
         put: operations["change_password"];
         post?: never;
@@ -1606,10 +1664,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Completes a password reset with the emailed token, setting the new password
-         *     and writing a password-reset audit record.
+         * Sets the new password with the mailed reset link and signs the account in, restricted to
+         *     reviewing its access.
          */
         post: operations["confirm_password_reset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/password/reset/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tells the reset page, before its form, whether the link works and whether the reset also
+         *     removes the account's passkeys, linked sign-ins and launcher sessions.
+         */
+        get: operations["preview_password_reset"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1626,8 +1704,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Accepts a password reset request and emails a reset link when the address
-         *     belongs to an eligible account; the response does not reveal whether it does.
+         * Accepts a password reset request; a reset link is mailed when the address belongs to an
+         *     account that may have one. The response is the same for every address.
          */
         post: operations["request_password_reset"];
         delete?: never;
@@ -1720,8 +1798,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Exchanges a valid refresh token (from cookie or body) for a fresh session
-         *     and re-issues the auth cookies.
+         * Exchanges the refresh cookie for a fresh session and re-issues the session
+         *     cookies; a refused refresh clears them.
          */
         post: operations["refresh_token"];
         delete?: never;
@@ -1741,9 +1819,29 @@ export interface paths {
         put?: never;
         /**
          * Registers a new account, issuing session cookies immediately when activation
-         *     is not required and otherwise leaving the account pending email activation.
+         *     is not required and otherwise leaving the account pending email activation. A registration
+         *     that signs in (no activation, or the instance's first account, which is setup by another
+         *     door) is refused when it names another site as its source, as at sign-in; one awaiting
+         *     activation issues no session.
          */
         post: operations["register"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/register/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activates a self-registered account with its mailed link and its password, and signs it in. */
+        post: operations["activate_account"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1770,6 +1868,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/reverify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirms the signed-in user with the account's password, through the sign-in's verifier and
+         *     backoff: the session counts as just signed in.
+         */
+        post: operations["reverify_with_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/reverify/passkey/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirms the signed-in user with one of the account's passkeys. */
+        post: operations["finish_passkey_reverify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/reverify/passkey/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Begins a confirmation with a passkey: a `WebAuthn` assertion challenge. */
+        post: operations["start_passkey_reverify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/sessions": {
         parameters: {
             query?: never;
@@ -1778,8 +1930,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Lists the current user's login sessions with cursor pagination, flagging
-         *     the session that matches the presented refresh cookie.
+         * Lists the current user's live login sessions with cursor pagination,
+         *     flagging the request's own session.
          */
         get: operations["list_auth_sessions"];
         put?: never;
@@ -1801,8 +1953,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Revokes every session of the current user except the one presenting the
-         *     refresh cookie, returning the number of sessions removed.
+         * Revokes every panel session of the current user except the request's own,
+         *     returning the number of sessions removed.
          */
         delete: operations["revoke_other_auth_sessions"];
         options?: never;
@@ -1841,7 +1993,8 @@ export interface paths {
         put?: never;
         /**
          * Creates the first admin account on an uninitialized instance and issues
-         *     session cookies; rejected once any user account already exists.
+         *     session cookies; rejected once any user account already exists. No session vouches for it,
+         *     so a request naming another site as its source is refused, as at sign-in.
          */
         post: operations["setup_first_admin"];
         delete?: never;
@@ -2006,7 +2159,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Serves the public bootstrap config (branding, captcha, Yggdrasil, texture library)
+         * Serves the public bootstrap config (branding, captcha, Yggdrasil, texture library, and the
+         *     name of the CSRF cookie the page sends back, which Forge names for the request's origin)
          *     that the web panel fetches before login; responses are cacheable for 60s and vary on credentials.
          */
         get: operations["get_public_frontend_config"];
@@ -2344,10 +2498,10 @@ export interface paths {
         /**
          * Authenticates a player by name and password (`authserver/authenticate`),
          *     returning a Yggdrasil access token and the account's available profiles.
-         * @description Order: per-IP limit (route middleware) -> per-username token bucket ->
-         *     request validation -> per-account failure backoff -> credentials. A
-         *     request the IP limit rejects never reaches the backoff, so it neither
-         *     counts as a failure nor extends a running block.
+         * @description Order: per-IP limit (route middleware) -> request validation -> Forge's
+         *     verifier (the identifier-and-source failure backoff, then the identifier's
+         *     attempt bucket) -> credentials. A request the IP limit rejects never reaches
+         *     the backoff, so it neither counts as a failure nor extends a running block.
          */
         post: operations["yggdrasil_authenticate"];
         delete?: never;
@@ -2406,9 +2560,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Revokes all Yggdrasil tokens for an account using name and password instead
+         * Revokes every launcher session of an account using name and password instead
          *     of a token (`authserver/signout`); per-IP limited (route middleware), then
-         *     per-username rate limited.
+         *     limited by Forge's verifier like `authenticate`.
          */
         post: operations["yggdrasil_signout"];
         delete?: never;
@@ -2691,16 +2845,6 @@ export interface components {
             action?: string | null;
             /** @description Optional inclusive lower time bound; RFC 3339 string. */
             after?: string | null;
-            /**
-             * Format: date-time
-             * @description Cursor: creation timestamp of the last entry on the previous page.
-             */
-            after_created_at?: string | null;
-            /**
-             * Format: int64
-             * @description Cursor: id of the last entry, used as a stable tie breaker.
-             */
-            after_id?: number | null;
             /** @description Optional inclusive upper time bound; RFC 3339 string. */
             before?: string | null;
             /**
@@ -2782,25 +2926,35 @@ export interface components {
             message: string;
         };
         /**
+         * @description Request body for activating a self-registered account: the mailed link's token and the
+         *     account's password, which signs it in.
+         */
+        ActivateAccountReq: {
+            /** @description The password the account registered with. */
+            password: string;
+            /** @description One-time activation token from the activation email. */
+            token: string;
+        };
+        /**
          * @description Admin view of a configured external auth provider. The client secret is
          *     always redacted to [`REDACTED_SECRET`]; use `client_secret_configured` to
          *     know whether a real secret is stored.
          */
         AdminExternalAuthProviderInfo: {
+            /** @description When a first sign-in through this provider creates an account. */
+            account_creation: components["schemas"]["ExternalAuthAccountCreation"];
             /** @description Restrict logins to these email domains; empty means all domains allowed. */
             allowed_domains: string[];
+            /**
+             * @description Email domains this provider is authoritative for: a verified address there (or any
+             *     address from the trusted tenant) counts as proven.
+             */
+            authoritative_domains: string[];
             /**
              * @description Manually configured authorization endpoint; only for kinds that
              *     support manual endpoint configuration.
              */
             authorization_url?: string | null;
-            /**
-             * @description Whether a verified provider email may auto-link to an existing local
-             *     account with the same email.
-             */
-            auto_link_verified_email_enabled: boolean;
-            /** @description Whether unknown identities create a new local user automatically. */
-            auto_provision_enabled: boolean;
             /** @description Claim name override for the avatar URL. */
             avatar_url_claim?: string | null;
             /** @description OAuth client id registered at the provider. */
@@ -2837,14 +2991,20 @@ export interface components {
             issuer_url?: string | null;
             /** @description Stable public identifier used in login and callback routes. */
             key: string;
-            /** @description Kind-specific options; for Microsoft providers this carries the tenant. */
+            /**
+             * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
+             *     `options_unreadable` is set.
+             */
             options: components["schemas"]["ExternalAuthProviderOptions"];
+            /**
+             * @description The stored options are not an options document: the provider refuses every sign-in
+             *     (`external_auth.provider_misconfigured`) until an administrator saves its options again.
+             */
+            options_unreadable: boolean;
             /** @description Protocol family the kind implements. */
             protocol: components["schemas"]["ExternalAuthProtocol"];
             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
             provider_kind: components["schemas"]["ExternalAuthProviderKind"];
-            /** @description Whether logins are rejected unless the provider asserts a verified email. */
-            require_email_verified: boolean;
             /** @description Space-separated OAuth scopes requested during login. */
             scopes: string;
             /** @description Claim name override for the subject; `None` uses the driver default. */
@@ -2854,6 +3014,11 @@ export interface components {
              *     manual endpoint configuration.
              */
             token_url?: string | null;
+            /**
+             * @description The Microsoft Entra tenant ID trusted for the authoritative domains; only for a
+             *     Microsoft provider configured with that single tenant.
+             */
+            trusted_tenant?: string | null;
             /** @description When the provider was last updated (config change or successful test). */
             updated_at: string;
             /**
@@ -2958,13 +3123,11 @@ export interface components {
              */
             total_users: number;
         };
-        /** @description One runtime component's health verdict for the overview health panel. */
+        /** @description One scheduled check's verdict for the overview health panel. */
         AdminOverviewSystemHealthComponent: {
-            /** @description Structured key/value details for diagnostics; omitted when empty. */
-            details?: components["schemas"]["HealthComponentDetail"][];
             /** @description Human-readable explanation of the verdict. */
             message: string;
-            /** @description Stable component identifier (e.g. `database`, `cache`). */
+            /** @description Stable check identifier (`system_health_check`, `yggdrasil_storage_consistency`). */
             name: string;
             /** @description Verdict for this component. */
             status: components["schemas"]["AdminOverviewSystemHealthStatus"];
@@ -2976,9 +3139,9 @@ export interface components {
          */
         AdminOverviewSystemHealthStatus: "unknown" | "healthy" | "degraded" | "unhealthy";
         /**
-         * @description Latest known system health for the overview panel, sourced from the most
-         *     recent health-check and storage-consistency tasks rather than a live
-         *     probe.
+         * @description Latest known system health for the overview panel, sourced from the run
+         *     status of the scheduled health check and storage consistency check rather
+         *     than a live probe.
          */
         AdminOverviewSystemHealthSummary: {
             /**
@@ -2986,17 +3149,12 @@ export interface components {
              *     run yet.
              */
             checked_at?: string | null;
-            /** @description Per-component verdicts. */
+            /** @description One verdict per scheduled check that has run. */
             components: components["schemas"]["AdminOverviewSystemHealthComponent"][];
             /** @description Worst verdict across all reported components. */
             status: components["schemas"]["AdminOverviewSystemHealthStatus"];
-            /** @description Report summary line, falling back to the task's status text. */
+            /** @description The failing health check's report, when it fails. */
             summary?: string | null;
-            /**
-             * Format: int64
-             * @description Background task record the report came from, when one exists.
-             */
-            task_id?: number | null;
         };
         /** @description One day of platform activity counts for the overview trend chart. */
         AdminOverviewTrendPoint: {
@@ -3049,21 +3207,26 @@ export interface components {
             kind?: components["schemas"]["BackgroundTaskKind"] | null;
             status?: components["schemas"]["BackgroundTaskStatus"] | null;
         };
-        /**
-         * @description Cursor query for the admin background task list, ordered by update time
-         *     with id as tie breaker.
-         */
+        /** @description One entry of the admin task list, in its place in id order. */
+        AdminTaskEntry: (components["schemas"]["TaskInfo"] & {
+            /** @enum {string} */
+            entry: "task";
+        }) | {
+            /** @enum {string} */
+            entry: "undecodable";
+            /**
+             * Format: int64
+             * @description The task's id.
+             */
+            id: number;
+        };
+        /** @description Cursor query for the admin background task list, newest first. */
         AdminTaskListQuery: {
             /**
              * Format: int64
-             * @description Cursor: id of the last item, used as a stable tie breaker.
+             * @description Cursor: id of the last item on the previous page.
              */
             after_id?: number | null;
-            /**
-             * Format: date-time
-             * @description Cursor: update timestamp of the last item on the previous page.
-             */
-            after_updated_at?: string | null;
             kind?: components["schemas"]["BackgroundTaskKind"] | null;
             status?: components["schemas"]["BackgroundTaskStatus"] | null;
         };
@@ -3152,67 +3315,62 @@ export interface components {
              */
             user_id?: number | null;
         };
-        /**
-         * @description Administrator-facing view of a user account with hydrated activity
-         *     summaries.
-         */
+        /** @description Administrator-facing view of an account. */
         AdminUserInfo: {
-            /**
-             * Format: int64
-             * @description Number of currently active auth sessions.
-             */
-            active_session_count: number;
             /** @description Account creation time. */
             created_at: string;
-            /** @description Normalized account email. */
+            /** @description Normalized address. */
             email: string;
-            /** @description Time the email address was verified, if it has been. */
+            /** @description Who stands behind the address. */
+            email_standing: components["schemas"]["UserEmailStanding"];
+            /** @description When the owner proved the address, if they did. */
             email_verified_at?: string | null;
             /**
              * Format: int64
-             * @description User identifier.
+             * @description Account identifier.
              */
             id: number;
-            /** @description Whether the next login must set a new password. */
+            /** @description Whether the next sign-in must set a new password. */
             must_change_password: boolean;
             /** @description Scoped permissions; populated only for operators. */
             operator_scopes: components["schemas"]["PermissionId"][];
-            /** @description Email awaiting verification before replacing the current one. */
-            pending_email?: string | null;
             /** @description Display profile summary including the avatar for admin viewing. */
             profile: components["schemas"]["UserProfileInfo"];
             /**
              * Format: int64
-             * @description Number of Minecraft profiles owned by the user.
+             * @description Number of Minecraft profiles owned by the account.
              */
             profile_count: number;
             /** @description Account role (`user`, `operator` or `admin`). */
             role: components["schemas"]["UserRole"];
             /**
              * Format: int64
-             * @description Monotonic counter bumped to invalidate previously issued sessions.
+             * @description Moves whenever every session of the account ends.
              */
             session_version: number;
             /** @description Account status (`active` or `disabled`). */
             status: components["schemas"]["UserStatus"];
-            /** @description Account last-update time. */
+            /** @description Last change of the account's Yggdrasil profile. */
             updated_at: string;
-            /** @description Account username. */
+            /** @description Username (lowercase). */
             username: string;
         };
-        /** @description Administrator-facing view of an invitation. */
+        /**
+         * @description Administrator-facing view of an invitation. Its link is never shown: only the invitee's mail
+         *     carries it.
+         */
         AdminUserInvitationInfo: {
-            /** @description Time the invitation was accepted, if accepted. */
-            accepted_at?: string | null;
             /**
              * Format: int64
              * @description Account created by accepting the invitation, once accepted.
              */
             accepted_user_id?: number | null;
-            /** @description Invitation creation time. */
+            /** @description Time the invitation was issued. */
             created_at: string;
-            /** @description Invited email address. */
-            email: string;
+            /** @description Invited address; `None` once accepted (the account has the address then). */
+            email?: string | null;
+            /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+            ended_at?: string | null;
             /** @description Time the invitation stops being usable. */
             expires_at: string;
             /**
@@ -3221,23 +3379,13 @@ export interface components {
              */
             id: number;
             /**
-             * @description Registration URL embedding the plaintext token; returned only by the
-             *     create call, never from listings.
-             */
-            invitation_url?: string | null;
-            /**
              * Format: int64
-             * @description Administrator who issued the invitation.
+             * @description Administrator who issued the invitation; `None` when the server's command line did, or
+             *     the administrator's account is gone.
              */
-            invited_by: number;
-            /** @description Whether the invitation mail was enqueued for delivery. */
-            mail_queued: boolean;
-            /** @description Time the invitation was revoked, if revoked. */
-            revoked_at?: string | null;
+            invited_by?: number | null;
             /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
             status: components["schemas"]["UserInvitationStatus"];
-            /** @description Invitation last-update time. */
-            updated_at: string;
         };
         /**
          * @description Cursor query for the admin user list, ordered by creation time with id as
@@ -3343,7 +3491,7 @@ export interface components {
             retryable: boolean;
         };
         /** @enum {string} */
-        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "auth.invitation_invalid" | "auth.invitation_expired" | "auth.invitation_accepted" | "auth.invitation_revoked" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_public" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
+        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.access_review_required" | "auth.access_review_not_due" | "auth.access_review_pending" | "auth.recent_sign_in_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.sign_in_again" | "auth.link_not_valid" | "auth.email_change_limited" | "auth.email_change_not_pending" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.value_too_large" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_public" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
         /**
          * @description One auditable operation, persisted with its stable snake_case name.
          *
@@ -3351,7 +3499,7 @@ export interface components {
          *     the admin audit view; never rename an existing entry.
          * @enum {string}
          */
-        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check";
+        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_activation_mailed" | "user_activation_failed" | "user_activation_refused" | "user_address_taken_noticed" | "user_password_reset_refused" | "user_credentials_removed" | "user_cancel_email_change" | "user_email_change_refused" | "user_finish_access_review" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_change_refused" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "task_cancel" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "user_external_auth_create" | "user_external_auth_email_proven" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check" | "user_reverify" | "user_email_proven";
         /**
          * @description Kind of the entity an audit entry points at, paired with the entry's
          *     entity id.
@@ -3398,23 +3546,12 @@ export interface components {
              */
             user_id: number;
         };
-        /** @description Query-string filters for the admin audit log listing endpoint. */
+        /** @description Query-string filters of the admin audit log listing and its export. */
         AuditLogFilterQuery: {
             /** @description Only records of this audit action (wire string). */
             action?: string | null;
             /** @description Inclusive lower time bound, RFC 3339. */
             after?: string | null;
-            /**
-             * Format: date-time
-             * @description Cursor pagination anchor: creation timestamp of the last seen record.
-             */
-            after_created_at?: string | null;
-            /**
-             * Format: int64
-             * @description Cursor pagination anchor: ID of the last seen record, breaking
-             *     creation-timestamp ties.
-             */
-            after_id?: number | null;
             /** @description Inclusive upper time bound, RFC 3339. */
             before?: string | null;
             /**
@@ -3428,38 +3565,6 @@ export interface components {
              * @description Only records authored by this user ID.
              */
             user_id?: number | null;
-        };
-        /** @description Persisted audit trail entry for security-relevant actions. */
-        AuditLogModel: {
-            /** @description What happened, from the fixed product audit action set. */
-            action: components["schemas"]["AuditAction"];
-            /** @description When the action was recorded. */
-            created_at: string;
-            /** @description Action-specific detail payload stored as serialized text. */
-            details?: string | null;
-            /**
-             * Format: int64
-             * @description Numeric id of the targeted object, when it has one.
-             */
-            entity_id?: number | null;
-            /** @description Human-readable name of the targeted object captured at action time. */
-            entity_name?: string | null;
-            /** @description Kind of object the action targeted. */
-            entity_type: components["schemas"]["AuditEntityType"];
-            /**
-             * Format: int64
-             * @description Auto-incrementing primary key.
-             */
-            id: number;
-            /** @description Client IP (truncated to 45 bytes) when one could be resolved. */
-            ip_address?: string | null;
-            /** @description Client User-Agent header (truncated to 512 bytes) when present. */
-            user_agent?: string | null;
-            /**
-             * Format: int64
-             * @description Acting user id; `0` is the reserved system actor for background and startup events.
-             */
-            user_id: number;
         };
         /**
          * @description Precomputed display metadata for one audit entry, letting clients render
@@ -3524,70 +3629,39 @@ export interface components {
              */
             after_last_seen_at?: string | null;
         };
-        /** @description One user session as shown in the account "active sessions" list. */
+        /** @description One live panel session as shown in the account "active sessions" list. */
         AuthSessionInfo: {
             /** @description When the session was created. */
             created_at: string;
-            /** @description Session id (UUID) used when revoking this session. */
+            /** @description Session id used when revoking this session. */
             id: string;
-            /** @description Peer IP captured at session creation/refresh. */
+            /** @description Client address captured at sign-in or the last refresh. */
             ip_address?: string | null;
-            /** @description Whether this session matches the refresh token the request presented. */
+            /** @description Whether this is the session of the request that lists it. */
             is_current: boolean;
-            /** @description Last time this session refreshed its tokens or was seen. */
+            /** @description The sign-in or the last refresh. */
             last_seen_at: string;
-            /** @description When the session's current refresh token expires. */
+            /** @description When the session ends unless refreshed. */
             refresh_expires_at: string;
-            /** @description Whether the session has been revoked (explicitly or by revoking others). */
-            revoked: boolean;
-            /** @description Client user agent captured at session creation/refresh. */
+            /** @description Client user agent captured at sign-in or the last refresh. */
             user_agent?: string | null;
         };
-        /** @description Web login session tracking refresh-token rotation for one user. */
-        AuthSessionModel: {
-            /** @description When the session was opened. */
-            created_at: string;
-            /** @description JWT id of the refresh token currently valid for this session; unique. */
-            current_refresh_jti: string;
-            /** @description Random session identifier serving as the primary key (not auto-incremented). */
-            id: string;
-            /** @description Client IP captured at login. */
-            ip_address?: string | null;
-            /** @description When this session was last observed active (login or refresh). */
-            last_seen_at: string;
-            /**
-             * @description JWT id of the refresh token rotated out during the most recent refresh, kept so a
-             *     replay of the old token can be detected until it expires.
-             */
-            previous_refresh_jti?: string | null;
-            /** @description Absolute expiry of the current refresh token. */
-            refresh_expires_at: string;
-            /** @description When the session was explicitly revoked (for example on logout); `None` while live. */
-            revoked_at?: string | null;
-            /** @description Client User-Agent header captured at login. */
-            user_agent?: string | null;
-            /**
-             * Format: int64
-             * @description Owning user account.
-             */
-            user_id: number;
-        };
-        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
         AuthTokenResponse: {
             /**
              * Format: int64
              * @description Access token lifetime in seconds.
              */
             expires_in: number;
-            /** @description Whether this is a full session or restricted to password change. */
+            /** @description Whether this is a full session or a restricted one. */
             status: components["schemas"]["AuthTokenStatus"];
         };
         /**
          * @description Session state carried by a token pair: normal authentication or a
-         *     restricted session that may only change the password.
+         *     restricted session that may only finish one step first.
          * @enum {string}
          */
-        AuthTokenStatus: "authenticated" | "password_change_required";
+        AuthTokenStatus: "authenticated" | "password_change_required" | "access_review_required";
         /**
          * @description Authenticated-user view returned by login, registration, and `/me`
          *     endpoints. Never includes credential material.
@@ -3595,8 +3669,16 @@ export interface components {
         AuthUserInfo: {
             /** @description Normalized account email. */
             email: string;
-            /** @description Whether the account email has been verified. */
-            email_verified: boolean;
+            /**
+             * @description Whether a change of the address waits for its confirmation link (the address it goes to
+             *     is not shown).
+             */
+            email_change_pending: boolean;
+            /**
+             * @description Who stands behind the address: proven by its owner, assumed (accepted without a mail),
+             *     unchecked, or awaiting activation.
+             */
+            email_standing: components["schemas"]["UserEmailStanding"];
             /**
              * Format: int64
              * @description Local user id.
@@ -3609,11 +3691,6 @@ export interface components {
              *     explicitly loaded.
              */
             operator_scopes: components["schemas"]["PermissionId"][];
-            /**
-             * @description New email awaiting verification during an email change; `None` when no
-             *     change is in flight.
-             */
-            pending_email?: string | null;
             /**
              * @description Display name and avatar for the self audience; left at defaults by
              *     constructors that skip the profile lookup.
@@ -3646,97 +3723,16 @@ export interface components {
          */
         AvatarSource: "none" | "gravatar" | "upload";
         /**
-         * @description Identifies which background job a task record runs.
+         * @description The kinds Yggdrasil's task queue runs, by their stored wire names. A row of any other kind
+         *     is listed as undecodable.
          * @enum {string}
          */
-        BackgroundTaskKind: "system_runtime" | "texture_preview_generate";
-        /** @description Tracked background task record, from enqueueing through retries to a terminal state. */
-        BackgroundTaskModel: {
-            /**
-             * Format: int32
-             * @description Number of execution attempts made so far.
-             */
-            attempt_count: number;
-            /** @description When the task was enqueued. */
-            created_at: string;
-            /**
-             * Format: int64
-             * @description User who triggered the task; `None` for system-initiated work, cleared when that user is deleted.
-             */
-            creator_user_id?: number | null;
-            /**
-             * @description Optional idempotency key; unique across tasks when present so repeated enqueues
-             *     collapse onto one record.
-             */
-            dedupe_key?: string | null;
-            /** @description Human-readable title shown in admin task listings. */
-            display_name: string;
-            /** @description When the record becomes eligible for retention cleanup. */
-            expires_at: string;
-            /** @description Whether the most recent failure may be retried; `None` until a failure occurs. */
-            failure_can_retry?: boolean | null;
-            /** @description When the task reached a terminal state. */
-            finished_at?: string | null;
-            /**
-             * Format: int64
-             * @description Auto-incrementing primary key.
-             */
-            id: number;
-            /** @description Task type; selects which registered handler executes the payload. */
-            kind: components["schemas"]["BackgroundTaskKind"];
-            /** @description Message from the most recent failure. */
-            last_error?: string | null;
-            /** @description Last heartbeat received from the worker holding the lease. */
-            last_heartbeat_at?: string | null;
-            /** @description When the current processing lease lapses and the task becomes reclaimable. */
-            lease_expires_at?: string | null;
-            /**
-             * Format: int32
-             * @description Attempt budget; the task fails permanently once exhausted.
-             */
-            max_attempts: number;
-            /** @description When the task is next eligible to run. */
-            next_run_at: string;
-            /** @description Task input consumed by the handler, stored as JSON text. */
-            payload_json: string;
-            /** @description When the current (or most recent) processing lease began. */
-            processing_started_at?: string | null;
-            /**
-             * Format: int64
-             * @description Lease ownership token; changes on each claim so a stale worker cannot
-             *     overwrite the state written by the current owner.
-             */
-            processing_token: number;
-            /**
-             * Format: int64
-             * @description Progress units completed so far, as reported by the handler.
-             */
-            progress_current: number;
-            /**
-             * Format: int64
-             * @description Total progress units for the whole task; `0` when progress is not tracked.
-             */
-            progress_total: number;
-            /** @description Handler-produced output stored as JSON text once the task succeeds. */
-            result_json?: string | null;
-            /** @description Runtime scratch state persisted between attempts, stored as JSON text. */
-            runtime_json?: string | null;
-            /** @description When the first execution attempt started. */
-            started_at?: string | null;
-            /** @description Task lifecycle state (`pending`, `processing`, `retry`, `succeeded`, `failed`, `canceled`). */
-            status: components["schemas"]["BackgroundTaskStatus"];
-            /** @description Short human-readable progress message for display. */
-            status_text?: string | null;
-            /** @description Step list describing the task's progress plan, stored as JSON text. */
-            steps_json?: string | null;
-            /** @description When the task record was last modified. */
-            updated_at: string;
-        };
+        BackgroundTaskKind: "texture_preview_generate";
         /**
-         * @description Dispatch lifecycle state of a background task record.
+         * @description A task's lifecycle status, as the admin API lists and filters it.
          * @enum {string}
          */
-        BackgroundTaskStatus: "pending" | "processing" | "retry" | "succeeded" | "failed" | "canceled";
+        BackgroundTaskStatus: "pending" | "processing" | "canceling" | "retry" | "succeeded" | "failed" | "canceled";
         /**
          * @description Request body binding an existing wardrobe texture to a profile texture
          *     slot.
@@ -3795,6 +3791,11 @@ export interface components {
             description: string;
             /** @description I18n key for the field description. */
             description_i18n_key: string;
+            /**
+             * @description Whether the value is stored sealed with the master key: write-only, the admin API only
+             *     says whether it is set.
+             */
+            is_sealed: boolean;
             /** @description Whether the value must be redacted in listings and audit records. */
             is_sensitive: boolean;
             /** @description Stable config key this descriptor describes. */
@@ -3834,6 +3835,11 @@ export interface components {
          * @enum {string}
          */
         ConfigVisibility: "private" | "public" | "authenticated";
+        /** @description Request body for confirming an email change in a signed-in session. */
+        ConfirmEmailChangeReq: {
+            /** @description One-time token from the confirmation email sent to the new address. */
+            token: string;
+        };
         /**
          * @description Request body for copying a published texture-library texture into the
          *     current user's wardrobe.
@@ -3846,13 +3852,13 @@ export interface components {
             display_name?: string | null;
         };
         /**
-         * @description Result of creating a user; carries the one-time temporary password when
-         *     the server generated one, omitted from serialization otherwise.
+         * @description Result of creating an account; carries the one-time temporary password when the server
+         *     generated one, omitted from serialization otherwise.
          */
         CreateAdminUserOutput: {
             /**
-             * @description Plaintext temporary password shown exactly once, only when no
-             *     password was supplied in the request.
+             * @description Plaintext temporary password shown exactly once, only when no password was supplied in
+             *     the request.
              */
             generated_password?: string | null;
             /** @description The newly created account view. */
@@ -3884,8 +3890,14 @@ export interface components {
          *     flags fall back to per-kind defaults.
          */
         CreateExternalAuthProviderReq: {
+            account_creation?: components["schemas"]["ExternalAuthAccountCreation"] | null;
             /** @description Restrict logins to these email domains; absent or empty allows all. */
             allowed_domains?: string[] | null;
+            /**
+             * @description Email domains the provider is authoritative for; absent or empty for
+             *     none.
+             */
+            authoritative_domains?: string[] | null;
             /**
              * @description Manual authorization endpoint; only honored by kinds supporting manual
              *     endpoint configuration.
@@ -3893,13 +3905,6 @@ export interface components {
             authorization_url?: string | null;
             /** @description Legacy alias for `authorization_url`; ignored when both are provided. */
             authorize_url?: string | null;
-            /**
-             * @description Whether a verified provider email may auto-link an existing local
-             *     account with the same email.
-             */
-            auto_link_verified_email_enabled?: boolean | null;
-            /** @description Whether unknown external identities create local users automatically. */
-            auto_provision_enabled?: boolean | null;
             /** @description Claim name override for the avatar URL; driver default when omitted. */
             avatar_url_claim?: string | null;
             /** @description OAuth client id registered at the provider; non-blank, up to 255 bytes. */
@@ -3932,11 +3937,6 @@ export interface components {
             /** @description Provider kind selecting the protocol and endpoint defaults. */
             provider_kind: components["schemas"]["ExternalAuthProviderKind"];
             /**
-             * @description Whether logins are rejected unless the provider asserts a verified
-             *     email; defaults per kind.
-             */
-            require_email_verified?: boolean | null;
-            /**
              * @description Space-separated OAuth scopes; falls back to the kind default when
              *     omitted.
              */
@@ -3948,6 +3948,11 @@ export interface components {
              *     configuration.
              */
             token_url?: string | null;
+            /**
+             * @description Microsoft Entra tenant ID trusted for the authoritative domains; only
+             *     for a Microsoft provider configured with that single tenant.
+             */
+            trusted_tenant?: string | null;
             /**
              * @description Manual userinfo endpoint; only honored by kinds supporting manual
              *     endpoint configuration.
@@ -4075,7 +4080,28 @@ export interface components {
              */
             query?: string | null;
         };
-        /** @description Serialized cursor page response. */
+        /**
+         * @description `/auth/me`'s answer: the signed-in user, and the session's recent window with the server's time
+         *     to compare it with.
+         */
+        CurrentUserInfo: components["schemas"]["AuthUserInfo"] & {
+            /**
+             * Format: date-time
+             * @description The server's time when it answered: compare `recent_until` with it, not with the browser's
+             *     clock, which may differ.
+             */
+            now: string;
+            /**
+             * Format: date-time
+             * @description Until when the session counts as recently signed in; `null` once it no longer does. An
+             *     operation that needs a recent sign-in (adding a passkey, linking an external account,
+             *     asking for a new email address) answers `403 auth.recent_sign_in_required` after it: ask
+             *     the user to confirm it's them (`/auth/reverify`) first when it is `null` or about to pass. A
+             *     display value: the operation judges the window again.
+             */
+            recent_until?: string | null;
+        };
+        /** @description One page of a cursor listing. */
         CursorPage_AccountUserBanInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4112,10 +4138,10 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4124,31 +4150,31 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_AdminExternalAuthProviderInfo_StringIdCursor: {
             /** @description Items in the current page. */
             items: {
+                /** @description When a first sign-in through this provider creates an account. */
+                account_creation: components["schemas"]["ExternalAuthAccountCreation"];
                 /** @description Restrict logins to these email domains; empty means all domains allowed. */
                 allowed_domains: string[];
+                /**
+                 * @description Email domains this provider is authoritative for: a verified address there (or any
+                 *     address from the trusted tenant) counts as proven.
+                 */
+                authoritative_domains: string[];
                 /**
                  * @description Manually configured authorization endpoint; only for kinds that
                  *     support manual endpoint configuration.
                  */
                 authorization_url?: string | null;
-                /**
-                 * @description Whether a verified provider email may auto-link to an existing local
-                 *     account with the same email.
-                 */
-                auto_link_verified_email_enabled: boolean;
-                /** @description Whether unknown identities create a new local user automatically. */
-                auto_provision_enabled: boolean;
                 /** @description Claim name override for the avatar URL. */
                 avatar_url_claim?: string | null;
                 /** @description OAuth client id registered at the provider. */
@@ -4185,14 +4211,20 @@ export interface components {
                 issuer_url?: string | null;
                 /** @description Stable public identifier used in login and callback routes. */
                 key: string;
-                /** @description Kind-specific options; for Microsoft providers this carries the tenant. */
+                /**
+                 * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
+                 *     `options_unreadable` is set.
+                 */
                 options: components["schemas"]["ExternalAuthProviderOptions"];
+                /**
+                 * @description The stored options are not an options document: the provider refuses every sign-in
+                 *     (`external_auth.provider_misconfigured`) until an administrator saves its options again.
+                 */
+                options_unreadable: boolean;
                 /** @description Protocol family the kind implements. */
                 protocol: components["schemas"]["ExternalAuthProtocol"];
                 /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
                 provider_kind: components["schemas"]["ExternalAuthProviderKind"];
-                /** @description Whether logins are rejected unless the provider asserts a verified email. */
-                require_email_verified: boolean;
                 /** @description Space-separated OAuth scopes requested during login. */
                 scopes: string;
                 /** @description Claim name override for the subject; `None` uses the driver default. */
@@ -4202,6 +4234,11 @@ export interface components {
                  *     manual endpoint configuration.
                  */
                 token_url?: string | null;
+                /**
+                 * @description The Microsoft Entra tenant ID trusted for the authoritative domains; only for a
+                 *     Microsoft provider configured with that single tenant.
+                 */
+                trusted_tenant?: string | null;
                 /** @description When the provider was last updated (config change or successful test). */
                 updated_at: string;
                 /**
@@ -4214,10 +4251,10 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description String value plus numeric id cursor for resources sorted by text and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4226,66 +4263,95 @@ export interface components {
                 id: number;
                 /** @description Cursor string value. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
+        CursorPage_AdminTaskEntry_IdCursor: {
+            /** @description Items in the current page. */
+            items: ((components["schemas"]["TaskInfo"] & {
+                /** @enum {string} */
+                entry: "task";
+            }) | {
+                /** @enum {string} */
+                entry: "undecodable";
+                /**
+                 * Format: int64
+                 * @description The task's id.
+                 */
+                id: number;
+            })[];
+            /**
+             * Format: int64
+             * @description Effective page size: the requested size after the server's clamp.
+             */
+            limit: number;
+            /** @description Cursor that can be sent back to fetch the next page. */
+            next_cursor?: {
+                /**
+                 * Format: int64
+                 * @description Cursor id.
+                 */
+                id: number;
+            } | null;
+            /**
+             * Format: int64
+             * @description Total number of items matching the query, whatever the cursor.
+             */
+            total: number;
+        };
+        /** @description One page of a cursor listing. */
         CursorPage_AdminUserInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
-                /**
-                 * Format: int64
-                 * @description Number of currently active auth sessions.
-                 */
-                active_session_count: number;
                 /** @description Account creation time. */
                 created_at: string;
-                /** @description Normalized account email. */
+                /** @description Normalized address. */
                 email: string;
-                /** @description Time the email address was verified, if it has been. */
+                /** @description Who stands behind the address. */
+                email_standing: components["schemas"]["UserEmailStanding"];
+                /** @description When the owner proved the address, if they did. */
                 email_verified_at?: string | null;
                 /**
                  * Format: int64
-                 * @description User identifier.
+                 * @description Account identifier.
                  */
                 id: number;
-                /** @description Whether the next login must set a new password. */
+                /** @description Whether the next sign-in must set a new password. */
                 must_change_password: boolean;
                 /** @description Scoped permissions; populated only for operators. */
                 operator_scopes: components["schemas"]["PermissionId"][];
-                /** @description Email awaiting verification before replacing the current one. */
-                pending_email?: string | null;
                 /** @description Display profile summary including the avatar for admin viewing. */
                 profile: components["schemas"]["UserProfileInfo"];
                 /**
                  * Format: int64
-                 * @description Number of Minecraft profiles owned by the user.
+                 * @description Number of Minecraft profiles owned by the account.
                  */
                 profile_count: number;
                 /** @description Account role (`user`, `operator` or `admin`). */
                 role: components["schemas"]["UserRole"];
                 /**
                  * Format: int64
-                 * @description Monotonic counter bumped to invalidate previously issued sessions.
+                 * @description Moves whenever every session of the account ends.
                  */
                 session_version: number;
                 /** @description Account status (`active` or `disabled`). */
                 status: components["schemas"]["UserStatus"];
-                /** @description Account last-update time. */
+                /** @description Last change of the account's Yggdrasil profile. */
                 updated_at: string;
-                /** @description Account username. */
+                /** @description Username (lowercase). */
                 username: string;
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4294,28 +4360,28 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_AdminUserInvitationInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
-                /** @description Time the invitation was accepted, if accepted. */
-                accepted_at?: string | null;
                 /**
                  * Format: int64
                  * @description Account created by accepting the invitation, once accepted.
                  */
                 accepted_user_id?: number | null;
-                /** @description Invitation creation time. */
+                /** @description Time the invitation was issued. */
                 created_at: string;
-                /** @description Invited email address. */
-                email: string;
+                /** @description Invited address; `None` once accepted (the account has the address then). */
+                email?: string | null;
+                /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+                ended_at?: string | null;
                 /** @description Time the invitation stops being usable. */
                 expires_at: string;
                 /**
@@ -4324,30 +4390,20 @@ export interface components {
                  */
                 id: number;
                 /**
-                 * @description Registration URL embedding the plaintext token; returned only by the
-                 *     create call, never from listings.
-                 */
-                invitation_url?: string | null;
-                /**
                  * Format: int64
-                 * @description Administrator who issued the invitation.
+                 * @description Administrator who issued the invitation; `None` when the server's command line did, or
+                 *     the administrator's account is gone.
                  */
-                invited_by: number;
-                /** @description Whether the invitation mail was enqueued for delivery. */
-                mail_queued: boolean;
-                /** @description Time the invitation was revoked, if revoked. */
-                revoked_at?: string | null;
+                invited_by?: number | null;
                 /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
                 status: components["schemas"]["UserInvitationStatus"];
-                /** @description Invitation last-update time. */
-                updated_at: string;
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4356,14 +4412,14 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_AdminYggdrasilSessionForwardServerInfo_SessionForwardServerCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4439,63 +4495,61 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Opaque pagination cursor matching the sort order of a server listing. */
-            next_cursor?: {
+            /** @description Cursor that can be sent back to fetch the next page. */
+            next_cursor?: ({
                 /** @description Cursor for call-order listings (enabled, priority, id). */
                 call_order: components["schemas"]["EnabledPriorityIdCursor"];
             } | {
                 /** @description Cursor for id-ordered listings. */
                 id: components["schemas"]["IdCursor"];
-            };
+            }) | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_AuthSessionInfo_DateTimeStringCursor: {
             /** @description Items in the current page. */
             items: {
                 /** @description When the session was created. */
                 created_at: string;
-                /** @description Session id (UUID) used when revoking this session. */
+                /** @description Session id used when revoking this session. */
                 id: string;
-                /** @description Peer IP captured at session creation/refresh. */
+                /** @description Client address captured at sign-in or the last refresh. */
                 ip_address?: string | null;
-                /** @description Whether this session matches the refresh token the request presented. */
+                /** @description Whether this is the session of the request that lists it. */
                 is_current: boolean;
-                /** @description Last time this session refreshed its tokens or was seen. */
+                /** @description The sign-in or the last refresh. */
                 last_seen_at: string;
-                /** @description When the session's current refresh token expires. */
+                /** @description When the session ends unless refreshed. */
                 refresh_expires_at: string;
-                /** @description Whether the session has been revoked (explicitly or by revoking others). */
-                revoked: boolean;
-                /** @description Client user agent captured at session creation/refresh. */
+                /** @description Client user agent captured at sign-in or the last refresh. */
                 user_agent?: string | null;
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Timestamp plus string id cursor for resources sorted by time and then string id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /** @description Cursor string id used as a stable tie breaker. */
                 id: string;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_ExternalAuthLinkInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4534,10 +4588,10 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4546,14 +4600,14 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_ExternalAuthPublicProvider_StringIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4571,10 +4625,10 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description String value plus numeric id cursor for resources sorted by text and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4583,14 +4637,14 @@ export interface components {
                 id: number;
                 /** @description Cursor string value. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_MinecraftProfileInfo_IdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4619,24 +4673,24 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Numeric id cursor for resources sorted by id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
                  * @description Cursor id.
                  */
                 id: number;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_MinecraftTextureTagInfo_SortOrderNameIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4661,10 +4715,10 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Sort-order, name, and numeric id cursor for manually ordered named resources. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4678,14 +4732,14 @@ export interface components {
                  * @description Cursor sort order value.
                  */
                 sort_order: number;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_MinecraftWardrobeTextureMetadata_TextureListCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4753,14 +4807,10 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /**
-             * @description Cursor of texture listings and searches: the last item of the previous
-             *     page. Send `value`, `id` and (for searches) `rank` back as
-             *     `after_updated_at`, `after_id` and `after_rank`.
-             */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4775,14 +4825,14 @@ export interface components {
                 rank?: number | null;
                 /** @description `updated_at` of the last item. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_PasskeyInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4813,10 +4863,10 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4825,14 +4875,14 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_PublicTextureLibraryTextureMetadata_TextureListCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4901,14 +4951,10 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /**
-             * @description Cursor of texture listings and searches: the last item of the previous
-             *     page. Send `value`, `id` and (for searches) `rank` back as
-             *     `after_updated_at`, `after_id` and `after_rank`.
-             */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -4923,14 +4969,14 @@ export interface components {
                 rank?: number | null;
                 /** @description `updated_at` of the last item. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_SystemConfig_IdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4951,6 +4997,7 @@ export interface components {
                 namespace: string;
                 /** @description Whether changes only apply after a process restart. */
                 requires_restart: boolean;
+                sealed?: components["schemas"]["SealedValueState"] | null;
                 /** @description Where the effective value came from (default, file, database). */
                 source: components["schemas"]["ConfigSource"];
                 /** @description Last modification time (UTC). */
@@ -4969,122 +5016,24 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Numeric id cursor for resources sorted by id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
                  * @description Cursor id.
                  */
                 id: number;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
-        CursorPage_TaskInfo_DateTimeIdCursor: {
-            /** @description Items in the current page. */
-            items: {
-                /**
-                 * Format: int32
-                 * @description Attempts made so far, including the current one.
-                 */
-                attempt_count: number;
-                /** @description Whether an admin may retry this task from its current state. */
-                can_retry: boolean;
-                /** @description When the task record was created (UTC). */
-                created_at: string;
-                creator?: components["schemas"]["TaskCreatorSummary"] | null;
-                /**
-                 * Format: int64
-                 * @description ID of the user who enqueued the task; `None` for system-created tasks.
-                 */
-                creator_user_id?: number | null;
-                /** @description Human-readable task name for listings. */
-                display_name: string;
-                /** @description When the task record becomes eligible for cleanup (UTC). */
-                expires_at: string;
-                /** @description When the task reached a terminal state (UTC), if it has. */
-                finished_at?: string | null;
-                /**
-                 * Format: int64
-                 * @description Task record ID.
-                 */
-                id: number;
-                /** @description Broad task class (system runtime vs. typed product tasks). */
-                kind: components["schemas"]["BackgroundTaskKind"];
-                /** @description Error message from the most recent failed attempt. */
-                last_error?: string | null;
-                /**
-                 * @description When the current dispatch lease lapses; a worker holding an expired
-                 *     lease must stop writing terminal state. Absent while not leased.
-                 */
-                lease_expires_at?: string | null;
-                /**
-                 * Format: int32
-                 * @description Attempts allowed before the task gives up and stays failed.
-                 */
-                max_attempts: number;
-                /** @description Typed payload describing the work. */
-                payload: components["schemas"]["TaskPayload"];
-                presentation?: components["schemas"]["TaskPresentation"] | null;
-                /**
-                 * Format: int64
-                 * @description Units of work completed so far.
-                 */
-                progress_current: number;
-                /**
-                 * Format: int32
-                 * @description Progress as 0-100 percent, derived from current/total.
-                 */
-                progress_percent: number;
-                /**
-                 * Format: int64
-                 * @description Total units of work the task expects to process.
-                 */
-                progress_total: number;
-                result?: components["schemas"]["TaskResult"] | null;
-                /** @description When the first attempt began (UTC), if the task has started. */
-                started_at?: string | null;
-                /**
-                 * @description Current lifecycle status (pending, processing, retry, succeeded,
-                 *     failed, canceled).
-                 */
-                status: components["schemas"]["BackgroundTaskStatus"];
-                /** @description Plain-text status line, when the task reported one. */
-                status_text?: string | null;
-                /** @description Per-step execution trace recorded while the task ran. */
-                steps: components["schemas"]["TaskStepInfo"][];
-                /** @description When the task record was last touched (UTC). */
-                updated_at: string;
-            }[];
-            /**
-             * Format: int64
-             * @description Effective page size.
-             */
-            limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
-            next_cursor?: {
-                /**
-                 * Format: int64
-                 * @description Cursor numeric id used as a stable tie breaker.
-                 */
-                id: number;
-                /** @description Cursor timestamp. */
-                value: string;
-            };
-            /**
-             * Format: int64
-             * @description Total number of items matching the query.
-             */
-            total: number;
-        };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_TextureReportInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -5126,10 +5075,10 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -5138,14 +5087,14 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_UserBanInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -5201,10 +5150,10 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Timestamp plus numeric id cursor for resources sorted by time and then id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
@@ -5213,14 +5162,14 @@ export interface components {
                 id: number;
                 /** @description Cursor timestamp. */
                 value: string;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
-        /** @description Serialized cursor page response. */
+        /** @description One page of a cursor listing. */
         CursorPage_YggdrasilProfile_IdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -5233,20 +5182,20 @@ export interface components {
             }[];
             /**
              * Format: int64
-             * @description Effective page size.
+             * @description Effective page size: the requested size after the server's clamp.
              */
             limit: number;
-            /** @description Numeric id cursor for resources sorted by id. */
+            /** @description Cursor that can be sent back to fetch the next page. */
             next_cursor?: {
                 /**
                  * Format: int64
                  * @description Cursor id.
                  */
                 id: number;
-            };
+            } | null;
             /**
              * Format: int64
-             * @description Total number of items matching the query.
+             * @description Total number of items matching the query, whatever the cursor.
              */
             total: number;
         };
@@ -5267,27 +5216,30 @@ export interface components {
             /** @description Cursor timestamp. */
             value: string;
         };
-        /** @description Summary of everything removed alongside a deleted user account. */
+        /**
+         * @description The account an administrator deleted. Its sessions, launcher sessions, passkeys and linked
+         *     sign-ins end in the same transaction; its Minecraft profiles, textures and avatar are removed
+         *     afterwards by the purge task.
+         */
         DeleteAdminUserOutput: {
-            /** @description Number of Minecraft profiles removed. */
-            deleted_profile_count: number;
-            /** @description Number of profile-bound texture records and blobs removed. */
-            deleted_profile_texture_count: number;
-            /** @description Number of wardrobe texture records and blobs removed. */
-            deleted_wardrobe_texture_count: number;
-            /**
-             * Format: int64
-             * @description Number of auth sessions revoked.
-             */
-            revoked_session_count: number;
-            /**
-             * Format: int64
-             * @description Number of Yggdrasil access tokens revoked.
-             */
-            revoked_yggdrasil_token_count: number;
             /** @description Snapshot of the account just before deletion. */
             user: components["schemas"]["AdminUserInfo"];
         };
+        /** @description What a cancellation did. Cancelling is idempotent: nothing pending is not an error. */
+        EmailChangeCancelled: {
+            /** @description Whether a change was pending and is not any more; `false` when none was. */
+            cancelled: boolean;
+        };
+        /**
+         * @description What a confirmation did.
+         * @enum {string}
+         */
+        EmailChangeConfirmed: "changed" | "proven" | "choose_another";
+        /**
+         * @description What an email change request (or resend) did.
+         * @enum {string}
+         */
+        EmailChangeRequested: "sent" | "same_address";
         /** @description Enabled flag, priority, and numeric id cursor for prioritized toggle-like resources. */
         EnabledPriorityIdCursor: {
             /** @description Cursor enabled flag. */
@@ -5331,6 +5283,11 @@ export interface components {
              */
             value?: string | null;
         };
+        /**
+         * @description When a first sign-in through a provider creates an account (Forge's `AccountCreation`).
+         * @enum {string}
+         */
+        ExternalAuthAccountCreation: "immediate" | "after_mail_confirmation";
         /** @description Query parameters the provider sends to the external auth callback URL. */
         ExternalAuthCallbackQuery: {
             /** @description Authorization code issued by the provider. */
@@ -5341,39 +5298,6 @@ export interface components {
             error_description?: string | null;
             /** @description Opaque flow state that ties the callback to the started login flow. */
             state?: string | null;
-        };
-        /**
-         * @description Body for submitting the email address to verify inside a pending
-         *     external auth email verification flow.
-         */
-        ExternalAuthEmailVerificationStartRequest: {
-            /**
-             * @description Email address to verify; must be allowed by the provider's domain
-             *     allowlist when one is configured.
-             */
-            email: string;
-            /**
-             * @description Opaque `oev_` flow token issued with the
-             *     [`ExternalAuthCallbackOutcome::EmailVerificationRequired`] outcome.
-             */
-            flow_token: string;
-        };
-        /**
-         * @description Response body describing the session state after an external-auth flow
-         *     completes without a browser redirect.
-         */
-        ExternalAuthFinishLoginResponse: {
-            /**
-             * Format: int64
-             * @description Access token lifetime in seconds, when a session was established.
-             */
-            expires_in?: number | null;
-            /** @description Pending email-verification flow token, when verification is required. */
-            flow_token?: string | null;
-            /** @description Frontend path to return the user to once login completes. */
-            return_path?: string | null;
-            /** @description Login outcome, e.g. `authenticated` or `password_change_required`. */
-            status: string;
         };
         /**
          * @description One external identity linked to a user, as returned by the account
@@ -5413,23 +5337,24 @@ export interface components {
             /** @description When the link row was last updated (snapshot refresh or rename). */
             updated_at: string;
         };
-        /**
-         * @description Body for linking a pending external identity to an existing local account
-         *     by proving the account password instead of going through email verification.
-         */
-        ExternalAuthPasswordLinkRequest: {
-            /**
-             * @description Opaque `oev_` flow token issued with the
-             *     [`ExternalAuthCallbackOutcome::EmailVerificationRequired`] outcome.
-             */
-            flow_token: string;
-            /** @description Local username or email of the account to link the identity to. */
-            identifier: string;
-            /**
-             * @description Plaintext account password; verified against the stored Argon2 hash and
-             *     never persisted.
-             */
-            password: string;
+        /** @description Body confirming the mail step with its mailed link. */
+        ExternalAuthMailStepConfirmRequest: {
+            /** @description The pending sign-in's public id, from the mailed link. */
+            pending: string;
+            /** @description The mailed link's secret. */
+            token: string;
+        };
+        /** @description Body asking the mail step to mail a link confirming an address. */
+        ExternalAuthMailStepRequest: {
+            /** @description The address to confirm. */
+            email: string;
+            /** @description The pending sign-in's public id, from the mail step page's URL. */
+            pending: string;
+        };
+        /** @description Body naming a pending sign-in on the link page. */
+        ExternalAuthPendingSignInRequest: {
+            /** @description The pending sign-in's public id, from the link page's URL. */
+            pending: string;
         };
         /**
          * @description Sign-in flow dialect used to talk to an external provider.
@@ -5468,8 +5393,8 @@ export interface components {
             /** @description Whether the driver performs OIDC discovery against `issuer_url`. */
             supports_discovery: boolean;
             /**
-             * @description Whether the provider exposes an email-verified claim that can be
-             *     honored by `require_email_verified`.
+             * @description Whether the provider exposes an email-verified claim, which lets a
+             *     verified address vouch for an account (Forge's judgement).
              */
             supports_email_verified_claim: boolean;
             /** @description Whether the driver uses PKCE for the authorization code flow. */
@@ -5562,6 +5487,61 @@ export interface components {
              */
             authorization_url: string;
         };
+        /** @description The address a pending sign-in's provider reported verified, as the link page shows it. */
+        ExternalLinkAddress: {
+            /** @enum {string} */
+            kind: "none";
+        } | {
+            /** @description The address. */
+            email: string;
+            /** @enum {string} */
+            kind: "no_other_account";
+        } | {
+            /** @description The address. */
+            email: string;
+            /** @enum {string} */
+            kind: "another_account";
+        };
+        /** @description What the link page shows about a pending sign-in. */
+        ExternalLinkDescription: {
+            /** @description The address the provider reported verified, and whether another account here has it. */
+            address: components["schemas"]["ExternalLinkAddress"];
+            /** @description The external account: its login, else its id at the provider. */
+            external_account: string;
+            /** @description The provider's name. */
+            provider_display_name: string;
+            /** @description The provider's icon. */
+            provider_icon_url?: string | null;
+            /** @description The provider's kind. */
+            provider_kind: components["schemas"]["ExternalAuthProviderKind"];
+        };
+        /** @description The link page's answer. */
+        ExternalLinkResponse: {
+            /** @description Linked now, or already. */
+            status: components["schemas"]["ExternalLinkStatus"];
+        };
+        /**
+         * @description What linking did.
+         * @enum {string}
+         */
+        ExternalLinkStatus: "linked" | "already_linked";
+        /** @description The mail step's confirmation. */
+        ExternalMailStepConfirmResponse: {
+            /**
+             * Format: int64
+             * @description The access token's lifetime in seconds, when signed in.
+             */
+            expires_in?: number | null;
+            /** @description Where the app goes after a sign-in. */
+            return_path?: string | null;
+            /** @description How it ended. */
+            status: components["schemas"]["ExternalMailStepStatus"];
+        };
+        /**
+         * @description How the mail step's confirmation ended.
+         * @enum {string}
+         */
+        ExternalMailStepStatus: "authenticated" | "password_change_required" | "access_review_required" | "sign_in_to_link" | "paste_in_starting_window";
         /**
          * @description Request body for handling a texture report; shared by the resolve and
          *     reject endpoints.
@@ -5572,49 +5552,6 @@ export interface components {
              *     characters.
              */
             admin_note?: string | null;
-        };
-        /** @description Structured diagnostic detail attached to a component report. */
-        HealthComponentDetail: {
-            /** @description Stable detail key. */
-            key: string;
-            /** @description Typed detail value. */
-            value: components["schemas"]["HealthComponentDetailValue"];
-        };
-        /** @description Typed diagnostic value attached to a component detail. */
-        HealthComponentDetailValue: {
-            /** @enum {string} */
-            type: "text";
-            /** @description Human-facing text such as a backend, driver, region, or mode. */
-            value: string;
-        } | {
-            /** @enum {string} */
-            type: "integer";
-            /**
-             * Format: int64
-             * @description Signed integer value.
-             */
-            value: number;
-        } | {
-            /** @enum {string} */
-            type: "unsigned";
-            /**
-             * Format: int64
-             * @description Unsigned counter or depth value.
-             */
-            value: number;
-        } | {
-            /** @enum {string} */
-            type: "boolean";
-            /** @description Boolean flag. */
-            value: boolean;
-        } | {
-            /** @enum {string} */
-            type: "duration_millis";
-            /**
-             * Format: int64
-             * @description Duration value in milliseconds for latency, age, lag, or timeout diagnostics.
-             */
-            value: number;
         };
         /** @description Liveness probe response. */
         HealthResponse: {
@@ -5665,31 +5602,46 @@ export interface components {
             /** @description Account password. */
             password: string;
         };
-        /** @description Request body for revoking a session by its refresh token. */
-        LogoutReq: {
-            /** @description Refresh token of the session to revoke. */
-            refresh_token: string;
-        };
         /** @description Response reporting whether a logout revoked the session. */
         LogoutResp: {
-            /** @description True when the refresh token matched a live session and it was revoked. */
+            /** @description True when the session cookies named a live session, now revoked. */
             revoked: boolean;
         };
         /**
          * @description Persistent mail outbox row status.
          * @enum {string}
          */
-        MailOutboxStatus: "pending" | "processing" | "retry" | "sent" | "failed";
+        MailOutboxStatus: "pending" | "processing" | "retry" | "sent" | "failed" | "superseded";
         /**
-         * @description Built-in Aster mail template code.
+         * @description A product's mail template code: what an outbox row stores in `template_code`, what a
+         *     [`crate::MailTemplateDefinition`] registers, and what dispatch passes to logs and hooks.
          *
-         *     These are the shared account/auth mail templates used by current Aster
-         *     services. Products may still maintain their own template payload enum and
-         *     renderer; this type only standardizes the persisted template code for the
-         *     common catalog.
-         * @enum {string}
+         *     Products own their codes (an enum or constants converted to this type); Forge only checks
+         *     that a code can be stored and read back unchanged on every backend:
+         *
+         *     - 1 to [`Self::MAX_BYTES`] (64) bytes, the width of the `template_code` column;
+         *     - a lowercase ASCII letter, then lowercase ASCII letters, digits and `_` (snake case, like
+         *       `password_reset`).
+         *
+         *     ASCII makes the byte limit exact on `PostgreSQL` and `MySQL`, whose `varchar(64)` counts
+         *     characters. Lowercase only means no two codes compare equal under `MySQL`'s case-insensitive
+         *     default collation. No whitespace, punctuation or control characters, so the stored value stays
+         *     readable and is safe as a log field or metric label.
+         *
+         *     Codes are static product constants: [`Self::new`] validates a literal at compile time, and
+         *     [`Self::parse`] validates runtime input (configuration, a stored row). Don't build codes from
+         *     user input or other unbounded values; they are a metric label.
+         *
+         *     An invalid literal in a `const` item does not compile:
+         *
+         *     ```compile_fail,E0080
+         *     use aster_forge_mail::MailTemplateCode;
+         *
+         *     const BAD: MailTemplateCode = MailTemplateCode::new("Password-Reset");
+         *     ```
+         * @example password_reset
          */
-        MailTemplateCode: "register_activation" | "contact_change_confirmation" | "password_reset" | "password_reset_notice" | "contact_change_notice" | "external_auth_email_verification" | "login_email_code" | "user_invitation";
+        MailTemplateCode: string;
         /** @description Microsoft-specific settings for a Microsoft provider. */
         MicrosoftExternalAuthProviderOptions: {
             /** @description Microsoft authority tenant: `common`, an organization id, or a domain. */
@@ -6176,40 +6128,77 @@ export interface components {
              */
             width: number;
         };
-        /** @description Outgoing email queued for delivery by the mail sender loop. */
+        /** @description Administrator-defined external authentication provider (OIDC or OAuth2). */
         Model: {
+            /** @description When a first sign-in through this provider creates an account. */
+            account_creation: components["schemas"]["ExternalAuthAccountCreation"];
             /**
-             * Format: int32
-             * @description Delivery attempts made so far.
+             * @description Email domains allowed to sign in through this provider, stored as a JSON array
+             *     string; `None` or empty allows all domains.
              */
-            attempt_count: number;
-            /** @description When the email was queued. */
+            allowed_domains?: string | null;
+            /**
+             * @description Email domains this provider is authoritative for, stored like `allowed_domains`; `None`
+             *     for none.
+             */
+            authoritative_domains?: string | null;
+            /** @description Explicit authorization endpoint override; `None` to rely on discovery or provider defaults. */
+            authorization_url?: string | null;
+            /** @description Claim name holding the avatar URL; `None` skips avatar extraction. */
+            avatar_url_claim?: string | null;
+            /** @description OAuth client id registered at the provider. */
+            client_id: string;
+            /** @description When the provider configuration was created. */
             created_at: string;
+            /** @description Name shown on the sign-in button. */
+            display_name: string;
+            /** @description Claim name mapped to the display name; `None` uses the default. */
+            display_name_claim?: string | null;
+            /** @description Claim name mapped to the email; `None` uses the default. */
+            email_claim?: string | null;
+            /** @description Claim name reporting email verification; `None` uses the default. */
+            email_verified_claim?: string | null;
+            /** @description Whether the provider is offered on sign-in pages. */
+            enabled: boolean;
+            /** @description Claim name holding group memberships; `None` skips group extraction. */
+            groups_claim?: string | null;
+            /** @description Logo shown next to the provider name on sign-in pages. */
+            icon_url?: string | null;
             /**
              * Format: int64
              * @description Auto-incrementing primary key.
              */
             id: number;
-            /** @description Message from the most recent delivery failure. */
-            last_error?: string | null;
-            /** @description When the next delivery attempt is due. */
-            next_attempt_at: string;
-            /** @description Template variables and email metadata stored as JSON text. */
-            payload_json: string;
-            /** @description When the current delivery attempt was claimed by a sender. */
-            processing_started_at?: string | null;
-            /** @description When the email was delivered successfully. */
-            sent_at?: string | null;
-            /** @description Delivery state (`pending`, `processing`, `retry`, `sent`, `failed`). */
-            status: components["schemas"]["MailOutboxStatus"];
-            /** @description Forge mail template the email is rendered from. */
-            template_code: components["schemas"]["MailTemplateCode"];
-            /** @description Recipient email address. */
-            to_address: string;
-            /** @description Recipient display name used in the email header. */
-            to_name?: string | null;
-            /** @description When the record was last modified. */
+            /** @description OIDC issuer used for discovery; `None` for providers configured by explicit endpoints. */
+            issuer_url?: string | null;
+            /** @description URL-safe identifier used in routes and references; unique per provider kind. */
+            key: string;
+            /**
+             * @description Provider-kind specific options (for example the Microsoft tenant) stored as JSON text;
+             *     redacted from debug output.
+             */
+            options: string;
+            /** @description Protocol dialect used to talk to the provider (`oidc` or `oauth2`). */
+            protocol: components["schemas"]["ExternalAuthProtocol"];
+            /**
+             * @description Provider family with built-in driver support (`oidc`, `generic_oauth2`, `github`,
+             *     `google`, `microsoft`, `qq`).
+             */
+            provider_kind: components["schemas"]["ExternalAuthProviderKind"];
+            /** @description Space-separated scope list requested during authorization. */
+            scopes: string;
+            /** @description Claim name holding the stable subject id; `None` uses the protocol default. */
+            subject_claim?: string | null;
+            /** @description Explicit token endpoint override; `None` to rely on discovery or provider defaults. */
+            token_url?: string | null;
+            /** @description The Microsoft Entra tenant ID trusted for the authoritative domains; `None` for none. */
+            trusted_tenant?: string | null;
+            /** @description When the provider configuration was last modified. */
             updated_at: string;
+            /** @description Explicit userinfo endpoint override; `None` to rely on discovery or provider defaults. */
+            userinfo_url?: string | null;
+            /** @description Claim name mapped to the local username suggestion; `None` uses the default. */
+            username_claim?: string | null;
         };
         /** @description Registered passkey as shown in the account security settings. */
         PasskeyInfo: {
@@ -6311,6 +6300,11 @@ export interface components {
             /** @description One-time reset token from the password reset email. */
             token: string;
         };
+        /**
+         * @description What a reset link would do, for the reset page before its form.
+         * @enum {string}
+         */
+        PasswordResetPreview: "keeps_credentials" | "removes_credentials" | "link_not_valid";
         /** @description Request body for requesting a password reset email. */
         PasswordResetRequestReq: {
             /**
@@ -6369,6 +6363,12 @@ export interface components {
             description: string;
             /** @description URL of the favicon image. */
             favicon_url: string;
+            /**
+             * @description Whether a mailed link can go out: mail delivery and a public site URL (where the link
+             *     points) are both configured. Without them the entry points that mail a link (a password
+             *     reset, an email change) are not offered.
+             */
+            mail_links_available: boolean;
             /** @description Whether passkey login is offered on sign-in surfaces. */
             passkey_login_enabled: boolean;
             /** @description Public site URLs advertised to visitors. */
@@ -6418,6 +6418,11 @@ export interface components {
             branding: components["schemas"]["PublicBranding"];
             /** @description Captcha requirements per flow. */
             captcha: components["schemas"]["PublicCaptchaConfig"];
+            /**
+             * @description The cookie whose value the page sends back in `X-CSRF-Token` on unsafe requests: Forge
+             *     names it for the request's origin (`__Host-` over HTTPS).
+             */
+            csrf_cookie_name: string;
             /** @description Texture library visibility policy. */
             texture_library: components["schemas"]["PublicTextureLibraryConfig"];
             /**
@@ -6533,9 +6538,9 @@ export interface components {
              */
             width: number;
         };
-        /** @description Minimal invitation details shown to the token holder before registering. */
+        /** @description Minimal invitation details shown to the link's holder before the form. */
         PublicUserInvitationInfo: {
-            /** @description Email address the invitation was issued for; fixed at registration. */
+            /** @description Email address the invitation was issued for; fixed at acceptance. */
             email: string;
             /** @description Time the invitation stops being usable. */
             expires_at: string;
@@ -6568,11 +6573,6 @@ export interface components {
             /** @description Domains whose owners may use the skin host, per Yggdrasil metadata. */
             skin_domains: string[];
         };
-        /** @description Request body for rotating an access token with a refresh token. */
-        RefreshReq: {
-            /** @description Refresh token from login; consumed and replaced by a new token pair. */
-            refresh_token: string;
-        };
         /** @description Request body for creating a new account via email registration. */
         RegisterReq: {
             /** @description Answer for the captcha challenge paired with `captcha_challenge_id`. */
@@ -6596,10 +6596,7 @@ export interface components {
              * @description Access token lifetime in seconds; `0` when activation is pending.
              */
             expires_in: number;
-            /**
-             * @description Whether the account must confirm the emailed activation link before
-             *     logging in.
-             */
+            /** @description Whether the account must confirm the emailed activation link before signing in. */
             requires_activation: boolean;
         };
         /** @description Response carrying the number of records removed by a bulk operation. */
@@ -6644,6 +6641,14 @@ export interface components {
             identifier: string;
         };
         /**
+         * @description Request body for confirming the signed-in user with the account's password ("confirm it's
+         *     you"), before repeating an operation that needs a recent sign-in.
+         */
+        ReverifyPasswordReq: {
+            /** @description The account's password. */
+            password: string;
+        };
+        /**
          * @description Request body for reviewing a pending texture-library submission; shared by
          *     the approve and reject endpoints.
          */
@@ -6661,53 +6666,11 @@ export interface components {
             /** @description Optional note recorded with the revocation; up to 1000 characters. */
             revoke_note?: string | null;
         };
-        /** @description One runtime component's health verdict inside a system health report. */
-        RuntimeSystemHealthComponent: {
-            /** @description Structured key/value details for diagnostics; omitted when empty. */
-            details?: components["schemas"]["HealthComponentDetail"][];
-            /** @description Human-readable explanation of the verdict. */
-            message: string;
-            /** @description Stable component identifier (e.g. `database`, `cache`). */
-            name: string;
-            /** @description Verdict for this component. */
-            status: components["schemas"]["RuntimeSystemHealthStatus"];
-        };
         /**
-         * @description System health report captured by a runtime health-check task, consumed by
-         *     the admin overview and the task status line.
-         */
-        RuntimeSystemHealthResult: {
-            /** @description Per-component verdicts. */
-            components: components["schemas"]["RuntimeSystemHealthComponent"][];
-            /** @description Worst verdict across all checked components. */
-            status: components["schemas"]["RuntimeSystemHealthStatus"];
-        };
-        /**
-         * @description Aggregate or per-component system health verdict reported by runtime
-         *     health-check tasks.
+         * @description Whether a setting stored sealed holds a value.
          * @enum {string}
          */
-        RuntimeSystemHealthStatus: "healthy" | "degraded" | "unhealthy";
-        /**
-         * @description Stored payload identifying which system runtime task a background record
-         *     drives.
-         */
-        RuntimeTaskPayload: {
-            /** @description Wire name of the runtime task this record represents. */
-            task_name: string;
-        };
-        /** @description Stored result of one system runtime task run. */
-        RuntimeTaskResult: {
-            /**
-             * Format: int64
-             * @description Wall-clock run duration in milliseconds; clamped to zero when the
-             *     finished timestamp precedes the started one.
-             */
-            duration_ms: number;
-            /** @description Short human-readable outcome line, when the task produced one. */
-            summary?: string | null;
-            system_health?: components["schemas"]["RuntimeSystemHealthResult"] | null;
-        };
+        SealedValueState: "set" | "not_set";
         /** @description Opaque pagination cursor matching the sort order of a server listing. */
         SessionForwardServerCursor: {
             /** @description Cursor for call-order listings (enabled, priority, id). */
@@ -6807,6 +6770,7 @@ export interface components {
             namespace: string;
             /** @description Whether changes only apply after a process restart. */
             requires_restart: boolean;
+            sealed?: components["schemas"]["SealedValueState"] | null;
             /** @description Where the effective value came from (default, file, database). */
             source: components["schemas"]["ConfigSource"];
             /** @description Last modification time (UTC). */
@@ -6871,38 +6835,33 @@ export interface components {
         TaskInfo: {
             /**
              * Format: int32
-             * @description Attempts made so far, including the current one.
+             * @description Attempts that counted so far.
              */
             attempt_count: number;
             /** @description Whether an admin may retry this task from its current state. */
             can_retry: boolean;
-            /** @description When the task record was created (UTC). */
+            /** @description When the task was queued (UTC). */
             created_at: string;
             creator?: components["schemas"]["TaskCreatorSummary"] | null;
             /**
              * Format: int64
-             * @description ID of the user who enqueued the task; `None` for system-created tasks.
+             * @description ID of the user the task belongs to (its `user:<id>` subject); `None` for system tasks.
              */
             creator_user_id?: number | null;
             /** @description Human-readable task name for listings. */
             display_name: string;
-            /** @description When the task record becomes eligible for cleanup (UTC). */
-            expires_at: string;
-            /** @description When the task reached a terminal state (UTC), if it has. */
+            /** @description When the task finished (UTC), once it did. */
             finished_at?: string | null;
             /**
              * Format: int64
-             * @description Task record ID.
+             * @description Task id.
              */
             id: number;
-            /** @description Broad task class (system runtime vs. typed product tasks). */
+            /** @description The task's kind. */
             kind: components["schemas"]["BackgroundTaskKind"];
             /** @description Error message from the most recent failed attempt. */
             last_error?: string | null;
-            /**
-             * @description When the current dispatch lease lapses; a worker holding an expired
-             *     lease must stop writing terminal state. Absent while not leased.
-             */
+            /** @description When the current lease lapses, while a worker holds the task. */
             lease_expires_at?: string | null;
             /**
              * Format: int32
@@ -6928,31 +6887,22 @@ export interface components {
              */
             progress_total: number;
             result?: components["schemas"]["TaskResult"] | null;
-            /** @description When the first attempt began (UTC), if the task has started. */
+            /** @description When a worker first started the task (UTC), if one did. */
             started_at?: string | null;
-            /**
-             * @description Current lifecycle status (pending, processing, retry, succeeded,
-             *     failed, canceled).
-             */
+            /** @description Current lifecycle status. */
             status: components["schemas"]["BackgroundTaskStatus"];
             /** @description Plain-text status line, when the task reported one. */
             status_text?: string | null;
             /** @description Per-step execution trace recorded while the task ran. */
             steps: components["schemas"]["TaskStepInfo"][];
-            /** @description When the task record was last touched (UTC). */
+            /** @description When the task last changed (UTC). */
             updated_at: string;
         };
-        /**
-         * @description Typed stored payload for a background task; the tag drives deserialization
-         *     of the record's payload JSON.
-         */
-        TaskPayload: (components["schemas"]["RuntimeTaskPayload"] & {
-            /** @enum {string} */
-            kind: "system_runtime";
-        }) | (components["schemas"]["TexturePreviewGenerateTaskPayload"] & {
+        /** @description A task's payload, tagged by its kind. */
+        TaskPayload: components["schemas"]["TexturePreviewGenerateTaskPayload"] & {
             /** @enum {string} */
             kind: "texture_preview_generate";
-        });
+        };
         /**
          * @description Localized title/status lines for a task, so the admin UI can render
          *     human-readable task entries without knowing task internals.
@@ -6966,7 +6916,7 @@ export interface components {
          *     wire values must not drift once a frontend ships against them.
          * @enum {string}
          */
-        TaskPresentationCode: "runtime_system_health_issue_detail" | "runtime_task_audit_cleanup" | "runtime_task_auth_session_cleanup" | "runtime_task_background_task_dispatch" | "runtime_task_external_auth_flow_cleanup" | "runtime_task_mail_outbox_dispatch" | "runtime_task_system_health_check" | "runtime_task_task_cleanup" | "runtime_task_yggdrasil_storage_consistency_check" | "runtime_task_yggdrasil_texture_cleanup" | "runtime_task_yggdrasil_token_cleanup" | "runtime_task_contact_verification_token_cleanup" | "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "status_text_system_healthy" | "texture_preview_generate_hash";
+        TaskPresentationCode: "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "texture_preview_generate_hash";
         /**
          * @description Localizable display message for one task line: a presentation code plus
          *     the parameters the client substitutes into the translated template.
@@ -6979,17 +6929,11 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /**
-         * @description Typed stored result for a finished background task; variants mirror
-         *     [`TaskPayload`].
-         */
-        TaskResult: (components["schemas"]["RuntimeTaskResult"] & {
-            /** @enum {string} */
-            kind: "system_runtime";
-        }) | (components["schemas"]["TexturePreviewGenerateTaskResult"] & {
+        /** @description A finished task's result; variants mirror [`TaskPayload`]. */
+        TaskResult: components["schemas"]["TexturePreviewGenerateTaskResult"] & {
             /** @enum {string} */
             kind: "texture_preview_generate";
-        });
+        };
         /** @description Serialized task step shown in task APIs. */
         TaskStepInfo: {
             /** @description Optional detail text. */
@@ -7145,9 +7089,18 @@ export interface components {
          *     keep their current value.
          */
         UpdateAdminUserReq: {
+            /**
+             * @description `true` activates an account awaiting activation without its mail (the address becomes
+             *     assumed); any other account is left as it is.
+             */
+            activate?: boolean | null;
             /** @description New email address when provided. */
             email?: string | null;
-            /** @description Force a password change at next login when provided. */
+            /**
+             * @description `true` requires a password change at the next sign-in; `false` clears a required one
+             *     (with a new password, that password signs in without the change). Either ends every
+             *     session when it changes something.
+             */
             must_change_password?: boolean | null;
             /** @description Replacement operator scopes when provided. */
             operator_scopes?: components["schemas"]["PermissionId"][] | null;
@@ -7172,16 +7125,15 @@ export interface components {
          *     `null` to clear.
          */
         UpdateExternalAuthProviderReq: {
+            account_creation?: components["schemas"]["ExternalAuthAccountCreation"] | null;
             /** @description New domain allowlist, `null` to allow all domains, or omit to keep. */
             allowed_domains?: string[] | null;
+            /** @description New authoritative domains, `null` to clear, or omit to keep. */
+            authoritative_domains?: string[] | null;
             /** @description New manual authorization endpoint, `null` to clear, or omit to keep. */
             authorization_url?: string | null;
             /** @description Legacy alias for `authorization_url`; ignored when both are provided. */
             authorize_url?: string | null;
-            /** @description New verified-email auto-link flag when provided. */
-            auto_link_verified_email_enabled?: boolean | null;
-            /** @description New auto-provision flag when provided. */
-            auto_provision_enabled?: boolean | null;
             /**
              * @description New claim name override, `null` to fall back to the driver default, or
              *     omit to keep.
@@ -7220,8 +7172,6 @@ export interface components {
             /** @description New issuer/discovery base URL, `null` to clear, or omit to keep. */
             issuer_url?: string | null;
             options?: components["schemas"]["ExternalAuthProviderOptions"] | null;
-            /** @description New verified-email requirement when provided. */
-            require_email_verified?: boolean | null;
             /** @description New space-separated OAuth scopes when provided. */
             scopes?: string | null;
             /**
@@ -7231,6 +7181,11 @@ export interface components {
             subject_claim?: string | null;
             /** @description New manual token endpoint, `null` to clear, or omit to keep. */
             token_url?: string | null;
+            /**
+             * @description New trusted Microsoft Entra tenant ID, `null` to clear, or omit to
+             *     keep.
+             */
+            trusted_tenant?: string | null;
             /** @description New manual userinfo endpoint, `null` to clear, or omit to keep. */
             userinfo_url?: string | null;
             /**
@@ -7430,43 +7385,16 @@ export interface components {
          */
         UserBanStatus: "active" | "revoked" | "expired";
         /**
-         * @description Lifecycle state of a registration invitation.
+         * @description Who stands behind an account's address: shown to its owner (`/auth/me`) and to
+         *     administrators alike.
+         * @enum {string}
+         */
+        UserEmailStanding: "awaiting_activation" | "unchecked" | "assumed" | "proven";
+        /**
+         * @description Lifecycle state of an invitation, as an administrator's list shows it.
          * @enum {string}
          */
         UserInvitationStatus: "pending" | "accepted" | "expired" | "revoked";
-        /** @description A local user account of the skin station. */
-        UserModel: {
-            /** @description When the account was created. */
-            created_at: string;
-            /** @description Account email address used for verification and password reset; unique across accounts. */
-            email: string;
-            /** @description When the account email was verified; `None` until a verification token is consumed. */
-            email_verified_at?: string | null;
-            /**
-             * Format: int64
-             * @description Auto-incrementing surrogate primary key.
-             */
-            id: number;
-            /** @description Forces a password change before the account can continue after login. */
-            must_change_password: boolean;
-            /** @description Email awaiting confirmation after a change request; replaces the primary email once verified. */
-            pending_email?: string | null;
-            /** @description Stable identifier exposed outside the database instead of the numeric id; unique. */
-            public_uuid: string;
-            /** @description Account privilege level (`admin`, `operator`, or `user`). */
-            role: components["schemas"]["UserRole"];
-            /**
-             * Format: int64
-             * @description Counter embedded in issued session tokens; incrementing it invalidates previously issued sessions.
-             */
-            session_version: number;
-            /** @description Account lifecycle state (`active` or `disabled`). */
-            status: components["schemas"]["UserStatus"];
-            /** @description When the account was last modified. */
-            updated_at: string;
-            /** @description Login name; unique across accounts. */
-            username: string;
-        };
         /** @description Display profile attached to user views. */
         UserProfileInfo: {
             /** @description Resolved avatar presentation. */
@@ -7709,9 +7637,9 @@ export interface operations {
                 after?: string | null;
                 /** @description Optional inclusive upper time bound; RFC 3339 string. */
                 before?: string | null;
-                /** @description Cursor: creation timestamp of the last entry on the previous page. */
+                /** @description Cursor creation timestamp. */
                 after_created_at?: string | null;
-                /** @description Cursor: id of the last entry, used as a stable tie breaker. */
+                /** @description Cursor numeric id used as a stable tie breaker. */
                 after_id?: number | null;
             };
             header?: never;
@@ -7728,19 +7656,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AuditLogEntry"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -7798,19 +7735,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AccountUserBanInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -7900,12 +7846,9 @@ export interface operations {
                 after?: string | null;
                 /** @description Inclusive upper time bound, RFC 3339. */
                 before?: string | null;
-                /** @description Cursor pagination anchor: creation timestamp of the last seen record. */
+                /** @description Cursor creation timestamp. */
                 after_created_at?: string | null;
-                /**
-                 * @description Cursor pagination anchor: ID of the last seen record, breaking
-                 *     creation-timestamp ties.
-                 */
+                /** @description Cursor numeric id used as a stable tie breaker. */
                 after_id?: number | null;
             };
             header?: never;
@@ -7922,25 +7865,81 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AuditLogEntry"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    export_audit_logs: {
+        parameters: {
+            query?: {
+                /** @description Only records authored by this user ID. */
+                user_id?: number | null;
+                /** @description Only records of this audit action (wire string). */
+                action?: string | null;
+                /** @description Only records targeting this entity class. */
+                entity_type?: components["schemas"]["AuditEntityType"] | null;
+                /** @description Only records targeting this entity row ID. */
+                entity_id?: number | null;
+                /** @description Inclusive lower time bound, RFC 3339. */
+                after?: string | null;
+                /** @description Inclusive upper time bound, RFC 3339. */
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description UTF-8 CSV stream of every matching entry, newest first */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
                 };
             };
             /** @description Unauthorized */
@@ -8025,19 +8024,26 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["SystemConfig"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["IdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor id.
+                                 */
+                                id: number;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -8086,6 +8092,11 @@ export interface operations {
                             description: string;
                             /** @description I18n key for the field description. */
                             description_i18n_key: string;
+                            /**
+                             * @description Whether the value is stored sealed with the master key: write-only, the admin API only
+                             *     says whether it is set.
+                             */
+                            is_sealed: boolean;
                             /** @description Whether the value must be redacted in listings and audit records. */
                             is_sensitive: boolean;
                             /** @description Stable config key this descriptor describes. */
@@ -8210,6 +8221,7 @@ export interface operations {
                             namespace: string;
                             /** @description Whether changes only apply after a process restart. */
                             requires_restart: boolean;
+                            sealed?: components["schemas"]["SealedValueState"] | null;
                             /** @description Where the effective value came from (default, file, database). */
                             source: components["schemas"]["ConfigSource"];
                             /** @description Last modification time (UTC). */
@@ -8474,8 +8486,8 @@ export interface operations {
                             /** @description Whether the driver performs OIDC discovery against `issuer_url`. */
                             supports_discovery: boolean;
                             /**
-                             * @description Whether the provider exposes an email-verified claim that can be
-                             *     honored by `require_email_verified`.
+                             * @description Whether the provider exposes an email-verified claim, which lets a
+                             *     verified address vouch for an account (Forge's judgement).
                              */
                             supports_email_verified_claim: boolean;
                             /** @description Whether the driver uses PKCE for the authorization code flow. */
@@ -8530,19 +8542,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminExternalAuthProviderInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["StringIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor string value. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -8594,20 +8615,20 @@ export interface operations {
                          *     know whether a real secret is stored.
                          */
                         data?: {
+                            /** @description When a first sign-in through this provider creates an account. */
+                            account_creation: components["schemas"]["ExternalAuthAccountCreation"];
                             /** @description Restrict logins to these email domains; empty means all domains allowed. */
                             allowed_domains: string[];
+                            /**
+                             * @description Email domains this provider is authoritative for: a verified address there (or any
+                             *     address from the trusted tenant) counts as proven.
+                             */
+                            authoritative_domains: string[];
                             /**
                              * @description Manually configured authorization endpoint; only for kinds that
                              *     support manual endpoint configuration.
                              */
                             authorization_url?: string | null;
-                            /**
-                             * @description Whether a verified provider email may auto-link to an existing local
-                             *     account with the same email.
-                             */
-                            auto_link_verified_email_enabled: boolean;
-                            /** @description Whether unknown identities create a new local user automatically. */
-                            auto_provision_enabled: boolean;
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
                             /** @description OAuth client id registered at the provider. */
@@ -8644,14 +8665,20 @@ export interface operations {
                             issuer_url?: string | null;
                             /** @description Stable public identifier used in login and callback routes. */
                             key: string;
-                            /** @description Kind-specific options; for Microsoft providers this carries the tenant. */
+                            /**
+                             * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
+                             *     `options_unreadable` is set.
+                             */
                             options: components["schemas"]["ExternalAuthProviderOptions"];
+                            /**
+                             * @description The stored options are not an options document: the provider refuses every sign-in
+                             *     (`external_auth.provider_misconfigured`) until an administrator saves its options again.
+                             */
+                            options_unreadable: boolean;
                             /** @description Protocol family the kind implements. */
                             protocol: components["schemas"]["ExternalAuthProtocol"];
                             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
                             provider_kind: components["schemas"]["ExternalAuthProviderKind"];
-                            /** @description Whether logins are rejected unless the provider asserts a verified email. */
-                            require_email_verified: boolean;
                             /** @description Space-separated OAuth scopes requested during login. */
                             scopes: string;
                             /** @description Claim name override for the subject; `None` uses the driver default. */
@@ -8661,6 +8688,11 @@ export interface operations {
                              *     manual endpoint configuration.
                              */
                             token_url?: string | null;
+                            /**
+                             * @description The Microsoft Entra tenant ID trusted for the authoritative domains; only for a
+                             *     Microsoft provider configured with that single tenant.
+                             */
+                            trusted_tenant?: string | null;
                             /** @description When the provider was last updated (config change or successful test). */
                             updated_at: string;
                             /**
@@ -8791,20 +8823,20 @@ export interface operations {
                          *     know whether a real secret is stored.
                          */
                         data?: {
+                            /** @description When a first sign-in through this provider creates an account. */
+                            account_creation: components["schemas"]["ExternalAuthAccountCreation"];
                             /** @description Restrict logins to these email domains; empty means all domains allowed. */
                             allowed_domains: string[];
+                            /**
+                             * @description Email domains this provider is authoritative for: a verified address there (or any
+                             *     address from the trusted tenant) counts as proven.
+                             */
+                            authoritative_domains: string[];
                             /**
                              * @description Manually configured authorization endpoint; only for kinds that
                              *     support manual endpoint configuration.
                              */
                             authorization_url?: string | null;
-                            /**
-                             * @description Whether a verified provider email may auto-link to an existing local
-                             *     account with the same email.
-                             */
-                            auto_link_verified_email_enabled: boolean;
-                            /** @description Whether unknown identities create a new local user automatically. */
-                            auto_provision_enabled: boolean;
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
                             /** @description OAuth client id registered at the provider. */
@@ -8841,14 +8873,20 @@ export interface operations {
                             issuer_url?: string | null;
                             /** @description Stable public identifier used in login and callback routes. */
                             key: string;
-                            /** @description Kind-specific options; for Microsoft providers this carries the tenant. */
+                            /**
+                             * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
+                             *     `options_unreadable` is set.
+                             */
                             options: components["schemas"]["ExternalAuthProviderOptions"];
+                            /**
+                             * @description The stored options are not an options document: the provider refuses every sign-in
+                             *     (`external_auth.provider_misconfigured`) until an administrator saves its options again.
+                             */
+                            options_unreadable: boolean;
                             /** @description Protocol family the kind implements. */
                             protocol: components["schemas"]["ExternalAuthProtocol"];
                             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
                             provider_kind: components["schemas"]["ExternalAuthProviderKind"];
-                            /** @description Whether logins are rejected unless the provider asserts a verified email. */
-                            require_email_verified: boolean;
                             /** @description Space-separated OAuth scopes requested during login. */
                             scopes: string;
                             /** @description Claim name override for the subject; `None` uses the driver default. */
@@ -8858,6 +8896,11 @@ export interface operations {
                              *     manual endpoint configuration.
                              */
                             token_url?: string | null;
+                            /**
+                             * @description The Microsoft Entra tenant ID trusted for the authoritative domains; only for a
+                             *     Microsoft provider configured with that single tenant.
+                             */
+                            trusted_tenant?: string | null;
                             /** @description When the provider was last updated (config change or successful test). */
                             updated_at: string;
                             /**
@@ -8968,20 +9011,20 @@ export interface operations {
                          *     know whether a real secret is stored.
                          */
                         data?: {
+                            /** @description When a first sign-in through this provider creates an account. */
+                            account_creation: components["schemas"]["ExternalAuthAccountCreation"];
                             /** @description Restrict logins to these email domains; empty means all domains allowed. */
                             allowed_domains: string[];
+                            /**
+                             * @description Email domains this provider is authoritative for: a verified address there (or any
+                             *     address from the trusted tenant) counts as proven.
+                             */
+                            authoritative_domains: string[];
                             /**
                              * @description Manually configured authorization endpoint; only for kinds that
                              *     support manual endpoint configuration.
                              */
                             authorization_url?: string | null;
-                            /**
-                             * @description Whether a verified provider email may auto-link to an existing local
-                             *     account with the same email.
-                             */
-                            auto_link_verified_email_enabled: boolean;
-                            /** @description Whether unknown identities create a new local user automatically. */
-                            auto_provision_enabled: boolean;
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
                             /** @description OAuth client id registered at the provider. */
@@ -9018,14 +9061,20 @@ export interface operations {
                             issuer_url?: string | null;
                             /** @description Stable public identifier used in login and callback routes. */
                             key: string;
-                            /** @description Kind-specific options; for Microsoft providers this carries the tenant. */
+                            /**
+                             * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
+                             *     `options_unreadable` is set.
+                             */
                             options: components["schemas"]["ExternalAuthProviderOptions"];
+                            /**
+                             * @description The stored options are not an options document: the provider refuses every sign-in
+                             *     (`external_auth.provider_misconfigured`) until an administrator saves its options again.
+                             */
+                            options_unreadable: boolean;
                             /** @description Protocol family the kind implements. */
                             protocol: components["schemas"]["ExternalAuthProtocol"];
                             /** @description Provider kind (OIDC, GitHub, Google, Microsoft, QQ). */
                             provider_kind: components["schemas"]["ExternalAuthProviderKind"];
-                            /** @description Whether logins are rejected unless the provider asserts a verified email. */
-                            require_email_verified: boolean;
                             /** @description Space-separated OAuth scopes requested during login. */
                             scopes: string;
                             /** @description Claim name override for the subject; `None` uses the driver default. */
@@ -9035,6 +9084,11 @@ export interface operations {
                              *     manual endpoint configuration.
                              */
                             token_url?: string | null;
+                            /**
+                             * @description The Microsoft Entra tenant ID trusted for the authoritative domains; only for a
+                             *     Microsoft provider configured with that single tenant.
+                             */
+                            trusted_tenant?: string | null;
                             /** @description When the provider was last updated (config change or successful test). */
                             updated_at: string;
                             /**
@@ -9185,19 +9239,26 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftProfileInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["IdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor id.
+                                 */
+                                id: number;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -9760,9 +9821,7 @@ export interface operations {
                 kind?: components["schemas"]["BackgroundTaskKind"] | null;
                 /** @description Optional task status filter. */
                 status?: components["schemas"]["BackgroundTaskStatus"] | null;
-                /** @description Cursor: update timestamp of the last item on the previous page. */
-                after_updated_at?: string | null;
-                /** @description Cursor: id of the last item, used as a stable tie breaker. */
+                /** @description Cursor: id of the last item on the previous page. */
                 after_id?: number | null;
             };
             header?: never;
@@ -9779,19 +9838,26 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
-                            items: components["schemas"]["TaskInfo"][];
+                            items: components["schemas"]["AdminTaskEntry"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor id.
+                                 */
+                                id: number;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -9873,6 +9939,131 @@ export interface operations {
             };
         };
     };
+    admin_cancel_task: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Background task ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancellation requested */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /**
+                         * @description One background task as served to the admin task management API: the task
+                         *     record plus its lifecycle, progress, and localized presentation.
+                         */
+                        data?: {
+                            /**
+                             * Format: int32
+                             * @description Attempts that counted so far.
+                             */
+                            attempt_count: number;
+                            /** @description Whether an admin may retry this task from its current state. */
+                            can_retry: boolean;
+                            /** @description When the task was queued (UTC). */
+                            created_at: string;
+                            creator?: components["schemas"]["TaskCreatorSummary"] | null;
+                            /**
+                             * Format: int64
+                             * @description ID of the user the task belongs to (its `user:<id>` subject); `None` for system tasks.
+                             */
+                            creator_user_id?: number | null;
+                            /** @description Human-readable task name for listings. */
+                            display_name: string;
+                            /** @description When the task finished (UTC), once it did. */
+                            finished_at?: string | null;
+                            /**
+                             * Format: int64
+                             * @description Task id.
+                             */
+                            id: number;
+                            /** @description The task's kind. */
+                            kind: components["schemas"]["BackgroundTaskKind"];
+                            /** @description Error message from the most recent failed attempt. */
+                            last_error?: string | null;
+                            /** @description When the current lease lapses, while a worker holds the task. */
+                            lease_expires_at?: string | null;
+                            /**
+                             * Format: int32
+                             * @description Attempts allowed before the task gives up and stays failed.
+                             */
+                            max_attempts: number;
+                            /** @description Typed payload describing the work. */
+                            payload: components["schemas"]["TaskPayload"];
+                            presentation?: components["schemas"]["TaskPresentation"] | null;
+                            /**
+                             * Format: int64
+                             * @description Units of work completed so far.
+                             */
+                            progress_current: number;
+                            /**
+                             * Format: int32
+                             * @description Progress as 0-100 percent, derived from current/total.
+                             */
+                            progress_percent: number;
+                            /**
+                             * Format: int64
+                             * @description Total units of work the task expects to process.
+                             */
+                            progress_total: number;
+                            result?: components["schemas"]["TaskResult"] | null;
+                            /** @description When a worker first started the task (UTC), if one did. */
+                            started_at?: string | null;
+                            /** @description Current lifecycle status. */
+                            status: components["schemas"]["BackgroundTaskStatus"];
+                            /** @description Plain-text status line, when the task reported one. */
+                            status_text?: string | null;
+                            /** @description Per-step execution trace recorded while the task ran. */
+                            steps: components["schemas"]["TaskStepInfo"][];
+                            /** @description When the task last changed (UTC). */
+                            updated_at: string;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Task already finished */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Task not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     admin_retry_task: {
         parameters: {
             query?: never;
@@ -9900,38 +10091,33 @@ export interface operations {
                         data?: {
                             /**
                              * Format: int32
-                             * @description Attempts made so far, including the current one.
+                             * @description Attempts that counted so far.
                              */
                             attempt_count: number;
                             /** @description Whether an admin may retry this task from its current state. */
                             can_retry: boolean;
-                            /** @description When the task record was created (UTC). */
+                            /** @description When the task was queued (UTC). */
                             created_at: string;
                             creator?: components["schemas"]["TaskCreatorSummary"] | null;
                             /**
                              * Format: int64
-                             * @description ID of the user who enqueued the task; `None` for system-created tasks.
+                             * @description ID of the user the task belongs to (its `user:<id>` subject); `None` for system tasks.
                              */
                             creator_user_id?: number | null;
                             /** @description Human-readable task name for listings. */
                             display_name: string;
-                            /** @description When the task record becomes eligible for cleanup (UTC). */
-                            expires_at: string;
-                            /** @description When the task reached a terminal state (UTC), if it has. */
+                            /** @description When the task finished (UTC), once it did. */
                             finished_at?: string | null;
                             /**
                              * Format: int64
-                             * @description Task record ID.
+                             * @description Task id.
                              */
                             id: number;
-                            /** @description Broad task class (system runtime vs. typed product tasks). */
+                            /** @description The task's kind. */
                             kind: components["schemas"]["BackgroundTaskKind"];
                             /** @description Error message from the most recent failed attempt. */
                             last_error?: string | null;
-                            /**
-                             * @description When the current dispatch lease lapses; a worker holding an expired
-                             *     lease must stop writing terminal state. Absent while not leased.
-                             */
+                            /** @description When the current lease lapses, while a worker holds the task. */
                             lease_expires_at?: string | null;
                             /**
                              * Format: int32
@@ -9957,18 +10143,15 @@ export interface operations {
                              */
                             progress_total: number;
                             result?: components["schemas"]["TaskResult"] | null;
-                            /** @description When the first attempt began (UTC), if the task has started. */
+                            /** @description When a worker first started the task (UTC), if one did. */
                             started_at?: string | null;
-                            /**
-                             * @description Current lifecycle status (pending, processing, retry, succeeded,
-                             *     failed, canceled).
-                             */
+                            /** @description Current lifecycle status. */
                             status: components["schemas"]["BackgroundTaskStatus"];
                             /** @description Plain-text status line, when the task reported one. */
                             status_text?: string | null;
                             /** @description Per-step execution trace recorded while the task ran. */
                             steps: components["schemas"]["TaskStepInfo"][];
-                            /** @description When the task record was last touched (UTC). */
+                            /** @description When the task last changed (UTC). */
                             updated_at: string;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -10036,19 +10219,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["TextureReportInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -10751,19 +10943,33 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftTextureTagInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["SortOrderNameIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor display or storage name. */
+                                name: string;
+                                /**
+                                 * Format: int32
+                                 * @description Cursor sort order value.
+                                 */
+                                sort_order: number;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -11030,19 +11236,34 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["PublicTextureLibraryTextureMetadata"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["TextureListCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Id of the last item, the tie breaker.
+                                 */
+                                id: number;
+                                /**
+                                 * Format: int64
+                                 * @description Relevance tier of the last item, present only when the listing has a
+                                 *     search query `q`: 3 display name, 2 tag, 1 uploader name.
+                                 */
+                                rank?: number | null;
+                                /** @description `updated_at` of the last item. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -11257,19 +11478,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["UserBanInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -11482,7 +11712,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Unauthorized */
+            /** @description Unauthorized, or sign in again */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -11674,7 +11904,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Unauthorized */
+            /** @description Unauthorized, or sign in again */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -11730,19 +11960,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminUserInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -11789,13 +12028,13 @@ export interface operations {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
                         /**
-                         * @description Result of creating a user; carries the one-time temporary password when
-                         *     the server generated one, omitted from serialization otherwise.
+                         * @description Result of creating an account; carries the one-time temporary password when the server
+                         *     generated one, omitted from serialization otherwise.
                          */
                         data?: {
                             /**
-                             * @description Plaintext temporary password shown exactly once, only when no
-                             *     password was supplied in the request.
+                             * @description Plaintext temporary password shown exactly once, only when no password was supplied in
+                             *     the request.
                              */
                             generated_password?: string | null;
                             /** @description The newly created account view. */
@@ -11853,19 +12092,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminUserInvitationInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -11903,7 +12151,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description User invitation created */
+            /** @description Invitation issued; its link is mailed to the address only */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -11911,19 +12159,22 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Administrator-facing view of an invitation. */
+                        /**
+                         * @description Administrator-facing view of an invitation. Its link is never shown: only the invitee's mail
+                         *     carries it.
+                         */
                         data?: {
-                            /** @description Time the invitation was accepted, if accepted. */
-                            accepted_at?: string | null;
                             /**
                              * Format: int64
                              * @description Account created by accepting the invitation, once accepted.
                              */
                             accepted_user_id?: number | null;
-                            /** @description Invitation creation time. */
+                            /** @description Time the invitation was issued. */
                             created_at: string;
-                            /** @description Invited email address. */
-                            email: string;
+                            /** @description Invited address; `None` once accepted (the account has the address then). */
+                            email?: string | null;
+                            /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+                            ended_at?: string | null;
                             /** @description Time the invitation stops being usable. */
                             expires_at: string;
                             /**
@@ -11932,37 +12183,27 @@ export interface operations {
                              */
                             id: number;
                             /**
-                             * @description Registration URL embedding the plaintext token; returned only by the
-                             *     create call, never from listings.
-                             */
-                            invitation_url?: string | null;
-                            /**
                              * Format: int64
-                             * @description Administrator who issued the invitation.
+                             * @description Administrator who issued the invitation; `None` when the server's command line did, or
+                             *     the administrator's account is gone.
                              */
-                            invited_by: number;
-                            /** @description Whether the invitation mail was enqueued for delivery. */
-                            mail_queued: boolean;
-                            /** @description Time the invitation was revoked, if revoked. */
-                            revoked_at?: string | null;
+                            invited_by?: number | null;
                             /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
                             status: components["schemas"]["UserInvitationStatus"];
-                            /** @description Invitation last-update time. */
-                            updated_at: string;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Validation error */
+            /** @description Invalid or refused address, or an address with an account */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Unauthorized */
+            /** @description Unauthorized, or sign in again */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -11971,6 +12212,20 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The address received its invitation mails for now */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `mail.not_configured` or `config.public_site_url_required`: the server cannot mail the link yet */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11998,19 +12253,22 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Administrator-facing view of an invitation. */
+                        /**
+                         * @description Administrator-facing view of an invitation. Its link is never shown: only the invitee's mail
+                         *     carries it.
+                         */
                         data?: {
-                            /** @description Time the invitation was accepted, if accepted. */
-                            accepted_at?: string | null;
                             /**
                              * Format: int64
                              * @description Account created by accepting the invitation, once accepted.
                              */
                             accepted_user_id?: number | null;
-                            /** @description Invitation creation time. */
+                            /** @description Time the invitation was issued. */
                             created_at: string;
-                            /** @description Invited email address. */
-                            email: string;
+                            /** @description Invited address; `None` once accepted (the account has the address then). */
+                            email?: string | null;
+                            /** @description Time the invitation was accepted or revoked; `None` while it runs or after it expired. */
+                            ended_at?: string | null;
                             /** @description Time the invitation stops being usable. */
                             expires_at: string;
                             /**
@@ -12019,37 +12277,27 @@ export interface operations {
                              */
                             id: number;
                             /**
-                             * @description Registration URL embedding the plaintext token; returned only by the
-                             *     create call, never from listings.
-                             */
-                            invitation_url?: string | null;
-                            /**
                              * Format: int64
-                             * @description Administrator who issued the invitation.
+                             * @description Administrator who issued the invitation; `None` when the server's command line did, or
+                             *     the administrator's account is gone.
                              */
-                            invited_by: number;
-                            /** @description Whether the invitation mail was enqueued for delivery. */
-                            mail_queued: boolean;
-                            /** @description Time the invitation was revoked, if revoked. */
-                            revoked_at?: string | null;
+                            invited_by?: number | null;
                             /** @description Lifecycle status (`pending`, `accepted`, `expired` or `revoked`). */
                             status: components["schemas"]["UserInvitationStatus"];
-                            /** @description Invitation last-update time. */
-                            updated_at: string;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Invitation cannot be revoked */
+            /** @description The invitation is not pending */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Unauthorized */
+            /** @description Unauthorized, or sign in again */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12092,52 +12340,44 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /**
-                         * @description Administrator-facing view of a user account with hydrated activity
-                         *     summaries.
-                         */
+                        /** @description Administrator-facing view of an account. */
                         data?: {
-                            /**
-                             * Format: int64
-                             * @description Number of currently active auth sessions.
-                             */
-                            active_session_count: number;
                             /** @description Account creation time. */
                             created_at: string;
-                            /** @description Normalized account email. */
+                            /** @description Normalized address. */
                             email: string;
-                            /** @description Time the email address was verified, if it has been. */
+                            /** @description Who stands behind the address. */
+                            email_standing: components["schemas"]["UserEmailStanding"];
+                            /** @description When the owner proved the address, if they did. */
                             email_verified_at?: string | null;
                             /**
                              * Format: int64
-                             * @description User identifier.
+                             * @description Account identifier.
                              */
                             id: number;
-                            /** @description Whether the next login must set a new password. */
+                            /** @description Whether the next sign-in must set a new password. */
                             must_change_password: boolean;
                             /** @description Scoped permissions; populated only for operators. */
                             operator_scopes: components["schemas"]["PermissionId"][];
-                            /** @description Email awaiting verification before replacing the current one. */
-                            pending_email?: string | null;
                             /** @description Display profile summary including the avatar for admin viewing. */
                             profile: components["schemas"]["UserProfileInfo"];
                             /**
                              * Format: int64
-                             * @description Number of Minecraft profiles owned by the user.
+                             * @description Number of Minecraft profiles owned by the account.
                              */
                             profile_count: number;
                             /** @description Account role (`user`, `operator` or `admin`). */
                             role: components["schemas"]["UserRole"];
                             /**
                              * Format: int64
-                             * @description Monotonic counter bumped to invalidate previously issued sessions.
+                             * @description Moves whenever every session of the account ends.
                              */
                             session_version: number;
                             /** @description Account status (`active` or `disabled`). */
                             status: components["schemas"]["UserStatus"];
-                            /** @description Account last-update time. */
+                            /** @description Last change of the account's Yggdrasil profile. */
                             updated_at: string;
-                            /** @description Account username. */
+                            /** @description Username (lowercase). */
                             username: string;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -12188,24 +12428,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Summary of everything removed alongside a deleted user account. */
+                        /**
+                         * @description The account an administrator deleted. Its sessions, launcher sessions, passkeys and linked
+                         *     sign-ins end in the same transaction; its Minecraft profiles, textures and avatar are removed
+                         *     afterwards by the purge task.
+                         */
                         data?: {
-                            /** @description Number of Minecraft profiles removed. */
-                            deleted_profile_count: number;
-                            /** @description Number of profile-bound texture records and blobs removed. */
-                            deleted_profile_texture_count: number;
-                            /** @description Number of wardrobe texture records and blobs removed. */
-                            deleted_wardrobe_texture_count: number;
-                            /**
-                             * Format: int64
-                             * @description Number of auth sessions revoked.
-                             */
-                            revoked_session_count: number;
-                            /**
-                             * Format: int64
-                             * @description Number of Yggdrasil access tokens revoked.
-                             */
-                            revoked_yggdrasil_token_count: number;
                             /** @description Snapshot of the account just before deletion. */
                             user: components["schemas"]["AdminUserInfo"];
                         };
@@ -12261,52 +12489,44 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /**
-                         * @description Administrator-facing view of a user account with hydrated activity
-                         *     summaries.
-                         */
+                        /** @description Administrator-facing view of an account. */
                         data?: {
-                            /**
-                             * Format: int64
-                             * @description Number of currently active auth sessions.
-                             */
-                            active_session_count: number;
                             /** @description Account creation time. */
                             created_at: string;
-                            /** @description Normalized account email. */
+                            /** @description Normalized address. */
                             email: string;
-                            /** @description Time the email address was verified, if it has been. */
+                            /** @description Who stands behind the address. */
+                            email_standing: components["schemas"]["UserEmailStanding"];
+                            /** @description When the owner proved the address, if they did. */
                             email_verified_at?: string | null;
                             /**
                              * Format: int64
-                             * @description User identifier.
+                             * @description Account identifier.
                              */
                             id: number;
-                            /** @description Whether the next login must set a new password. */
+                            /** @description Whether the next sign-in must set a new password. */
                             must_change_password: boolean;
                             /** @description Scoped permissions; populated only for operators. */
                             operator_scopes: components["schemas"]["PermissionId"][];
-                            /** @description Email awaiting verification before replacing the current one. */
-                            pending_email?: string | null;
                             /** @description Display profile summary including the avatar for admin viewing. */
                             profile: components["schemas"]["UserProfileInfo"];
                             /**
                              * Format: int64
-                             * @description Number of Minecraft profiles owned by the user.
+                             * @description Number of Minecraft profiles owned by the account.
                              */
                             profile_count: number;
                             /** @description Account role (`user`, `operator` or `admin`). */
                             role: components["schemas"]["UserRole"];
                             /**
                              * Format: int64
-                             * @description Monotonic counter bumped to invalidate previously issued sessions.
+                             * @description Moves whenever every session of the account ends.
                              */
                             session_version: number;
                             /** @description Account status (`active` or `disabled`). */
                             status: components["schemas"]["UserStatus"];
-                            /** @description Account last-update time. */
+                            /** @description Last change of the account's Yggdrasil profile. */
                             updated_at: string;
-                            /** @description Account username. */
+                            /** @description Username (lowercase). */
                             username: string;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -12356,7 +12576,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description User sessions revoked */
+            /** @description Every session of the user ended */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12364,13 +12584,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Response carrying the number of records removed by a bulk operation. */
+                        /** @description Generic response carrying a single human-readable message. */
                         data?: {
-                            /**
-                             * Format: int64
-                             * @description Count of records the operation deleted.
-                             */
-                            removed: number;
+                            /** @description Message describing the completed action. */
+                            message: string;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
@@ -12488,7 +12705,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Unauthorized */
+            /** @description Unauthorized, or sign in again */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12547,19 +12764,26 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["YggdrasilProfile"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["IdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor id.
+                                 */
+                                id: number;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -12619,19 +12843,26 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminYggdrasilSessionForwardServerInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["SessionForwardServerCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: ({
+                                /** @description Cursor for call-order listings (enabled, priority, id). */
+                                call_order: components["schemas"]["EnabledPriorityIdCursor"];
+                            } | {
+                                /** @description Cursor for id-ordered listings. */
+                                id: components["schemas"]["IdCursor"];
+                            }) | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -13077,6 +13308,68 @@ export interface operations {
             };
         };
     };
+    finish_access_review: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Review finished; this session goes on with fresh cookies and every other session ended */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
+                        data?: {
+                            /**
+                             * Format: int64
+                             * @description Access token lifetime in seconds.
+                             */
+                            expires_in: number;
+                            /** @description Whether this is a full session or a restricted one. */
+                            status: components["schemas"]["AuthTokenStatus"];
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The session ended; sign in again */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request names another site as its source */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `auth.access_review_not_due`: no access review is due; the session and its cookies stay as they are */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     issue_captcha: {
         parameters: {
             query?: never;
@@ -13208,20 +13501,53 @@ export interface operations {
             };
         };
     };
-    confirm_contact_verification: {
+    request_email_change: {
         parameters: {
-            query?: {
-                /** @description One-time verification token from the confirmation email. */
-                token?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestEmailChangeReq"];
+            };
+        };
         responses: {
-            /** @description Verification consumed and browser redirected */
-            302: {
+            /** @description Confirmation sent to the new address, whoever owns it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /**
+                         * @description What an email change request (or resend) did.
+                         * @enum {string}
+                         */
+                        data?: "sent" | "same_address";
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Invalid or refused address, or too many changes */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `auth.recent_sign_in_required`: signed in too long ago, confirm it's you (`/auth/reverify`) and repeat */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13236,7 +13562,50 @@ export interface operations {
             };
         };
     };
-    request_email_change: {
+    cancel_email_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No email change is pending any more; `cancelled` says whether one was */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description What a cancellation did. Cancelling is idempotent: nothing pending is not an error. */
+                        data?: {
+                            /** @description Whether a change was pending and is not any more; `false` when none was. */
+                            cancelled: boolean;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Missing access token, or sign in again */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirm_email_change: {
         parameters: {
             query?: never;
             header?: never;
@@ -13245,11 +13614,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RequestEmailChangeReq"];
+                "application/json": components["schemas"]["ConfirmEmailChangeReq"];
             };
         };
         responses: {
-            /** @description Email change requested */
+            /** @description The address changed, the account's own address was proven, or the new one was taken meanwhile */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13258,64 +13627,24 @@ export interface operations {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
                         /**
-                         * @description Authenticated-user view returned by login, registration, and `/me`
-                         *     endpoints. Never includes credential material.
+                         * @description What a confirmation did.
+                         * @enum {string}
                          */
-                        data?: {
-                            /** @description Normalized account email. */
-                            email: string;
-                            /** @description Whether the account email has been verified. */
-                            email_verified: boolean;
-                            /**
-                             * Format: int64
-                             * @description Local user id.
-                             */
-                            id: number;
-                            /** @description Whether the account must change its password before normal use. */
-                            must_change_password: boolean;
-                            /**
-                             * @description Operator-only scope grants; empty for non-operator accounts unless
-                             *     explicitly loaded.
-                             */
-                            operator_scopes: components["schemas"]["PermissionId"][];
-                            /**
-                             * @description New email awaiting verification during an email change; `None` when no
-                             *     change is in flight.
-                             */
-                            pending_email?: string | null;
-                            /**
-                             * @description Display name and avatar for the self audience; left at defaults by
-                             *     constructors that skip the profile lookup.
-                             */
-                            profile: components["schemas"]["UserProfileInfo"];
-                            /** @description Account role (User, Operator, Admin). */
-                            role: components["schemas"]["UserRole"];
-                            /** @description Account status (active, disabled, pending activation). */
-                            status: components["schemas"]["UserStatus"];
-                            /** @description Unique login username (4-16 ASCII letters/digits/`_`/`-`). */
-                            username: string;
-                        };
+                        data?: "changed" | "proven" | "choose_another";
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Validation error */
+            /** @description The link is not valid any more */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Missing or invalid access token */
+            /** @description Missing access token, or sign in again */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Account pending activation */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13339,7 +13668,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Email change confirmation resend request accepted */
+            /** @description Confirmation sent again */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13347,25 +13676,32 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Generic response carrying a single human-readable message. */
-                        data?: {
-                            /** @description Message describing the completed action. */
-                            message: string;
-                        };
+                        /**
+                         * @description What an email change request (or resend) did.
+                         * @enum {string}
+                         */
+                        data?: "sent" | "same_address";
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description No pending email change */
+            /** @description Too many changes */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Missing or invalid access token */
+            /** @description Missing access token, or sign in again */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No email change is pending (`auth.email_change_not_pending`) */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13382,21 +13718,51 @@ export interface operations {
     };
     auth_external_auth_confirm_email_verification: {
         parameters: {
-            query?: {
-                /**
-                 * @description Single-use verification token from the email link; consumed on first
-                 *     successful confirm.
-                 */
-                token?: string | null;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalAuthMailStepConfirmRequest"];
+            };
+        };
         responses: {
-            /** @description External auth email verification completed and redirected */
-            302: {
+            /** @description Signed in (session cookies set), sign in and link, or paste the link in the starting window */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description The mail step's confirmation. */
+                        data?: {
+                            /**
+                             * Format: int64
+                             * @description The access token's lifetime in seconds, when signed in.
+                             */
+                            expires_in?: number | null;
+                            /** @description Where the app goes after a sign-in. */
+                            return_path?: string | null;
+                            /** @description How it ended. */
+                            status: components["schemas"]["ExternalMailStepStatus"];
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The sign-in is gone: start again */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Provider disabled, address not allowed, registration closed, or the request does not come from a page of this site */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13420,11 +13786,53 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ExternalAuthEmailVerificationStartRequest"];
+                "application/json": components["schemas"]["ExternalAuthMailStepRequest"];
             };
         };
         responses: {
-            /** @description External auth email verification email queued */
+            /** @description Check your mail (also when the address's own allowance let none go) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not an address, or the sign-in is gone: start again */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Provider disabled, address not allowed, registration closed, or the request does not come from a page of this site */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many mails for this sign-in, or the per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    auth_external_auth_describe_link: {
+        parameters: {
+            query: {
+                /** @description The pending sign-in's public id. */
+                pending: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the link page shows */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13432,24 +13840,143 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Response confirming the verification email was queued. */
+                        /** @description What the link page shows about a pending sign-in. */
                         data?: {
-                            /** @description Human-readable status message for the client. */
-                            message: string;
+                            /** @description The address the provider reported verified, and whether another account here has it. */
+                            address: components["schemas"]["ExternalLinkAddress"];
+                            /** @description The external account: its login, else its id at the provider. */
+                            external_account: string;
+                            /** @description The provider's name. */
+                            provider_display_name: string;
+                            /** @description The provider's icon. */
+                            provider_icon_url?: string | null;
+                            /** @description The provider's kind. */
+                            provider_kind: components["schemas"]["ExternalAuthProviderKind"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Invalid flow or email */
+            /** @description The sign-in is gone: start again */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description External auth linking or registration is not allowed */
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    auth_external_auth_complete_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalAuthPendingSignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Linked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description The link page's answer. */
+                        data?: {
+                            /** @description Linked now, or already. */
+                            status: components["schemas"]["ExternalLinkStatus"];
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The sign-in is gone: start again */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Provider disabled, or the address is not allowed; or `auth.recent_sign_in_required`: signed in too long ago, confirm it's you (`/auth/reverify`) and repeat */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The external account or the provider's slot is taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    auth_external_auth_decline_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalAuthPendingSignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Declined: nothing links this sign-in later */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a pending sign-in id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request does not come from a page of this site */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13489,19 +14016,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["ExternalAuthLinkInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -13568,72 +14104,6 @@ export interface operations {
             };
         };
     };
-    auth_external_auth_link_with_password: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExternalAuthPasswordLinkRequest"];
-            };
-        };
-        responses: {
-            /** @description External auth identity linked */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /**
-                         * @description Response body describing the session state after an external-auth flow
-                         *     completes without a browser redirect.
-                         */
-                        data?: {
-                            /**
-                             * Format: int64
-                             * @description Access token lifetime in seconds, when a session was established.
-                             */
-                            expires_in?: number | null;
-                            /** @description Pending email-verification flow token, when verification is required. */
-                            flow_token?: string | null;
-                            /** @description Frontend path to return the user to once login completes. */
-                            return_path?: string | null;
-                            /** @description Login outcome, e.g. `authenticated` or `password_change_required`. */
-                            status: string;
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
-            };
-            /** @description Invalid flow or request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Invalid credentials */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Per-IP auth rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     auth_external_auth_list_providers: {
         parameters: {
             query?: {
@@ -13658,19 +14128,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["ExternalAuthPublicProvider"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["StringIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor string value. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -13715,19 +14194,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["ExternalAuthPublicProvider"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["StringIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor string value. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -13775,7 +14263,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description External auth callback completed and redirected */
+            /** @description Signed in, or sent to the mail step or the link page, or back to the login page with an error code */
             302: {
                 headers: {
                     [name: string]: unknown;
@@ -13809,7 +14297,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description External auth authorization start response */
+            /** @description The provider's authorization URL; the response sets the sign-in's browser cookie */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13832,6 +14320,13 @@ export interface operations {
             };
             /** @description Provider is misconfigured or request is invalid */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Provider is disabled, or the request does not come from a page of this site */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13865,7 +14360,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Invitation is valid */
+            /** @description The invitation's address and end */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13873,9 +14368,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Minimal invitation details shown to the token holder before registering. */
+                        /** @description Minimal invitation details shown to the link's holder before the form. */
                         data?: {
-                            /** @description Email address the invitation was issued for; fixed at registration. */
+                            /** @description Email address the invitation was issued for; fixed at acceptance. */
                             email: string;
                             /** @description Time the invitation stops being usable. */
                             expires_at: string;
@@ -13885,7 +14380,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Invalid invitation */
+            /** @description `auth.link_not_valid`: the link does not work any more */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -13917,7 +14412,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Invitation accepted */
+            /** @description Invitation accepted: the account exists, its address proven; sign in next */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -13932,8 +14427,16 @@ export interface operations {
                         data?: {
                             /** @description Normalized account email. */
                             email: string;
-                            /** @description Whether the account email has been verified. */
-                            email_verified: boolean;
+                            /**
+                             * @description Whether a change of the address waits for its confirmation link (the address it goes to
+                             *     is not shown).
+                             */
+                            email_change_pending: boolean;
+                            /**
+                             * @description Who stands behind the address: proven by its owner, assumed (accepted without a mail),
+                             *     unchecked, or awaiting activation.
+                             */
+                            email_standing: components["schemas"]["UserEmailStanding"];
                             /**
                              * Format: int64
                              * @description Local user id.
@@ -13946,11 +14449,6 @@ export interface operations {
                              *     explicitly loaded.
                              */
                             operator_scopes: components["schemas"]["PermissionId"][];
-                            /**
-                             * @description New email awaiting verification during an email change; `None` when no
-                             *     change is in flight.
-                             */
-                            pending_email?: string | null;
                             /**
                              * @description Display name and avatar for the self audience; left at defaults by
                              *     constructors that skip the profile lookup.
@@ -13968,7 +14466,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description Invalid invitation or validation error */
+            /** @description `auth.link_not_valid`, a taken username or address, or a validation error */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -14005,14 +14503,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
                              * @description Access token lifetime in seconds.
                              */
                             expires_in: number;
-                            /** @description Whether this is a full session or restricted to password change. */
+                            /** @description Whether this is a full session or a restricted one. */
                             status: components["schemas"]["AuthTokenStatus"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -14050,13 +14548,9 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["LogoutReq"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Refresh token revocation result and auth cookies cleared */
+            /** @description Session sign-out result and auth cookies cleared */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14066,13 +14560,20 @@ export interface operations {
                         code: components["schemas"]["AsterErrorCode"];
                         /** @description Response reporting whether a logout revoked the session. */
                         data?: {
-                            /** @description True when the refresh token matched a live session and it was revoked. */
+                            /** @description True when the session cookies named a live session, now revoked. */
                             revoked: boolean;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
+            };
+            /** @description CSRF token missing or invalid, or an untrusted request source */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Per-IP api rate limit */
             429: {
@@ -14092,7 +14593,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current authenticated user */
+            /** @description Current authenticated user, with the session's recent window and the server's time */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14101,42 +14602,25 @@ export interface operations {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
                         /**
-                         * @description Authenticated-user view returned by login, registration, and `/me`
-                         *     endpoints. Never includes credential material.
+                         * @description `/auth/me`'s answer: the signed-in user, and the session's recent window with the server's time
+                         *     to compare it with.
                          */
-                        data?: {
-                            /** @description Normalized account email. */
-                            email: string;
-                            /** @description Whether the account email has been verified. */
-                            email_verified: boolean;
+                        data?: components["schemas"]["AuthUserInfo"] & {
                             /**
-                             * Format: int64
-                             * @description Local user id.
+                             * Format: date-time
+                             * @description The server's time when it answered: compare `recent_until` with it, not with the browser's
+                             *     clock, which may differ.
                              */
-                            id: number;
-                            /** @description Whether the account must change its password before normal use. */
-                            must_change_password: boolean;
+                            now: string;
                             /**
-                             * @description Operator-only scope grants; empty for non-operator accounts unless
-                             *     explicitly loaded.
+                             * Format: date-time
+                             * @description Until when the session counts as recently signed in; `null` once it no longer does. An
+                             *     operation that needs a recent sign-in (adding a passkey, linking an external account,
+                             *     asking for a new email address) answers `403 auth.recent_sign_in_required` after it: ask
+                             *     the user to confirm it's them (`/auth/reverify`) first when it is `null` or about to pass. A
+                             *     display value: the operation judges the window again.
                              */
-                            operator_scopes: components["schemas"]["PermissionId"][];
-                            /**
-                             * @description New email awaiting verification during an email change; `None` when no
-                             *     change is in flight.
-                             */
-                            pending_email?: string | null;
-                            /**
-                             * @description Display name and avatar for the self audience; left at defaults by
-                             *     constructors that skip the profile lookup.
-                             */
-                            profile: components["schemas"]["UserProfileInfo"];
-                            /** @description Account role (User, Operator, Admin). */
-                            role: components["schemas"]["UserRole"];
-                            /** @description Account status (active, disabled, pending activation). */
-                            status: components["schemas"]["UserStatus"];
-                            /** @description Unique login username (4-16 ASCII letters/digits/`_`/`-`). */
-                            username: string;
+                            recent_until?: string | null;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
@@ -14190,19 +14674,28 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["PasskeyInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -14248,14 +14741,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
                              * @description Access token lifetime in seconds.
                              */
                             expires_in: number;
-                            /** @description Whether this is a full session or restricted to password change. */
+                            /** @description Whether this is a full session or a restricted one. */
                             status: components["schemas"]["AuthTokenStatus"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -14396,6 +14889,13 @@ export interface operations {
             };
             /** @description Not authenticated */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `auth.recent_sign_in_required`: signed in too long ago, confirm it's you (`/auth/reverify`) and repeat */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14614,14 +15114,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
                              * @description Access token lifetime in seconds.
                              */
                             expires_in: number;
-                            /** @description Whether this is a full session or restricted to password change. */
+                            /** @description Whether this is a full session or a restricted one. */
                             status: components["schemas"]["AuthTokenStatus"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -14638,6 +15138,13 @@ export interface operations {
             };
             /** @description Current password is invalid */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request names another site as its source */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14665,7 +15172,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Password reset successful */
+            /** @description Password reset; with a session, its cookies are issued for reviewing access */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14673,29 +15180,67 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Generic response carrying a single human-readable message. */
+                        /** @description Client-safe answer to a reset's confirmation; tokens travel in cookies. */
                         data?: {
-                            /** @description Message describing the completed action. */
-                            message: string;
+                            session?: components["schemas"]["AuthTokenResponse"] | null;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
             };
-            /** @description Invalid token or password */
+            /** @description The link is not valid any more, or the password breaks the rules */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Reset token expired */
-            410: {
+            /** @description The request names another site as its source */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    preview_password_reset: {
+        parameters: {
+            query: {
+                /** @description One-time reset token from the reset email. */
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the reset link would do */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /**
+                         * @description What a reset link would do, for the reset page before its form.
+                         * @enum {string}
+                         */
+                        data?: "keeps_credentials" | "removes_credentials" | "link_not_valid";
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
             };
             /** @description Per-IP auth rate limit */
             429: {
@@ -14971,11 +15516,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["RefreshReq"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Fresh session cookies issued */
             200: {
@@ -14985,14 +15526,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
                              * @description Access token lifetime in seconds.
                              */
                             expires_in: number;
-                            /** @description Whether this is a full session or restricted to password change. */
+                            /** @description Whether this is a full session or a restricted one. */
                             status: components["schemas"]["AuthTokenStatus"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -15000,8 +15541,15 @@ export interface operations {
                     };
                 };
             };
-            /** @description Refresh token is invalid, expired, or stale */
+            /** @description Refresh token is missing, invalid, expired, or stale; the session cookies are cleared */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF token missing or invalid, or an untrusted request source */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15044,10 +15592,7 @@ export interface operations {
                              * @description Access token lifetime in seconds; `0` when activation is pending.
                              */
                             expires_in: number;
-                            /**
-                             * @description Whether the account must confirm the emailed activation link before
-                             *     logging in.
-                             */
+                            /** @description Whether the account must confirm the emailed activation link before signing in. */
                             requires_activation: boolean;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -15062,7 +15607,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Registration is disabled */
+            /** @description Registration is disabled, or a registration that signs in names another site as its source */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -15070,6 +15615,72 @@ export interface operations {
                 content?: never;
             };
             /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    activate_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivateAccountReq"];
+            };
+        };
+        responses: {
+            /** @description Account activated and session cookies issued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
+                        data?: {
+                            /**
+                             * Format: int64
+                             * @description Access token lifetime in seconds.
+                             */
+                            expires_in: number;
+                            /** @description Whether this is a full session or a restricted one. */
+                            status: components["schemas"]["AuthTokenStatus"];
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The link is not valid any more */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Wrong password */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request names another site as its source */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit or sign-in backoff */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -15118,6 +15729,150 @@ export interface operations {
             };
         };
     };
+    reverify_with_password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverifyPasswordReq"];
+            };
+        };
+        responses: {
+            /** @description Confirmed: the session counts as just signed in; repeat the operation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Wrong password (`auth.credentials_failed`), or the session has ended (`auth.sign_in_again`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF token missing or invalid, or the request names another site as its source */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit or login failure backoff */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    finish_passkey_reverify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyLoginFinishReq"];
+            };
+        };
+        responses: {
+            /** @description Confirmed: the session counts as just signed in; repeat the operation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The assertion does not verify or the passkey is another account's (`auth.credentials_failed`), or the session has ended (`auth.sign_in_again`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF token missing or invalid, passkey sign-in is off, or the request names another site as its source */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_passkey_reverify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Passkey assertion challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Start of a WebAuthn (discoverable credential) login ceremony. */
+                        data?: {
+                            /**
+                             * @description Flow id correlating the finish call with the cached challenge; the
+                             *     challenge expires after 300 seconds and is consumed on first finish.
+                             */
+                            flow_id: string;
+                            /**
+                             * @description `PublicKeyCredentialRequestOptions` JSON for the browser's
+                             *     `navigator.credentials.get()` call.
+                             */
+                            public_key: unknown;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description CSRF token missing or invalid, passkey sign-in is off, or the request names another site as its source */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_auth_sessions: {
         parameters: {
             query?: {
@@ -15142,19 +15897,25 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AuthSessionInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["DateTimeStringCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /** @description Cursor string id used as a stable tie breaker. */
+                                id: string;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -15309,14 +16070,14 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Client-safe subset of a token bundle; tokens themselves travel in cookies. */
+                        /** @description What a sign-in or refresh tells the client; the tokens themselves travel in cookies. */
                         data?: {
                             /**
                              * Format: int64
                              * @description Access token lifetime in seconds.
                              */
                             expires_in: number;
-                            /** @description Whether this is a full session or restricted to password change. */
+                            /** @description Whether this is a full session or a restricted one. */
                             status: components["schemas"]["AuthTokenStatus"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
@@ -15326,6 +16087,13 @@ export interface operations {
             };
             /** @description System is already initialized or input is invalid */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request names another site as its source */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15486,19 +16254,26 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["YggdrasilProfile"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["IdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor id.
+                                 */
+                                id: number;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -16054,6 +16829,11 @@ export interface operations {
                             branding: components["schemas"]["PublicBranding"];
                             /** @description Captcha requirements per flow. */
                             captcha: components["schemas"]["PublicCaptchaConfig"];
+                            /**
+                             * @description The cookie whose value the page sends back in `X-CSRF-Token` on unsafe requests: Forge
+                             *     names it for the request's origin (`__Host-` over HTTPS).
+                             */
+                            csrf_cookie_name: string;
                             /** @description Texture library visibility policy. */
                             texture_library: components["schemas"]["PublicTextureLibraryConfig"];
                             /**
@@ -16106,19 +16886,33 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftTextureTagInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["SortOrderNameIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor display or storage name. */
+                                name: string;
+                                /**
+                                 * Format: int32
+                                 * @description Cursor sort order value.
+                                 */
+                                sort_order: number;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -16180,19 +16974,34 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["PublicTextureLibraryTextureMetadata"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["TextureListCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Id of the last item, the tie breaker.
+                                 */
+                                id: number;
+                                /**
+                                 * Format: int64
+                                 * @description Relevance tier of the last item, present only when the listing has a
+                                 *     search query `q`: 3 display name, 2 tag, 1 uploader name.
+                                 */
+                                rank?: number | null;
+                                /** @description `updated_at` of the last item. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -16613,19 +17422,33 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftTextureTagInfo"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["SortOrderNameIdCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor display or storage name. */
+                                name: string;
+                                /**
+                                 * Format: int32
+                                 * @description Cursor sort order value.
+                                 */
+                                sort_order: number;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -16694,19 +17517,34 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Serialized cursor page response. */
+                        /** @description One page of a cursor listing. */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftWardrobeTextureMetadata"][];
                             /**
                              * Format: int64
-                             * @description Effective page size.
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
                             limit: number;
-                            next_cursor?: components["schemas"]["TextureListCursor"] | null;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Id of the last item, the tie breaker.
+                                 */
+                                id: number;
+                                /**
+                                 * Format: int64
+                                 * @description Relevance tier of the last item, present only when the listing has a
+                                 *     search query `q`: 3 display name, 2 tag, 1 uploader name.
+                                 */
+                                rank?: number | null;
+                                /** @description `updated_at` of the last item. */
+                                value: string;
+                            } | null;
                             /**
                              * Format: int64
-                             * @description Total number of items matching the query.
+                             * @description Total number of items matching the query, whatever the cursor.
                              */
                             total: number;
                         };
@@ -17605,7 +18443,7 @@ export interface operations {
                     "application/json": components["schemas"]["YggdrasilErrorBody"];
                 };
             };
-            /** @description Per-IP rate limit, per-username rate limit or login failure backoff */
+            /** @description Per-IP rate limit, the identifier's attempt bucket or login failure backoff */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -17736,7 +18574,7 @@ export interface operations {
                     "application/json": components["schemas"]["YggdrasilErrorBody"];
                 };
             };
-            /** @description Per-IP or per-username rate limit */
+            /** @description Per-IP rate limit, the identifier's attempt bucket or login failure backoff */
             429: {
                 headers: {
                     [name: string]: unknown;

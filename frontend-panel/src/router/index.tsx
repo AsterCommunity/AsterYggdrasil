@@ -15,8 +15,20 @@ import { APP_BASE_PATH, accountPaths, publicPaths } from "@/router/routePaths";
 import { authElement, publicElement } from "@/router/routeSuspense";
 
 const InitPage = lazyWithPreload(() => import("@/pages/InitPage"));
+const EmailChangeConfirmPage = lazyWithPreload(
+	() => import("@/pages/EmailChangeConfirmPage"),
+);
 const ForcePasswordChangePage = lazyWithPreload(
 	() => import("@/pages/ForcePasswordChangePage"),
+);
+const AccessReviewPage = lazyWithPreload(
+	() => import("@/pages/AccessReviewPage"),
+);
+const ExternalAuthConfirmEmailPage = lazyWithPreload(
+	() => import("@/pages/ExternalAuthConfirmEmailPage"),
+);
+const ExternalAuthLinkPage = lazyWithPreload(
+	() => import("@/pages/ExternalAuthLinkPage"),
 );
 
 /**
@@ -37,12 +49,30 @@ export const appRoutes: RouteObject[] = [
 		children: [
 			...publicRoutes,
 			...authRoutes,
+			// An external sign-in's mail step and link page work signed in or out: each page
+			// decides from the session itself.
+			{
+				path: publicPaths.externalAuthConfirmEmail,
+				element: authElement(<ExternalAuthConfirmEmailPage />),
+			},
+			{
+				path: publicPaths.externalAuthLink,
+				element: authElement(<ExternalAuthLinkPage />),
+			},
 			{
 				element: <AuthenticatedGate />,
 				children: [
 					{
 						path: accountPaths.forcePasswordChange,
 						element: authElement(<ForcePasswordChangePage />),
+					},
+					{
+						path: accountPaths.accessReview,
+						element: authElement(<AccessReviewPage />),
+					},
+					{
+						path: accountPaths.emailChangeConfirm,
+						element: authElement(<EmailChangeConfirmPage />),
 					},
 					...accountRoutes,
 					...adminRoutes,

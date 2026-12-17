@@ -7,29 +7,35 @@ import type {
 	AdminUserInfo,
 	CheckResp,
 	MinecraftWardrobeTextureMetadata,
+	PublicFrontendConfig,
 } from "@/types/api";
 import { E2E_API_SUCCESS_CODE, type E2eApiResponse } from "./api-response";
 import { ADMIN } from "./fixtures";
 
-export const CSRF_COOKIE_NAME = "aster_csrf";
 export const CSRF_HEADER_NAME = "X-CSRF-Token";
-export const ACCESS_COOKIE_NAME = "aster_access";
-export const REFRESH_COOKIE_NAME = "aster_refresh";
+/** The session's access cookie: `ygg-access`, `__Host-ygg-access` over HTTPS. */
+export const ACCESS_COOKIE = /^(__Host-)?ygg-access$/;
+/** The session's refresh cookie, named like the access cookie. */
+export const REFRESH_COOKIE = /^(__Host-)?ygg-refresh$/;
 
 type EnvelopeResult<T> = { status: number; payload: E2eApiResponse<T> };
 
 /**
  * Extracts the CSRF double-submit token from the request context's cookie jar
  * so unsafe API calls can carry the `X-CSRF-Token` header the backend requires
- * whenever an access cookie is present.
+ * whenever an access cookie is present. The cookie's name is the one the
+ * server's frontend config names for this origin.
  */
 export async function csrfHeaders(
 	request: APIRequestContext,
 ): Promise<Record<string, string>> {
+	const config = await request.get("/api/v1/public/frontend-config");
+	const { data } =
+		(await config.json()) as E2eApiResponse<PublicFrontendConfig>;
 	const state = await request.storageState();
 	const headers: Record<string, string> = {};
 	const token = state.cookies.find(
-		(cookie) => cookie.name === CSRF_COOKIE_NAME,
+		(cookie) => cookie.name === data?.csrf_cookie_name,
 	)?.value;
 	if (token) {
 		headers[CSRF_HEADER_NAME] = token;

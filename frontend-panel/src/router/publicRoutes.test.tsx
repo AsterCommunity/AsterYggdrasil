@@ -46,6 +46,10 @@ vi.mock("@/pages/InvitePage", () => ({
 	default: () => <div data-testid="invite-page">invite route</div>,
 }));
 
+vi.mock("@/pages/ActivateAccountPage", () => ({
+	default: () => <div data-testid="activate-account-page">activate route</div>,
+}));
+
 vi.mock("@/pages/ResetPasswordPage", () => ({
 	default: () => <div data-testid="reset-password-page">reset route</div>,
 }));
@@ -151,21 +155,26 @@ describe("fixed public routes", () => {
 		expect(authRoutes.map((route) => route.path)).toEqual([
 			publicPaths.login,
 			publicPaths.register,
+			publicPaths.activate,
 			publicPaths.invite,
 			publicPaths.resetPassword,
 		]);
 		expect(publicRoutes.map((route) => route.path)).not.toContain("/connect");
+		// The library is on the landing side, at the addresses earlier releases published.
+		expect(publicPaths.textureLibrary).toBe("/textures");
+		expect(publicPaths.textureLibraryDetail).toBe("/textures/:textureId");
 	});
 
 	it.each([
 		[publicPaths.home, "public-connect-page"],
 		[publicPaths.textureLibrary, "public-texture-library-page"],
-		["/app/textures/21", "public-texture-detail-page"],
+		["/textures/21", "public-texture-detail-page"],
 		[publicPaths.tos, "terms-page"],
 		[publicPaths.privacy, "privacy-page"],
 		[publicPaths.login, "login-page"],
 		[publicPaths.register, "register-page"],
-		["/app/invite/test-token", "invite-page"],
+		["/app/activate#token=t", "activate-account-page"],
+		["/app/invite#token=test-token", "invite-page"],
 		[publicPaths.resetPassword, "reset-password-page"],
 	])("renders initialized public route %s", async (path, testId) => {
 		renderPublicRoute(path);
@@ -188,7 +197,7 @@ describe("fixed public routes", () => {
 	it.each([
 		publicPaths.home,
 		publicPaths.textureLibrary,
-		"/app/textures/21",
+		"/textures/21",
 		publicPaths.tos,
 		publicPaths.privacy,
 		publicPaths.login,

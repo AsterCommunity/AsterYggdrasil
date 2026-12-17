@@ -2,11 +2,12 @@
 
 use crate::db::repository::{
     minecraft_texture_repo, minecraft_texture_report_repo, minecraft_texture_tag_repo,
-    texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
+    texture_library_round_repo, wardrobe_item_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
-    CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
+    AccountRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
+    TextureStorageRuntimeState,
 };
 use crate::services::texture::asset::deletion;
 use crate::services::texture::validation::{
@@ -14,7 +15,9 @@ use crate::services::texture::validation::{
     normalize_review_note_required, replace_library_texture_tags_on,
 };
 use crate::services::user;
-use aster_forge_api::CursorPage;
+use crate::services::user::account::AccountUser;
+use aster_forge_api::{CursorPage, PageLimit};
+use aster_forge_db::lock::Locked;
 use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundOrigin;
@@ -27,7 +30,7 @@ use crate::services::texture::*;
 
 /// Re-reads the exact addressed round under lock and validates its expected
 /// status before the conditional review write in the same transaction.
-async fn require_round_status_locked<C: sea_orm::ConnectionTrait>(
+async fn require_round_status_locked<C: aster_forge_db::transaction::InTransaction>(
     txn: &C,
     round_id: i64,
     expected: MinecraftTextureLibraryRoundStatus,
@@ -46,7 +49,7 @@ async fn require_round_status_locked<C: sea_orm::ConnectionTrait>(
             "texture library round is not in the expected state",
         ));
     };
-    Ok(round)
+    Ok(round.into_row())
 }
 
 /// Submits a user's public wardrobe texture to the public texture library.
@@ -59,25 +62,17 @@ pub async fn submit_texture_library_review<S>(
     texture_id: i64,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
         .await?;
 
-    let now = chrono::Utc::now();
-    let policy = crate::config::texture_library::RuntimeTextureLibraryPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
+    let policy = state.runtime_config().texture_library();
     let entry_status = if policy.review_required {
         MinecraftTextureLibraryRoundStatus::PendingReview
     } else {
         MinecraftTextureLibraryRoundStatus::Published
-    };
-    let reviewed_at = if policy.review_required {
-        None
-    } else {
-        Some(now)
     };
     // The eligibility checks (ownership, wardrobe membership, public
     // visibility) run on the **locked** asset row inside the submit
@@ -98,6 +93,13 @@ where
                         format!("wardrobe texture '{texture_id}'"),
                     )
                 })?;
+            let now = state.clock().now(&texture)?;
+            let texture = texture.into_row();
+            let reviewed_at = if policy.review_required {
+                None
+            } else {
+                Some(now)
+            };
             let wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id)
                 .await?
                 .ok_or_else(|| {
@@ -121,6 +123,7 @@ where
             // never be left published with an empty review stamp.
             let entry = match texture_library_round_repo::find_active_by_texture(txn, texture.id)
                 .await?
+                .map(Locked::into_row)
             {
                 Some(active) if active.status == MinecraftTextureLibraryRoundStatus::Published => {
                     return Err(AsterError::validation_error_code(
@@ -186,7 +189,7 @@ pub async fn withdraw_texture_library_submission<S>(
     texture_id: i64,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
@@ -208,6 +211,8 @@ where
                         format!("wardrobe texture '{texture_id}'"),
                     )
                 })?;
+            let now = state.clock().now(&texture)?;
+            let texture = texture.into_row();
             let wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id)
                 .await?
                 .ok_or_else(|| {
@@ -222,6 +227,7 @@ where
             // left): surfaced as NotFound.
             let active = texture_library_round_repo::find_active_by_texture(txn, texture.id)
                 .await?
+                .map(Locked::into_row)
                 .ok_or_else(|| {
                     AsterError::record_not_found_code(
                         crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
@@ -234,7 +240,7 @@ where
                 MinecraftTextureLibraryRoundStatus::Withdrawn,
                 active.status,
                 active.submitted_at,
-                chrono::Utc::now(),
+                now,
                 None,
                 None,
             )
@@ -265,14 +271,13 @@ where
 /// Lists collected textures with library review metadata using a keyset cursor.
 pub async fn list_admin_texture_library_textures_cursor<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     after: Option<minecraft_texture_repo::TextureListPosition>,
     filter: minecraft_texture_repo::AdminTextureLibraryListFilter,
 ) -> Result<CursorPage<PublicTextureLibraryTextureMetadata, TextureListCursor>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
-    let limit = limit.clamp(1, 100);
     let slice = minecraft_texture_repo::list_admin_library_textures_cursor(
         state.reader_db(),
         limit,
@@ -280,9 +285,14 @@ where
         filter,
     )
     .await?;
-    let next_cursor = slice.next.map(TextureListCursor::from);
+    let next_cursor = slice.next_cursor.map(TextureListCursor::from);
     let textures = admin_texture_library_metadata_by_texture_ids(state, &slice.items).await?;
-    Ok(CursorPage::new(textures, slice.total, limit, next_cursor))
+    Ok(CursorPage::new(
+        textures,
+        slice.total,
+        slice.limit,
+        next_cursor,
+    ))
 }
 
 /// Loads one wardrobe texture by id for admin review, with admin-audience
@@ -292,7 +302,7 @@ pub async fn get_admin_texture_library_texture<S>(
     texture_id: i64,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     let texture = admin_wardrobe_texture(state, texture_id).await?;
     admin_texture_library_metadata(state, &texture).await
@@ -310,10 +320,9 @@ pub async fn approve_texture_library_texture<S>(
     tag_ids: Option<&[i64]>,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
-    let reviewed_at = chrono::Utc::now();
     let note = normalize_review_note_optional(review_note)?;
     // The review decision, the tag replacement, and the listing-order touch
     // commit together: a failed tag write rolls the publication back instead
@@ -322,74 +331,73 @@ where
     // lock-order deadlock), the round is then re-read under the lock and
     // its status verified, and all response rows are carried out of the
     // transaction so no post-commit query can flip the decision.
-    let (
-        texture,
-        review_round,
-        review_tags,
-        review_wardrobe,
-        review_uploader,
-        review_uploader_profile,
-    ) = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        // Resolve the round without a lock only to learn its texture; the
-        // locked re-read below is what the decision is verified against.
-        let round_ref = texture_library_round_repo::find_by_id(txn, round_id)
-            .await?
-            .ok_or_else(|| AsterError::record_not_found(format!("library round #{round_id}")))?;
-        let source_texture_id = round_ref.texture_id;
-        let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
-            .await?
-            .ok_or_else(|| AsterError::record_not_found(format!("texture #{source_texture_id}")))?;
-        if texture.visibility != MinecraftTextureVisibility::Public {
-            return Err(AsterError::validation_error_code(
-                crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublic,
-                "texture must be public before it can be published",
-            ));
-        }
-        let locked_round = require_round_status_locked(
-            txn,
-            round_id,
-            MinecraftTextureLibraryRoundStatus::PendingReview,
-        )
-        .await?;
-        let reviewed_round = texture_library_round_repo::update_review(
-            txn,
-            round_id,
-            MinecraftTextureLibraryRoundStatus::Published,
-            MinecraftTextureLibraryRoundStatus::PendingReview,
-            locked_round.submitted_at,
-            reviewed_at,
-            Some(reviewer_user_id),
-            note.as_deref(),
-        )
-        .await?;
-        let reviewed_round = reviewed_round.ok_or_else(|| {
-            AsterError::validation_error_code(
-                crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
-                "texture library round was withdrawn during review",
+    let accounts = state.accounts().accounts();
+    let (texture, review_round, review_tags, review_wardrobe, review_uploader) =
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            // Resolve the round without a lock only to learn its texture; the
+            // locked re-read below is what the decision is verified against.
+            let round_ref = texture_library_round_repo::find_by_id(txn, round_id)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::record_not_found(format!("library round #{round_id}"))
+                })?;
+            let source_texture_id = round_ref.texture_id;
+            let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::record_not_found(format!("texture #{source_texture_id}"))
+                })?;
+            let reviewed_at = state.clock().now(&texture)?;
+            let texture = texture.into_row();
+            if texture.visibility != MinecraftTextureVisibility::Public {
+                return Err(AsterError::validation_error_code(
+                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublic,
+                    "texture must be public before it can be published",
+                ));
+            }
+            let locked_round = require_round_status_locked(
+                txn,
+                round_id,
+                MinecraftTextureLibraryRoundStatus::PendingReview,
             )
-        })?;
-        if let Some(tag_ids) = tag_ids {
-            replace_library_texture_tags_on(txn, texture.id, tag_ids).await?;
-        }
-        let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture.id).await?;
-        let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id).await?;
-        let review_uploader = user_repo::find_by_id(txn, texture.user_id).await?;
-        // The tail expression is a concrete `Result`, anchoring the
-        // closure's inferred error type (same shape as AsterDrive).
-        user_profile_repo::find_by_user_id(txn, texture.user_id)
-            .await
-            .map(|profile| {
-                (
-                    texture,
-                    reviewed_round,
-                    review_tags,
-                    review_wardrobe,
-                    review_uploader,
-                    profile,
+            .await?;
+            let reviewed_round = texture_library_round_repo::update_review(
+                txn,
+                round_id,
+                MinecraftTextureLibraryRoundStatus::Published,
+                MinecraftTextureLibraryRoundStatus::PendingReview,
+                locked_round.submitted_at,
+                reviewed_at,
+                Some(reviewer_user_id),
+                note.as_deref(),
+            )
+            .await?;
+            let reviewed_round = reviewed_round.ok_or_else(|| {
+                AsterError::validation_error_code(
+                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
+                    "texture library round was withdrawn during review",
                 )
-            })
-    })
-    .await?;
+            })?;
+            if let Some(tag_ids) = tag_ids {
+                replace_library_texture_tags_on(txn, texture.id, tag_ids, reviewed_at).await?;
+            }
+            let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture.id).await?;
+            let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id).await?;
+            // The tail expression is a concrete `Result`, anchoring the
+            // closure's inferred error type (same shape as AsterDrive).
+            uploader_on(txn, accounts, texture.user_id)
+                .await
+                .map(|review_uploader| {
+                    (
+                        texture,
+                        reviewed_round,
+                        review_tags,
+                        review_wardrobe,
+                        review_uploader,
+                    )
+                })
+        })
+        .await?;
     admin_texture_library_metadata_from_rows(
         state,
         &texture,
@@ -397,7 +405,6 @@ where
         &review_round,
         review_tags,
         &review_uploader,
-        review_uploader_profile.as_ref(),
     )
     .await
 }
@@ -412,71 +419,69 @@ pub async fn reject_texture_library_texture<S>(
     review_note: Option<String>,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     let note = normalize_review_note_required(review_note)?;
-    let reviewed_at = chrono::Utc::now();
     // Same shape as the approve path: texture row locked first, round
     // re-read and verified under the lock, decision conditional on the
     // exact round, all response rows carried out.
-    let (
-        texture,
-        review_round,
-        review_tags,
-        review_wardrobe,
-        review_uploader,
-        review_uploader_profile,
-    ) = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        let round_ref = texture_library_round_repo::find_by_id(txn, round_id)
-            .await?
-            .ok_or_else(|| AsterError::record_not_found(format!("library round #{round_id}")))?;
-        let source_texture_id = round_ref.texture_id;
-        let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
-            .await?
-            .ok_or_else(|| AsterError::record_not_found(format!("texture #{source_texture_id}")))?;
-        let locked_round = require_round_status_locked(
-            txn,
-            round_id,
-            MinecraftTextureLibraryRoundStatus::PendingReview,
-        )
-        .await?;
-        let reviewed_round = texture_library_round_repo::update_review(
-            txn,
-            round_id,
-            MinecraftTextureLibraryRoundStatus::Rejected,
-            MinecraftTextureLibraryRoundStatus::PendingReview,
-            locked_round.submitted_at,
-            reviewed_at,
-            Some(reviewer_user_id),
-            Some(note.as_str()),
-        )
-        .await?;
-        let reviewed_round = reviewed_round.ok_or_else(|| {
-            AsterError::validation_error_code(
-                crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
-                "texture library round was withdrawn during review",
+    let accounts = state.accounts().accounts();
+    let (texture, review_round, review_tags, review_wardrobe, review_uploader) =
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            let round_ref = texture_library_round_repo::find_by_id(txn, round_id)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::record_not_found(format!("library round #{round_id}"))
+                })?;
+            let source_texture_id = round_ref.texture_id;
+            let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::record_not_found(format!("texture #{source_texture_id}"))
+                })?;
+            let reviewed_at = state.clock().now(&texture)?;
+            let texture = texture.into_row();
+            let locked_round = require_round_status_locked(
+                txn,
+                round_id,
+                MinecraftTextureLibraryRoundStatus::PendingReview,
             )
-        })?;
-        let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture.id).await?;
-        let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id).await?;
-        let review_uploader = user_repo::find_by_id(txn, texture.user_id).await?;
-        // The tail expression is a concrete `Result`, anchoring the
-        // closure's inferred error type (same shape as AsterDrive).
-        user_profile_repo::find_by_user_id(txn, texture.user_id)
-            .await
-            .map(|profile| {
-                (
-                    texture,
-                    reviewed_round,
-                    review_tags,
-                    review_wardrobe,
-                    review_uploader,
-                    profile,
+            .await?;
+            let reviewed_round = texture_library_round_repo::update_review(
+                txn,
+                round_id,
+                MinecraftTextureLibraryRoundStatus::Rejected,
+                MinecraftTextureLibraryRoundStatus::PendingReview,
+                locked_round.submitted_at,
+                reviewed_at,
+                Some(reviewer_user_id),
+                Some(note.as_str()),
+            )
+            .await?;
+            let reviewed_round = reviewed_round.ok_or_else(|| {
+                AsterError::validation_error_code(
+                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
+                    "texture library round was withdrawn during review",
                 )
-            })
-    })
-    .await?;
+            })?;
+            let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture.id).await?;
+            let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id).await?;
+            // The tail expression is a concrete `Result`, anchoring the
+            // closure's inferred error type (same shape as AsterDrive).
+            uploader_on(txn, accounts, texture.user_id)
+                .await
+                .map(|review_uploader| {
+                    (
+                        texture,
+                        reviewed_round,
+                        review_tags,
+                        review_wardrobe,
+                        review_uploader,
+                    )
+                })
+        })
+        .await?;
     admin_texture_library_metadata_from_rows(
         state,
         &texture,
@@ -484,7 +489,6 @@ where
         &review_round,
         review_tags,
         &review_uploader,
-        review_uploader_profile.as_ref(),
     )
     .await
 }
@@ -498,11 +502,10 @@ pub async fn unpublish_texture_library_texture<S>(
     review_note: Option<String>,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     let note = normalize_review_note_optional(review_note)?;
-    let now = chrono::Utc::now();
     // The takedown and the auto-acceptance of the texture's pending reports
     // commit together — and the report disposition only runs after the
     // conditional review update is confirmed to have landed, so a miss
@@ -511,79 +514,78 @@ where
     // submission path), the entry check is a locked read inside this
     // transaction, and the withdrawn entry + tags are carried out for the
     // response.
-    let (
-        texture,
-        review_round,
-        review_tags,
-        review_wardrobe,
-        review_uploader,
-        review_uploader_profile,
-    ) = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
-        // Resolve the round without a lock only to learn its texture; the
-        // locked re-read below is what the decision is verified against.
-        let round_ref = texture_library_round_repo::find_by_id(txn, round_id)
-            .await?
-            .ok_or_else(|| AsterError::record_not_found(format!("library round #{round_id}")))?;
-        let source_texture_id = round_ref.texture_id;
-        let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
-            .await?
-            .ok_or_else(|| AsterError::record_not_found(format!("texture #{source_texture_id}")))?;
-        let locked_round = require_round_status_locked(
-            txn,
-            round_id,
-            MinecraftTextureLibraryRoundStatus::Published,
-        )
-        .await?;
-        let reviewed_round = texture_library_round_repo::update_review(
-            txn,
-            round_id,
-            MinecraftTextureLibraryRoundStatus::Withdrawn,
-            MinecraftTextureLibraryRoundStatus::Published,
-            locked_round.submitted_at,
-            now,
-            Some(reviewer_user_id),
-            note.as_deref(),
-        )
-        .await?;
-        let reviewed_round = reviewed_round.ok_or_else(|| {
-            AsterError::validation_error_code(
-                crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished,
-                "texture library round was withdrawn during review",
+    let accounts = state.accounts().accounts();
+    let (texture, review_round, review_tags, review_wardrobe, review_uploader) =
+        aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+            // Resolve the round without a lock only to learn its texture; the
+            // locked re-read below is what the decision is verified against.
+            let round_ref = texture_library_round_repo::find_by_id(txn, round_id)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::record_not_found(format!("library round #{round_id}"))
+                })?;
+            let source_texture_id = round_ref.texture_id;
+            let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::record_not_found(format!("texture #{source_texture_id}"))
+                })?;
+            let now = state.clock().now(&texture)?;
+            let texture = texture.into_row();
+            let locked_round = require_round_status_locked(
+                txn,
+                round_id,
+                MinecraftTextureLibraryRoundStatus::Published,
             )
-        })?;
-        // Only the reports filed against this publication are decided here;
-        // reports against an earlier, already withdrawn round keep their own
-        // pending decision.
-        minecraft_texture_report_repo::handle_pending_for_round(
-            txn,
-            round_id,
-            minecraft_texture_report_repo::HandleTextureReport {
-                status: MinecraftTextureReportStatus::Accepted,
-                admin_note: note,
-                handled_by_user_id: reviewer_user_id,
-                handled_at: now,
-            },
-        )
-        .await?;
-        let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture.id).await?;
-        let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id).await?;
-        let review_uploader = user_repo::find_by_id(txn, texture.user_id).await?;
-        // The tail expression is a concrete `Result`, anchoring the
-        // closure's inferred error type (same shape as AsterDrive).
-        user_profile_repo::find_by_user_id(txn, texture.user_id)
-            .await
-            .map(|profile| {
-                (
-                    texture,
-                    reviewed_round,
-                    review_tags,
-                    review_wardrobe,
-                    review_uploader,
-                    profile,
+            .await?;
+            let reviewed_round = texture_library_round_repo::update_review(
+                txn,
+                round_id,
+                MinecraftTextureLibraryRoundStatus::Withdrawn,
+                MinecraftTextureLibraryRoundStatus::Published,
+                locked_round.submitted_at,
+                now,
+                Some(reviewer_user_id),
+                note.as_deref(),
+            )
+            .await?;
+            let reviewed_round = reviewed_round.ok_or_else(|| {
+                AsterError::validation_error_code(
+                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished,
+                    "texture library round was withdrawn during review",
                 )
-            })
-    })
-    .await?;
+            })?;
+            // Only the reports filed against this publication are decided here;
+            // reports against an earlier, already withdrawn round keep their own
+            // pending decision.
+            minecraft_texture_report_repo::handle_pending_for_round(
+                txn,
+                round_id,
+                minecraft_texture_report_repo::HandleTextureReport {
+                    status: MinecraftTextureReportStatus::Accepted,
+                    admin_note: note,
+                    handled_by_user_id: reviewer_user_id,
+                    handled_at: now,
+                },
+            )
+            .await?;
+            let review_tags = minecraft_texture_tag_repo::list_for_texture(txn, texture.id).await?;
+            let review_wardrobe = wardrobe_item_repo::find_by_texture(txn, texture.id).await?;
+            // The tail expression is a concrete `Result`, anchoring the
+            // closure's inferred error type (same shape as AsterDrive).
+            uploader_on(txn, accounts, texture.user_id)
+                .await
+                .map(|review_uploader| {
+                    (
+                        texture,
+                        reviewed_round,
+                        review_tags,
+                        review_wardrobe,
+                        review_uploader,
+                    )
+                })
+        })
+        .await?;
     admin_texture_library_metadata_from_rows(
         state,
         &texture,
@@ -591,7 +593,6 @@ where
         &review_round,
         review_tags,
         &review_uploader,
-        review_uploader_profile.as_ref(),
     )
     .await
 }
@@ -605,6 +606,7 @@ pub async fn delete_texture_library_texture<S>(
 ) -> std::result::Result<DeletedTextureLibraryTexture, TextureError>
 where
     S: CacheRuntimeState
+        + crate::runtime::AccountRuntimeState
         + DatabaseRuntimeState
         + TextureStorageRuntimeState
         + RuntimeConfigRuntimeState,
@@ -656,4 +658,16 @@ where
         .map_err(AsterError::from)
         .map_err(TextureError::from)?,
     })
+}
+
+/// The uploader of a texture under review, with its profile row, read in the review's
+/// transaction. A texture's uploader is always an account of Yggdrasil's.
+async fn uploader_on<C: sea_orm::ConnectionTrait>(
+    txn: &C,
+    accounts: &aster_forge_auth::accounts::AccountStore,
+    user_id: i64,
+) -> Result<AccountUser> {
+    AccountUser::find(txn, accounts, aster_forge_auth::AccountId::new(user_id))
+        .await?
+        .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))
 }

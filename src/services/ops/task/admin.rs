@@ -1,23 +1,35 @@
+//! The admin task API over Forge's queue: listing, an operator's retry, and the cleanup of
+//! finished tasks.
+
+use aster_forge_db::clock::WaitBound;
 use std::collections::{HashMap, HashSet};
 
+use aster_forge_api::{CursorPage, IdCursor, PageLimit};
+use aster_forge_auth::AccountId;
+use aster_forge_auth::accounts::{Account, AccountStore};
+use aster_forge_tasks::{
+    CancelOutcome, RetryOutcome, TaskEntry, TaskFailureRetry, TaskFilter, TaskHandler as _,
+    TaskSetAside, TaskStatus, TaskView,
+};
+use aster_forge_utils::numbers::i64_to_i32;
 use chrono::Utc;
 use sea_orm::DatabaseConnection;
 
-use crate::config::operations;
-use crate::db::repository::{background_task_repo, user_repo};
-use crate::errors::{AsterError, Result};
-use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState, TaskRuntimeState};
-use crate::services::ops::audit;
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
-use aster_forge_utils::numbers::i64_to_i32;
-use aster_yggdrasil_model::entities::{background_task, user};
-use aster_yggdrasil_model::types::task::{BackgroundTaskKind, BackgroundTaskStatus};
-
-use super::{
-    TaskCreatorSummary, TaskInfo, TaskResult, build_task_presentation,
-    cleanup_task_temp_dir_for_task, decode_task_payload, decode_task_result, parse_task_steps_json,
-    registry, serialize_task_steps,
+use super::presentation::build_task_presentation;
+use super::texture_preview::TexturePreview;
+use super::types::{
+    AdminTaskEntry, BackgroundTaskKind, BackgroundTaskStatus, TaskCreatorSummary, TaskInfo,
+    TaskPayload, TaskResult,
 };
+use crate::errors::{AsterError, Result};
+use crate::runtime::{
+    AccountRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState,
+    TaskQueueRuntimeState,
+};
+use crate::services::ops::audit;
+
+/// The subject prefix of a task that belongs to a user (`user:7`).
+const USER_SUBJECT: &str = "user:";
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct AdminTaskListFilters {
@@ -27,340 +39,323 @@ pub(crate) struct AdminTaskListFilters {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct AdminTaskCleanupFilters {
-    pub(crate) finished_before: chrono::DateTime<chrono::Utc>,
+    pub(crate) finished_before: chrono::DateTime<Utc>,
     pub(crate) kind: Option<BackgroundTaskKind>,
     pub(crate) status: Option<BackgroundTaskStatus>,
 }
 
-pub(crate) async fn list_tasks_paginated_for_admin(
-    state: &(impl DatabaseRuntimeState + RuntimeConfigRuntimeState),
-    limit: u64,
-    filters: AdminTaskListFilters,
-    cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
-) -> Result<CursorPage<TaskInfo, DateTimeIdCursor>> {
-    let limit = limit.clamp(1, operations::task_list_max_limit(state.runtime_config()));
-    tracing::debug!(
-        limit,
-        kind = ?filters.kind,
-        status = ?filters.status,
-        "admin listing background tasks"
-    );
-    let page = background_task_repo::find_cursor_filtered(
-        state.writer_db(),
-        limit,
-        &background_task_repo::AdminTaskFilters {
-            kind: filters.kind,
-            status: filters.status,
-        },
-        cursor,
-    )
-    .await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|task| DateTimeIdCursor {
-            value: task.updated_at,
-            id: task.id,
-        })
-    } else {
-        None
-    };
+/// The queue's filter for an optional kind and status.
+fn task_filter(kind: Option<BackgroundTaskKind>, statuses: &[TaskStatus]) -> TaskFilter<'_> {
+    TaskFilter {
+        kind: kind.map(BackgroundTaskKind::name),
+        statuses,
+        subject: None,
+    }
+}
 
+/// A page of tasks, newest first, after `cursor`; a row that does not decode stays in its place.
+pub(crate) async fn list_tasks_paginated_for_admin(
+    state: &(
+         impl DatabaseRuntimeState
+         + AccountRuntimeState
+         + RuntimeConfigRuntimeState
+         + TaskQueueRuntimeState
+     ),
+    limit: PageLimit,
+    filters: AdminTaskListFilters,
+    cursor: Option<IdCursor>,
+) -> Result<CursorPage<AdminTaskEntry, IdCursor>> {
+    let limit = limit.at_most(state.runtime_config().operations().task_list_max_limit);
+    let statuses: Vec<TaskStatus> = filters.status.into_iter().map(TaskStatus::from).collect();
+    let page = state
+        .task_queue()
+        .list(
+            &task_filter(filters.kind, &statuses),
+            limit,
+            cursor.as_ref(),
+        )
+        .await?;
     let items = page
         .items
         .into_iter()
-        .map(|task| build_task_info(task, None))
-        .collect::<Result<Vec<_>>>()?;
-    let items = hydrate_task_creators(state.reader_db(), items).await?;
-    tracing::debug!(
-        returned = items.len(),
-        total = page.total,
-        limit,
-        "admin listed background tasks"
-    );
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
+        .map(|entry| match entry {
+            TaskEntry::Task(task) => task_entry(&task),
+            TaskEntry::Undecodable(id) => AdminTaskEntry::Undecodable { id },
+        })
+        .collect();
+    Ok(CursorPage::new(
+        hydrate_task_creators(state.reader_db(), state.accounts().accounts(), items).await?,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
+/// Deletes the finished tasks matching `filters` that finished before its cutoff, returning how
+/// many it deleted.
 pub(crate) async fn cleanup_tasks_for_admin(
-    state: &impl DatabaseRuntimeState,
+    state: &(impl TaskQueueRuntimeState + DatabaseRuntimeState),
     filters: AdminTaskCleanupFilters,
 ) -> Result<u64> {
-    tracing::debug!(
-        finished_before = %filters.finished_before,
-        kind = ?filters.kind,
-        status = ?filters.status,
-        "admin cleaning up background tasks"
-    );
-    validate_admin_task_cleanup_status(filters.status)?;
-    let removed = background_task_repo::delete_terminal_by_filters(
-        state.writer_db(),
-        &background_task_repo::TerminalTaskCleanupFilters {
-            finished_before: filters.finished_before,
-            kind: filters.kind,
-            status: filters.status,
-        },
-    )
-    .await?;
-    tracing::debug!(removed, "admin cleaned up background tasks");
-    Ok(removed)
+    if filters.status.is_some_and(|status| !status.is_terminal()) {
+        return Err(AsterError::validation_error(
+            "only completed task statuses can be cleaned up",
+        ));
+    }
+    // Forge purges by age; a cutoff in the future keeps nothing finished, as before.
+    // No lock: a stale age cutoff only keeps more finished tasks.
+    let retention = (state.clock().now_unlocked(WaitBound::NoLock)? - filters.finished_before)
+        .to_std()
+        .unwrap_or_default();
+    let statuses: Vec<TaskStatus> = filters.status.into_iter().map(TaskStatus::from).collect();
+    Ok(state
+        .task_queue()
+        .purge_finished(&task_filter(filters.kind, &statuses), retention, u64::MAX)
+        .await?)
 }
 
-pub(crate) async fn retry_task_for_admin(
-    state: &impl TaskRuntimeState,
-    task_id: i64,
-) -> Result<TaskInfo> {
-    tracing::debug!(task_id, "admin retrying background task");
-    let task = background_task_repo::find_by_id(state.writer_db(), task_id).await?;
-    retry_task_record(state, &task).await?;
-    let task = background_task_repo::find_by_id(state.writer_db(), task_id).await?;
-    let info = build_task_info_with_creator(state.reader_db(), task).await?;
-    tracing::debug!(
-        task_id,
-        kind = ?info.kind,
-        status = ?info.status,
-        "admin retried background task"
-    );
-    Ok(info)
-}
-
+/// Queues the failed task `task_id` again and records the retry in the audit log.
 pub(crate) async fn retry_task_for_admin_with_audit(
-    state: &impl TaskRuntimeState,
+    state: &(impl SharedRuntimeState + TaskQueueRuntimeState),
     task_id: i64,
     audit_ctx: &audit::AuditContext,
 ) -> Result<TaskInfo> {
-    tracing::debug!(task_id, "admin retrying background task with audit");
-    let previous = background_task_repo::find_by_id(state.writer_db(), task_id).await?;
-    retry_task_record(state, &previous).await?;
-    let task = background_task_repo::find_by_id(state.writer_db(), task_id).await?;
-    let task_info = build_task_info_with_creator(state.reader_db(), task).await?;
+    let queue = state.task_queue();
+    // Read before the transaction: on SQLite a pool read waits while a write transaction is open.
+    let previous_attempt_count = queue
+        .find(task_id)
+        .await?
+        .map_or(0, |task| task.lifecycle().attempts);
+    let outcome = aster_forge_db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> Result<RetryOutcome> { Ok(queue.retry_in(txn, task_id).await?) },
+    )
+    .await?;
+    let task = match outcome {
+        RetryOutcome::Requeued(task) => task,
+        RetryOutcome::NotFailed(_) => {
+            return Err(AsterError::validation_error(
+                "only failed tasks can be retried",
+            ));
+        }
+        RetryOutcome::NotRetryable(_) => {
+            return Err(AsterError::validation_error(
+                "this task failure cannot be retried",
+            ));
+        }
+        RetryOutcome::NotFound => return Err(AsterError::record_not_found("task")),
+    };
+    queue.wake();
+    let info = admin_task_info(state, &task).await?;
     audit::log_with_details(
         state,
         audit_ctx,
         audit::AuditAction::TaskRetry,
         audit::AuditEntityType::Task,
-        Some(task_info.id),
-        Some(&task_info.display_name),
+        Some(info.id),
+        Some(&info.display_name),
         || {
             audit::details(audit::TaskRetryAuditDetails {
-                kind: previous.kind.to_string(),
-                previous_attempt_count: previous.attempt_count,
+                kind: task.kind().to_owned(),
+                previous_attempt_count,
             })
         },
     )
     .await;
-    tracing::debug!(
-        task_id,
-        previous_attempt_count = previous.attempt_count,
-        "admin retried background task with audit"
-    );
-    Ok(task_info)
+    Ok(info)
 }
 
-async fn retry_task_record(
-    state: &impl TaskRuntimeState,
-    task: &background_task::Model,
-) -> Result<()> {
-    if task.status != BackgroundTaskStatus::Failed {
-        tracing::debug!(
-            task_id = task.id,
-            status = ?task.status,
-            "task retry rejected because task is not failed"
-        );
-        return Err(AsterError::validation_error(
-            "only failed tasks can be retried",
-        ));
-    }
-    if !task_can_retry(task) {
-        tracing::debug!(
-            task_id = task.id,
-            failure_can_retry = task.failure_can_retry,
-            "task retry rejected because failure cannot be retried"
-        );
-        return Err(AsterError::validation_error(
-            "this task failure cannot be retried",
-        ));
-    }
-
-    cleanup_task_temp_dir_for_task(state, task.id).await?;
-    let steps_json = serialize_task_steps(&registry::initial_task_steps(task.kind))?;
-    let max_attempts = registry::max_attempts(state.runtime_config().as_ref(), task.kind);
-    let now = Utc::now();
-
-    if !background_task_repo::reset_for_manual_retry(
-        state.writer_db(),
-        task.id,
-        now,
-        max_attempts,
-        Some(steps_json.as_ref()),
-    )
-    .await?
-    {
-        return Err(AsterError::internal_error(format!(
-            "failed to reset task #{} for retry",
-            task.id
-        )));
-    }
-    tracing::debug!(
-        task_id = task.id,
-        kind = ?task.kind,
-        max_attempts,
-        "task reset for manual retry"
-    );
-    state.wake_background_task_dispatcher();
-    Ok(())
-}
-
-async fn build_task_info_with_creator(
-    db: &DatabaseConnection,
-    task: background_task::Model,
+/// Requests the cancellation of the queued or running task `task_id` and records it in the
+/// audit log: a worker, or the next consumer to claim it, finishes it as canceled.
+pub(crate) async fn cancel_task_for_admin_with_audit(
+    state: &(impl SharedRuntimeState + TaskQueueRuntimeState),
+    task_id: i64,
+    audit_ctx: &audit::AuditContext,
 ) -> Result<TaskInfo> {
-    let creator = match task.creator_user_id {
-        Some(user_id) => Some(TaskCreatorSummary::from(
-            user_repo::find_by_id(db, user_id).await?,
-        )),
-        None => None,
+    let queue = state.task_queue();
+    let outcome = aster_forge_db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> Result<CancelOutcome> { Ok(queue.cancel_in(txn, task_id).await?) },
+    )
+    .await?;
+    let task = match outcome {
+        CancelOutcome::Requested(task) => task,
+        // A repeated request changes nothing and is not audited again.
+        CancelOutcome::AlreadyRequested(task) => return admin_task_info(state, &task).await,
+        CancelOutcome::Finished(_) => {
+            return Err(AsterError::validation_error(
+                "only queued or running tasks can be canceled",
+            ));
+        }
+        CancelOutcome::NotFound => return Err(AsterError::record_not_found("task")),
     };
-    build_task_info(task, creator)
+    queue.wake();
+    let info = admin_task_info(state, &task).await?;
+    audit::log(
+        state,
+        audit_ctx,
+        audit::AuditAction::TaskCancel,
+        audit::AuditEntityType::Task,
+        Some(info.id),
+        Some(&info.display_name),
+        None,
+    )
+    .await;
+    Ok(info)
+}
+
+/// `task` as the admin API shows it, with its creator; a task that does not decode is an
+/// internal error here, since the queue just wrote it.
+async fn admin_task_info(
+    state: &(impl DatabaseRuntimeState + AccountRuntimeState),
+    task: &TaskView,
+) -> Result<TaskInfo> {
+    match task_entry(task) {
+        AdminTaskEntry::Task(info) => {
+            with_creator(state.reader_db(), state.accounts().accounts(), info).await
+        }
+        AdminTaskEntry::Undecodable { id } => Err(AsterError::internal_error(format!(
+            "task #{id} does not decode"
+        ))),
+    }
+}
+
+/// The admin entry of `task`: its info, or undecodable when its kind is not one Yggdrasil runs
+/// or its stored values do not decode as that kind's.
+fn task_entry(task: &TaskView) -> AdminTaskEntry {
+    let undecodable = || AdminTaskEntry::Undecodable { id: task.id() };
+    let Some(kind) = BackgroundTaskKind::from_wire(task.kind()) else {
+        return undecodable();
+    };
+    let decoded = match kind {
+        BackgroundTaskKind::TexturePreviewGenerate => task
+            .payload::<TexturePreview>()
+            .and_then(|payload| Ok((payload, task.output::<TexturePreview>()?)))
+            .map(|(payload, output)| {
+                (
+                    payload.map(TaskPayload::TexturePreviewGenerate),
+                    output.map(TaskResult::TexturePreviewGenerate),
+                    TexturePreview::MAX_ATTEMPTS.get(),
+                )
+            }),
+    };
+    let (Ok((Some(payload), result, max_attempts)), Ok(steps)) = (decoded, task.steps()) else {
+        return undecodable();
+    };
+    let lifecycle = task.lifecycle();
+    let status = BackgroundTaskStatus::from(lifecycle.phase.status());
+    let (progress_current, progress_total) = task.progress();
+    let last_error = task.error().map(|(_, message)| message.to_owned());
+    AdminTaskEntry::Task(TaskInfo {
+        id: task.id(),
+        kind,
+        status,
+        display_name: task.display_name().to_owned(),
+        creator_user_id: task
+            .subject()
+            .and_then(|subject| subject.strip_prefix(USER_SUBJECT))
+            .and_then(|id| id.parse().ok()),
+        creator: None,
+        progress_current,
+        progress_total,
+        progress_percent: progress_percent(status, progress_current, progress_total),
+        status_text: task.status_text().map(str::to_owned),
+        attempt_count: lifecycle.attempts,
+        max_attempts,
+        presentation: Some(build_task_presentation(
+            &payload,
+            status,
+            last_error.as_deref(),
+        )),
+        last_error,
+        payload,
+        result,
+        steps,
+        // A failure an operator may retry, or a task set aside because its finish kept failing.
+        can_retry: task.failure_retry() == Some(TaskFailureRetry::Manual)
+            || lifecycle.set_aside == TaskSetAside::ForFinish,
+        lease_expires_at: lifecycle.phase.lease_expires_at(),
+        started_at: task.started_at(),
+        finished_at: lifecycle.phase.finished_at(),
+        created_at: task.created_at(),
+        updated_at: task.updated_at(),
+    })
+}
+
+fn progress_percent(status: BackgroundTaskStatus, current: i64, total: i64) -> i32 {
+    if total <= 0 {
+        return if status == BackgroundTaskStatus::Succeeded {
+            100
+        } else {
+            0
+        };
+    }
+    let percent = current.saturating_mul(100).checked_div(total).unwrap_or(0);
+    i64_to_i32(percent.clamp(0, 100), "task progress percent").unwrap_or(0)
+}
+
+async fn with_creator(
+    db: &DatabaseConnection,
+    accounts: &AccountStore,
+    mut info: TaskInfo,
+) -> Result<TaskInfo> {
+    if let Some(user_id) = info.creator_user_id {
+        info.creator = accounts
+            .find_in(db, AccountId::new(user_id))
+            .await?
+            .map(|account| TaskCreatorSummary::from(&account));
+    }
+    Ok(info)
 }
 
 async fn hydrate_task_creators(
     db: &DatabaseConnection,
-    tasks: Vec<TaskInfo>,
-) -> Result<Vec<TaskInfo>> {
-    let creator_ids = tasks
+    accounts: &AccountStore,
+    entries: Vec<AdminTaskEntry>,
+) -> Result<Vec<AdminTaskEntry>> {
+    let creator_ids = entries
         .iter()
-        .filter_map(|task| task.creator_user_id)
+        .filter_map(|entry| match entry {
+            AdminTaskEntry::Task(task) => task.creator_user_id,
+            AdminTaskEntry::Undecodable { .. } => None,
+        })
         .collect::<HashSet<_>>()
         .into_iter()
+        .map(AccountId::new)
         .collect::<Vec<_>>();
     if creator_ids.is_empty() {
-        tracing::debug!(
-            task_count = tasks.len(),
-            "task creator hydration skipped because no tasks have creators"
-        );
-        return Ok(tasks);
+        return Ok(entries);
     }
-
-    tracing::debug!(
-        task_count = tasks.len(),
-        creator_count = creator_ids.len(),
-        "hydrating task creators"
-    );
-    let creators = user_repo::find_by_ids(db, &creator_ids)
+    let creators = accounts
+        .find_many_in(db, &creator_ids)
         .await?
-        .into_iter()
-        .map(|user| (user.id, TaskCreatorSummary::from(user)))
+        .items
+        .iter()
+        .map(|account| (account.id().get(), TaskCreatorSummary::from(account)))
         .collect::<HashMap<_, _>>();
-
-    Ok(tasks
+    Ok(entries
         .into_iter()
-        .map(|mut task| {
-            task.creator = task
-                .creator_user_id
-                .and_then(|user_id| creators.get(&user_id).cloned());
-            task
+        .map(|entry| match entry {
+            AdminTaskEntry::Task(mut task) => {
+                task.creator = task
+                    .creator_user_id
+                    .and_then(|user_id| creators.get(&user_id).cloned());
+                AdminTaskEntry::Task(task)
+            }
+            undecodable @ AdminTaskEntry::Undecodable { .. } => undecodable,
         })
         .collect())
 }
 
-pub(in crate::services::ops::task) fn build_task_info(
-    task: background_task::Model,
-    creator: Option<TaskCreatorSummary>,
-) -> Result<TaskInfo> {
-    tracing::debug!(
-        task_id = task.id,
-        kind = ?task.kind,
-        status = ?task.status,
-        "building task info"
-    );
-    let progress_percent = if task.progress_total <= 0 {
-        if task.status == BackgroundTaskStatus::Succeeded {
-            100
-        } else {
-            0
-        }
-    } else {
-        i64_to_i32(
-            ((task.progress_current.saturating_mul(100)) / task.progress_total).clamp(0, 100),
-            "task progress percent",
-        )?
-    };
-    let payload = decode_task_payload(&task)?;
-    let result = decode_task_result_or_none(&task);
-    let steps = parse_task_steps_json(task.steps_json.as_ref().map(|raw| raw.as_ref()))?;
-    let can_retry = task_can_retry(&task);
-    let presentation = build_task_presentation(
-        &payload,
-        result.as_ref(),
-        task.status,
-        task.last_error.as_deref(),
-    );
-
-    Ok(TaskInfo {
-        id: task.id,
-        kind: task.kind,
-        status: task.status,
-        display_name: task.display_name,
-        creator_user_id: task.creator_user_id,
-        creator,
-        progress_current: task.progress_current,
-        progress_total: task.progress_total,
-        progress_percent,
-        status_text: task.status_text,
-        attempt_count: task.attempt_count,
-        max_attempts: task.max_attempts,
-        last_error: task.last_error,
-        payload,
-        result,
-        steps,
-        can_retry,
-        presentation,
-        lease_expires_at: task.lease_expires_at,
-        started_at: task.started_at,
-        finished_at: task.finished_at,
-        expires_at: task.expires_at,
-        created_at: task.created_at,
-        updated_at: task.updated_at,
-    })
-}
-
-impl From<user::Model> for TaskCreatorSummary {
-    fn from(model: user::Model) -> Self {
+impl From<&Account> for TaskCreatorSummary {
+    fn from(account: &Account) -> Self {
         Self {
-            id: model.id,
-            username: model.username,
-            email: model.email,
+            id: account.id().get(),
+            username: account.username().to_owned(),
+            email: account.email().to_owned(),
         }
     }
 }
 
-fn decode_task_result_or_none(task: &background_task::Model) -> Option<TaskResult> {
-    match decode_task_result(task) {
-        Ok(result) => result,
-        Err(error) => {
-            tracing::warn!(
-                task_id = task.id,
-                error = %error,
-                "failed to decode background task result; continuing without result"
-            );
-            None
-        }
-    }
-}
-
-fn task_can_retry(task: &background_task::Model) -> bool {
-    task.status == BackgroundTaskStatus::Failed && task.failure_can_retry.unwrap_or(true)
-}
-
-pub(in crate::services::ops::task) fn validate_admin_task_cleanup_status(
-    status: Option<BackgroundTaskStatus>,
-) -> Result<()> {
-    if status.is_some_and(|value| !value.is_terminal()) {
-        tracing::debug!(
-            status = ?status,
-            "admin task cleanup rejected non-terminal status"
-        );
-        return Err(AsterError::validation_error(
-            "only completed task statuses can be cleaned up",
-        ));
-    }
-    Ok(())
-}
+#[cfg(test)]
+mod tests;

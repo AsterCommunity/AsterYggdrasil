@@ -1,6 +1,6 @@
-use actix_web::HttpRequest;
+use actix_web::{HttpMessage, HttpRequest};
+use aster_forge_db::clock::WaitBound;
 use base64::Engine;
-use chrono::Utc;
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,6 @@ use serde_json::Value;
 use std::time::Duration;
 use validator::Validate;
 
-use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::{minecraft_profile_repo, yggdrasil_session_forward_server_repo};
 use crate::runtime::{
     AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
@@ -16,6 +15,7 @@ use crate::runtime::{
 };
 use crate::services::{ops::audit, user, yggdrasil::signature};
 use aster_forge_crypto::sha256_hex;
+use aster_forge_utils::net::ClientAddress;
 use aster_yggdrasil_model::entities::yggdrasil_session_forward_server;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
@@ -26,7 +26,7 @@ use secrecy::ExposeSecret;
 
 use super::error::{YggdrasilError, YggdrasilErrorKind};
 use super::properties;
-use super::token::active_token;
+use super::token::{TokenUse, live};
 
 const DEFAULT_FORWARD_TIMEOUT_MS: u64 = 1500;
 const MIN_FORWARD_TIMEOUT_MS: u64 = 100;
@@ -51,22 +51,20 @@ where
         server_id_hash = %server_id_hash,
         "starting yggdrasil join"
     );
-    let token = active_token(state, &body.access_token, None).await?;
-    let Some(selected_profile_id) = token.selected_profile_id else {
+    let token = live(state, &body.access_token, None, TokenUse::Act).await?;
+    let Some(selected_profile_id) = token.selected_profile_id() else {
         tracing::debug!(
-            token_id = token.id,
-            user_id = token.user_id,
+            user_id = token.user_id(),
             "yggdrasil join rejected because token has no selected profile"
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
     };
-    if user::ban::is_user_banned(state, token.user_id, capability::yggdrasil::JOIN)
+    if user::ban::is_user_banned(state, token.user_id(), capability::yggdrasil::JOIN)
         .await
         .map_err(YggdrasilError::from)?
     {
         tracing::debug!(
-            token_id = token.id,
-            user_id = token.user_id,
+            user_id = token.user_id(),
             "yggdrasil join rejected because user is banned from joining servers"
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
@@ -76,7 +74,6 @@ where
         .map_err(YggdrasilError::from)?;
     if profile.uuid != body.selected_profile {
         tracing::debug!(
-            token_id = token.id,
             profile_id = profile.id,
             expected_profile_uuid = %profile.uuid,
             requested_profile_uuid = %body.selected_profile,
@@ -85,15 +82,28 @@ where
         return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidToken));
     }
 
+    // The authlib-injector hasJoined `ip` parameter is the client IP the
+    // Minecraft server observes: Forge's middleware resolved it from the
+    // trusted proxies, so prevent-proxy-connections checks match.
+    let client = req
+        .extensions()
+        .get::<ClientAddress>()
+        .copied()
+        .ok_or_else(|| {
+            tracing::error!(
+                "yggdrasil join has no client address: ClientAddressMiddleware is missing"
+            );
+            YggdrasilError::new(YggdrasilErrorKind::Internal)
+        })?;
     let session = super::cache::YggdrasilJoinSession {
         profile_id: profile.id,
         profile_uuid: profile.uuid.clone(),
         profile_name: profile.name.clone(),
         server_id: body.server_id.clone(),
-        ip_address: real_join_client_ip(state, req),
+        ip_address: Some(client.ip().to_string()),
     };
     super::cache::set_join_session(state, &body.server_id, &session).await;
-    let ctx = audit::AuditContext::from_request(req, token.user_id);
+    let ctx = audit::AuditContext::from_request(req, token.user_id());
     audit::log_with_details(
         state,
         &ctx,
@@ -111,8 +121,7 @@ where
     )
     .await;
     tracing::debug!(
-        token_id = token.id,
-        user_id = token.user_id,
+        user_id = token.user_id(),
         profile_id = profile.id,
         profile_uuid = %profile.uuid,
         server_id_hash = %server_id_hash,
@@ -120,22 +129,6 @@ where
         "yggdrasil join recorded"
     );
     Ok(())
-}
-
-fn real_join_client_ip<S: AppConfigRuntimeState>(state: &S, req: &HttpRequest) -> Option<String> {
-    let peer = req.peer_addr()?.ip();
-    // The authlib-injector hasJoined `ip` parameter is the client IP observed
-    // by the Minecraft server. When the Yggdrasil server is behind a trusted
-    // reverse proxy, record the same forwarded client IP instead of the proxy
-    // socket address so prevent-proxy-connections checks can match.
-    Some(
-        aster_forge_middleware::actix::client_ip::real_ip_from_headers(
-            req.headers(),
-            peer,
-            &state.config().network_trust.trusted_proxies,
-        )
-        .to_string(),
-    )
 }
 
 /// Yggdrasil `GET /sessionserver/session/minecraft/hasJoined`: verifies a
@@ -199,7 +192,7 @@ async fn local_has_joined<S>(
     ip: Option<&str>,
 ) -> std::result::Result<Option<YggdrasilProfile>, YggdrasilError>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + CacheRuntimeState,
+    S: AppConfigRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState + CacheRuntimeState,
 {
     let server_id_hash = sha256_hex(server_id.as_bytes());
     tracing::debug!(
@@ -276,7 +269,11 @@ where
 {
     let server_id_hash = sha256_hex(server_id.as_bytes());
     for upstream in weighted_forward_order(servers) {
-        let checked_at = Utc::now();
+        // No lock: the time leaves the database.
+        let checked_at = state
+            .clock()
+            .now_unlocked(WaitBound::NoLock)
+            .map_err(crate::errors::AsterError::from)?;
         tracing::debug!(
             upstream_id = upstream.id,
             upstream_name = %upstream.display_name,
@@ -526,7 +523,7 @@ where
         return Ok(0);
     };
 
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     let Some(public_base_url) = policy.public_base_urls.first() else {
         return Err("public base URL is required for forwarded texture proxy URLs".to_string());
     };
@@ -613,7 +610,8 @@ where
         .map(|payload| base64::engine::general_purpose::STANDARD.encode(payload))
         .map_err(|error| format!("failed to serialize rewritten textures property: {error}"))?;
     let signature =
-        signature::sign_texture_property(&policy, &encoded).map_err(|error| error.to_string())?;
+        signature::sign_texture_property(&policy, &state.config().secrets.keys(), &encoded)
+            .map_err(|error| error.to_string())?;
     let Some(signature) = signature else {
         return Err(
             "forwarded texture URL rewrite requires a configured Yggdrasil signature private key"

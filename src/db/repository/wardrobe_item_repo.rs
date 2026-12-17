@@ -7,7 +7,9 @@ use std::collections::HashMap;
 
 use crate::db::repository::minecraft_texture_repo::TextureAsset;
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_db::lock::LockingSelect;
+use aster_forge_db::clock::TxnClock;
+use aster_forge_db::lock::{Locked, LockingSelect};
+use aster_forge_db::transaction::InTransaction;
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 
@@ -24,13 +26,17 @@ pub(crate) fn wardrobe_fingerprint(texture: &TextureAsset) -> String {
     )
 }
 
-fn new_entry(texture: &TextureAsset, display_name: Option<&str>) -> wardrobe_item::ActiveModel {
+fn new_entry(
+    texture: &TextureAsset,
+    display_name: Option<&str>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> wardrobe_item::ActiveModel {
     wardrobe_item::ActiveModel {
         user_id: Set(texture.user_id),
         texture_id: Set(texture.id),
         display_name: Set(display_name.map(str::to_string)),
         fingerprint: Set(Some(wardrobe_fingerprint(texture))),
-        created_at: Set(chrono::Utc::now()),
+        created_at: Set(now),
         ..Default::default()
     }
 }
@@ -44,8 +50,9 @@ pub async fn create<C: ConnectionTrait>(
     db: &C,
     texture: &TextureAsset,
     display_name: Option<&str>,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<wardrobe_item::Model> {
-    new_entry(texture, display_name)
+    new_entry(texture, display_name, now)
         .insert(db)
         .await
         .map_err(AsterError::from)
@@ -79,20 +86,29 @@ pub enum CollectOutcome {
 ///
 /// `inserted` comes from a membership read before the insert, not from the
 /// affected-row count: MySQL connections report a matched-but-unchanged
-/// `ON DUPLICATE KEY UPDATE` row as affected. It is exact while the caller
-/// holds the asset row lock; correctness never depends on it.
-pub async fn collect_or_find_duplicate<C: ConnectionTrait>(
+/// `ON DUPLICATE KEY UPDATE` row as affected. It is exact under the asset row
+/// lock `texture` proves; correctness never depends on it.
+///
+/// A new entry is dated by `clock` read under that lock. The locking reads
+/// after the insert only report which row won; no time is read for them. The
+/// insert itself can still wait on the unique index for a concurrent model
+/// change of another asset of the owner (which rewrites its fingerprint
+/// without the owner's lock); that only ages the new entry's stamp, which no
+/// decision reads.
+pub async fn collect_or_find_duplicate<C: InTransaction>(
     db: &C,
-    texture: &TextureAsset,
+    texture: &Locked<'_, TextureAsset>,
     display_name: Option<&str>,
+    clock: &TxnClock,
 ) -> Result<CollectOutcome> {
+    let now = clock.now(texture)?;
     if let Some(entry) = find_by_texture(db, texture.id).await? {
         return Ok(CollectOutcome::Collected {
             entry,
             inserted: false,
         });
     }
-    wardrobe_item::Entity::insert(new_entry(texture, display_name))
+    wardrobe_item::Entity::insert(new_entry(texture, display_name, now))
         .on_conflict(
             OnConflict::new()
                 .do_nothing_on([wardrobe_item::Column::Id])
@@ -109,6 +125,8 @@ pub async fn collect_or_find_duplicate<C: ConnectionTrait>(
         .one_for_update(db)
         .await
         .map_err(AsterError::from)?
+        .into_option()
+        .map(Locked::into_row)
     {
         return Ok(CollectOutcome::Collected {
             entry,
@@ -121,7 +139,8 @@ pub async fn collect_or_find_duplicate<C: ConnectionTrait>(
         .one_for_update(db)
         .await
         .map_err(AsterError::from)?
-        .map(CollectOutcome::Duplicate)
+        .into_option()
+        .map(|entry| CollectOutcome::Duplicate(entry.into_row()))
         .ok_or_else(|| {
             AsterError::record_not_found(format!(
                 "wardrobe entry conflicting with texture #{} disappeared",

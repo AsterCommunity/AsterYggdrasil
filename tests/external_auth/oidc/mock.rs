@@ -1,6 +1,6 @@
 use actix_web::{App, HttpResponse, HttpServer, Responder, web};
 use base64::Engine as _;
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use jsonwebtoken::{
     Algorithm, EncodingKey, Header,
     jwk::{
@@ -212,7 +212,9 @@ impl MockOidcProvider {
             .expect("nonce override lock should not be poisoned")
             .clone();
         let nonce = nonce_override.as_deref().unwrap_or(nonce);
-        let now = Utc::now();
+        let now = aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         let mut claims = serde_json::json!({
             "iss": issuer,
             "sub": subject,

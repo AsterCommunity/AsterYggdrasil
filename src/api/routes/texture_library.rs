@@ -287,7 +287,9 @@ pub async fn copy_public_texture(
     body: web::Bytes,
 ) -> Result<HttpResponse> {
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let body = if body.is_empty() {
         CopyPublicTextureReq::default()
     } else {
@@ -301,7 +303,7 @@ pub async fn copy_public_texture(
     validate_request(&body)?;
     let texture = texture::copy_public_texture_to_wardrobe(
         state.get_ref(),
-        user.id,
+        user.id(),
         texture_id,
         body.display_name,
     )
@@ -335,10 +337,12 @@ pub async fn create_texture_report(
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req).await?;
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
     let report = texture::create_texture_library_report(
         state.get_ref(),
-        user.id,
+        user.id(),
         texture_id,
         body.reason,
         body.message.clone(),
@@ -347,7 +351,7 @@ pub async fn create_texture_report(
     log_texture_report_audit(
         state.get_ref(),
         &req,
-        user.id,
+        user.id(),
         audit::AuditAction::MinecraftTextureReportCreate,
         &report,
     )

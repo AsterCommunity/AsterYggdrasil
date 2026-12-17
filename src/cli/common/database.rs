@@ -132,7 +132,7 @@ pub(in crate::cli) async fn reject_connected_same_database(
         // is visible only on the instance holding that session. These public
         // pg_stat_activity columns also work for SELECT-only nonowner roles.
         let marker = format!("aster-migrate-{}", uuid::Uuid::new_v4().simple());
-        let session = aster_forge_db::transaction::begin(source)
+        let session = aster_forge_db::transaction::begin_write(source)
             .await
             .map_aster_err(migration_database_error)?;
         session

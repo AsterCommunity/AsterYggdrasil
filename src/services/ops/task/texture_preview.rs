@@ -1,169 +1,137 @@
-//! `texture_preview_generate` enqueue contract.
-//!
-//! Mirrors the AsterDrive thumbnail pattern: enqueuing is idempotent against
-//! the latest task with the same target, an active task only wakes the
-//! dispatcher, and the request path learns whether to answer 202 or 404.
+//! The `texture_preview_generate` task: renders a cached skin preview in a worker process, so
+//! the preview endpoint never renders inline, and the request path's ensure contract.
 
-use crate::db::repository::background_task_repo;
-use crate::errors::Result;
-use crate::runtime::{RuntimeConfigRuntimeState, TaskRuntimeState};
-use aster_yggdrasil_model::types::task::BackgroundTaskStatus;
+use std::num::NonZeroU32;
 
-use super::create::{TypedTaskCreate, insert_typed_task_record};
-use super::types::TexturePreviewGenerateTaskPayload;
+use aster_forge_tasks::{
+    EnsuredTask, NewTask, TaskContext, TaskFailure, TaskHandler, TaskKind, TaskKindName,
+    TaskLaneName, TaskRetryClass, TaskRun,
+};
+
+use super::FALLBACK;
+use super::types::{TexturePreviewGenerateTaskPayload, TexturePreviewGenerateTaskResult};
+use crate::errors::{AsterError, Result};
+use crate::runtime::{AppState, TaskQueueRuntimeState};
+
+/// The `texture_preview_generate` kind and its handler. The wire name is the one the
+/// pre-adoption task table stored, so imported tasks run unchanged (their payload's extra
+/// `kind` tag is ignored when it decodes).
+#[derive(Clone)]
+pub struct TexturePreview {
+    state: AppState,
+}
+
+impl TexturePreview {
+    /// The handler, rendering with `state`'s storage and runtime configuration.
+    pub fn new(state: AppState) -> Self {
+        Self { state }
+    }
+}
+
+impl TaskKind for TexturePreview {
+    const KIND: TaskKindName = TaskKindName::new("texture_preview_generate");
+    type Payload = TexturePreviewGenerateTaskPayload;
+    type Output = TexturePreviewGenerateTaskResult;
+}
+
+impl TaskHandler for TexturePreview {
+    const LANE: TaskLaneName = FALLBACK;
+    /// A render failure that is not transient (a corrupt source, an invalid PNG) fails again, so
+    /// three attempts cover a storage or database outage without burning work on the rest.
+    const MAX_ATTEMPTS: NonZeroU32 = match NonZeroU32::new(3) {
+        Some(attempts) => attempts,
+        None => NonZeroU32::MIN,
+    };
+    type Error = AsterError;
+
+    async fn run(
+        &self,
+        task: TaskRun<'_, Self::Payload>,
+        ctx: &TaskContext,
+    ) -> Result<Self::Output> {
+        ctx.ensure_active()?;
+        let outcome =
+            crate::services::texture::generate_preview_object(&self.state, task.payload()).await?;
+        Ok(TexturePreviewGenerateTaskResult {
+            file_name: outcome.file_name,
+            reused_existing: outcome.reused_existing,
+        })
+    }
+
+    fn failure(&self, error: &AsterError) -> TaskFailure {
+        TaskFailure::new(retry_class(error), error.code(), error)
+    }
+}
+
+/// A database or storage outage may pass, so it retries; storage IO surfaces as
+/// `InternalError`. Anything else (a render failure, mapped to a validation error, or a texture
+/// that is gone) fails again and does not retry.
+fn retry_class(error: &AsterError) -> TaskRetryClass {
+    match error {
+        AsterError::DatabaseConnection(_)
+        | AsterError::DatabaseOperation(_)
+        | AsterError::DatabaseOperationClassified { .. }
+        | AsterError::InternalError(_) => TaskRetryClass::Auto,
+        _ => TaskRetryClass::Never,
+    }
+}
 
 /// Request-path view of the generation task for one preview target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TexturePreviewTaskState {
     /// A task is queued or executing (possibly just enqueued by this call).
     Pending,
-    /// The latest task failed terminally; the endpoint reports the preview as
-    /// unavailable instead of letting clients retry forever.
+    /// No task will produce the preview: the latest one failed terminally, so
+    /// the endpoint reports the preview as unavailable instead of letting
+    /// clients retry forever.
     Failed,
 }
 
-/// Idempotently ensures a preview generation task for the hash+model target.
+impl TexturePreviewTaskState {
+    fn of<T>(ensured: &EnsuredTask<T>) -> Self {
+        match ensured {
+            EnsuredTask::Enqueued(_) | EnsuredTask::AlreadyActive(_) => Self::Pending,
+            EnsuredTask::PreviouslyFailed(_) => Self::Failed,
+            // The ensure below sets no dedupe key, so Forge never answers `DedupeKeyHeld` here.
+            // Should that change, nothing was enqueued and nothing is running, so the honest
+            // answer is "unavailable", never a 202 clients would poll forever.
+            EnsuredTask::DedupeKeyHeld(_) => Self::Failed,
+        }
+    }
+}
+
+/// At most one live preview task per hash and render variant (`TaskQueue::ensure`): an active
+/// task (pending, processing, canceling, retry) is kept; a failed one is not rebuilt (a failed
+/// render is deterministic or needs an operator); after a success, a cancellation or none, a
+/// new task is queued, so a preview whose cached object was removed regenerates on the next
+/// request. Forge wakes the consumers when it queues one.
 ///
-/// State handling follows the Drive thumbnail contract:
-/// - `Pending` / `Processing` / `Retry`: keep the single active task, wake the
-///   dispatcher, answer `Pending`.
-/// - `Failed`: do not rebuild — a failed render is deterministic (corrupt
-///   source) or needs operator attention, and unbounded re-enqueue from
-///   request traffic would churn task records.
-/// - `Succeeded` / `Canceled` / no task: enqueue a fresh run, so a preview
-///   whose cached object was removed regenerates on the next request.
-///
-/// Concurrent first requests may race past the latest-task check and enqueue
-/// two tasks for the same preview; that is accepted (Drive parity): both
-/// render the same immutable storage key, so the loser is one redundant
-/// render, not a divergence. A dedupe key must NOT be used here — the unique
-/// index has no state predicate, so a terminal task would hold the key
-/// forever and silently block regeneration after cache removal.
+/// No dedupe key is used: a finished task would hold it until retention purges it and block
+/// regeneration after cache removal. Two concurrent first requests may both enqueue; both tasks
+/// render the same immutable storage key, so the loser is one redundant render.
 pub(crate) async fn ensure_texture_preview_task<S>(
     state: &S,
     payload: &TexturePreviewGenerateTaskPayload,
     file_name: &str,
 ) -> Result<TexturePreviewTaskState>
 where
-    S: TaskRuntimeState + RuntimeConfigRuntimeState,
+    S: TaskQueueRuntimeState,
 {
-    // The display name carries the full variant identity: hash plus the
-    // spec-derived file name. Without the file name, a failed task under an
-    // old render spec would permanently block enqueueing a new variant of the
-    // same texture after the spec changes.
-    let display_name = format!("texture preview {} ({})", payload.texture_hash, file_name);
-    let existing = background_task_repo::find_latest_by_kind_and_display_name(
-        state.writer_db(),
-        aster_yggdrasil_model::types::task::BackgroundTaskKind::TexturePreviewGenerate,
-        &display_name,
+    // The target carries the full variant identity: hash plus the spec-derived file name, so a
+    // failed task under an old render spec does not block a new variant of the same texture.
+    let task = NewTask::<TexturePreview>::new(
+        format!("texture preview {} ({file_name})", payload.texture_hash),
+        payload.clone(),
     )
-    .await?;
-
-    if let Some(existing) = existing {
-        match existing.status {
-            BackgroundTaskStatus::Pending
-            | BackgroundTaskStatus::Processing
-            | BackgroundTaskStatus::Retry => {
-                tracing::debug!(
-                    task_id = existing.id,
-                    hash = payload.texture_hash,
-                    "texture preview task already active; waking dispatcher"
-                );
-                state.wake_background_task_dispatcher();
-                return Ok(TexturePreviewTaskState::Pending);
-            }
-            BackgroundTaskStatus::Failed => {
-                tracing::debug!(
-                    task_id = existing.id,
-                    hash = payload.texture_hash,
-                    error = existing.last_error.as_deref().unwrap_or("unknown"),
-                    "texture preview task previously failed; refusing to re-enqueue"
-                );
-                return Ok(TexturePreviewTaskState::Failed);
-            }
-            BackgroundTaskStatus::Succeeded | BackgroundTaskStatus::Canceled => {}
-        }
-    }
-
-    let task = insert_typed_task_record(
-        state,
-        state.writer_db(),
-        TypedTaskCreate::<super::spec::TexturePreviewGenerateTask>::new(
-            display_name,
-            payload.clone(),
-        ),
-    )
-    .await?;
+    .target(format!("{}/{file_name}", payload.texture_hash));
+    let ensured = state.task_queue().ensure(task).await?;
     tracing::debug!(
-        task_id = task.id,
-        hash = payload.texture_hash,
-        "texture preview generation enqueued"
+        task_id = ensured.task().id(),
+        outcome = ensured.as_str(),
+        "texture preview task ensured"
     );
-    state.wake_background_task_dispatcher();
-    Ok(TexturePreviewTaskState::Pending)
+    Ok(TexturePreviewTaskState::of(&ensured))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use aster_yggdrasil_model::entities::background_task;
-    use aster_yggdrasil_model::types::task::BackgroundTaskStatus;
-    use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
-    use sea_orm::{ActiveModelTrait, EntityTrait, Set, Unchanged};
-
-    #[tokio::test]
-    async fn regenerated_after_terminal_state_when_cache_is_missing() {
-        let state = crate::runtime::test_support::setup_state().await;
-        let payload = TexturePreviewGenerateTaskPayload {
-            texture_hash: "082fdbe1403d09fcf030464bf754439ee79e9287bb15efbe2f54d02f60108133"
-                .to_string(),
-            texture_model: MinecraftTextureModel::Default,
-        };
-        let file_name = "skin-3d-default-fingerprint.png";
-
-        // First request enqueues; simulate the task reaching Succeeded.
-        assert_eq!(
-            ensure_texture_preview_task(&state, &payload, file_name)
-                .await
-                .expect("first ensure should succeed"),
-            TexturePreviewTaskState::Pending
-        );
-        let tasks = background_task::Entity::find()
-            .all(state.writer_db())
-            .await
-            .expect("task query should succeed");
-        assert_eq!(tasks.len(), 1);
-        let mut done = background_task::ActiveModel {
-            id: Unchanged(tasks[0].id),
-            ..Default::default()
-        };
-        done.status = Set(BackgroundTaskStatus::Succeeded);
-        done.update(state.writer_db())
-            .await
-            .expect("terminal update should succeed");
-
-        // Cache removal scenario: the next request must enqueue a fresh task
-        // instead of answering Pending forever against the dead record.
-        assert_eq!(
-            ensure_texture_preview_task(&state, &payload, file_name)
-                .await
-                .expect("regeneration ensure should succeed"),
-            TexturePreviewTaskState::Pending
-        );
-        let tasks = background_task::Entity::find()
-            .all(state.writer_db())
-            .await
-            .expect("task query should succeed");
-        assert_eq!(
-            tasks.len(),
-            2,
-            "a terminal task must not block regeneration"
-        );
-        assert!(
-            tasks
-                .iter()
-                .any(|task| task.status == BackgroundTaskStatus::Pending),
-            "the fresh task must be pending"
-        );
-    }
-}
+mod tests;

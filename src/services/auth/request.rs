@@ -1,18 +1,19 @@
-//! Access-token extraction from incoming requests.
-//!
-//! How an access token travels (cookie name, bearer precedence) is part of the
-//! auth domain contract; the API middleware and route handlers consume these
-//! helpers from here so services never import from the `api` module.
+//! What Yggdrasil reads of a request itself: a launcher's bearer token, the request's resolved
+//! origin, and the answer to a refused browser request. The browser session transport reads the
+//! rest through Forge's `aster_forge_middleware::browser::BrowserHeaders` (AsterForge#826): which
+//! credential a request carries, the CSRF and source checks and the cookie names are Forge's
+//! (AsterForge#788).
 
-use actix_web::{HttpRequest, http::header};
+use actix_web::http::header;
+use actix_web::{HttpMessage, HttpRequest};
+use aster_forge_auth::browser::BrowserRefusal;
+use aster_forge_middleware::browser::MissingRequestOrigin;
+use aster_forge_utils::url::RequestOrigin;
 
-pub(crate) const ACCESS_COOKIE: &str = "aster_access";
+use crate::errors::{AsterError, Result};
 
-pub(crate) fn access_cookie_token(req: &HttpRequest) -> Option<String> {
-    req.cookie(ACCESS_COOKIE)
-        .map(|cookie| cookie.value().to_string())
-}
-
+/// A launcher's access token, from `Authorization: Bearer` (the Minecraft services API and the
+/// texture upload, where Yggdrasil's own bearer sessions answer, not the browser transport).
 pub(crate) fn bearer_token(req: &HttpRequest) -> Option<String> {
     req.headers()
         .get(header::AUTHORIZATION)
@@ -21,35 +22,30 @@ pub(crate) fn bearer_token(req: &HttpRequest) -> Option<String> {
         .map(str::to_string)
 }
 
-pub(crate) fn access_token(req: &HttpRequest) -> Option<String> {
-    access_cookie_token(req).or_else(|| bearer_token(req))
+/// The origin Forge's client-address middleware resolved for `req`: which configured public
+/// origin a mailed link points at (the one it names, else the first).
+///
+/// # Errors
+///
+/// An internal error without it: `ClientAddressMiddleware` is missing (a wiring bug).
+pub(crate) fn request_origin(req: &HttpRequest) -> Result<RequestOrigin> {
+    Ok(req
+        .extensions()
+        .get::<RequestOrigin>()
+        .cloned()
+        .ok_or(MissingRequestOrigin)?)
+}
+
+/// A refused browser request's answer (`403`), with the stable codes the panel knows.
+pub(crate) fn refusal_error(refusal: BrowserRefusal) -> AsterError {
+    match refusal {
+        BrowserRefusal::CsrfMissing => AsterError::auth_csrf_missing("the CSRF token is missing"),
+        BrowserRefusal::CsrfInvalid => AsterError::auth_csrf_invalid("the CSRF token is invalid"),
+        BrowserRefusal::UntrustedSource | BrowserRefusal::MalformedSource => {
+            AsterError::auth_forbidden("the request does not come from a trusted origin")
+        }
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{ACCESS_COOKIE, access_cookie_token, access_token, bearer_token};
-    use actix_web::{cookie::Cookie, http::header, test::TestRequest};
-
-    #[test]
-    fn access_token_prefers_cookie_over_bearer_header() {
-        let req = TestRequest::get()
-            .insert_header((header::AUTHORIZATION, "Bearer bearer-token"))
-            .cookie(Cookie::new(ACCESS_COOKIE, "cookie-token"))
-            .to_http_request();
-
-        assert_eq!(access_cookie_token(&req).as_deref(), Some("cookie-token"));
-        assert_eq!(bearer_token(&req).as_deref(), Some("bearer-token"));
-        assert_eq!(access_token(&req).as_deref(), Some("cookie-token"));
-    }
-
-    #[test]
-    fn access_token_reads_bearer_header_when_cookie_missing() {
-        let req = TestRequest::get()
-            .insert_header((header::AUTHORIZATION, "Bearer bearer-token"))
-            .to_http_request();
-
-        assert!(access_cookie_token(&req).is_none());
-        assert_eq!(bearer_token(&req).as_deref(), Some("bearer-token"));
-        assert_eq!(access_token(&req).as_deref(), Some("bearer-token"));
-    }
-}
+mod tests;

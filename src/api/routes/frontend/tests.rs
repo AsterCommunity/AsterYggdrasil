@@ -300,15 +300,15 @@ async fn app_directory_replaces_embedded_build_wholesale() {
         "templates are rendered"
     );
 
-    // The built-in landing is the app's own public home page: `/` serves the
-    // same (replaced) app shell, with the authlib-injector header.
-    let resp = call(&app, Method::GET, "/").await;
-    assert_eq!(resp.status(), StatusCode::OK);
-    assert_eq!(header_value(&resp, ALI), Some("/api/yggdrasil/"));
-    assert!(body_text(resp).await.contains("custom-app"));
-    let resp = call(&app, Method::GET, "/textures").await;
-    assert_eq!(resp.status(), StatusCode::FOUND);
-    assert_eq!(header_value(&resp, header::LOCATION), Some("/"));
+    // The built-in landing is the app's own public pages: `/` and the texture
+    // library serve the same (replaced) app shell, with the authlib-injector
+    // header.
+    for uri in ["/", "/textures"] {
+        let resp = call(&app, Method::GET, uri).await;
+        assert_eq!(resp.status(), StatusCode::OK, "{uri}");
+        assert_eq!(header_value(&resp, ALI), Some("/api/yggdrasil/"), "{uri}");
+        assert!(body_text(resp).await.contains("custom-app"), "{uri}");
+    }
 
     let resp = call(&app, Method::GET, "/app/assets/app-abc123.js").await;
     assert_eq!(resp.status(), StatusCode::OK);
@@ -653,4 +653,59 @@ fn from_config_rejects_an_index_linked_to_a_dot_file() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("index.html"), "{error}");
+}
+
+/// The public texture library belongs to the landing side: the built-in landing renders it at
+/// the addresses earlier releases published, every other mode leaves `/textures` to its own
+/// site, and a file-like path is a missing file in every mode.
+#[actix_web::test]
+async fn the_texture_library_is_on_the_landing_side_in_every_mode() {
+    let app_dir = app_root();
+    let landing = landing_root();
+    let modes = [
+        (LandingMode::Builtin, None),
+        (LandingMode::Dir, Some(landing.path())),
+        (LandingMode::Disabled, None),
+        (LandingMode::Redirect, None),
+    ];
+    for (mode, landing_dir) in modes {
+        let site =
+            FrontendSite::from_config(&config(Some(app_dir.path()), mode, landing_dir)).unwrap();
+        let app = frontend_app!(site);
+        for uri in ["/textures", "/textures/", "/textures/1"] {
+            let resp = call(&app, Method::GET, uri).await;
+            let location = header_value(&resp, header::LOCATION).map(str::to_owned);
+            match mode {
+                LandingMode::Builtin => {
+                    assert_eq!(resp.status(), StatusCode::OK, "{mode:?} {uri}");
+                    assert!(body_text(resp).await.contains("custom-app"), "{uri}");
+                }
+                LandingMode::Dir => {
+                    assert_eq!(resp.status(), StatusCode::FOUND, "{mode:?} {uri}");
+                    assert_eq!(location.as_deref(), Some("/"), "{mode:?} {uri}");
+                }
+                LandingMode::Disabled => {
+                    assert_eq!(resp.status(), StatusCode::FOUND, "{mode:?} {uri}");
+                    assert_eq!(location.as_deref(), Some("/app"), "{mode:?} {uri}");
+                }
+                LandingMode::Redirect => {
+                    assert_eq!(resp.status(), StatusCode::FOUND, "{mode:?} {uri}");
+                    assert_eq!(
+                        location.as_deref(),
+                        Some("https://mc.example.com/home"),
+                        "{mode:?} {uri}"
+                    );
+                }
+            }
+        }
+        let resp = call(&app, Method::GET, "/textures/x.png").await;
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{mode:?}");
+    }
+    // Only the library's own segment: a lookalike is an unknown landing page.
+    let site = FrontendSite::from_config(&config(Some(app_dir.path()), LandingMode::Builtin, None))
+        .unwrap();
+    let app = frontend_app!(site);
+    let resp = call(&app, Method::GET, "/texturesX").await;
+    assert_eq!(resp.status(), StatusCode::FOUND);
+    assert_eq!(header_value(&resp, header::LOCATION), Some("/"));
 }

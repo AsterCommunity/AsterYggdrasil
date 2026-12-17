@@ -19,3 +19,8 @@ pub const TASK_CONSUMERS_COMPONENT: &str = "task_consumers";
 /// lease runs these tasks; the component exists so health reports and shutdown
 /// graphs can address the group separately from queue consumers.
 pub const SCHEDULED_TASKS_COMPONENT: &str = "scheduled_tasks";
+
+/// Component identity of the account flows' deferred mail worker
+/// (`crate::runtime::accounts::flow_worker_component`). Every role runs it; the database
+/// shuts down after it.
+pub const ACCOUNT_FLOWS_COMPONENT: &str = "account_flows";

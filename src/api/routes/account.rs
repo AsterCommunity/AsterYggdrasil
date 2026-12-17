@@ -9,11 +9,11 @@ use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::{auth::local, ops::audit, user};
 use actix_web::{HttpRequest, HttpResponse, web};
+use aster_forge_api::{CreatedAtCursorQuery, LimitQuery, PageLimit, parse_datetime_id_cursor};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
-use aster_forge_api::{LimitQuery, parse_datetime_id_cursor};
 
-const ACCOUNT_OVERVIEW_ACTIVITY_LIMIT: u64 = 5;
+const ACCOUNT_OVERVIEW_ACTIVITY_LIMIT: PageLimit = PageLimit::new(5, 5);
 const ACCOUNT_AUDIT_LOG_DEFAULT_LIMIT: u64 = 30;
 const ACCOUNT_AUDIT_LOG_MAX_LIMIT: u64 = 100;
 const ACCOUNT_USER_BAN_DEFAULT_LIMIT: u64 = 20;
@@ -46,19 +46,21 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
 /// Returns the current user's account overview: number of owned profiles and
 /// the most recent audit entries recorded against their account.
 pub async fn overview(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
-    tracing::debug!(user_id = user.id, "account overview request received");
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
+    tracing::debug!(user_id = user.id(), "account overview request received");
     let profile_count =
-        crate::services::user::profile::count_profiles_for_users(state.get_ref(), &[user.id])
+        crate::services::user::profile::count_profiles_for_users(state.get_ref(), &[user.id()])
             .await?
-            .get(&user.id)
+            .get(&user.id())
             .copied()
             .unwrap_or(0);
     let recent_activity = query_current_user_audit_logs(
         state.get_ref(),
-        user.id,
+        user.id(),
         audit::AuditLogFilters {
-            user_id: Some(user.id),
+            user_id: Some(user.id()),
             action: None,
             entity_type: None,
             entity_id: None,
@@ -71,7 +73,7 @@ pub async fn overview(state: web::Data<AppState>, req: HttpRequest) -> Result<Ht
     .await?
     .items;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         activity_count = recent_activity.len(),
         "account overview request completed"
     );
@@ -88,7 +90,7 @@ pub async fn overview(state: web::Data<AppState>, req: HttpRequest) -> Result<Ht
     path = "/api/v1/account/audit-logs",
     tag = "account",
     operation_id = "list_account_audit_logs",
-    params(LimitQuery, AccountAuditLogFilterQuery),
+    params(LimitQuery, AccountAuditLogFilterQuery, CreatedAtCursorQuery),
     responses(
         (status = 200, description = "Current user's audit log entries", body = inline(ApiResponse<CursorPage<audit::AuditLogEntry, DateTimeIdCursor>>)),
         (status = 401, description = "Unauthorized"),
@@ -103,23 +105,31 @@ pub async fn list_audit_logs(
     req: HttpRequest,
     page: web::Query<LimitQuery>,
     query: web::Query<AccountAuditLogFilterQuery>,
+    cursor: web::Query<CreatedAtCursorQuery>,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
-    tracing::debug!(user_id = user.id, "account audit log list request received");
-    let query = query.into_inner();
-    let cursor =
-        parse_datetime_id_cursor(query.after_created_at, query.after_id, "account audit log")?;
-    let filters = query.into_filters_for_user(user.id);
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
+    tracing::debug!(
+        user_id = user.id(),
+        "account audit log list request received"
+    );
+    let cursor = parse_datetime_id_cursor(
+        cursor.after_created_at,
+        cursor.after_id,
+        "account audit log",
+    )?;
+    let filters = query.into_inner().into_filters_for_user(user.id());
     let page = query_current_user_audit_logs(
         state.get_ref(),
-        user.id,
+        user.id(),
         filters,
         page.limit_or(ACCOUNT_AUDIT_LOG_DEFAULT_LIMIT, ACCOUNT_AUDIT_LOG_MAX_LIMIT),
         cursor,
     )
     .await?;
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         count = page.items.len(),
         total = page.total,
         "account audit log list request completed"
@@ -148,8 +158,13 @@ pub async fn list_user_bans(
     page: web::Query<LimitQuery>,
     query: web::Query<AccountUserBanListQuery>,
 ) -> Result<HttpResponse> {
-    let user = local::current_user(state.get_ref(), &req).await?;
-    tracing::debug!(user_id = user.id, "account user ban list request received");
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
+    tracing::debug!(
+        user_id = user.id(),
+        "account user ban list request received"
+    );
     let query = query.into_inner();
     let cursor = parse_datetime_id_cursor(query.after_created_at, query.after_id, "account ban")?;
     let page = user::ban::list_user_bans(
@@ -157,7 +172,7 @@ pub async fn list_user_bans(
         user::ban::ListUserBansInput {
             limit: page.limit_or(ACCOUNT_USER_BAN_DEFAULT_LIMIT, ACCOUNT_USER_BAN_MAX_LIMIT),
             cursor,
-            user_id: Some(user.id),
+            user_id: Some(user.id()),
             scope: query.scope,
             status: query.status,
             effective_only: query.effective_only.unwrap_or(false),
@@ -171,7 +186,7 @@ pub async fn list_user_bans(
         .collect::<Vec<_>>();
     let page = aster_forge_api::CursorPage::new(items, page.total, page.limit, page.next_cursor);
     tracing::debug!(
-        user_id = user.id,
+        user_id = user.id(),
         count = page.items.len(),
         total = page.total,
         "account user ban list request completed"
@@ -183,7 +198,7 @@ async fn query_current_user_audit_logs(
     state: &AppState,
     user_id: i64,
     mut filters: audit::AuditLogFilters,
-    limit: u64,
+    limit: PageLimit,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<aster_forge_api::CursorPage<audit::AuditLogEntry, aster_forge_api::DateTimeIdCursor>> {
     // Keep the current-user boundary server-side even if a future query type grows fields.

@@ -33,14 +33,14 @@ pub struct Model {
 pub enum Relation {
     /// Account holding the scope.
     #[sea_orm(
-        belongs_to = "super::user::Entity",
+        belongs_to = "super::account_profile::Entity",
         from = "Column::UserId",
-        to = "super::user::Column::Id"
+        to = "super::account_profile::Column::Id"
     )]
     User,
 }
 
-impl Related<super::user::Entity> for Entity {
+impl Related<super::account_profile::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::User.def()
     }

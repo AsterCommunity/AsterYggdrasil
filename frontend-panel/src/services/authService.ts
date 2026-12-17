@@ -1,5 +1,7 @@
 import { withQuery } from "@/lib/query";
+import { forgetRecentSignIn, recordRecentSignIn } from "@/lib/recentSignIn";
 import type {
+	ActivateAccountRequest,
 	AuthSessionInfo,
 	AuthSessionPage,
 	AuthSessionQuery,
@@ -8,10 +10,9 @@ import type {
 	CaptchaChallengeResponse,
 	ChangePasswordRequest,
 	CheckResp,
-	ExternalAuthEmailVerificationStartRequest,
-	ExternalAuthEmailVerificationStartResponse,
-	ExternalAuthFinishLoginResponse,
-	ExternalAuthPasswordLinkRequest,
+	CurrentUserInfo,
+	EmailChangeConfirmed,
+	EmailChangeRequested,
 	LoginRequest,
 	OperationData,
 	OperationPath,
@@ -24,7 +25,9 @@ import type {
 	PasskeyRegisterFinishRequest,
 	PasskeyRegisterStartRequest,
 	PasskeyRegisterStartResponse,
+	PasskeyReverifyStartResponse,
 	PasswordResetConfirmRequest,
+	PasswordResetPreview,
 	PasswordResetRequest,
 	PatchPasskeyRequest,
 	PublicCaptchaPolicyResponse,
@@ -113,6 +116,9 @@ export function invalidatePasskeysCache() {
 }
 
 export function invalidateAuthServiceCaches() {
+	// The session may change hands: its recent window goes with it. A profile edit only drops the
+	// cached account, and keeps the window.
+	forgetRecentSignIn();
 	invalidateMeCache();
 	invalidateSessionsCache();
 	invalidatePasskeysCache();
@@ -129,9 +135,12 @@ function me(options?: CachedRequestOptions) {
 
 	const requestSerial = ++meCacheSerial;
 	const request = api
-		.get<AuthUserInfo>("/auth/me")
-		.then((user) => {
+		.get<CurrentUserInfo>("/auth/me")
+		.then((answer) => {
+			// The recent window is the session's, measured as it arrives; only the account is cached.
+			const { now, recent_until, ...user } = answer;
 			if (requestSerial === meCacheSerial) {
+				recordRecentSignIn({ now, recent_until });
 				primeMeCache(user);
 			}
 			return cloneUser(user);
@@ -271,11 +280,22 @@ export const authService = {
 			"/auth/register/resend",
 			{ identifier },
 		),
+	activateAccount: async (data: ActivateAccountRequest) => {
+		invalidateAuthServiceCaches();
+		return api.post<AuthTokenResponse, ActivateAccountRequest>(
+			"/auth/register/activate",
+			data,
+		);
+	},
 	requestPasswordReset: (data: PasswordResetRequest) =>
 		api.post<
 			OperationData<"request_password_reset">,
 			OperationRequestBody<"request_password_reset">
 		>("/auth/password/reset/request", data),
+	previewPasswordReset: (token: string) =>
+		api.get<PasswordResetPreview>(
+			withQuery("/auth/password/reset/preview", { token }),
+		),
 	confirmPasswordReset: (data: PasswordResetConfirmRequest) =>
 		api.post<
 			OperationData<"confirm_password_reset">,
@@ -313,21 +333,46 @@ export const authService = {
 			data,
 		);
 	},
+	finishAccessReview: async () => {
+		invalidateAuthServiceCaches();
+		return api.post<AuthTokenResponse>("/auth/access-review/finish");
+	},
 	logout: async () => {
 		invalidateAuthServiceCaches();
 		return api.post<void>("/auth/logout");
 	},
+	reverify: (password: string) =>
+		api.post<void, OperationRequestBody<"reverify_with_password">>(
+			"/auth/reverify",
+			{
+				password,
+			},
+		),
+	startPasskeyReverify: () =>
+		api.post<PasskeyReverifyStartResponse>("/auth/reverify/passkey/start"),
+	finishPasskeyReverify: (flowId: string, credential: unknown) =>
+		api.post<void, OperationRequestBody<"finish_passkey_reverify">>(
+			"/auth/reverify/passkey/finish",
+			{ flow_id: flowId, credential },
+		),
 	me,
-	requestEmailChange: async (data: RequestEmailChangeRequest) => {
-		const user = await api.post<
-			AuthUserInfo,
+	requestEmailChange: (data: RequestEmailChangeRequest) =>
+		api.post<
+			EmailChangeRequested,
 			OperationRequestBody<"request_email_change">
-		>("/auth/email/change", data);
-		primeMeCache(user);
-		return cloneUser(user);
-	},
+		>("/auth/email/change", data),
 	resendEmailChange: () =>
-		api.post<OperationData<"resend_email_change">>("/auth/email/change/resend"),
+		api.post<EmailChangeRequested>("/auth/email/change/resend"),
+	cancelEmailChange: () =>
+		api.delete<OperationData<"cancel_email_change">>("/auth/email/change"),
+	confirmEmailChange: async (token: string) => {
+		const answer = await api.post<
+			EmailChangeConfirmed,
+			OperationRequestBody<"confirm_email_change">
+		>("/auth/email/change/confirm", { token });
+		invalidateMeCache();
+		return answer;
+	},
 	updateProfile: async (data: UpdateProfileRequest) => {
 		const profile = await api.patch<UserProfileInfo, UpdateProfileRequest>(
 			"/auth/profile",
@@ -413,21 +458,5 @@ export const authService = {
 			AuthTokenResponse,
 			{ flow_id: string; credential: unknown }
 		>("/auth/passkeys/login/finish", { flow_id: flowId, credential });
-	},
-	startExternalAuthEmailVerification: (
-		data: ExternalAuthEmailVerificationStartRequest,
-	) =>
-		api.post<
-			ExternalAuthEmailVerificationStartResponse,
-			OperationRequestBody<"auth_external_auth_start_email_verification">
-		>("/auth/external-auth/email-verification/start", data),
-	linkExternalAuthWithPassword: async (
-		data: ExternalAuthPasswordLinkRequest,
-	) => {
-		invalidateAuthServiceCaches();
-		return api.post<
-			ExternalAuthFinishLoginResponse,
-			OperationRequestBody<"auth_external_auth_link_with_password">
-		>("/auth/external-auth/password-link", data);
 	},
 };

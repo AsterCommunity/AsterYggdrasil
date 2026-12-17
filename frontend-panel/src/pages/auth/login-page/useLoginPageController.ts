@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod/v4";
 import type { LoginFormCardProps } from "@/components/auth/LoginFormCard";
-import { useExternalAuthRecovery } from "@/components/auth/useExternalAuthRecovery";
+import { useAuthCallbackToasts } from "@/components/auth/useAuthCallbackToasts";
 import { useCaptchaChallenge } from "@/hooks/useCaptchaChallenge";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { existingPasswordSchema } from "@/lib/validation";
@@ -14,10 +14,11 @@ import {
 	WebAuthnCancelledError,
 	WebAuthnUnsupportedError,
 } from "@/lib/webauthn";
+import { leaveForReturnTarget } from "@/router/returnTarget";
 import { RETURN_TO_PARAM, safeReturnTo } from "@/router/routePaths";
 import { authService } from "@/services/authService";
 import { externalAuthService } from "@/services/externalAuthService";
-import { formatUnknownError } from "@/services/http";
+import { ApiError, formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { ExternalAuthPublicProvider } from "@/types/api";
@@ -144,6 +145,9 @@ export function useLoginPageController() {
 	const allowUserRegistration = useFrontendConfigStore(
 		(state) => state.allowUserRegistration,
 	);
+	const mailLinksAvailable = useFrontendConfigStore(
+		(state) => state.mailLinksAvailable,
+	);
 	const passkeyLoginEnabled = useFrontendConfigStore(
 		(state) => state.passkeyLoginEnabled,
 	);
@@ -153,15 +157,7 @@ export function useLoginPageController() {
 	const returnTo = safeReturnTo(searchParams.get(RETURN_TO_PARAM));
 	const captchaRequired = captchaConfig.enabled && captchaConfig.login_required;
 	const captcha = useCaptchaChallenge(captchaRequired);
-	const {
-		externalAuthRecovery,
-		submitRecovery,
-		clearRecovery,
-		changeRecoveryEmail,
-		changeRecoveryMode,
-		changeRecoveryPassword,
-		changeRecoveryPasswordIdentifier,
-	} = useExternalAuthRecovery({ email: "", identifier });
+	useAuthCallbackToasts();
 
 	useEffect(() => {
 		void import("@/lib/pwaWarmup").then(({ warmupLoginSuccessPath }) => {
@@ -206,12 +202,22 @@ export function useLoginPageController() {
 		}
 	}
 
+	/**
+	 * A refused sign-in's message. While the account's access review is due,
+	 * only the session the password reset signed in may go on: say so.
+	 */
+	function signInErrorMessage(error: unknown): string {
+		if (
+			error instanceof ApiError &&
+			error.code === "auth.access_review_pending"
+		) {
+			return t("errors.auth_access_review_pending");
+		}
+		return formatUnknownError(error);
+	}
+
 	async function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (externalAuthRecovery) {
-			await submitRecovery();
-			return;
-		}
 
 		const validation = loginFormSchema.safeParse({ identifier, password });
 		if (!validation.success) {
@@ -237,9 +243,9 @@ export function useLoginPageController() {
 					: undefined,
 			);
 			toast.success(t("login.loginSuccess"));
-			navigate(returnTo, { replace: true });
+			leaveForReturnTarget(navigate, returnTo);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(signInErrorMessage(nextError));
 			if (captchaRequired) void captcha.refresh();
 		} finally {
 			dispatch({ type: "loading", value: false });
@@ -276,7 +282,7 @@ export function useLoginPageController() {
 			const credential = await getPasskeyCredential(start.public_key);
 			await loginWithPasskey(start.flow_id, credential);
 			toast.success(t("login.loginSuccess"));
-			navigate(returnTo, { replace: true });
+			leaveForReturnTarget(navigate, returnTo);
 		} catch (nextError) {
 			if (nextError instanceof WebAuthnUnsupportedError) {
 				toast.error(t("login.passkeyUnsupported"));
@@ -286,7 +292,7 @@ export function useLoginPageController() {
 				toast.error(t("login.passkeyCancelled"));
 				return;
 			}
-			toast.error(formatUnknownError(nextError));
+			toast.error(signInErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "passkeySubmitting", value: false });
 		}
@@ -321,7 +327,7 @@ export function useLoginPageController() {
 		passkeySubmitting,
 		passkeySupported,
 		showPasskeyLogin: passkeyLoginEnabled,
-		externalAuthRecovery,
+		showPasswordReset: mailLinksAvailable,
 		submitDisabled,
 		submitLabel: t("nav.login"),
 		passwordScore: 0,
@@ -344,11 +350,6 @@ export function useLoginPageController() {
 		onAcceptedTermsChange: () => {},
 		onPasskeyLogin: () => void startPasskeyLogin(),
 		onExternalLogin: (provider) => void startExternalLogin(provider),
-		onExternalAuthRecoveryBack: clearRecovery,
-		onExternalAuthRecoveryEmailChange: changeRecoveryEmail,
-		onExternalAuthRecoveryIdentifierChange: changeRecoveryPasswordIdentifier,
-		onExternalAuthRecoveryModeChange: changeRecoveryMode,
-		onExternalAuthRecoveryPasswordChange: changeRecoveryPassword,
 		onResetAccountOptions: () => {},
 	};
 

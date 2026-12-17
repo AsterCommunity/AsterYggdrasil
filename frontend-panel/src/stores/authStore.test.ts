@@ -21,10 +21,10 @@ const fullUser = {
 	id: 7,
 	username: "steve",
 	email: "steve@example.com",
-	email_verified: false,
+	email_change_pending: false,
+	email_standing: "unchecked",
 	must_change_password: false,
 	operator_scopes: [],
-	pending_email: null,
 	role: "admin",
 	status: "active",
 	profile: {
@@ -198,11 +198,11 @@ describe("authStore persistence", () => {
 		expect(raw).not.toBeNull();
 		expect(JSON.parse(raw ?? "{}")).toEqual({
 			email: "steve@example.com",
-			email_verified: false,
+			email_change_pending: false,
+			email_standing: "unchecked",
 			id: 7,
 			must_change_password: false,
 			operator_scopes: [],
-			pending_email: null,
 			username: "steve",
 			role: "admin",
 			status: "active",
@@ -242,7 +242,6 @@ describe("authStore persistence", () => {
 			status: "active",
 			email: "steve@example.com",
 			must_change_password: false,
-			pending_email: null,
 			profile: {
 				display_name: null,
 				avatar: {
@@ -598,9 +597,9 @@ describe("authStore persistence", () => {
 
 		await useAuthStore.getState().login("steve", "password");
 		useAuthStore.getState().syncCurrentUserFromAdminUser({
-			active_session_count: 2,
 			created_at: "2026-06-15T00:00:00.000Z",
 			email: "builder@example.com",
+			email_standing: "unchecked",
 			email_verified_at: null,
 			id: fullUser.id,
 			profile: {
@@ -613,7 +612,6 @@ describe("authStore persistence", () => {
 				},
 			},
 			profile_count: 1,
-			pending_email: null,
 			must_change_password: false,
 			operator_scopes: [],
 			role: "admin",
@@ -724,12 +722,11 @@ describe("authStore persistence", () => {
 
 		await useAuthStore.getState().login("steve", "password");
 		useAuthStore.getState().syncCurrentUserFromAdminUser({
-			active_session_count: 0,
 			created_at: "2026-06-15T00:00:00.000Z",
 			email: "other@example.com",
+			email_standing: "unchecked",
 			email_verified_at: null,
 			id: 99,
-			pending_email: null,
 			must_change_password: false,
 			operator_scopes: [],
 			profile: fullUser.profile,

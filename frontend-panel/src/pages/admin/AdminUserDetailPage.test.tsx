@@ -72,7 +72,9 @@ describe("AdminUserDetailPage", () => {
 		await i18next.changeLanguage("zh-CN");
 		adminUserServiceMock.get.mockResolvedValue(user);
 		adminUserServiceMock.listBans.mockResolvedValue(createUserBanPage([]));
-		adminUserServiceMock.revokeSessions.mockResolvedValue({ removed: 0 });
+		adminUserServiceMock.revokeSessions.mockResolvedValue({
+			message: "Every session of the user ended",
+		});
 		adminUserServiceMock.update.mockResolvedValue(user);
 		adminMinecraftProfileServiceMock.listByUserPage.mockResolvedValue({
 			items: [],

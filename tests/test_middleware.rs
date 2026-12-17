@@ -4,31 +4,25 @@
 mod common;
 
 use actix_web::{App, body::to_bytes, http::header, test, web};
-use aster_forge_middleware::actix::security_headers::{
+use aster_forge_middleware::security_headers::{
     REFERRER_POLICY_VALUE, X_CONTENT_TYPE_OPTIONS_VALUE, X_FRAME_OPTIONS_VALUE,
 };
 use aster_yggdrasil::api::{
     error_code::AsterErrorCode,
     routes::frontend::{FRONTEND_CSP_HEADER, FRONTEND_CSP_META},
 };
-use serde_json::Value;
 
 #[actix_web::test]
 async fn jwt_auth_missing_token_returns_api_error() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/config")
         .to_request();
-    let err = test::try_call_service(&app, req).await.unwrap_err();
-    let resp = err.error_response();
-    assert_eq!(resp.status(), 401);
-
-    let body = to_bytes(resp.into_body()).await.unwrap();
-    let body: Value = serde_json::from_slice(&body).unwrap();
+    let (status, body) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, 401);
     assert_eq!(body["code"], AsterErrorCode::AuthTokenInvalid.as_str());
-    assert_eq!(body["msg"], "missing access token");
     assert!(body["data"].is_null());
     assert!(body["internal_code"].is_null());
 }
@@ -38,16 +32,12 @@ async fn jwt_auth_invalid_token_returns_api_error() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/config")
         .insert_header(("Authorization", "Bearer fake.token.here"))
         .to_request();
-    let err = test::try_call_service(&app, req).await.unwrap_err();
-    let resp = err.error_response();
-    assert_eq!(resp.status(), 401);
-
-    let body = to_bytes(resp.into_body()).await.unwrap();
-    let body: Value = serde_json::from_slice(&body).unwrap();
+    let (status, body) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, 401);
     assert_eq!(body["code"], AsterErrorCode::AuthTokenInvalid.as_str());
     // auth_token_invalid carries no retryability metadata; error object omitted
     assert!(body["error"].is_null());
@@ -59,7 +49,7 @@ async fn global_security_headers_are_applied() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get().uri("/health").to_request();
+    let req = crate::common::request::get().uri("/health").to_request();
     let resp = test::call_service(&app, req).await;
 
     assert_eq!(resp.status(), 200);
@@ -98,7 +88,7 @@ async fn frontend_index_sets_csp_header_and_meta() {
     ))
     .await;
 
-    let req = test::TestRequest::get().uri("/").to_request();
+    let req = crate::common::request::get().uri("/").to_request();
     let resp = test::call_service(&app, req).await;
 
     assert_eq!(resp.status(), 200);

@@ -3,9 +3,10 @@
 use crate::api::error_code::AsterErrorCode;
 use crate::config::auth_runtime::RuntimeCaptchaPolicy;
 use crate::errors::{AsterError, MapAsterErr, Result};
-use crate::runtime::{CacheRuntimeState, RuntimeConfigRuntimeState};
+use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};
 use aster_forge_cache::CacheExt;
-use aster_forge_crypto as hash;
+use aster_forge_crypto::TokenHash;
+use aster_forge_db::clock::WaitBound;
 use aster_forge_utils::numbers::{i64_to_u64, u32_to_usize, u64_to_usize};
 use captcha_rs::CaptchaBuilder;
 use chrono::{DateTime, Duration, Utc};
@@ -74,7 +75,7 @@ struct RenderedCaptchaChallenge {
 
 /// Current captcha policy from the runtime config (presets, toggles, limits).
 pub fn policy(state: &impl RuntimeConfigRuntimeState) -> RuntimeCaptchaPolicy {
-    RuntimeCaptchaPolicy::from_runtime_config(state.runtime_config())
+    *state.runtime_config().captcha()
 }
 
 /// Renders a throwaway captcha image for admin previews of the active
@@ -89,16 +90,17 @@ pub async fn preview_image(policy: &RuntimeCaptchaPolicy) -> Result<String> {
 /// and caches the answer hash with the policy TTL and attempt limit.
 pub async fn issue_challenge<S>(state: &S) -> Result<CaptchaChallengeResponse>
 where
-    S: CacheRuntimeState + RuntimeConfigRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     let policy = policy(state);
     let captcha = render_challenge_blocking(policy).await?;
     let challenge_id = aster_forge_utils::id::new_short_token();
     let state_value = CaptchaChallengeState {
-        answer_hash: answer_hash(&captcha.answer),
+        answer_hash: TokenHash::of(&normalize_answer(&captcha.answer)).into(),
         attempts: 0,
         max_attempts: policy.max_attempts,
-        expires_at: Utc::now()
+        // No lock: the challenge lives in the cache, not in a locked row.
+        expires_at: state.clock().now_unlocked(WaitBound::NoLock)?
             + Duration::seconds(
                 i64::try_from(policy.ttl_secs)
                     .map_aster_err_ctx("captcha ttl is too large", AsterError::internal_error)?,
@@ -167,7 +169,7 @@ pub async fn verify_if_required<S>(
     answer: Option<&str>,
 ) -> Result<()>
 where
-    S: CacheRuntimeState + RuntimeConfigRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     if !requirement.is_required(&policy(state)) {
         return Ok(());
@@ -185,17 +187,20 @@ where
 
 async fn verify_answer<S>(state: &S, challenge_id: &str, answer: &str) -> Result<()>
 where
-    S: CacheRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState,
 {
     let Some(mut challenge) = get_challenge(state, challenge_id).await else {
         return Err(captcha_expired_error());
     };
-    if challenge.expires_at <= Utc::now() {
+    // No lock: the challenge lives in the cache, not in a locked row.
+    let now = state.clock().now_unlocked(WaitBound::NoLock)?;
+    if challenge.expires_at <= now {
         delete_challenge(state, challenge_id).await;
         return Err(captcha_expired_error());
     }
 
-    if challenge.answer_hash == answer_hash(answer) {
+    // `TokenHash` compares in constant time.
+    if TokenHash::of(&normalize_answer(answer)) == challenge.answer_hash.as_str() {
         delete_challenge(state, challenge_id).await;
         return Ok(());
     }
@@ -208,7 +213,7 @@ where
             state,
             challenge_id,
             &challenge,
-            remaining_ttl_secs(&challenge)?,
+            remaining_ttl_secs(&challenge, now)?,
         )
         .await;
     }
@@ -219,9 +224,9 @@ where
     ))
 }
 
-fn remaining_ttl_secs(challenge: &CaptchaChallengeState) -> Result<u64> {
+fn remaining_ttl_secs(challenge: &CaptchaChallengeState, now: DateTime<Utc>) -> Result<u64> {
     Ok(i64_to_u64(
-        (challenge.expires_at - Utc::now()).num_seconds().max(1),
+        (challenge.expires_at - now).num_seconds().max(1),
         "captcha remaining ttl seconds",
     )?)
 }
@@ -256,10 +261,6 @@ where
     S: CacheRuntimeState,
 {
     state.cache().delete(&cache_key(challenge_id)).await;
-}
-
-fn answer_hash(answer: &str) -> String {
-    hash::sha256_hex(normalize_answer(answer).as_bytes())
 }
 
 fn normalize_answer(answer: &str) -> String {

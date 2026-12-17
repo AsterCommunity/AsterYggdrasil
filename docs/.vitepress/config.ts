@@ -332,6 +332,7 @@ export default withMermaid(
 							items: [
 								{ text: "部署总览", link: "/deployment/" },
 								{ text: "Docker", link: "/deployment/docker" },
+								{ text: "升级到 Forge beta.1", link: "/deployment/upgrade-forge-beta1" },
 							],
 						},
 						{
@@ -404,6 +405,7 @@ export default withMermaid(
 							items: [
 								{ text: "Deployment Overview", link: "/en/deployment/" },
 								{ text: "Docker", link: "/en/deployment/docker" },
+								{ text: "Upgrading to Forge beta.1", link: "/en/deployment/upgrade-forge-beta1" },
 							],
 						},
 						{

@@ -31,6 +31,20 @@ Before launch, verify:
 - `skinDomains` covers the host used by texture URLs.
 - The database, `config.toml`, and object storage backend are persisted or recoverable.
 
+## Supported Databases
+
+| Database | Support |
+|---|---|
+| SQLite | Supported (the default, for a single instance) |
+| PostgreSQL | Supported |
+| MySQL | Supported, **8.0.19** or newer |
+| MariaDB | Not supported |
+| TiDB | Not supported |
+
+After connecting and before running any migration, the service checks the database server's version. MySQL older than 8.0.19, MariaDB (even behind a `mysql://` URL), TiDB, and a server whose version cannot be read are refused at startup with an error that says why, and the database is left untouched.
+
+Why: AsterForge relies on `CHECK` constraints, which MySQL enforces only from 8.0.16, and on row constructors in derived tables, which need 8.0.19. MariaDB and TiDB number their versions differently from MySQL, and their expression indexes and these SQL features do not behave compatibly.
+
 ## Recommended Path
 
 1. Complete [Getting Started](/en/guide/getting-started) locally for accounts, profiles, and textures.
@@ -92,7 +106,7 @@ aster_yggdrasil database-migrate --verify-only --output-format pretty-json
 
 Explicit `--source-database-url` / `--target-database-url` flags are also supported. SQLite previews require an existing target file, which may be empty; previews create no tables. Apply can create a target SQLite file. SQLite endpoints must be persistent files; memory modes and nested URL prefixes are rejected. After a failure, rerun with the same URLs to resume from the target checkpoint. Relative SQLite URLs resolve against the working directory, so resume from the original directory or use an absolute path from the first run. Change the deployment database configuration and restart only after reviewing a report with `ready_to_cutover = true`. Verification checks row counts, unique constraints, and foreign-key definitions (including delete/update actions) and integrity; it does not compare every field value.
 
-This command targets the schemas created by this product; it does not certify the equivalence of manually customized collations or deferred SQLite constraints. Both MySQL endpoints must be MySQL 8.0.13 or newer; MariaDB and older MySQL versions are refused before target writes. Custom partial/expression unique indexes, MySQL prefix unique indexes, cross-database/cross-schema foreign keys, PostgreSQL non-MATCH-SIMPLE or deferrable foreign keys, PostgreSQL NULLS NOT DISTINCT unique indexes, and exact-decimal source columns are rejected explicitly. MySQL JSON conversions are compared with the database's actual parsed result; numeric changes or duplicate object keys reject the batch.
+This command targets the schemas created by this product; it does not certify the equivalence of manually customized collations or deferred SQLite constraints. Both MySQL endpoints must be MySQL 8.0.19 or newer, the same requirement as the service itself (see [Supported Databases](#supported-databases)); MariaDB, TiDB, and older MySQL versions are refused before target writes. Custom partial/expression unique indexes, MySQL prefix unique indexes, cross-database/cross-schema foreign keys, PostgreSQL non-MATCH-SIMPLE or deferrable foreign keys, PostgreSQL NULLS NOT DISTINCT unique indexes, and exact-decimal source columns are rejected explicitly. MySQL JSON conversions are compared with the database's actual parsed result; numeric changes or duplicate object keys reject the batch.
 
 PostgreSQL targets must use a direct connection or session pooling. PgBouncer transaction/statement pooling is unsupported because migration exclusion depends on the same database session; the command does not guess the proxy deployment mode. SQLite read-only connections perform no product-table, checkpoint, or schema writes, but SQLite may create `-wal` / `-shm` sidecar files in WAL mode. Read-only preview is not a directory-level zero-write guarantee. Cross-backend collation equivalence certification, proxy detection, and WAL snapshot policy are deferred to [Forge #104](https://github.com/AsterCommunity/AsterForge/issues/104), retaining Drive's product-schema migration boundary for now. Same-backend MySQL verification compares the actual collations of unique-key columns.
 

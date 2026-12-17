@@ -1,41 +1,44 @@
 //! Mail delivery service.
 
+use aster_forge_db::clock::WaitBound;
 use std::sync::Arc;
 
-use chrono::Utc;
-
 use crate::config::RuntimeConfig;
-use crate::config::{mail, site_url};
+use crate::config::site_url;
 use crate::errors::{AsterError, Result};
 use crate::runtime::MailRuntimeState;
-use aster_forge_mail::{MailDeliveryError, MailRecipient, MailSender, RenderedMail};
+use aster_forge_mail::{
+    MailDeliveryError, MailRecipient, MailSendTimeout, MailSender, RenderedMail,
+};
+use aster_yggdrasil_migration::secrets::SecretKeys;
 
 /// SMTP sender that re-reads mail settings from the runtime config on every
-/// use, so config changes apply without rebuilding the sender.
-pub fn runtime_sender(runtime_config: Arc<RuntimeConfig>) -> Arc<dyn MailSender> {
-    aster_forge_mail::smtp_sender(move || mail::runtime_mail_settings(&runtime_config))
+/// use, so config changes apply without rebuilding the sender. The SMTP password is opened here,
+/// where Forge builds the transport from these settings, and nowhere else; one that does not open
+/// (startup refuses a wrong `secrets.master_key`, so only a damaged row) leaves the password unset,
+/// which Forge refuses to send with while a username is set.
+pub fn runtime_sender(runtime_config: Arc<RuntimeConfig>, keys: SecretKeys) -> Arc<dyn MailSender> {
+    aster_forge_mail::smtp_sender(
+        move || {
+            let settings = runtime_config.mail_settings();
+            settings.open(&keys).unwrap_or_else(|error| {
+                tracing::warn!(%error, "the SMTP password did not open; sending without it");
+                settings.sender().clone()
+            })
+        },
+        MailSendTimeout::DEFAULT,
+    )
 }
 
-/// Sends an already-rendered message through the runtime's mail sender.
+/// Sends an already-rendered message through the runtime's mail sender, outside the outbox;
+/// maps delivery errors by variant ([`map_mail_delivery_error`]).
 pub async fn send_rendered(
     state: &impl MailRuntimeState,
     to: MailRecipient,
     rendered: RenderedMail,
 ) -> Result<()> {
-    send_rendered_with(state.runtime_config(), state.mail_sender(), to, rendered).await
-}
-
-/// [`send_rendered`] against explicit config/sender dependencies; maps
-/// delivery errors onto the app error taxonomy (not configured, invalid
-/// message, config, delivery, internal).
-pub async fn send_rendered_with(
-    runtime_config: &RuntimeConfig,
-    mail_sender: &Arc<dyn MailSender>,
-    to: MailRecipient,
-    rendered: RenderedMail,
-) -> Result<()> {
-    let settings = mail::runtime_mail_settings(runtime_config);
-    aster_forge_mail::send_rendered_with(mail_sender, &settings, to, rendered)
+    let settings = state.runtime_config().mail_settings();
+    aster_forge_mail::send_rendered_with(state.mail_sender(), settings.sender(), to, rendered)
         .await
         .map_err(map_mail_delivery_error)
 }
@@ -47,7 +50,8 @@ pub async fn send_test_email(
     email: &str,
     triggered_by: Option<&str>,
 ) -> Result<()> {
-    let timestamp = Utc::now().to_rfc3339();
+    // No lock: the time leaves the database.
+    let timestamp = state.clock().now_unlocked(WaitBound::NoLock)?.to_rfc3339();
     let site_url = site_url::public_site_url(state.runtime_config())
         .unwrap_or_else(|| "(not configured)".to_string());
     let triggered_by = triggered_by.unwrap_or("admin");
@@ -82,12 +86,20 @@ pub fn build_verification_token() -> String {
     format!("cv_{}", aster_forge_utils::id::new_short_token())
 }
 
-fn map_mail_delivery_error(error: MailDeliveryError) -> AsterError {
-    match error {
-        MailDeliveryError::NotConfigured(message) => AsterError::mail_not_configured(message),
-        MailDeliveryError::InvalidMessage(message) => AsterError::validation_error(message),
-        MailDeliveryError::Config(message) => AsterError::config_error(message),
-        MailDeliveryError::Delivery(message) => AsterError::mail_delivery_failed(message),
-        MailDeliveryError::Internal(message) => AsterError::internal_error(message),
+/// Maps a delivery error by variant. Its `Display` never holds an address, a subject or the
+/// server's reply text, so it is safe in the error message.
+pub(super) fn map_mail_delivery_error(error: MailDeliveryError) -> AsterError {
+    match &error {
+        MailDeliveryError::NotConfigured(_) => AsterError::mail_not_configured(error.to_string()),
+        MailDeliveryError::InvalidAddress { .. } | MailDeliveryError::Message(_) => {
+            AsterError::validation_error(error.to_string())
+        }
+        MailDeliveryError::Tls(_) => AsterError::config_error(error.to_string()),
+        MailDeliveryError::Smtp(_) | MailDeliveryError::TimedOut { .. } => {
+            AsterError::mail_delivery_failed(error.to_string())
+        }
+        MailDeliveryError::ClaimEnded | MailDeliveryError::NotSent => {
+            AsterError::internal_error(error.to_string())
+        }
     }
 }

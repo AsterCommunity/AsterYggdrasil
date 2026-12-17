@@ -5,7 +5,7 @@ mod common;
 
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::db::repository::{
-    minecraft_texture_repo, texture_blob_repo, user_repo, wardrobe_item_repo,
+    minecraft_texture_repo, texture_blob_repo, wardrobe_item_repo,
 };
 use aster_yggdrasil::errors::AsterError;
 use aster_yggdrasil::runtime::AppState;
@@ -19,16 +19,30 @@ use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, Quer
 const HASH: &str = "f00df00df00df00df00df00df00df00df00df00df00df00df00df00df00df00d";
 
 async fn owner(state: &AppState) -> i64 {
-    user_repo::create(
-        state.writer_db(),
-        "fingerprint-owner",
-        "fingerprint-owner@example.test",
-        "hash",
-        UserRole::User,
+    common::accounts::create_account(state, "fp-owner", "fp-owner@example.test", UserRole::User)
+        .await
+        .id()
+}
+
+/// Collects `texture` in a transaction of its own on `db`, under the asset's lock as the
+/// product collects it.
+async fn collect(
+    db: &DatabaseConnection,
+    texture: &minecraft_texture_repo::TextureAsset,
+    display_name: Option<&str>,
+) -> wardrobe_item_repo::CollectOutcome {
+    let clock = aster_yggdrasil::runtime::clock::system_clock();
+    aster_forge_db::transaction::with_transaction(
+        db,
+        async |txn| -> aster_yggdrasil::errors::Result<wardrobe_item_repo::CollectOutcome> {
+            let locked = minecraft_texture_repo::lock_by_id(txn, texture.id)
+                .await?
+                .expect("the asset exists");
+            wardrobe_item_repo::collect_or_find_duplicate(txn, &locked, display_name, &clock).await
+        },
     )
     .await
     .unwrap()
-    .id
 }
 
 /// Creates a bare asset of the shared blob, outside any wardrobe.
@@ -37,6 +51,9 @@ async fn asset(
     user_id: i64,
     model: MinecraftTextureModel,
 ) -> minecraft_texture_repo::TextureAsset {
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let blob = match texture_blob_repo::find_active_by_hash(state.writer_db(), HASH)
         .await
         .unwrap()
@@ -50,6 +67,7 @@ async fn asset(
                 mime_type: "image/png",
                 file_size: 1,
             },
+            now,
         )
         .await
         .unwrap(),
@@ -66,6 +84,7 @@ async fn asset(
                 texture_model: model,
                 visibility: MinecraftTextureVisibility::Private,
             },
+            now,
         )
         .await
     })
@@ -90,12 +109,12 @@ async fn writer_connections(state: &AppState, count: usize) -> Vec<DatabaseConne
             if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
                 state.writer_db().clone()
             } else {
-                aster_yggdrasil::db::connect_with_metrics(
-                    &state.config.database,
-                    aster_forge_metrics::NoopMetrics::arc(),
-                )
-                .await
-                .unwrap()
+                state
+                    .db_handles
+                    .open_dedicated()
+                    .await
+                    .unwrap()
+                    .expect("a server backend opens a dedicated connection")
             },
         );
     }
@@ -113,13 +132,12 @@ async fn concurrent_collection_of_one_fingerprint_yields_exactly_one_entry() {
     let connections = writer_connections(&state, assets.len()).await;
 
     // No owner lock: the unique constraint alone must arbitrate.
-    let outcomes = futures::future::join_all(assets.iter().zip(&connections).map(
-        |(texture, db)| async move {
-            wardrobe_item_repo::collect_or_find_duplicate(db, texture, None)
-                .await
-                .unwrap()
-        },
-    ))
+    let outcomes = futures::future::join_all(
+        assets
+            .iter()
+            .zip(&connections)
+            .map(|(texture, db)| async move { collect(db, texture, None).await }),
+    )
     .await;
 
     let winners = outcomes
@@ -152,17 +170,17 @@ async fn concurrent_collection_of_one_fingerprint_yields_exactly_one_entry() {
 
 #[actix_web::test]
 async fn collecting_again_keeps_the_existing_entry_and_its_name() {
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let state = common::setup().await;
     let user_id = owner(&state).await;
     let texture = asset(&state, user_id, MinecraftTextureModel::Default).await;
-    wardrobe_item_repo::create(state.writer_db(), &texture, Some("Original"))
+    wardrobe_item_repo::create(state.writer_db(), &texture, Some("Original"), now)
         .await
         .unwrap();
 
-    let outcome =
-        wardrobe_item_repo::collect_or_find_duplicate(state.writer_db(), &texture, Some("New"))
-            .await
-            .unwrap();
+    let outcome = collect(state.writer_db(), &texture, Some("New")).await;
     match outcome {
         wardrobe_item_repo::CollectOutcome::Collected {
             entry,
@@ -173,10 +191,7 @@ async fn collecting_again_keeps_the_existing_entry_and_its_name() {
 
     // A second asset with the same fingerprint resolves to the named entry.
     let duplicate = asset(&state, user_id, MinecraftTextureModel::Default).await;
-    match wardrobe_item_repo::collect_or_find_duplicate(state.writer_db(), &duplicate, None)
-        .await
-        .unwrap()
-    {
+    match collect(state.writer_db(), &duplicate, None).await {
         wardrobe_item_repo::CollectOutcome::Duplicate(entry) => {
             assert_eq!(entry.texture_id, texture.id);
             assert_eq!(entry.display_name.as_deref(), Some("Original"));
@@ -187,7 +202,7 @@ async fn collecting_again_keeps_the_existing_entry_and_its_name() {
 
     // A strict insert for a duplicate fingerprint is a classified unique
     // violation, which publication retry loops key on.
-    let error = wardrobe_item_repo::create(state.writer_db(), &duplicate, None)
+    let error = wardrobe_item_repo::create(state.writer_db(), &duplicate, None, now)
         .await
         .unwrap_err();
     assert_eq!(
@@ -199,14 +214,17 @@ async fn collecting_again_keeps_the_existing_entry_and_its_name() {
 
 #[actix_web::test]
 async fn model_change_onto_an_existing_fingerprint_is_rejected() {
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let state = common::setup().await;
     let user_id = owner(&state).await;
     let wide = asset(&state, user_id, MinecraftTextureModel::Default).await;
     let slim = asset(&state, user_id, MinecraftTextureModel::Slim).await;
-    wardrobe_item_repo::create(state.writer_db(), &wide, Some("Wide"))
+    wardrobe_item_repo::create(state.writer_db(), &wide, Some("Wide"), now)
         .await
         .unwrap();
-    wardrobe_item_repo::create(state.writer_db(), &slim, Some("Slim"))
+    wardrobe_item_repo::create(state.writer_db(), &slim, Some("Slim"), now)
         .await
         .unwrap();
 
@@ -252,10 +270,13 @@ async fn model_change_onto_an_existing_fingerprint_is_rejected() {
 
 #[actix_web::test]
 async fn model_change_moves_the_entry_fingerprint() {
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let state = common::setup().await;
     let user_id = owner(&state).await;
     let texture = asset(&state, user_id, MinecraftTextureModel::Default).await;
-    wardrobe_item_repo::create(state.writer_db(), &texture, None)
+    wardrobe_item_repo::create(state.writer_db(), &texture, None, now)
         .await
         .unwrap();
     texture::update_wardrobe_texture_metadata(
@@ -272,17 +293,13 @@ async fn model_change_moves_the_entry_fingerprint() {
     // The slim fingerprint is now taken by the moved entry ...
     let slim = asset(&state, user_id, MinecraftTextureModel::Slim).await;
     assert!(matches!(
-        wardrobe_item_repo::collect_or_find_duplicate(state.writer_db(), &slim, None)
-            .await
-            .unwrap(),
+        collect(state.writer_db(), &slim, None).await,
         wardrobe_item_repo::CollectOutcome::Duplicate(entry) if entry.texture_id == texture.id
     ));
     // ... and the default fingerprint it left is free again.
     let wide = asset(&state, user_id, MinecraftTextureModel::Default).await;
     assert!(matches!(
-        wardrobe_item_repo::collect_or_find_duplicate(state.writer_db(), &wide, None)
-            .await
-            .unwrap(),
+        collect(state.writer_db(), &wide, None).await,
         wardrobe_item_repo::CollectOutcome::Collected { inserted: true, .. }
     ));
 }

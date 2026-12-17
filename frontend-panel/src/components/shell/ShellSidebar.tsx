@@ -225,6 +225,7 @@ export function ShellSidebarNavLink({
 		<NavLink
 			to={item.to}
 			end={item.end}
+			reloadDocument={item.reloadDocument}
 			aria-label={label}
 			onFocus={() => {
 				void item.preload?.();

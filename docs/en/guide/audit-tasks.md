@@ -24,10 +24,14 @@ Audit details are generated from structured types, and sensitive values are not 
 
 ```text
 GET /api/v1/admin/audit-logs
+GET /api/v1/admin/audit-logs/export
 GET /api/v1/admin/tasks
 POST /api/v1/admin/tasks/cleanup
 POST /api/v1/admin/tasks/{id}/retry
+POST /api/v1/admin/tasks/{id}/cancel
 ```
+
+`/audit-logs/export` takes the listing's filters (no pages) and streams every matching entry as CSV, newest first; it needs the same permission as the listing. AsterForge encodes every text cell: a value starting with `=`, `+`, `-`, `@` and the like gets a leading `'`, so a spreadsheet never evaluates it as a formula. The panel's audit page has an Export CSV button that exports with the current filters.
 
 Tasks and audit logs include presentation fields. Frontends should use stable presentation codes, titles, and details instead of parsing internal payloads to build display text.
 
@@ -36,21 +40,21 @@ Tasks and audit logs include presentation fields. Frontends should use stable pr
 The service instance runs periodic tasks:
 
 ```text
-background-task-dispatch
-mail-outbox-dispatch
 system-health-check
-auth-session-cleanup
-external-auth-flow-cleanup
-yggdrasil-token-cleanup
-audit-cleanup
-task-cleanup
+com.astercosm.forge.auth.upkeep
+com.astercosm.forge.auth.external.upkeep
 yggdrasil-storage-consistency-check
 yggdrasil-texture-cleanup
+com.astercosm.forge.audit.upkeep
+com.astercosm.forge.mail.upkeep
+com.astercosm.forge.tasks.upkeep
 ```
+
+Audit log, mail outbox and finished-task cleanup run as AsterForge's upkeep tasks (`com.astercosm.forge.audit.upkeep`, `com.astercosm.forge.mail.upkeep`, `com.astercosm.forge.tasks.upkeep`) on `maintenance_cleanup_interval_secs`, like the other maintenance tasks; they keep rows for `audit_log_retention_days`, `mail_outbox_retention_days` and `task_retention_days` (0 keeps them forever).
 
 Yggdrasil-specific tasks:
 
-- `yggdrasil-token-cleanup`: deletes expired or revoked tokens.
+- `com.astercosm.forge.auth.upkeep` (AsterForge): deletes ended sessions and expired or revoked launcher tokens.
 - `yggdrasil-storage-consistency-check`: checks whether texture DB rows point to missing objects and whether object storage keys still match their recorded hashes.
 - `yggdrasil-texture-cleanup`: deletes orphan objects with no DB references.
 

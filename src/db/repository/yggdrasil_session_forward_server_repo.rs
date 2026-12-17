@@ -7,7 +7,7 @@ use sea_orm::{
 };
 
 use crate::errors::{AsterError, Result};
-use aster_forge_api::CursorSlice;
+use aster_forge_api::{CursorPage, PageLimit};
 use aster_yggdrasil_model::entities::yggdrasil_session_forward_server::{
     self, Entity as YggdrasilSessionForwardServer,
 };
@@ -47,22 +47,21 @@ pub enum SessionForwardServerCursor {
     Id(i64),
 }
 
-/// Paginates forward servers using a keyset cursor, returning the filtered total.
+/// Paginates forward servers using a keyset cursor, returning the filtered total; the next
+/// cursor follows `sort_by`.
 ///
 /// `CallOrder` sorting puts enabled servers first, then ascending priority and id — the order
-/// upstreams are consulted in. `Id` sorting is a plain id-ascending listing. `limit` is clamped
-/// to 1..=100; a mismatched `after`/`sort_by` pair starts from the first page.
+/// upstreams are consulted in. `Id` sorting is a plain id-ascending listing. A mismatched `after`/`sort_by` pair starts from the first page.
 pub async fn find_cursor(
     db: &DatabaseConnection,
-    limit: u64,
+    limit: PageLimit,
     after: Option<SessionForwardServerCursor>,
     sort_by: YggdrasilSessionForwardServerSortBy,
-) -> Result<CursorSlice<yggdrasil_session_forward_server::Model>> {
-    let limit = limit.clamp(1, 100);
+) -> Result<CursorPage<yggdrasil_session_forward_server::Model, SessionForwardServerCursor>> {
     let base = YggdrasilSessionForwardServer::find();
     let total = base.clone().count(db).await.map_err(AsterError::from)?;
     if total == 0 {
-        return Ok(CursorSlice::empty(total));
+        return Ok(CursorPage::new(Vec::new(), total, limit.get(), None));
     }
 
     let mut query = base;
@@ -108,11 +107,25 @@ pub async fn find_cursor(
     };
 
     let items = query
-        .limit(limit.saturating_add(1))
+        .limit(limit.overfetch())
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorPage::from_overfetch(
+        items,
+        total,
+        limit,
+        |server| match sort_by {
+            YggdrasilSessionForwardServerSortBy::CallOrder => {
+                SessionForwardServerCursor::CallOrder {
+                    enabled: server.enabled,
+                    priority: server.priority,
+                    id: server.id,
+                }
+            }
+            YggdrasilSessionForwardServerSortBy::Id => SessionForwardServerCursor::Id(server.id),
+        },
+    ))
 }
 
 /// Loads a forward server by id.

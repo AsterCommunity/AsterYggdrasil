@@ -5,16 +5,22 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
+import { ApiError } from "@/services/http";
+import { setRecentSignIn } from "@/test/authState";
 import type { PasskeyInfo, PasskeyPage } from "@/types/api";
 import { SecurityPasskeysSection } from "./SecurityPasskeysSection";
 
 const authServiceMock = vi.hoisted(() => ({
+	me: vi.fn(),
 	deletePasskey: vi.fn(),
 	finishPasskeyRegistration: vi.fn(),
+	listPasskeys: vi.fn(),
 	listPasskeysPage: vi.fn(),
 	renamePasskey: vi.fn(),
+	reverify: vi.fn(),
 	startPasskeyRegistration: vi.fn(),
 }));
 
@@ -82,6 +88,8 @@ function renderSection() {
 describe("SecurityPasskeysSection", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		setRecentSignIn();
+		authServiceMock.me.mockResolvedValue({});
 		webAuthnMock.isWebAuthnSupported.mockReturnValue(true);
 		webAuthnMock.createPasskeyCredential.mockResolvedValue({
 			id: "credential-1",
@@ -221,6 +229,69 @@ describe("SecurityPasskeysSection", () => {
 			}),
 		);
 		expect(screen.getByPlaceholderText("Device name")).toHaveValue("");
+	});
+
+	it("asks to confirm it's you before starting when the window is over", async () => {
+		setRecentSignIn(null);
+		authServiceMock.listPasskeys.mockResolvedValue([]);
+		authServiceMock.reverify.mockResolvedValue(undefined);
+		render(
+			<MemoryRouter>
+				<SecurityPasskeysSection />
+			</MemoryRouter>,
+		);
+
+		expect(await screen.findByText("No passkeys yet.")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Add passkey" }));
+		await screen.findByRole("dialog", { name: "Confirm it's you" });
+		expect(authServiceMock.startPasskeyRegistration).not.toHaveBeenCalled();
+		fireEvent.change(screen.getByLabelText("Password"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+		await waitFor(() =>
+			expect(toastMock.success).toHaveBeenCalledWith("Passkey added"),
+		);
+		expect(authServiceMock.startPasskeyRegistration).toHaveBeenCalledTimes(1);
+		expect(authServiceMock.me).toHaveBeenCalledWith({ force: true });
+	});
+
+	it("confirms a session too old to add a passkey and adds it", async () => {
+		authServiceMock.startPasskeyRegistration
+			.mockRejectedValueOnce(
+				new ApiError("auth.recent_sign_in_required", "confirm it's you"),
+			)
+			.mockResolvedValueOnce({
+				flow_id: "flow-2",
+				public_key: { publicKey: { challenge: "challenge" } },
+			});
+		authServiceMock.listPasskeys.mockResolvedValue([]);
+		authServiceMock.reverify.mockResolvedValue(undefined);
+		render(
+			<MemoryRouter>
+				<SecurityPasskeysSection />
+			</MemoryRouter>,
+		);
+
+		expect(await screen.findByText("No passkeys yet.")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Add passkey" }));
+		await screen.findByRole("dialog", { name: "Confirm it's you" });
+		fireEvent.change(screen.getByLabelText("Password"), {
+			target: { value: "secret-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+		await waitFor(() =>
+			expect(toastMock.success).toHaveBeenCalledWith("Passkey added"),
+		);
+		expect(authServiceMock.reverify).toHaveBeenCalledWith("secret-password");
+		expect(authServiceMock.startPasskeyRegistration).toHaveBeenCalledTimes(2);
+		expect(authServiceMock.finishPasskeyRegistration).toHaveBeenCalledWith(
+			"flow-2",
+			{ id: "credential-1" },
+			null,
+		);
 	});
 
 	it("sends null for blank passkey names", async () => {

@@ -8,6 +8,7 @@ import ResetPasswordPage from "./ResetPasswordPage";
 
 const authServiceMock = vi.hoisted(() => ({
 	confirmPasswordReset: vi.fn(),
+	previewPasswordReset: vi.fn(),
 	requestPasswordReset: vi.fn(),
 }));
 
@@ -42,9 +43,8 @@ describe("ResetPasswordPage", () => {
 		authServiceMock.requestPasswordReset.mockResolvedValue({
 			message: "accepted",
 		});
-		authServiceMock.confirmPasswordReset.mockResolvedValue({
-			message: "changed",
-		});
+		authServiceMock.previewPasswordReset.mockResolvedValue("keeps_credentials");
+		authServiceMock.confirmPasswordReset.mockResolvedValue({ session: null });
 	});
 
 	it("requests a reset email with a normalized address", async () => {
@@ -64,6 +64,21 @@ describe("ResetPasswordPage", () => {
 			"If the email exists, a reset message will be sent to that address.",
 		);
 		expect(await screen.findByText("login route")).toBeInTheDocument();
+	});
+
+	it("offers no reset by mail when the site sends no mail", async () => {
+		useFrontendConfigStore.setState({ mailLinksAvailable: false });
+		renderResetPasswordPage();
+
+		expect(
+			await screen.findByText(
+				"This site does not send mail, so a password can't be reset by mail. Ask an administrator to set a temporary password for you.",
+			),
+		).toBeInTheDocument();
+		expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Back to login" }));
+		expect(await screen.findByText("login route")).toBeInTheDocument();
+		expect(authServiceMock.requestPasswordReset).not.toHaveBeenCalled();
 	});
 
 	it("blocks reset email requests until the email is valid", async () => {
@@ -104,7 +119,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("confirms a password reset token and returns to login", async () => {
-		renderResetPasswordPage("/app/reset-password?token=reset-token");
+		renderResetPasswordPage("/app/reset-password#token=reset-token");
 
 		fireEvent.change(await screen.findByLabelText("Password"), {
 			target: { value: "secret-password" },
@@ -124,7 +139,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("validates password reset confirmation fields", async () => {
-		renderResetPasswordPage("/app/reset-password?token=reset-token");
+		renderResetPasswordPage("/app/reset-password#token=reset-token");
 
 		const submit = await screen.findByRole("button", {
 			name: "Update password",
@@ -138,7 +153,9 @@ describe("ResetPasswordPage", () => {
 			target: { value: "different" },
 		});
 		expect(
-			screen.getByText("Password must be 8-128 characters."),
+			screen.getByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).toBeInTheDocument();
 		expect(screen.getByText("Passwords do not match.")).toBeInTheDocument();
 		expect(submit).toBeDisabled();
@@ -154,7 +171,7 @@ describe("ResetPasswordPage", () => {
 	});
 
 	it("validates password reset length boundaries", async () => {
-		renderResetPasswordPage("/app/reset-password?token=reset-token");
+		renderResetPasswordPage("/app/reset-password#token=reset-token");
 
 		const submit = await screen.findByRole("button", {
 			name: "Update password",
@@ -166,7 +183,9 @@ describe("ResetPasswordPage", () => {
 			target: { value: "a".repeat(129) },
 		});
 		expect(
-			screen.getByText("Password must be 8-128 characters."),
+			screen.getByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).toBeInTheDocument();
 		expect(submit).toBeDisabled();
 
@@ -178,18 +197,18 @@ describe("ResetPasswordPage", () => {
 			target: { value: maxPassword },
 		});
 		expect(
-			screen.queryByText("Password must be 8-128 characters."),
+			screen.queryByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).not.toBeInTheDocument();
 		expect(submit).not.toBeDisabled();
 	});
 
-	it("shows invalid and expired token states from API errors", async () => {
+	it("shows the invalid state when the confirmation answers link_not_valid", async () => {
 		authServiceMock.confirmPasswordReset.mockRejectedValueOnce(
-			new ApiError("auth.contact_verification_invalid", "invalid reset link"),
+			new ApiError("auth.link_not_valid", "the link is not valid any more"),
 		);
-		const { unmount } = renderResetPasswordPage(
-			"/app/reset-password?token=invalid-token",
-		);
+		renderResetPasswordPage("/app/reset-password#token=spent-token");
 
 		fireEvent.change(await screen.findByLabelText("Password"), {
 			target: { value: "secret-password" },
@@ -200,21 +219,39 @@ describe("ResetPasswordPage", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Update password" }));
 
 		expect(await screen.findByText("Invalid reset link")).toBeInTheDocument();
-		unmount();
+	});
 
-		authServiceMock.confirmPasswordReset.mockRejectedValueOnce(
-			new ApiError("auth.contact_verification_expired", "expired reset link"),
+	it("previews the link: a dead link never shows the form", async () => {
+		authServiceMock.previewPasswordReset.mockResolvedValueOnce(
+			"link_not_valid",
 		);
-		renderResetPasswordPage("/app/reset-password?token=expired-token");
+		renderResetPasswordPage("/app/reset-password#token=dead-token");
 
-		fireEvent.change(await screen.findByLabelText("Password"), {
-			target: { value: "secret-password" },
-		});
-		fireEvent.change(screen.getByLabelText("Confirm password"), {
-			target: { value: "secret-password" },
-		});
-		fireEvent.click(screen.getByRole("button", { name: "Update password" }));
+		expect(await screen.findByText("Invalid reset link")).toBeInTheDocument();
+		expect(authServiceMock.previewPasswordReset).toHaveBeenCalledWith(
+			"dead-token",
+		);
+		expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+	});
 
-		expect(await screen.findByText("Reset link expired")).toBeInTheDocument();
+	it("warns before a reset that removes the account's other ways in", async () => {
+		authServiceMock.previewPasswordReset.mockResolvedValueOnce(
+			"removes_credentials",
+		);
+		renderResetPasswordPage("/app/reset-password#token=unproven-token");
+
+		expect(
+			await screen.findByText(/also removes its passkeys/),
+		).toBeInTheDocument();
+		expect(screen.getByLabelText("Password")).toBeInTheDocument();
+	});
+
+	it("keeps the warning away when the address is proven", async () => {
+		renderResetPasswordPage("/app/reset-password#token=reset-token");
+
+		expect(await screen.findByLabelText("Password")).toBeInTheDocument();
+		expect(
+			screen.queryByText(/also removes its passkeys/),
+		).not.toBeInTheDocument();
 	});
 });

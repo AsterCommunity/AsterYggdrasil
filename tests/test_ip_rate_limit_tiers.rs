@@ -1,6 +1,7 @@
 //! Per-IP `public` and `api` tiers: anonymous site reads and the
-//! session-authenticated site API answer `429` with `Retry-After` once a client
-//! IP exceeds its tier, each tier is one bucket per client IP shared by its
+//! session-authenticated site API, the admin API included, answer `429` with
+//! `Retry-After` once a client IP exceeds its tier, each tier is one bucket per
+//! client IP shared by its
 //! routes and independent of the other tiers, the limit follows
 //! `rate_limit.enabled`, forwarding headers count only from trusted proxies,
 //! launcher/game-server protocol traffic and texture previews are never
@@ -14,8 +15,8 @@ use std::num::{NonZeroU32, NonZeroU64};
 use actix_web::http::{Method, StatusCode};
 use actix_web::test;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
-use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
-use aster_yggdrasil::runtime::{AppState, AppStateParts};
+use aster_yggdrasil::config::RateLimitConfig;
+use aster_yggdrasil::runtime::AppState;
 use serde_json::Value;
 
 /// Requests admitted per tier before the next one is rejected.
@@ -24,40 +25,28 @@ const BURST: u32 = 3;
 /// while a test runs.
 const PERIOD_SECS: u64 = 60;
 
-fn tier(burst: u32) -> RateLimitTier {
-    RateLimitTier {
-        seconds_per_request: NonZeroU64::new(PERIOD_SECS).unwrap(),
-        burst_size: NonZeroU32::new(burst).unwrap(),
-    }
+fn tier(burst: u32) -> aster_forge_cache::GcraLimitConfig {
+    aster_forge_cache::GcraLimitConfig::new(
+        NonZeroU64::new(PERIOD_SECS).unwrap(),
+        NonZeroU32::new(burst).unwrap(),
+    )
+    .unwrap()
 }
 
-/// `public` and `api` tiers of [`BURST`] requests per minute; `auth` and
-/// `write` keep their defaults so login and setup work for the fixtures.
+/// `public` and `api` tiers of [`BURST`] requests per minute; `auth` keeps
+/// its default so login and setup work for the fixtures.
 async fn setup_with_tiers(enabled: bool, trusted_proxies: &[&str]) -> AppState {
-    let base = common::setup().await;
-    let mut config = (*base.config).clone();
-    config.rate_limit = RateLimitConfig {
-        enabled,
-        public: tier(BURST),
-        api: tier(BURST),
-        ..Default::default()
-    };
-    config.network_trust.trusted_proxies = trusted_proxies
-        .iter()
-        .map(|entry| (*entry).to_string())
-        .collect();
-    AppState::from_parts(AppStateParts {
-        db_handles: base.db_handles,
-        config: std::sync::Arc::new(config),
-        runtime_config: base.runtime_config,
-        cache: base.cache,
-        texture_storage: base.texture_storage,
-        mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
-        metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: base.audit_writer.clone(),
+    let trusted_proxies = aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
+    common::setup_with_config(|config| {
+        config.rate_limit = RateLimitConfig {
+            enabled,
+            public: tier(BURST),
+            api: tier(BURST),
+            ..Default::default()
+        };
+        config.network_trust.trusted_proxies = trusted_proxies;
     })
-    .expect("rate limit tier test AppState should build")
+    .await
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -107,8 +96,9 @@ const PUBLIC_LIMITED: &[Endpoint] = &[
     get("/api/v1/auth/external-auth/oidc/providers"),
 ];
 
-/// Session-authenticated routes behind the `api` tier (requests here carry no
-/// credentials, so the admitted ones fail authentication).
+/// Session-authenticated routes behind the `api` tier, the admin API included
+/// (requests here carry no credentials, so the admitted ones fail
+/// authentication).
 const API_LIMITED: &[Endpoint] = &[
     ACCOUNT_OVERVIEW,
     get("/api/v1/account/audit-logs"),
@@ -129,6 +119,9 @@ const API_LIMITED: &[Endpoint] = &[
     get("/api/v1/auth/passkeys"),
     with_body("POST", "/api/v1/auth/passkeys/register/start", "{}"),
     get("/api/v1/auth/external-auth/links"),
+    get("/api/v1/admin/overview"),
+    get("/api/v1/admin/audit-logs"),
+    with_body("POST", "/api/v1/admin/tasks/cleanup", "{}"),
 ];
 
 /// Launcher and game-server protocol traffic plus generated previews: no
@@ -159,7 +152,7 @@ const EXEMPT: &[Endpoint] = &[
 ];
 
 fn request(endpoint: Endpoint, peer: &str) -> test::TestRequest {
-    let mut req = test::TestRequest::default()
+    let mut req = crate::common::request::default()
         .method(Method::from_bytes(endpoint.method.as_bytes()).unwrap())
         .uri(endpoint.uri)
         .peer_addr(peer.parse().unwrap());
@@ -313,7 +306,7 @@ async fn yggdrasil_texture_api_uses_api_thresholds_with_the_protocol_body() {
     for (attempt, method) in ["PUT", "DELETE", "PUT"].into_iter().enumerate() {
         let (status, retry_after, body) = send(
             &app,
-            test::TestRequest::default()
+            crate::common::request::default()
                 .method(Method::from_bytes(method.as_bytes()).unwrap())
                 .uri(YGGDRASIL_UPLOAD)
                 .peer_addr(peer.parse().unwrap()),
@@ -328,7 +321,7 @@ async fn yggdrasil_texture_api_uses_api_thresholds_with_the_protocol_body() {
     }
     let (status, retry_after, body) = send(
         &app,
-        test::TestRequest::delete()
+        crate::common::request::delete()
             .uri(YGGDRASIL_UPLOAD)
             .peer_addr(peer.parse().unwrap()),
     )
@@ -349,9 +342,9 @@ async fn yggdrasil_texture_api_uses_api_thresholds_with_the_protocol_body() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-/// Within a tier every route draws from one bucket per client IP; across
-/// tiers (`public`, `api`, `auth`, `write`) the buckets are independent, and
-/// another client IP has its own.
+/// Within a tier every route draws from one bucket per client IP, the admin API
+/// and the rest of the signed-in API alike; across tiers (`public`, `api`,
+/// `auth`) the buckets are independent, and another client IP has its own.
 #[actix_web::test]
 async fn tiers_share_one_bucket_within_and_are_isolated_between() {
     let state = setup_with_tiers(true, &[]).await;
@@ -382,13 +375,18 @@ async fn tiers_share_one_bucket_within_and_are_isolated_between() {
     );
     let (status, ..) = send(
         &app,
-        request(get("/api/v1/admin/overview"), peer)
+        request(get("/api/v1/admin/users"), peer)
             .insert_header(common::bearer_header(&admin_token)),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "write bucket is independent");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the admin API draws from the api bucket"
+    );
 
-    for _ in 1..BURST {
+    // The overview and the admin request took two of the api bucket's tokens.
+    for _ in 2..BURST {
         assert_admitted(
             "wardrobe",
             &send(&app, request(WARDROBE_TEXTURES, peer)).await,
@@ -412,6 +410,39 @@ async fn tiers_share_one_bucket_within_and_are_isolated_between() {
         "api, other client",
         &send(&app, request(ACCOUNT_OVERVIEW, other_client)).await,
     );
+}
+
+/// One admin page loads several lists at once: with the default tiers, a burst
+/// of admin reads well past the old write tier's 10 stays under the api tier.
+#[actix_web::test]
+async fn an_admin_page_burst_stays_under_the_default_api_tier() {
+    let state = common::setup_with_config(|config| {
+        config.rate_limit = RateLimitConfig {
+            enabled: true,
+            ..Default::default()
+        };
+    })
+    .await;
+    let app = create_test_app!(state);
+    let token = setup_admin!(app);
+    let peer = "198.51.100.90:12345";
+
+    for attempt in 1..=30 {
+        let endpoint = [
+            get("/api/v1/admin/overview"),
+            get("/api/v1/admin/users"),
+            get("/api/v1/admin/audit-logs"),
+            get("/api/v1/admin/tasks"),
+            get("/api/v1/admin/config"),
+        ][attempt % 5];
+        let (status, retry_after, body) = send(
+            &app,
+            request(endpoint, peer).insert_header(common::bearer_header(&token)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{endpoint:?} {attempt}: {body}");
+        assert!(retry_after.is_none());
+    }
 }
 
 /// Launcher and game-server traffic and the texture previews stay unlimited,
@@ -557,7 +588,7 @@ async fn api_rejections_have_no_side_effects() {
     let token = setup_admin!(app);
     let peer = "198.51.100.130:12345";
     let patch = |name: &str| {
-        test::TestRequest::patch()
+        crate::common::request::patch()
             .uri("/api/v1/auth/profile")
             .peer_addr(peer.parse().unwrap())
             .insert_header(common::bearer_header(&token))
@@ -571,18 +602,10 @@ async fn api_rejections_have_no_side_effects() {
     let limited = send(&app, patch("rejected")).await;
     assert_web_limited("profile update past the burst", &limited);
 
-    let admin =
-        aster_yggdrasil::db::repository::user_repo::find_by_username(state.writer_db(), "admin")
-            .await
-            .unwrap()
-            .expect("admin should exist");
-    let profile = aster_yggdrasil::db::repository::user_profile_repo::find_by_user_id(
-        state.writer_db(),
-        admin.id,
-    )
-    .await
-    .unwrap()
-    .expect("admin profile should exist after the admitted updates");
+    let admin = common::accounts::account_by_identifier(&state, "admin")
+        .await
+        .expect("admin should exist");
+    let profile = admin.profile();
     assert_eq!(
         profile.display_name.as_deref(),
         Some(format!("admitted-{BURST}").as_str()),

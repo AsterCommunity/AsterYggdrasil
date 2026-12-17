@@ -55,6 +55,7 @@ pub async fn replace_for_user<C: ConnectionTrait>(
     db: &C,
     user_id: i64,
     scopes: &[PermissionId],
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<()> {
     UserOperatorScope::delete_many()
         .filter(user_operator_scope::Column::UserId.eq(user_id))
@@ -62,7 +63,6 @@ pub async fn replace_for_user<C: ConnectionTrait>(
         .await
         .map_aster_err(AsterError::database_operation)?;
 
-    let now = chrono::Utc::now();
     let unique_scopes = scopes.iter().cloned().collect::<BTreeSet<_>>();
     for scope in unique_scopes {
         user_operator_scope::ActiveModel {

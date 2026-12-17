@@ -1,4 +1,4 @@
-use crate::config::{auth_runtime, branding, site_url, texture_library, yggdrasil};
+use crate::config::site_url;
 use crate::runtime::{RuntimeConfigRuntimeState, SharedRuntimeState};
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -29,6 +29,10 @@ pub struct PublicBranding {
     pub allow_user_registration: bool,
     /// Whether passkey login is offered on sign-in surfaces.
     pub passkey_login_enabled: bool,
+    /// Whether a mailed link can go out: mail delivery and a public site URL (where the link
+    /// points) are both configured. Without them the entry points that mail a link (a password
+    /// reset, an email change) are not offered.
+    pub mail_links_available: bool,
 }
 
 /// Captcha policy as applied to each unauthenticated flow.
@@ -95,28 +99,39 @@ pub struct PublicFrontendConfig {
     pub yggdrasil: PublicYggdrasilConfig,
     /// Texture library visibility policy.
     pub texture_library: PublicTextureLibraryConfig,
+    /// The cookie whose value the page sends back in `X-CSRF-Token` on unsafe requests: Forge
+    /// names it for the request's origin (`__Host-` over HTTPS).
+    pub csrf_cookie_name: String,
 }
 
 /// Projects the runtime config into the public branding view, applying
 /// defaults for unset values.
 pub fn get_public_branding(state: &impl RuntimeConfigRuntimeState) -> PublicBranding {
     let runtime_config = state.runtime_config();
-    let auth_policy = auth_runtime::RuntimeAuthPolicy::from_runtime_config(runtime_config);
+    let auth_policy = runtime_config.auth();
     PublicBranding {
-        title: branding::title_or_default(runtime_config),
-        description: branding::description_or_default(runtime_config),
-        favicon_url: branding::favicon_url_or_default(runtime_config),
-        wordmark_dark_url: branding::wordmark_dark_url_or_default(runtime_config),
-        wordmark_light_url: branding::wordmark_light_url_or_default(runtime_config),
+        title: runtime_config.branding().title.clone(),
+        description: runtime_config.branding().description.clone(),
+        favicon_url: runtime_config.branding().favicon_url.clone(),
+        wordmark_dark_url: runtime_config.branding().wordmark_dark_url.clone(),
+        wordmark_light_url: runtime_config.branding().wordmark_light_url.clone(),
         site_urls: site_url::public_site_urls(runtime_config),
         allow_user_registration: auth_policy.allow_user_registration,
         passkey_login_enabled: auth_policy.passkey_login_enabled,
+        mail_links_available: mail_links_available(runtime_config),
     }
+}
+
+/// Whether a mailed link can go out: mail delivery is configured, and a public site URL for the
+/// link to point at.
+fn mail_links_available(runtime_config: &crate::config::RuntimeConfig) -> bool {
+    runtime_config.mail_settings().is_configured()
+        && !runtime_config.public_site_origins().as_slice().is_empty()
 }
 
 /// Projects the runtime config into the per-flow captcha requirements.
 pub fn get_public_captcha_config(state: &impl RuntimeConfigRuntimeState) -> PublicCaptchaConfig {
-    let policy = auth_runtime::RuntimeCaptchaPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().captcha();
     PublicCaptchaConfig {
         enabled: policy.enabled,
         login_required: policy.login_required(),
@@ -131,11 +146,11 @@ pub fn get_public_captcha_config(state: &impl RuntimeConfigRuntimeState) -> Publ
 pub fn get_public_yggdrasil_config(
     state: &impl RuntimeConfigRuntimeState,
 ) -> PublicYggdrasilConfig {
-    let policy = yggdrasil::RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().yggdrasil();
     PublicYggdrasilConfig {
-        server_name: policy.server_name,
-        skin_domains: policy.skin_domains,
-        public_base_urls: policy.public_base_urls,
+        server_name: policy.server_name.clone(),
+        skin_domains: policy.skin_domains.clone(),
+        public_base_urls: policy.public_base_urls.clone(),
         allow_profile_name_login: policy.allow_profile_name_login,
         allow_skin_upload: policy.allow_skin_upload,
         allow_cape_upload: policy.allow_cape_upload,
@@ -148,21 +163,28 @@ pub fn get_public_yggdrasil_config(
 pub fn get_public_texture_library_config(
     state: &impl RuntimeConfigRuntimeState,
 ) -> PublicTextureLibraryConfig {
-    let policy =
-        texture_library::RuntimeTextureLibraryPolicy::from_runtime_config(state.runtime_config());
+    let policy = state.runtime_config().texture_library();
     PublicTextureLibraryConfig {
         enabled: policy.enabled,
         review_required: policy.review_required,
     }
 }
 
-/// Assembles the complete public config payload served to the frontend.
-pub fn get_public_frontend_config(state: &impl SharedRuntimeState) -> PublicFrontendConfig {
+/// Assembles the complete public config payload served to the frontend, with the CSRF cookie
+/// name the request's origin gets.
+pub fn get_public_frontend_config(
+    state: &impl SharedRuntimeState,
+    csrf_cookie_name: String,
+) -> PublicFrontendConfig {
     PublicFrontendConfig {
         version: 1,
         branding: get_public_branding(state),
         captcha: get_public_captcha_config(state),
         yggdrasil: get_public_yggdrasil_config(state),
         texture_library: get_public_texture_library_config(state),
+        csrf_cookie_name,
     }
 }
+
+#[cfg(test)]
+mod tests;

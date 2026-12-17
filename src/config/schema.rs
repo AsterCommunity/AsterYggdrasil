@@ -8,31 +8,26 @@
 use serde::{Deserialize, Serialize};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use aster_forge_cache::CacheConfig;
-use aster_forge_config::{ConfigCoreError, ConfigSyncConfig, ValidatableConfig};
+use aster_forge_auth::credentials::PasswordHashConcurrency;
+use aster_forge_cache::{CacheConfig, GcraLimitConfig, RedisEvictionPolicy};
+use aster_forge_config::system::ConfigSyncConfig;
+use aster_forge_config::{ConfigCoreError, ValidatableConfig};
 use aster_forge_logging::LoggingConfig;
 use aster_forge_metrics::ObservabilityConfig;
-use aster_forge_utils::numbers::{non_zero_u32, non_zero_u64};
+use aster_forge_utils::net::TrustedProxies;
 use aster_yggdrasil_texture_storage::TextureStorageConfig;
 use secrecy::SecretString;
 
-/// Fixed CSRF cookie name shared across Aster products (Drive uses the same
-/// name); cookies are host-only, so same-named cookies cannot collide across
-/// deployment hosts.
-pub const DEFAULT_AUTH_CSRF_COOKIE_NAME: &str = "aster_csrf";
-/// Fixed CSRF request header name aligned with AsterDrive and common backend
-/// framework conventions.
-pub const DEFAULT_AUTH_CSRF_HEADER_NAME: &str = "X-CSRF-Token";
-
 /// Default per-process limit for concurrent Argon2 password hash/verify jobs,
 /// sourced from `aster_forge_auth` so Aster product defaults stay coherent.
-pub const DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY: usize =
-    aster_forge_auth::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY;
+pub const DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY: PasswordHashConcurrency =
+    aster_forge_auth::credentials::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY;
 
 /// Root of the static TOML configuration file. Every section defaults so a
 /// minimal file boots; only startup-time settings live here, while
 /// runtime-editable settings are served from the `system_config` table.
 #[derive(Debug, Deserialize, Serialize, Clone, Default, aster_forge_config::ValidateConfig)]
+#[validate_config(cross_section = Config::cross_section)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// Deployment topology and its shared-dependency requirements.
@@ -44,9 +39,10 @@ pub struct Config {
     /// Graceful shutdown budgets for background workers.
     #[serde(default)]
     pub worker: crate::config::worker::WorkerConfig,
-    /// Database URL, pool size, and connect retry count.
+    /// Database URL, pool size, and connect retry count. A missing URL is the
+    /// instance's SQLite file ([`Config::database_config`]).
     #[serde(default)]
-    pub database: DatabaseConfig,
+    pub database: aster_forge_db::DatabaseConfigInput,
     /// JWT secrets, CSRF names, and password-hash concurrency.
     #[serde(default)]
     pub auth: AuthConfig,
@@ -54,8 +50,8 @@ pub struct Config {
     #[serde(default)]
     pub cache: CacheConfig,
     /// Pub/sub backend used to propagate runtime config reloads between
-    /// instances; defaults to the `aster_yggdrasil.config_reload` topic.
-    #[serde(default = "default_config_sync")]
+    /// instances; the channel is derived from the product namespace.
+    #[serde(default)]
     pub config_sync: ConfigSyncConfig,
     /// Where texture files are stored (local disk or S3/MinIO).
     /// TOML/wire key remains `object_storage` for deployed configuration files.
@@ -80,28 +76,40 @@ pub struct Config {
     /// Where the app (`/app/**`) and the landing page are served from.
     #[serde(default)]
     pub frontend: crate::config::frontend::FrontendConfig,
+    /// The master key product secrets are sealed with at rest.
+    #[serde(default)]
+    pub secrets: crate::config::secrets::SecretsConfig,
 }
 
-impl ValidatableConfig for Config {
+impl Config {
+    /// The database configuration to connect with: `[database]`, with the
+    /// instance's SQLite file when it names no URL, validated by Forge.
+    ///
+    /// # Errors
+    /// Returns the [`aster_forge_db::DbConfigProblem`] Forge refuses the
+    /// section with.
+    pub fn database_config(
+        &self,
+    ) -> std::result::Result<aster_forge_db::DatabaseConfig, aster_forge_db::DbConfigProblem> {
+        self.database
+            .clone()
+            .resolve(crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL)
+    }
+
     /// Cross-section rules only: section invariants run through the generated
     /// `ValidateConfig` pass before this.
-    fn validate(&self) -> aster_forge_config::Result<()> {
+    fn cross_section(&self) -> aster_forge_config::Result<()> {
         let issues = crate::config::deployment::static_issues(self);
         if issues.is_empty() {
             return Ok(());
         }
-        Err(ConfigCoreError::invalid_value(format!(
-            "invalid deployment profile '{}': {}",
-            self.deployment.profile.as_str(),
-            issues.join("; ")
-        )))
-    }
-}
-
-fn default_config_sync() -> ConfigSyncConfig {
-    ConfigSyncConfig {
-        topic: "aster_yggdrasil.config_reload".to_string(),
-        ..ConfigSyncConfig::default()
+        Err(ConfigCoreError::invalid_section(
+            "deployment",
+            crate::config::deployment::DeploymentIssues {
+                profile: self.deployment.profile.as_str(),
+                issues,
+            },
+        ))
     }
 }
 
@@ -154,50 +162,6 @@ impl ValidatableConfig for ServerConfig {
     }
 }
 
-/// `[database]` section: connection target and pool sizing.
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct DatabaseConfig {
-    /// Database connection URL (SQLite by default, MySQL/PostgreSQL supported);
-    /// relative sqlite file paths resolve against the instance root. Defaults
-    /// to `sqlite://data/asteryggdrasil.db?mode=rwc`.
-    #[serde(default = "DatabaseConfig::default_url")]
-    pub url: aster_forge_db::DatabaseUrl,
-    /// Maximum connections in the pool; defaults to 10.
-    #[serde(default = "DatabaseConfig::default_pool_size")]
-    pub pool_size: u32,
-    /// Connection attempts before giving up at startup; defaults to 3.
-    #[serde(default = "DatabaseConfig::default_retry_count")]
-    pub retry_count: u32,
-}
-
-impl Default for DatabaseConfig {
-    fn default() -> Self {
-        Self {
-            url: Self::default_url(),
-            pool_size: Self::default_pool_size(),
-            retry_count: Self::default_retry_count(),
-        }
-    }
-}
-
-impl DatabaseConfig {
-    fn default_url() -> aster_forge_db::DatabaseUrl {
-        crate::utils::paths::DEFAULT_CONFIG_SQLITE_DATABASE_URL.into()
-    }
-    fn default_pool_size() -> u32 {
-        10
-    }
-    fn default_retry_count() -> u32 {
-        3
-    }
-}
-
-impl ValidatableConfig for DatabaseConfig {
-    fn validate(&self) -> aster_forge_config::Result<()> {
-        Ok(())
-    }
-}
-
 /// `[auth]` section: secrets and auth-related naming set only at startup.
 #[derive(Debug, Deserialize, Clone)]
 pub struct AuthConfig {
@@ -215,10 +179,7 @@ pub struct AuthConfig {
     /// Each job reserves about 64 MiB of Argon2 working memory. Changing this
     /// value requires a restart.
     #[serde(default = "AuthConfig::default_password_hash_max_concurrency")]
-    pub password_hash_max_concurrency: usize,
-    /// Whether the first system_config seed should set auth_cookie_secure to false.
-    #[serde(default = "AuthConfig::default_bootstrap_insecure_cookies")]
-    pub bootstrap_insecure_cookies: bool,
+    pub password_hash_max_concurrency: PasswordHashConcurrency,
 }
 
 impl Default for AuthConfig {
@@ -227,7 +188,6 @@ impl Default for AuthConfig {
             jwt_secret: Self::default_jwt_secret(),
             mfa_secret_key: Self::default_mfa_secret_key(),
             password_hash_max_concurrency: Self::default_password_hash_max_concurrency(),
-            bootstrap_insecure_cookies: Self::default_bootstrap_insecure_cookies(),
         }
     }
 }
@@ -239,50 +199,40 @@ impl serde::Serialize for AuthConfig {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use secrecy::ExposeSecret as _;
         use serde::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("AuthConfig", 4)?;
+        let mut state = serializer.serialize_struct("AuthConfig", 3)?;
         state.serialize_field("jwt_secret", self.jwt_secret.expose_secret())?;
         state.serialize_field("mfa_secret_key", self.mfa_secret_key.expose_secret())?;
         state.serialize_field(
             "password_hash_max_concurrency",
             &self.password_hash_max_concurrency,
         )?;
-        state.serialize_field(
-            "bootstrap_insecure_cookies",
-            &self.bootstrap_insecure_cookies,
-        )?;
         state.end()
     }
 }
 
 impl AuthConfig {
-    fn random_hex_secret() -> SecretString {
+    /// A fresh secret for `jwt_secret` or `mfa_secret_key`: 32 random bytes in hex, as the
+    /// configuration file stores them on first start.
+    pub(crate) fn generate_secret() -> String {
         use rand::RngExt;
         let mut rng = rand::rng();
         let bytes: [u8; 32] = rng.random();
-        let hex: String = bytes.iter().map(|b| format!("{:02x}", b)).collect();
-        SecretString::from(hex)
+        bytes.iter().map(|b| format!("{:02x}", b)).collect()
     }
     fn default_jwt_secret() -> SecretString {
-        Self::random_hex_secret()
+        SecretString::from(Self::generate_secret())
     }
     fn default_mfa_secret_key() -> SecretString {
-        Self::random_hex_secret()
+        SecretString::from(Self::generate_secret())
     }
-    fn default_password_hash_max_concurrency() -> usize {
+    fn default_password_hash_max_concurrency() -> PasswordHashConcurrency {
         DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY
-    }
-    fn default_bootstrap_insecure_cookies() -> bool {
-        false
     }
 }
 
+/// `password_hash_max_concurrency` is checked by its type when it is read.
 impl ValidatableConfig for AuthConfig {
     fn validate(&self) -> aster_forge_config::Result<()> {
-        if self.password_hash_max_concurrency == 0 {
-            return Err(ConfigCoreError::invalid_value(
-                "auth.password_hash_max_concurrency must be positive",
-            ));
-        }
         Ok(())
     }
 }
@@ -293,12 +243,14 @@ impl ValidatableConfig for AuthConfig {
 /// authentication, audit logging, and other request-bound modules.
 #[derive(Debug, Deserialize, Serialize, Clone, Default)]
 pub struct NetworkTrustConfig {
-    /// Trusted upstream proxy IP ranges, in CIDR or single-IP form.
+    /// Trusted upstream proxy IP ranges, in CIDR or single-IP form. An empty
+    /// or invalid entry refuses the whole configuration at load.
     #[serde(default)]
-    pub trusted_proxies: Vec<String>,
+    pub trusted_proxies: TrustedProxies,
 }
 
 impl ValidatableConfig for NetworkTrustConfig {
+    /// Entries are validated by [`TrustedProxies`]'s deserializer.
     fn validate(&self) -> aster_forge_config::Result<()> {
         Ok(())
     }
@@ -307,58 +259,72 @@ impl ValidatableConfig for NetworkTrustConfig {
 /// Rate limiting configuration.
 ///
 /// Four tiers let request classes use different thresholds:
-/// - `auth`: authentication and password verification.
+/// - `auth`: the site's sign-in and auth flows, and the per-username attempt
+///   bucket.
+/// - `yggdrasil_auth`: the launcher's password endpoints (Yggdrasil
+///   `authenticate` and `signout`).
 /// - `public`: unauthenticated public endpoints.
-/// - `api`: general authenticated reads and writes.
-/// - `write`: expensive write or administrative operations.
+/// - `api`: authenticated reads and writes, the admin API included.
+///
+/// On a Redis cache every tier enforces one limit across all instances; on
+/// the memory cache each instance enforces it on its own.
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct RateLimitConfig {
     /// Master switch; defaults to true so authentication endpoints are
     /// protected out of the box.
     #[serde(default = "RateLimitConfig::default_enabled")]
     pub enabled: bool,
-    /// Per-client-IP tier for the credential and auth-flow endpoints (site
-    /// login, registration, password and email flows, passkey login,
-    /// external-auth flows, Yggdrasil `authenticate`/`signout`); defaults to
-    /// 2 seconds per request with a burst of 5. Yggdrasil `refresh`,
-    /// `validate` and `invalidate` are exempt, so launcher token traffic never
-    /// reaches it. Also the per-username Yggdrasil bucket's thresholds.
+    /// What the shared limiter requires of a Redis cache's eviction setting;
+    /// defaults to `require_no_eviction`, which refuses to start on a Redis
+    /// that may evict rate-limit buckets.
+    #[serde(default)]
+    pub redis_eviction: RedisEvictionPolicy,
+    /// Per-client-IP tier for the site's credential and auth-flow endpoints
+    /// (login, registration, password and email flows, passkey login,
+    /// external-auth flows); defaults to 2 seconds per request with a burst
+    /// of 5. Also the thresholds of the per-username attempt bucket, which
+    /// every password attempt (site and launcher) draws from.
     #[serde(
         default = "RateLimitConfig::default_auth",
         deserialize_with = "RateLimitConfig::deserialize_auth"
     )]
-    pub auth: RateLimitTier,
+    pub auth: GcraLimitConfig,
+    /// Per-client-IP tier for the launcher's password endpoints (Yggdrasil
+    /// `authenticate` and `signout`); defaults to 1 second per request with a
+    /// burst of 20. Players behind one address add accounts in launchers
+    /// together, so it is looser than `auth`. Yggdrasil `refresh`, `validate`
+    /// and `invalidate` are exempt, so launcher token traffic never reaches
+    /// it.
+    #[serde(
+        default = "RateLimitConfig::default_yggdrasil_auth",
+        deserialize_with = "RateLimitConfig::deserialize_yggdrasil_auth"
+    )]
+    pub yggdrasil_auth: GcraLimitConfig,
     /// Tier for unauthenticated public endpoints; defaults to 1 second per
     /// request with a burst of 30.
     #[serde(
         default = "RateLimitConfig::default_public",
         deserialize_with = "RateLimitConfig::deserialize_public"
     )]
-    pub public: RateLimitTier,
-    /// Tier for general authenticated reads and writes; defaults to 1 second
-    /// per request with a burst of 120.
+    pub public: GcraLimitConfig,
+    /// Tier for authenticated reads and writes, the admin API included;
+    /// defaults to 1 second per request with a burst of 120.
     #[serde(
         default = "RateLimitConfig::default_api",
         deserialize_with = "RateLimitConfig::deserialize_api"
     )]
-    pub api: RateLimitTier,
-    /// Tier for expensive write or administrative operations; defaults to 2
-    /// seconds per request with a burst of 10.
-    #[serde(
-        default = "RateLimitConfig::default_write",
-        deserialize_with = "RateLimitConfig::deserialize_write"
-    )]
-    pub write: RateLimitTier,
+    pub api: GcraLimitConfig,
 }
 
 impl Default for RateLimitConfig {
     fn default() -> Self {
         Self {
             enabled: Self::default_enabled(),
+            redis_eviction: RedisEvictionPolicy::default(),
             auth: Self::default_auth(),
+            yggdrasil_auth: Self::default_yggdrasil_auth(),
             public: Self::default_public(),
             api: Self::default_api(),
-            write: Self::default_write(),
         }
     }
 }
@@ -367,96 +333,113 @@ impl RateLimitConfig {
     fn default_enabled() -> bool {
         true
     }
-    fn default_auth() -> RateLimitTier {
-        RateLimitTier {
-            seconds_per_request: non_zero_u64(2),
-            burst_size: non_zero_u32(5),
-        }
+    fn default_auth() -> GcraLimitConfig {
+        DEFAULT_AUTH_TIER
     }
-    fn default_public() -> RateLimitTier {
-        RateLimitTier {
-            seconds_per_request: non_zero_u64(1),
-            burst_size: non_zero_u32(30),
-        }
+    fn default_yggdrasil_auth() -> GcraLimitConfig {
+        DEFAULT_YGGDRASIL_AUTH_TIER
     }
-    fn default_api() -> RateLimitTier {
-        RateLimitTier {
-            seconds_per_request: non_zero_u64(1),
-            burst_size: non_zero_u32(120),
-        }
+    fn default_public() -> GcraLimitConfig {
+        DEFAULT_PUBLIC_TIER
     }
-    fn default_write() -> RateLimitTier {
-        RateLimitTier {
-            seconds_per_request: non_zero_u64(2),
-            burst_size: non_zero_u32(10),
-        }
+    fn default_api() -> GcraLimitConfig {
+        DEFAULT_API_TIER
     }
 
     // A tier section that sets only one field takes the other from that
     // tier's own default, so `[rate_limit.auth]` with just
     // `seconds_per_request` keeps the auth burst of 5 instead of a generic
     // field default.
-    fn deserialize_auth<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RateLimitTier, D::Error> {
-        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_auth()))
+    fn deserialize_auth<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<GcraLimitConfig, D::Error> {
+        PartialRateLimitTier::deserialize(d)?.or(Self::default_auth())
+    }
+    fn deserialize_yggdrasil_auth<'de, D: serde::Deserializer<'de>>(
+        d: D,
+    ) -> Result<GcraLimitConfig, D::Error> {
+        PartialRateLimitTier::deserialize(d)?.or(Self::default_yggdrasil_auth())
     }
     fn deserialize_public<'de, D: serde::Deserializer<'de>>(
         d: D,
-    ) -> Result<RateLimitTier, D::Error> {
-        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_public()))
+    ) -> Result<GcraLimitConfig, D::Error> {
+        PartialRateLimitTier::deserialize(d)?.or(Self::default_public())
     }
-    fn deserialize_api<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RateLimitTier, D::Error> {
-        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_api()))
-    }
-    fn deserialize_write<'de, D: serde::Deserializer<'de>>(
+    fn deserialize_api<'de, D: serde::Deserializer<'de>>(
         d: D,
-    ) -> Result<RateLimitTier, D::Error> {
-        PartialRateLimitTier::deserialize(d).map(|tier| tier.or(Self::default_write()))
+    ) -> Result<GcraLimitConfig, D::Error> {
+        PartialRateLimitTier::deserialize(d)?.or(Self::default_api())
     }
 }
+
+/// A built-in tier default, evaluated at compile time so an invalid default
+/// fails the build. Only the `DEFAULT_*_TIER` constants below call it.
+#[expect(
+    clippy::panic,
+    reason = "evaluated at compile time; an invalid built-in default fails the build"
+)]
+const fn default_tier(seconds_per_request: u64, burst_size: u32) -> GcraLimitConfig {
+    let (Some(seconds_per_request), Some(burst_size)) = (
+        NonZeroU64::new(seconds_per_request),
+        NonZeroU32::new(burst_size),
+    ) else {
+        panic!("a built-in rate limit default is zero");
+    };
+    match GcraLimitConfig::new(seconds_per_request, burst_size) {
+        Ok(limit) => limit,
+        Err(_) => panic!("a built-in rate limit default spans too long"),
+    }
+}
+
+const DEFAULT_AUTH_TIER: GcraLimitConfig = default_tier(2, 5);
+const DEFAULT_YGGDRASIL_AUTH_TIER: GcraLimitConfig = default_tier(1, 20);
+const DEFAULT_PUBLIC_TIER: GcraLimitConfig = default_tier(1, 30);
+const DEFAULT_API_TIER: GcraLimitConfig = default_tier(1, 120);
 
 /// A tier section as written in the config file; omitted fields fall back to
 /// the enclosing tier's default (see [`RateLimitConfig`]).
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PartialRateLimitTier {
     seconds_per_request: Option<NonZeroU64>,
     burst_size: Option<NonZeroU32>,
 }
 
 impl PartialRateLimitTier {
-    fn or(self, defaults: RateLimitTier) -> RateLimitTier {
-        RateLimitTier {
-            seconds_per_request: self
-                .seconds_per_request
-                .unwrap_or(defaults.seconds_per_request),
-            burst_size: self.burst_size.unwrap_or(defaults.burst_size),
-        }
+    /// Completes the section from `defaults` and checks the result is a
+    /// limit GCRA can represent, so a bad tier refuses the configuration.
+    fn or<E: serde::de::Error>(self, defaults: GcraLimitConfig) -> Result<GcraLimitConfig, E> {
+        GcraLimitConfig::new(
+            self.seconds_per_request
+                .unwrap_or(defaults.seconds_per_request()),
+            self.burst_size.unwrap_or(defaults.burst_size()),
+        )
+        .map_err(E::custom)
     }
 }
 
 impl ValidatableConfig for RateLimitConfig {
-    /// Tier bounds are enforced by the `NonZero` field types.
+    /// Tier bounds are enforced while the tiers deserialize.
     fn validate(&self) -> aster_forge_config::Result<()> {
         Ok(())
     }
 }
 
-/// One rate limit tier: a refill interval plus a bucket depth.
-///
-/// Fields omitted in the config file take the enclosing tier's default, not a
-/// generic one; [`RateLimitConfig`] resolves them per tier.
-#[derive(Debug, Deserialize, Serialize, Clone)]
-pub struct RateLimitTier {
-    /// Sustained rate: at least this many seconds must pass between requests
-    /// for the bucket to fully refill. Must be non-zero.
-    pub seconds_per_request: NonZeroU64,
-    /// Allowed short-term burst on top of the sustained rate, in requests.
-    /// Must be non-zero.
-    pub burst_size: NonZeroU32,
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Config, RateLimitConfig};
+
+    /// A file without `[rate_limit.yggdrasil_auth]` (every earlier release) takes the defaults.
+    #[test]
+    fn a_missing_yggdrasil_auth_tier_takes_its_defaults() {
+        let config: Config = toml::from_str("[rate_limit.auth]\nburst_size = 7\n").unwrap();
+        let tier = config.rate_limit.yggdrasil_auth;
+        assert_eq!(
+            (tier.seconds_per_request().get(), tier.burst_size().get()),
+            (1, 20)
+        );
+        assert_eq!(config.rate_limit.auth.burst_size().get(), 7);
+    }
 
     #[test]
     fn rate_limit_defaults_to_enabled() {
@@ -469,21 +452,18 @@ mod tests {
         let config = Config::default();
         assert_eq!(
             config.auth.password_hash_max_concurrency,
-            aster_forge_auth::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY
+            aster_forge_auth::credentials::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY
         );
     }
 
-    /// A zero Argon2 budget is a startup-blocking section failure: the loader
-    /// pipeline must refuse to hand back the configuration.
+    /// A zero Argon2 budget is refused while the file is read, so the loader
+    /// never hands back such a configuration.
     #[test]
     fn auth_section_rejects_zero_password_hash_concurrency() {
-        let config: Config = toml::from_str("[auth]\npassword_hash_max_concurrency = 0\n").unwrap();
-        let error = aster_forge_config::load_config(|| Ok::<_, std::convert::Infallible>(config))
-            .unwrap_err();
+        let error =
+            toml::from_str::<Config>("[auth]\npassword_hash_max_concurrency = 0\n").unwrap_err();
         assert!(
-            error
-                .to_string()
-                .contains("password_hash_max_concurrency must be positive"),
+            error.to_string().contains("password_hash_max_concurrency"),
             "{error}"
         );
     }

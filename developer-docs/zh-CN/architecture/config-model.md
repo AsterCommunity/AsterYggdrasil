@@ -23,6 +23,7 @@ AsterYggdrasil 使用与 AsterDrive 相同的三轨配置模型，Forge 拥有�
 
 - `texture_storage` 通过 `#[serde(rename = "object_storage", alias = "texture_storage")]` 保留 TOML/wire 键 `object_storage`，已部署的配置文件继续可用；Rust 域名以 texture 优先。
 - `auth` 承载仅启动期的密钥（`jwt_secret`、`mfa_secret_key`）；轮换需要重启。
+- `secrets.master_key` 加密存放在数据库里的密钥（外部登录的 client secret），每种用途各用一个 `SecretContext`。首次启动时生成，读取时校验（弱密钥或带首尾空白会拒绝启动），同一数据库的所有实例必须使用同一把。
 - 数据库凭据接受纯 URL 或 inline table（`base_url`/`username`/`password`），避免原始凭据进入 debug 输出。
 
 ## RuntimeConfig

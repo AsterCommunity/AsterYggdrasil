@@ -95,9 +95,9 @@ function provider(
 	overrides: Partial<AdminExternalAuthProviderInfo> = {},
 ): AdminExternalAuthProviderInfo {
 	return {
+		account_creation: "immediate",
 		allowed_domains: [],
-		auto_link_verified_email_enabled: false,
-		auto_provision_enabled: true,
+		authoritative_domains: [],
 		client_id: "client-123",
 		client_secret_configured: true,
 		created_at: "2026-06-20T00:00:00Z",
@@ -107,9 +107,10 @@ function provider(
 		issuer_url: "https://id.example.com",
 		key: "corporate",
 		options: {},
+		options_unreadable: false,
 		protocol: "oidc",
 		provider_kind: "oidc",
-		require_email_verified: true,
+		trusted_tenant: null,
 		scopes: "openid email profile",
 		updated_at: "2026-06-21T00:00:00Z",
 		...overrides,
@@ -187,6 +188,25 @@ describe("AdminExternalAuthPage", () => {
 		expect(
 			screen.getByText(/admin\.externalAuth\.kind\.oidc/),
 		).toBeInTheDocument();
+	});
+
+	it("marks a provider whose stored options are unreadable", async () => {
+		adminExternalAuthServiceMock.list.mockResolvedValue(
+			providerPage([provider({ options_unreadable: true })]),
+		);
+		await renderPage();
+
+		expect(
+			screen.getByText("admin.externalAuth.optionsUnreadable"),
+		).toBeInTheDocument();
+	});
+
+	it("shows no unreadable mark for readable options", async () => {
+		await renderPage();
+
+		expect(
+			screen.queryByText("admin.externalAuth.optionsUnreadable"),
+		).not.toBeInTheDocument();
 	});
 
 	it("opens the create wizard on the provider kind step", async () => {

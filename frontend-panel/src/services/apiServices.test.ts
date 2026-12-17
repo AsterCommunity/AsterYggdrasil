@@ -12,12 +12,14 @@ const apiMock = vi.hoisted(() => {
 	const put = vi.fn();
 	const patch = vi.fn();
 	const deleteRequest = vi.fn();
+	const downloadFile = vi.fn();
 	const rootClientGet = vi.fn();
 	const rootClientRequest = vi.fn();
 	const rootGet = vi.fn();
 
 	return {
 		deleteRequest,
+		downloadFile,
 		get,
 		patch,
 		post,
@@ -32,6 +34,7 @@ vi.mock("./http", async () => {
 	const actual = await vi.importActual<typeof import("./http")>("./http");
 	return {
 		...actual,
+		downloadFile: apiMock.downloadFile,
 		api: {
 			delete: apiMock.deleteRequest,
 			get: apiMock.get,
@@ -84,7 +87,6 @@ function authSession(
 		is_current: true,
 		last_seen_at: "2026-06-15T00:00:00Z",
 		refresh_expires_at: "2026-06-16T00:00:00Z",
-		revoked: false,
 		user_agent: "Chrome",
 		...overrides,
 	} satisfies import("@/types/api").AuthSessionInfo;
@@ -307,6 +309,30 @@ describe("authService", () => {
 		expect(apiMock.get).toHaveBeenNthCalledWith(2, "/auth/me");
 		expect(cached.profile.display_name).toBe("Steve");
 		expect(refreshed.username).toBe("alex");
+	});
+
+	it("records the recent window /auth/me answers and caches only the account", async () => {
+		const now = new Date();
+		apiMock.get.mockResolvedValueOnce({
+			...authUser(),
+			now: now.toISOString(),
+			recent_until: new Date(now.getTime() + 300_000).toISOString(),
+		});
+		const { authService, invalidateAuthServiceCaches, invalidateMeCache } =
+			await import("./authService");
+		const { needsRecentSignIn } = await import("@/lib/recentSignIn");
+
+		const user = await authService.me({ force: true });
+
+		expect(user).not.toHaveProperty("now");
+		expect(user).not.toHaveProperty("recent_until");
+		expect(needsRecentSignIn()).toBe(false);
+		// A profile edit drops the cached account only: the window stays.
+		invalidateMeCache();
+		expect(needsRecentSignIn()).toBe(false);
+		// A sign-in, sign-out or password change may hand the session over.
+		invalidateAuthServiceCaches();
+		expect(needsRecentSignIn()).toBe(true);
 	});
 
 	it("deduplicates pending session requests and invalidates them after revocation", async () => {
@@ -739,6 +765,30 @@ describe("admin services", () => {
 		await adminTaskService.retry(42);
 
 		expect(apiMock.post).toHaveBeenCalledWith("/admin/tasks/42/retry");
+	});
+
+	it("downloads the filtered audit log export without page parameters", async () => {
+		apiMock.downloadFile.mockResolvedValue(undefined);
+		const { adminAuditService } = await import("./adminService");
+
+		await adminAuditService.export({
+			action: "config_update",
+			entity_type: "system_config",
+		});
+
+		expect(apiMock.downloadFile).toHaveBeenCalledWith(
+			"/admin/audit-logs/export?action=config_update&entity_type=system_config",
+			"asteryggdrasil-audit.csv",
+		);
+	});
+
+	it("requests a task cancellation through its own operation", async () => {
+		apiMock.post.mockResolvedValue({ id: 42, status: "canceling" });
+		const { adminTaskService } = await import("./adminService");
+
+		await adminTaskService.cancel(42);
+
+		expect(apiMock.post).toHaveBeenCalledWith("/admin/tasks/42/cancel");
 	});
 
 	it("manages texture library tags through administrator APIs", async () => {
@@ -1202,21 +1252,46 @@ describe("externalAuthService", () => {
 		);
 	});
 
-	it("reflects the auth namespace callback operation", async () => {
+	it("posts the mail step and the link page of a pending sign-in", async () => {
+		apiMock.post.mockResolvedValue(undefined);
 		apiMock.get.mockResolvedValue(undefined);
 		const { externalAuthService } = await import("./externalAuthService");
 
-		await expect(
-			externalAuthService.finishAuthAlias(
-				"github",
-				"github",
-				"state-1",
-				"code-1",
-			),
-		).resolves.toBeUndefined();
+		await externalAuthService.requestMailStep({
+			pending: "pending-1",
+			email: "alex@example.com",
+		});
+		await externalAuthService.confirmMailStep({
+			pending: "pending-1",
+			token: "token-1",
+		});
+		await externalAuthService.describeLink("pending 1");
+		await externalAuthService.completeLink("pending-1");
+		await externalAuthService.declineLink("pending-1");
 
+		expect(apiMock.post).toHaveBeenNthCalledWith(
+			1,
+			"/auth/external-auth/email-verification/start",
+			{ pending: "pending-1", email: "alex@example.com" },
+		);
+		expect(apiMock.post).toHaveBeenNthCalledWith(
+			2,
+			"/auth/external-auth/email-verification/confirm",
+			{ pending: "pending-1", token: "token-1" },
+		);
 		expect(apiMock.get).toHaveBeenCalledWith(
-			"/auth/external-auth/github/github/callback?state=state-1&code=code-1",
+			"/auth/external-auth/link?pending=pending+1",
+			{ signal: undefined },
+		);
+		expect(apiMock.post).toHaveBeenNthCalledWith(
+			3,
+			"/auth/external-auth/link",
+			{ pending: "pending-1" },
+		);
+		expect(apiMock.post).toHaveBeenNthCalledWith(
+			4,
+			"/auth/external-auth/link/decline",
+			{ pending: "pending-1" },
 		);
 	});
 });

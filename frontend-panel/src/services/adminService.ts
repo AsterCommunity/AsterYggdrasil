@@ -1,5 +1,6 @@
 import { withQuery } from "@/lib/query";
 import type {
+	AdminAuditLogExportQuery,
 	AdminAuditLogQuery,
 	AdminExternalAuthProviderInfo,
 	AdminExternalAuthProviderListQuery,
@@ -62,12 +63,13 @@ import type {
 	UpdateYggdrasilSessionForwardServerRequest,
 	YggdrasilProfilePage,
 } from "@/types/api";
-import { api } from "./http";
+import { api, downloadFile } from "./http";
 
 type AdminConfigPath = OperationPath<"get_config">;
 type AdminExternalAuthProviderPath =
 	OperationPath<"admin_get_external_auth_provider">;
 type AdminRetryTaskPath = OperationPath<"admin_retry_task">;
+type AdminCancelTaskPath = OperationPath<"admin_cancel_task">;
 type AdminUserPath = OperationPath<"admin_get_user">;
 type AdminUserBanPath = OperationPath<"admin_get_user_ban">;
 type AdminTextureLibraryTagPath =
@@ -96,6 +98,18 @@ export const adminAuditService = {
 				after_created_at: params.after_created_at,
 				after_id: params.after_id,
 			}),
+		),
+	export: (params: AdminAuditLogExportQuery = {}) =>
+		downloadFile(
+			withQuery("/admin/audit-logs/export", {
+				user_id: params.user_id,
+				action: params.action,
+				entity_type: params.entity_type,
+				entity_id: params.entity_id,
+				after: params.after,
+				before: params.before,
+			}),
+			"asteryggdrasil-audit.csv",
 		),
 };
 
@@ -166,7 +180,6 @@ export const adminTaskService = {
 				limit: params.limit,
 				kind: params.kind,
 				status: params.status,
-				after_updated_at: params.after_updated_at,
 				after_id: params.after_id,
 			}),
 		),
@@ -177,6 +190,8 @@ export const adminTaskService = {
 		),
 	retry: (id: AdminRetryTaskPath["id"]) =>
 		api.post<OperationData<"admin_retry_task">>(`/admin/tasks/${id}/retry`),
+	cancel: (id: AdminCancelTaskPath["id"]) =>
+		api.post<OperationData<"admin_cancel_task">>(`/admin/tasks/${id}/cancel`),
 };
 
 export const adminTextureLibraryService = {

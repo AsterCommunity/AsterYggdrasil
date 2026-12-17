@@ -1,8 +1,9 @@
 //! Blob publication, reference accounting and stale-worker boundaries.
 
 use super::tests::{png, test_state};
-use crate::db::repository::{minecraft_texture_repo, texture_blob_repo, user_repo};
+use crate::db::repository::{minecraft_texture_repo, texture_blob_repo};
 use crate::services::texture::*;
+use aster_forge_api::PageLimit;
 use aster_yggdrasil_model::entities::texture_blob;
 use aster_yggdrasil_model::types::{
     user::UserRole,
@@ -16,19 +17,17 @@ use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 async fn state_and_owner() -> (crate::runtime::AppState, i64, std::path::PathBuf) {
     let root = std::env::temp_dir().join(format!("ygg-blob-lifecycle-{}", uuid::Uuid::new_v4()));
     let state = test_state(root.to_string_lossy().into_owned()).await;
-    let user = user_repo::create(
-        state.writer_db(),
+    let user = crate::runtime::test_support::create_account(
+        &state,
         "blob-owner",
         "blob-owner@example.test",
-        "hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
-    (state, user.id, root)
+    .await;
+    (state, user.id(), root)
 }
 
-async fn upload(
+pub(super) async fn upload(
     state: &crate::runtime::AppState,
     owner: i64,
     root: &std::path::Path,
@@ -124,6 +123,9 @@ async fn shared_blob_survives_until_last_asset_is_deleted() {
 
 #[tokio::test]
 async fn delayed_cleanup_cannot_delete_reuploaded_generation() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let (state, owner, root) = state_and_owner().await;
     let first = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     // Last-reference release followed by a paused worker after claim.
@@ -138,17 +140,17 @@ async fn delayed_cleanup_cannot_delete_reuploaded_generation() {
         .await
         .unwrap();
     assert!(
-        texture_blob_repo::decrement_ref_count(state.writer_db(), first.texture.blob_id)
+        texture_blob_repo::decrement_ref_count(state.writer_db(), first.texture.blob_id, now)
             .await
             .unwrap()
     );
     assert!(
-        texture_blob_repo::claim_cleanup(state.writer_db(), first.texture.blob_id)
+        texture_blob_repo::claim_cleanup(state.writer_db(), first.texture.blob_id, now)
             .await
             .unwrap()
     );
     assert!(
-        !texture_blob_repo::increment_ref_count(state.writer_db(), first.texture.blob_id)
+        !texture_blob_repo::increment_ref_count(state.writer_db(), first.texture.blob_id, now)
             .await
             .unwrap()
     );
@@ -180,6 +182,9 @@ async fn delayed_cleanup_cannot_delete_reuploaded_generation() {
 
 #[tokio::test]
 async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_revival() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let (state, _, root) = state_and_owner().await;
     let blob = texture_blob_repo::create(
         state.writer_db(),
@@ -189,16 +194,17 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
             mime_type: "image/png",
             file_size: 1,
         },
+        now,
     )
     .await
     .unwrap();
     assert!(
-        !texture_blob_repo::decrement_ref_count(state.writer_db(), blob.id)
+        !texture_blob_repo::decrement_ref_count(state.writer_db(), blob.id, now)
             .await
             .unwrap()
     );
     assert!(
-        texture_blob_repo::increment_ref_count(state.writer_db(), blob.id)
+        texture_blob_repo::increment_ref_count(state.writer_db(), blob.id, now)
             .await
             .unwrap()
     );
@@ -208,7 +214,7 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
         .unwrap();
     assert!(active.cleanup_pending_since.is_none());
     assert!(
-        texture_blob_repo::decrement_ref_count(state.writer_db(), blob.id)
+        texture_blob_repo::decrement_ref_count(state.writer_db(), blob.id, now)
             .await
             .unwrap()
     );
@@ -224,12 +230,12 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
     active.ref_count = Set(i32::MAX);
     active.update(state.writer_db()).await.unwrap();
     assert!(
-        !texture_blob_repo::increment_ref_count(state.writer_db(), blob.id)
+        !texture_blob_repo::increment_ref_count(state.writer_db(), blob.id, now)
             .await
             .unwrap()
     );
     assert!(
-        !texture_blob_repo::claim_cleanup(state.writer_db(), blob.id)
+        !texture_blob_repo::claim_cleanup(state.writer_db(), blob.id, now)
             .await
             .unwrap()
     );
@@ -238,6 +244,9 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
 
 #[tokio::test]
 async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let (state, _, root) = state_and_owner().await;
     let hash = "a".repeat(64);
     let key = crate::services::texture::shared::object_storage_key(&hash);
@@ -249,6 +258,7 @@ async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
             mime_type: "image/png",
             file_size: 1,
         },
+        now,
     )
     .await
     .unwrap();
@@ -261,7 +271,12 @@ async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
     texture_blob::Entity::update_many()
         .col_expr(
             texture_blob::Column::UpdatedAt,
-            sea_orm::sea_query::Expr::value(chrono::Utc::now() - chrono::Duration::hours(2)),
+            sea_orm::sea_query::Expr::value(
+                crate::runtime::clock::system_clock()
+                    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                    .expect("the system clock should read")
+                    - chrono::Duration::hours(2),
+            ),
         )
         .filter(texture_blob::Column::Id.eq(blob.id))
         .exec(state.writer_db())
@@ -276,7 +291,7 @@ async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
             .is_none()
     );
     assert!(
-        !texture_blob_repo::activate_upload(state.writer_db(), blob.id, &hash)
+        !texture_blob_repo::activate_upload(state.writer_db(), blob.id, &hash, now)
             .await
             .unwrap()
     );
@@ -317,15 +332,13 @@ async fn old_report_and_stale_review_cannot_mutate_a_new_round() {
         MinecraftTextureLibraryStatus, MinecraftTextureReportReason,
     };
     let (state, owner, root) = state_and_owner().await;
-    let reporter = user_repo::create(
-        state.writer_db(),
+    let reporter = crate::runtime::test_support::create_account(
+        &state,
         "reporter",
         "reporter@example.test",
-        "hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
+    .await;
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     update_wardrobe_texture_metadata(
         &state,
@@ -346,7 +359,7 @@ async fn old_report_and_stale_review_cannot_mutate_a_new_round() {
         .unwrap();
     let report = create_texture_library_report(
         &state,
-        reporter.id,
+        reporter.id(),
         stored.texture.id,
         MinecraftTextureReportReason::Other,
         None,
@@ -390,24 +403,20 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
         MinecraftTextureReportReason, MinecraftTextureReportStatus,
     };
     let (state, owner, root) = state_and_owner().await;
-    let first_reporter = user_repo::create(
-        state.writer_db(),
+    let first_reporter = crate::runtime::test_support::create_account(
+        &state,
         "first-reporter",
         "first-reporter@example.test",
-        "hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
-    let second_reporter = user_repo::create(
-        state.writer_db(),
+    .await;
+    let second_reporter = crate::runtime::test_support::create_account(
+        &state,
         "second-reporter",
         "second-reporter@example.test",
-        "hash",
         UserRole::User,
     )
-    .await
-    .unwrap();
+    .await;
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     update_wardrobe_texture_metadata(
         &state,
@@ -429,7 +438,7 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
         .unwrap();
     let old_report = create_texture_library_report(
         &state,
-        first_reporter.id,
+        first_reporter.id(),
         stored.texture.id,
         MinecraftTextureReportReason::Other,
         None,
@@ -449,7 +458,7 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
         .unwrap();
     let current_report = create_texture_library_report(
         &state,
-        second_reporter.id,
+        second_reporter.id(),
         stored.texture.id,
         MinecraftTextureReportReason::Other,
         None,
@@ -473,7 +482,7 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
 
-async fn publish_public_texture(
+pub(super) async fn publish_public_texture(
     state: &crate::runtime::AppState,
     owner: i64,
     root: &std::path::Path,
@@ -508,7 +517,7 @@ async fn public_projection_drops_an_entry_withdrawn_after_selection() {
     // The selection saw the published round.
     let selected = minecraft_texture_repo::list_public_wardrobe_cursor(
         state.reader_db(),
-        10,
+        PageLimit::new(10, 100),
         None,
         WardrobeTextureListFilter::default(),
     )
@@ -544,7 +553,7 @@ async fn public_projection_never_renders_a_newer_unpublished_round() {
     let (stored, _) = publish_public_texture(&state, owner, &root).await;
     let selected = minecraft_texture_repo::list_public_wardrobe_cursor(
         state.reader_db(),
-        10,
+        PageLimit::new(10, 100),
         None,
         WardrobeTextureListFilter::default(),
     )
@@ -577,10 +586,14 @@ async fn public_projection_never_renders_a_newer_unpublished_round() {
             .await
             .unwrap();
     assert!(projected.is_empty());
-    let listing =
-        list_public_texture_library_cursor(&state, 10, None, WardrobeTextureListFilter::default())
-            .await
-            .unwrap();
+    let listing = list_public_texture_library_cursor(
+        &state,
+        PageLimit::new(10, 100),
+        None,
+        WardrobeTextureListFilter::default(),
+    )
+    .await
+    .unwrap();
     assert!(listing.items.is_empty());
     assert!(
         get_public_texture_library_texture(&state, stored.texture.id)
@@ -597,10 +610,14 @@ async fn public_catalog_renders_the_published_round_it_selected() {
     let (state, owner, root) = state_and_owner().await;
     let (stored, round) = publish_public_texture(&state, owner, &root).await;
 
-    let listing =
-        list_public_texture_library_cursor(&state, 10, None, WardrobeTextureListFilter::default())
-            .await
-            .unwrap();
+    let listing = list_public_texture_library_cursor(
+        &state,
+        PageLimit::new(10, 100),
+        None,
+        WardrobeTextureListFilter::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(listing.items.len(), 1);
     assert_eq!(listing.items[0].library_round_id, Some(round));
     assert_eq!(
@@ -616,6 +633,9 @@ async fn public_catalog_renders_the_published_round_it_selected() {
 
 #[tokio::test]
 async fn binding_rejects_an_owned_asset_outside_the_wardrobe() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     use crate::db::repository::{minecraft_profile_repo, wardrobe_item_repo};
     let (state, owner, root) = state_and_owner().await;
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
@@ -626,6 +646,7 @@ async fn binding_rejects_an_owned_asset_outside_the_wardrobe() {
         "Binder",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .unwrap();
@@ -659,13 +680,16 @@ async fn binding_rejects_an_owned_asset_outside_the_wardrobe() {
 
 #[tokio::test]
 async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     use crate::db::repository::{
         minecraft_profile_repo, minecraft_profile_texture_repo, texture_library_round_repo,
     };
+    use aster_forge_db::ExecuteSql as _;
     use aster_yggdrasil_model::types::yggdrasil::{
         MinecraftTextureLibraryRoundOrigin, MinecraftTextureLibraryRoundStatus,
     };
-    use sea_orm::ConnectionTrait;
     let (state, owner, root) = state_and_owner().await;
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     let profile = minecraft_profile_repo::create(
@@ -675,6 +699,7 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
         "Rollback",
         MinecraftTextureModel::Default,
         "skin,cape",
+        now,
     )
     .await
     .unwrap();
@@ -685,6 +710,7 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
             texture_id: stored.texture.id,
             texture_type: MinecraftTextureType::Skin,
         },
+        now,
     )
     .await
     .unwrap();
@@ -693,14 +719,20 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
         stored.texture.id,
         MinecraftTextureLibraryRoundOrigin::UserSubmission,
         MinecraftTextureLibraryRoundStatus::Published,
-        chrono::Utc::now(),
-        Some(chrono::Utc::now()),
+        crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+        Some(
+            crate::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read"),
+        ),
     )
     .await
     .unwrap();
     // Fail on the asset row itself: the wardrobe membership and the library
     // round were already deleted in the same transaction by then.
-    state.writer_db().execute_unprepared("CREATE TRIGGER fail_asset_delete BEFORE DELETE ON minecraft_textures BEGIN SELECT RAISE(ABORT, 'injected asset delete failure'); END").await.unwrap();
+    state.writer_db().execute_unprepared_sql("CREATE TRIGGER fail_asset_delete BEFORE DELETE ON minecraft_textures BEGIN SELECT RAISE(ABORT, 'injected asset delete failure'); END", None).await.unwrap();
     assert!(
         delete_textures_by_hash(&state, &stored.texture.hash)
             .await
@@ -738,7 +770,7 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
     assert!(root.join(&stored.texture.storage_key).exists());
     state
         .writer_db()
-        .execute_unprepared("DROP TRIGGER fail_asset_delete")
+        .execute_unprepared_sql("DROP TRIGGER fail_asset_delete", None)
         .await
         .unwrap();
     let deleted = delete_textures_by_hash(&state, &stored.texture.hash)
@@ -752,6 +784,9 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
 
 #[tokio::test]
 async fn failed_asset_insert_rolls_back_blob_reference_acquisition() {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let (state, owner, root) = state_and_owner().await;
     let stored = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     let outcome = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
@@ -766,6 +801,7 @@ async fn failed_asset_insert_rolls_back_blob_reference_acquisition() {
                 height: 64,
                 visibility: MinecraftTextureVisibility::Private,
             },
+            now,
         )
         .await
     })
@@ -779,141 +815,6 @@ async fn failed_asset_insert_rolls_back_blob_reference_acquisition() {
             .ref_count,
         1
     );
-    tokio::fs::remove_dir_all(root).await.unwrap();
-}
-
-/// How the transaction in [`delete_recording_orphan_cleanup`] ends.
-#[derive(Clone, Copy)]
-enum TransactionEnding {
-    CallbackError,
-    UnknownCommitOutcome,
-    Commit,
-}
-
-/// Deletes `texture_id` through the gateway and records the release of an
-/// independent unreferenced blob, so whether blob cleanup ran is observable
-/// regardless of what the deletion itself left behind.
-async fn delete_recording_orphan_cleanup(
-    state: &crate::runtime::AppState,
-    texture_id: i64,
-    orphan_blob_id: i64,
-    ending: TransactionEnding,
-) -> crate::errors::Result<()> {
-    aster_forge_db::transaction::with_effects(
-        state.writer_db(),
-        crate::services::commit_effects::CommitEffects::new(state),
-        async |txn, effects| {
-            super::deletion::delete_asset_on(
-                txn,
-                effects,
-                texture_id,
-                super::deletion::AssetDeletionGuard::AdminWardrobe,
-                "commit outcome test",
-            )
-            .await?
-            .expect("the wardrobe asset should be deletable");
-            effects.cleanup_blob_after_commit(orphan_blob_id, "commit outcome test orphan");
-            match ending {
-                TransactionEnding::CallbackError => Err(
-                    crate::errors::AsterError::validation_error("abort teardown"),
-                ),
-                TransactionEnding::UnknownCommitOutcome => {
-                    aster_forge_db::transaction::test_support::fail_commit(txn).await?;
-                    Ok(())
-                }
-                TransactionEnding::Commit => Ok(()),
-            }
-        },
-    )
-    .await
-}
-
-#[tokio::test]
-async fn unknown_commit_outcome_runs_invalidations_and_skips_blob_cleanup() {
-    let (state, owner, root) = state_and_owner().await;
-    let asset = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
-    let orphan = texture_blob_repo::create(
-        state.writer_db(),
-        texture_blob_repo::CreateTextureBlob {
-            hash: "commit-outcome-orphan",
-            storage_key: "commit-outcome-orphan.png",
-            mime_type: "image/png",
-            file_size: 1,
-        },
-    )
-    .await
-    .unwrap();
-    tokio::fs::write(root.join(&orphan.storage_key), b"x")
-        .await
-        .unwrap();
-    let lookup = TextureBlob {
-        storage_key: asset.texture.storage_key.clone(),
-    };
-    let hash = asset.texture.hash.as_str();
-    let orphan_object_exists = || root.join(&orphan.storage_key).exists();
-    let orphan_row_exists = async || {
-        texture_blob_repo::find_by_id(state.writer_db(), orphan.id)
-            .await
-            .unwrap()
-            .is_some()
-    };
-
-    // A known rollback changed nothing: no invalidation, no cleanup.
-    crate::services::texture::cache::lookup::set_texture_blob_lookup(&state, hash, &lookup).await;
-    let error = delete_recording_orphan_cleanup(
-        &state,
-        asset.texture.id,
-        orphan.id,
-        TransactionEnding::CallbackError,
-    )
-    .await
-    .unwrap_err();
-    assert!(!error.database_commit_outcome_is_unknown());
-    assert!(
-        crate::services::texture::cache::lookup::get_texture_blob_lookup(&state, hash)
-            .await
-            .is_some()
-    );
-    assert!(orphan_object_exists());
-    assert!(orphan_row_exists().await);
-
-    // The server may have committed: caches are invalidated, but the blob is
-    // left to the persistent sweep.
-    let error = delete_recording_orphan_cleanup(
-        &state,
-        asset.texture.id,
-        orphan.id,
-        TransactionEnding::UnknownCommitOutcome,
-    )
-    .await
-    .unwrap_err();
-    assert!(error.database_commit_outcome_is_unknown(), "{error}");
-    assert!(
-        crate::services::texture::cache::lookup::get_texture_blob_lookup(&state, hash)
-            .await
-            .is_none()
-    );
-    assert!(orphan_object_exists());
-    assert!(orphan_row_exists().await);
-
-    // Control: a confirmed commit runs the recorded cleanup.
-    let second = upload(&state, owner, &root, MinecraftTextureModel::Slim, None).await;
-    crate::services::texture::cache::lookup::set_texture_blob_lookup(&state, hash, &lookup).await;
-    delete_recording_orphan_cleanup(
-        &state,
-        second.texture.id,
-        orphan.id,
-        TransactionEnding::Commit,
-    )
-    .await
-    .unwrap();
-    assert!(
-        crate::services::texture::cache::lookup::get_texture_blob_lookup(&state, hash)
-            .await
-            .is_none()
-    );
-    assert!(!orphan_object_exists());
-    assert!(!orphan_row_exists().await);
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
 

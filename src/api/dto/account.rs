@@ -39,10 +39,6 @@ pub struct AccountAuditLogFilterQuery {
     pub after: Option<String>,
     /// Optional inclusive upper time bound; RFC 3339 string.
     pub before: Option<String>,
-    /// Cursor: creation timestamp of the last entry on the previous page.
-    pub after_created_at: Option<DateTime<Utc>>,
-    /// Cursor: id of the last entry, used as a stable tie breaker.
-    pub after_id: Option<i64>,
 }
 
 impl AccountAuditLogFilterQuery {
@@ -59,8 +55,6 @@ impl AccountAuditLogFilterQuery {
                 entity_id: self.entity_id,
                 after: self.after,
                 before: self.before,
-                after_created_at: self.after_created_at,
-                after_id: self.after_id,
             },
         )
     }

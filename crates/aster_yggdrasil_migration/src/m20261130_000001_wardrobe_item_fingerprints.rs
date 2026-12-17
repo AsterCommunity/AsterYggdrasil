@@ -19,6 +19,7 @@
 //! entries keep working exactly as before; every entry written after this
 //! migration carries a fingerprint and is held to the constraint.
 
+use aster_forge_db_migration::ddl::binary_key;
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::{DatabaseBackend, Statement};
 
@@ -46,9 +47,7 @@ impl MigrationTrait for Migration {
                     Table::alter()
                         .table(WardrobeItems::Table)
                         .add_column(
-                            ColumnDef::new(WardrobeItems::Fingerprint)
-                                .string_len(96)
-                                .null(),
+                            binary_key(manager.get_database_backend(), "fingerprint", 96).null(),
                         )
                         .to_owned(),
                 )

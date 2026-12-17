@@ -1,5 +1,6 @@
 //! Add local email activation and user invitation storage.
 
+use aster_forge_db::ExecuteSql;
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::DbBackend;
 
@@ -178,10 +179,7 @@ async fn create_contact_verification_single_active_index(
         }
     };
 
-    manager
-        .get_connection()
-        .execute_unprepared(statement)
-        .await?;
+    manager.get_connection().execute_sql(statement).await?;
     Ok(())
 }
 

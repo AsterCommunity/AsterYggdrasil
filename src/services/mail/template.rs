@@ -4,14 +4,15 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::config::{RuntimeConfig, branding, mail, site_url};
+use crate::config::mail::MailTemplate;
+use crate::config::{RuntimeConfig, branding};
 use crate::errors::{AsterError, MapAsterErr, Result};
+use aster_forge_mail::StoredMailPayload;
 use aster_forge_mail::{
-    MailTemplateCatalog, MailTemplateCatalogBuilder, MailTemplateDefinition,
-    MailTemplateRegistryError, RenderedMail, TemplateVariableGroup, TemplateVariableSpec,
-    escape_html,
+    MailTemplateCatalog, MailTemplateCatalogBuilder, MailTemplateCatalogError,
+    MailTemplateDefinition, RenderedMail, TemplateVariableGroup, TemplateVariableSpec,
 };
-use aster_forge_mail::{MailTemplateCode, StoredMailPayload};
+use aster_forge_utils::html::escape_html;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 /// Variables for the `register_activation` template, stored as JSON on the
@@ -19,9 +20,9 @@ use aster_forge_mail::{MailTemplateCode, StoredMailPayload};
 pub struct RegisterActivationPayload {
     /// Account username shown in the greeting.
     pub username: String,
-    /// Single-use activation token; embedded into `verification_url` at
-    /// render time.
-    pub token: String,
+    /// The activation link (`verification_url`): Forge's URL of the activation page, its secret
+    /// in the fragment.
+    pub url: String,
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
@@ -33,9 +34,9 @@ pub struct RegisterActivationPayload {
 pub struct ContactChangeConfirmationPayload {
     /// Account username shown in the greeting.
     pub username: String,
-    /// Single-use confirmation token; embedded into `verification_url` at
-    /// render time.
-    pub token: String,
+    /// The confirmation link (`verification_url`): Forge's URL of the confirmation page, its
+    /// secret in the fragment.
+    pub url: String,
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
@@ -46,8 +47,8 @@ pub struct ContactChangeConfirmationPayload {
 pub struct PasswordResetPayload {
     /// Account username shown in the greeting.
     pub username: String,
-    /// Single-use reset token; embedded into `reset_url` at render time.
-    pub token: String,
+    /// The reset link (`reset_url`): Forge's URL of the reset page, its secret in the fragment.
+    pub url: String,
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
@@ -80,17 +81,20 @@ pub struct ContactChangeNoticePayload {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-/// Variables for the `external_auth_email_verification` template sent when an
-/// external login needs a locally verified email address.
+/// Variables for the `external_auth_email_verification` template: the external sign-in's mail
+/// step, sent when the provider vouches for no address. A row queued before the adoption has no
+/// `verification_url` and fails to decode; its link is dead (the pending sign-ins were
+/// discarded).
 pub struct ExternalAuthEmailVerificationPayload {
     /// Address being verified.
     pub email: String,
-    /// Single-use verification token; embedded into `verification_url` at
-    /// render time.
-    pub token: String,
+    /// The link Forge built: the mail step's page, with the secret and the pending sign-in in its
+    /// fragment.
+    pub verification_url: String,
     /// Display name of the external provider that started the login.
-    #[serde(default = "default_external_auth_provider_name")]
     pub provider_name: String,
+    /// The external account (its login, or its id at the provider).
+    pub external_account: String,
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
@@ -124,14 +128,39 @@ pub struct LoginEmailCodePayload {
 pub struct UserInvitationPayload {
     /// Address the invitation was sent to.
     pub email: String,
-    /// Pre-built accept URL (token already embedded by the caller).
-    pub invitation_url: String,
+    /// The invitation link (`invitation_url`): Forge's URL of the invitation page, its secret in
+    /// the fragment.
+    pub url: String,
     /// Branding title; falls back to the default title when absent.
     #[serde(default = "default_site_name")]
     pub site_name: String,
     /// Human-readable validity of the invitation (e.g. "7 days").
     #[serde(default = "default_user_invitation_expires_in")]
     pub expires_in: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Variables for the `email_address_in_use` template, sent to the owner of an address someone
+/// tried to change their account's address to. It names neither account.
+pub struct EmailAddressInUsePayload {
+    /// Branding title; falls back to the default title when absent.
+    #[serde(default = "default_site_name")]
+    pub site_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Variables for the `sign_in_method_added` template: an external provider's account was linked
+/// to the account, a new way to sign in. It carries no link.
+pub struct SignInMethodAddedPayload {
+    /// Account username shown in the greeting.
+    pub username: String,
+    /// The provider's name, as the administrator labelled it.
+    pub provider_name: String,
+    /// The external account (its login, or its id at the provider).
+    pub external_account: String,
+    /// Branding title; falls back to the default title when absent.
+    #[serde(default = "default_site_name")]
+    pub site_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,32 +183,36 @@ pub enum MailTemplatePayload {
     LoginEmailCode(LoginEmailCodePayload),
     /// Invitation to join the site.
     UserInvitation(UserInvitationPayload),
+    /// Notice that an address is already in use (no account named).
+    EmailAddressInUse(EmailAddressInUsePayload),
+    /// Notice of a new way to sign in (no link).
+    SignInMethodAdded(SignInMethodAddedPayload),
 }
 
 impl MailTemplatePayload {
     /// Builds the register activation payload for the outbox.
-    pub fn register_activation(username: &str, token: &str, site_name: &str) -> Self {
+    pub fn register_activation(username: &str, url: &str, site_name: &str) -> Self {
         Self::RegisterActivation(RegisterActivationPayload {
             username: username.to_string(),
-            token: token.to_string(),
+            url: url.to_string(),
             site_name: site_name.to_string(),
         })
     }
 
     /// Builds the email-change confirmation payload for the outbox.
-    pub fn contact_change_confirmation(username: &str, token: &str, site_name: &str) -> Self {
+    pub fn contact_change_confirmation(username: &str, url: &str, site_name: &str) -> Self {
         Self::ContactChangeConfirmation(ContactChangeConfirmationPayload {
             username: username.to_string(),
-            token: token.to_string(),
+            url: url.to_string(),
             site_name: site_name.to_string(),
         })
     }
 
     /// Builds the password reset payload for the outbox.
-    pub fn password_reset(username: &str, token: &str, site_name: &str) -> Self {
+    pub fn password_reset(username: &str, url: &str, site_name: &str) -> Self {
         Self::PasswordReset(PasswordResetPayload {
             username: username.to_string(),
-            token: token.to_string(),
+            url: url.to_string(),
             site_name: site_name.to_string(),
         })
     }
@@ -210,15 +243,17 @@ impl MailTemplatePayload {
     /// Builds the external auth email verification payload for the outbox.
     pub fn external_auth_email_verification(
         email: &str,
-        token: &str,
+        verification_url: &str,
         provider_name: &str,
+        external_account: &str,
         site_name: &str,
         expires_in: &str,
     ) -> Self {
         Self::ExternalAuthEmailVerification(ExternalAuthEmailVerificationPayload {
             email: email.to_string(),
-            token: token.to_string(),
+            verification_url: verification_url.to_string(),
             provider_name: provider_name.to_string(),
+            external_account: external_account.to_string(),
             site_name: site_name.to_string(),
             expires_in: expires_in.to_string(),
         })
@@ -236,33 +271,50 @@ impl MailTemplatePayload {
     }
 
     /// Builds the user invitation payload for the outbox.
-    pub fn user_invitation(
-        email: &str,
-        invitation_url: &str,
-        site_name: &str,
-        expires_in: &str,
-    ) -> Self {
+    pub fn user_invitation(email: &str, url: &str, site_name: &str, expires_in: &str) -> Self {
         Self::UserInvitation(UserInvitationPayload {
             email: email.to_string(),
-            invitation_url: invitation_url.to_string(),
+            url: url.to_string(),
             site_name: site_name.to_string(),
             expires_in: expires_in.to_string(),
         })
     }
 
-    /// Template code this payload renders under.
-    pub fn template_code(&self) -> MailTemplateCode {
+    /// Builds the address-in-use notice payload for the outbox.
+    pub fn email_address_in_use(site_name: &str) -> Self {
+        Self::EmailAddressInUse(EmailAddressInUsePayload {
+            site_name: site_name.to_string(),
+        })
+    }
+
+    /// Builds the notice of a new way to sign in for the outbox.
+    pub fn sign_in_method_added(
+        username: &str,
+        provider_name: &str,
+        external_account: &str,
+        site_name: &str,
+    ) -> Self {
+        Self::SignInMethodAdded(SignInMethodAddedPayload {
+            username: username.to_string(),
+            provider_name: provider_name.to_string(),
+            external_account: external_account.to_string(),
+            site_name: site_name.to_string(),
+        })
+    }
+
+    /// The template this payload renders under.
+    pub const fn template(&self) -> MailTemplate {
         match self {
-            Self::RegisterActivation(_) => MailTemplateCode::RegisterActivation,
-            Self::ContactChangeConfirmation(_) => MailTemplateCode::ContactChangeConfirmation,
-            Self::PasswordReset(_) => MailTemplateCode::PasswordReset,
-            Self::PasswordResetNotice(_) => MailTemplateCode::PasswordResetNotice,
-            Self::ContactChangeNotice(_) => MailTemplateCode::ContactChangeNotice,
-            Self::ExternalAuthEmailVerification(_) => {
-                MailTemplateCode::ExternalAuthEmailVerification
-            }
-            Self::LoginEmailCode(_) => MailTemplateCode::LoginEmailCode,
-            Self::UserInvitation(_) => MailTemplateCode::UserInvitation,
+            Self::RegisterActivation(_) => MailTemplate::RegisterActivation,
+            Self::ContactChangeConfirmation(_) => MailTemplate::ContactChangeConfirmation,
+            Self::PasswordReset(_) => MailTemplate::PasswordReset,
+            Self::PasswordResetNotice(_) => MailTemplate::PasswordResetNotice,
+            Self::ContactChangeNotice(_) => MailTemplate::ContactChangeNotice,
+            Self::ExternalAuthEmailVerification(_) => MailTemplate::ExternalAuthEmailVerification,
+            Self::LoginEmailCode(_) => MailTemplate::LoginEmailCode,
+            Self::UserInvitation(_) => MailTemplate::UserInvitation,
+            Self::EmailAddressInUse(_) => MailTemplate::EmailAddressInUse,
+            Self::SignInMethodAdded(_) => MailTemplate::SignInMethodAdded,
         }
     }
 
@@ -281,44 +333,49 @@ impl MailTemplatePayload {
             }
             Self::LoginEmailCode(payload) => serialize_payload(payload).map(StoredMailPayload),
             Self::UserInvitation(payload) => serialize_payload(payload).map(StoredMailPayload),
+            Self::EmailAddressInUse(payload) => serialize_payload(payload).map(StoredMailPayload),
+            Self::SignInMethodAdded(payload) => serialize_payload(payload).map(StoredMailPayload),
         }
     }
 
     /// Decodes a stored outbox payload back into the typed variant selected
-    /// by `template_code`; fails when the stored JSON does not match.
-    pub fn from_stored(
-        template_code: MailTemplateCode,
-        payload: &StoredMailPayload,
-    ) -> Result<Self> {
-        match template_code {
-            MailTemplateCode::RegisterActivation => Ok(Self::RegisterActivation(
-                deserialize_payload(template_code, payload.as_ref())?,
-            )),
-            MailTemplateCode::ContactChangeConfirmation => Ok(Self::ContactChangeConfirmation(
-                deserialize_payload(template_code, payload.as_ref())?,
-            )),
-            MailTemplateCode::PasswordReset => Ok(Self::PasswordReset(deserialize_payload(
-                template_code,
+    /// by `template`; fails when the stored JSON does not match.
+    pub fn from_stored(template: MailTemplate, payload: &StoredMailPayload) -> Result<Self> {
+        match template {
+            MailTemplate::RegisterActivation => Ok(Self::RegisterActivation(deserialize_payload(
+                template,
                 payload.as_ref(),
             )?)),
-            MailTemplateCode::PasswordResetNotice => Ok(Self::PasswordResetNotice(
-                deserialize_payload(template_code, payload.as_ref())?,
+            MailTemplate::ContactChangeConfirmation => Ok(Self::ContactChangeConfirmation(
+                deserialize_payload(template, payload.as_ref())?,
             )),
-            MailTemplateCode::ContactChangeNotice => Ok(Self::ContactChangeNotice(
-                deserialize_payload(template_code, payload.as_ref())?,
-            )),
-            MailTemplateCode::ExternalAuthEmailVerification => {
-                Ok(Self::ExternalAuthEmailVerification(deserialize_payload(
-                    template_code,
-                    payload.as_ref(),
-                )?))
-            }
-            MailTemplateCode::LoginEmailCode => Ok(Self::LoginEmailCode(deserialize_payload(
-                template_code,
+            MailTemplate::PasswordReset => Ok(Self::PasswordReset(deserialize_payload(
+                template,
                 payload.as_ref(),
             )?)),
-            MailTemplateCode::UserInvitation => Ok(Self::UserInvitation(deserialize_payload(
-                template_code,
+            MailTemplate::PasswordResetNotice => Ok(Self::PasswordResetNotice(
+                deserialize_payload(template, payload.as_ref())?,
+            )),
+            MailTemplate::ContactChangeNotice => Ok(Self::ContactChangeNotice(
+                deserialize_payload(template, payload.as_ref())?,
+            )),
+            MailTemplate::ExternalAuthEmailVerification => Ok(Self::ExternalAuthEmailVerification(
+                deserialize_payload(template, payload.as_ref())?,
+            )),
+            MailTemplate::LoginEmailCode => Ok(Self::LoginEmailCode(deserialize_payload(
+                template,
+                payload.as_ref(),
+            )?)),
+            MailTemplate::UserInvitation => Ok(Self::UserInvitation(deserialize_payload(
+                template,
+                payload.as_ref(),
+            )?)),
+            MailTemplate::EmailAddressInUse => Ok(Self::EmailAddressInUse(deserialize_payload(
+                template,
+                payload.as_ref(),
+            )?)),
+            MailTemplate::SignInMethodAdded => Ok(Self::SignInMethodAdded(deserialize_payload(
+                template,
                 payload.as_ref(),
             )?)),
         }
@@ -365,6 +422,11 @@ const PROVIDER_NAME_VARIABLE: TemplateVariableSpec = TemplateVariableSpec::new(
     "settings_template_variable_provider_name_label",
     "settings_template_variable_provider_name_desc",
 );
+const EXTERNAL_ACCOUNT_VARIABLE: TemplateVariableSpec = TemplateVariableSpec::new(
+    "external_account",
+    "settings_template_variable_external_account_label",
+    "settings_template_variable_external_account_desc",
+);
 const EXPIRES_IN_VARIABLE: TemplateVariableSpec = TemplateVariableSpec::new(
     "expires_in",
     "settings_template_variable_expires_in_label",
@@ -410,6 +472,7 @@ const EXTERNAL_AUTH_EMAIL_VERIFICATION_VARIABLES: &[TemplateVariableSpec] = &[
     EMAIL_VARIABLE,
     VERIFICATION_URL_VARIABLE,
     PROVIDER_NAME_VARIABLE,
+    EXTERNAL_ACCOUNT_VARIABLE,
     SITE_NAME_VARIABLE,
     EXPIRES_IN_VARIABLE,
 ];
@@ -420,61 +483,80 @@ const LOGIN_EMAIL_CODE_VARIABLES: &[TemplateVariableSpec] = &[
     EXPIRES_IN_VARIABLE,
     LANG_VARIABLE,
 ];
+const EMAIL_ADDRESS_IN_USE_VARIABLES: &[TemplateVariableSpec] = &[SITE_NAME_VARIABLE];
 const USER_INVITATION_VARIABLES: &[TemplateVariableSpec] = &[
     EMAIL_VARIABLE,
     INVITATION_URL_VARIABLE,
     SITE_NAME_VARIABLE,
     EXPIRES_IN_VARIABLE,
 ];
+const SIGN_IN_METHOD_ADDED_VARIABLES: &[TemplateVariableSpec] = &[
+    USERNAME_VARIABLE,
+    PROVIDER_NAME_VARIABLE,
+    EXTERNAL_ACCOUNT_VARIABLE,
+    SITE_NAME_VARIABLE,
+];
 
 const MAIL_TEMPLATE_DEFINITIONS: &[MailTemplateDefinition] = &[
     MailTemplateDefinition::new(
-        "register_activation",
+        MailTemplate::RegisterActivation.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_register_activation",
         REGISTER_ACTIVATION_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "contact_change_confirmation",
+        MailTemplate::ContactChangeConfirmation.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_contact_change_confirmation",
         CONTACT_CHANGE_CONFIRMATION_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "password_reset",
+        MailTemplate::PasswordReset.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_password_reset",
         PASSWORD_RESET_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "password_reset_notice",
+        MailTemplate::PasswordResetNotice.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_password_reset_notice",
         PASSWORD_RESET_NOTICE_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "contact_change_notice",
+        MailTemplate::ContactChangeNotice.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_contact_change_notice",
         CONTACT_CHANGE_NOTICE_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "external_auth_email_verification",
+        MailTemplate::ExternalAuthEmailVerification.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_external_auth_email_verification",
         EXTERNAL_AUTH_EMAIL_VERIFICATION_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "login_email_code",
+        MailTemplate::LoginEmailCode.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_login_email_code",
         LOGIN_EMAIL_CODE_VARIABLES,
     ),
     MailTemplateDefinition::new(
-        "user_invitation",
+        MailTemplate::UserInvitation.code(),
         crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
         "settings_mail_template_group_user_invitation",
         USER_INVITATION_VARIABLES,
+    ),
+    MailTemplateDefinition::new(
+        MailTemplate::EmailAddressInUse.code(),
+        crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
+        "settings_mail_template_group_email_address_in_use",
+        EMAIL_ADDRESS_IN_USE_VARIABLES,
+    ),
+    MailTemplateDefinition::new(
+        MailTemplate::SignInMethodAdded.code(),
+        crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE,
+        "settings_mail_template_group_sign_in_method_added",
+        SIGN_IN_METHOD_ADDED_VARIABLES,
     ),
 ];
 
@@ -485,7 +567,7 @@ pub fn register_mail_templates(builder: &mut MailTemplateCatalogBuilder) {
 }
 
 fn mail_template_catalog() -> Result<&'static MailTemplateCatalog> {
-    static CATALOG: OnceLock<std::result::Result<MailTemplateCatalog, MailTemplateRegistryError>> =
+    static CATALOG: OnceLock<std::result::Result<MailTemplateCatalog, MailTemplateCatalogError>> =
         OnceLock::new();
     CATALOG
         .get_or_init(|| MailTemplateCatalog::from_registrars(&[register_mail_templates]))
@@ -508,16 +590,16 @@ pub fn list_template_variable_groups() -> Result<Vec<TemplateVariableGroup>> {
 }
 
 /// Renders an outbox row's stored payload into subject, HTML, and text bodies
-/// using the runtime-configured template, building verification/reset links
-/// from the payload token. HTML values are escaped; text values are not.
+/// using the runtime-configured template. The account flows' links are stored whole (Forge's
+/// URLs, their secret in the fragment). HTML values are escaped; text values are not.
 pub fn render(
     runtime_config: &RuntimeConfig,
-    template_code: MailTemplateCode,
+    template: MailTemplate,
     payload: &StoredMailPayload,
 ) -> Result<RenderedMail> {
-    let placeholders = match MailTemplatePayload::from_stored(template_code, payload)? {
+    let placeholders = match MailTemplatePayload::from_stored(template, payload)? {
         MailTemplatePayload::RegisterActivation(payload) => {
-            let verification_url = verification_link(runtime_config, &payload.token);
+            let verification_url = payload.url.clone();
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
@@ -532,7 +614,7 @@ pub fn render(
             )
         }
         MailTemplatePayload::ContactChangeConfirmation(payload) => {
-            let verification_url = verification_link(runtime_config, &payload.token);
+            let verification_url = payload.url.clone();
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
@@ -547,7 +629,7 @@ pub fn render(
             )
         }
         MailTemplatePayload::PasswordReset(payload) => {
-            let reset_url = password_reset_link(runtime_config, &payload.token);
+            let reset_url = payload.url.clone();
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
@@ -561,6 +643,10 @@ pub fn render(
                 ],
             )
         }
+        MailTemplatePayload::EmailAddressInUse(payload) => placeholder_set(
+            vec![("site_name", payload.site_name.clone())],
+            vec![("site_name", escape_html(&payload.site_name))],
+        ),
         MailTemplatePayload::PasswordResetNotice(payload) => placeholder_set(
             vec![
                 ("username", payload.username.clone()),
@@ -586,13 +672,13 @@ pub fn render(
             ],
         ),
         MailTemplatePayload::ExternalAuthEmailVerification(payload) => {
-            let verification_url =
-                external_auth_email_verification_link(runtime_config, &payload.token);
+            let verification_url = payload.verification_url.clone();
             placeholder_set(
                 vec![
                     ("email", payload.email.clone()),
                     ("verification_url", verification_url.clone()),
                     ("provider_name", payload.provider_name.clone()),
+                    ("external_account", payload.external_account.clone()),
                     ("site_name", payload.site_name.clone()),
                     ("expires_in", payload.expires_in.clone()),
                 ],
@@ -600,6 +686,7 @@ pub fn render(
                     ("email", escape_html(&payload.email)),
                     ("verification_url", escape_html(&verification_url)),
                     ("provider_name", escape_html(&payload.provider_name)),
+                    ("external_account", escape_html(&payload.external_account)),
                     ("site_name", escape_html(&payload.site_name)),
                     ("expires_in", escape_html(&payload.expires_in)),
                 ],
@@ -620,29 +707,44 @@ pub fn render(
                 ("expires_in", escape_html(&payload.expires_in)),
                 (
                     "lang",
-                    escape_html(&normalize_mail_template_lang(&payload.lang)),
+                    escape_html(normalize_mail_template_lang(&payload.lang)),
                 ),
+            ],
+        ),
+        MailTemplatePayload::SignInMethodAdded(payload) => placeholder_set(
+            vec![
+                ("username", payload.username.clone()),
+                ("provider_name", payload.provider_name.clone()),
+                ("external_account", payload.external_account.clone()),
+                ("site_name", payload.site_name.clone()),
+            ],
+            vec![
+                ("username", escape_html(&payload.username)),
+                ("provider_name", escape_html(&payload.provider_name)),
+                ("external_account", escape_html(&payload.external_account)),
+                ("site_name", escape_html(&payload.site_name)),
             ],
         ),
         MailTemplatePayload::UserInvitation(payload) => placeholder_set(
             vec![
                 ("email", payload.email.clone()),
-                ("invitation_url", payload.invitation_url.clone()),
+                ("invitation_url", payload.url.clone()),
                 ("site_name", payload.site_name.clone()),
                 ("expires_in", payload.expires_in.clone()),
             ],
             vec![
                 ("email", escape_html(&payload.email)),
-                ("invitation_url", escape_html(&payload.invitation_url)),
+                ("invitation_url", escape_html(&payload.url)),
                 ("site_name", escape_html(&payload.site_name)),
                 ("expires_in", escape_html(&payload.expires_in)),
             ],
         ),
     };
 
+    let templates = runtime_config.mail_templates();
     Ok(aster_forge_mail::render_template(
-        &mail::template_subject(runtime_config, template_code),
-        &mail::template_html(runtime_config, template_code),
+        templates.subject(template),
+        templates.body(template),
         &placeholders,
     ))
 }
@@ -652,10 +754,6 @@ fn serialize_payload<T: Serialize>(payload: &T) -> Result<String> {
         "failed to serialize mail payload",
         AsterError::internal_error,
     )
-}
-
-fn default_external_auth_provider_name() -> String {
-    "single sign-on provider".to_string()
 }
 
 fn default_site_name() -> String {
@@ -668,6 +766,23 @@ fn default_external_auth_expires_in() -> String {
 
 fn default_login_email_code_expires_in() -> String {
     "10 minutes".to_string()
+}
+
+/// A lifetime in seconds as a mail names it: whole days, hours or minutes when it is one,
+/// otherwise rounded up to minutes ("7 days", "36 hours", "90 minutes").
+pub(crate) fn format_mail_duration(total_secs: u64) -> String {
+    let total_secs = total_secs.max(1);
+    let (value, unit) = if total_secs >= 86_400 && total_secs.is_multiple_of(86_400) {
+        (total_secs / 86_400, "day")
+    } else if total_secs >= 3_600 && total_secs.is_multiple_of(3_600) {
+        (total_secs / 3_600, "hour")
+    } else if total_secs >= 60 {
+        (total_secs.div_ceil(60), "minute")
+    } else {
+        (total_secs, "second")
+    };
+    let suffix = if value == 1 { "" } else { "s" };
+    format!("{value} {unit}{suffix}")
 }
 
 fn default_user_invitation_expires_in() -> String {
@@ -691,42 +806,12 @@ fn normalize_mail_template_lang(value: &str) -> String {
 }
 
 fn deserialize_payload<T: DeserializeOwned>(
-    template_code: MailTemplateCode,
+    template: MailTemplate,
     payload_json: &str,
 ) -> Result<T> {
     serde_json::from_str(payload_json).map_aster_err_ctx(
-        &format!("failed to decode {} mail payload", template_code.as_str()),
+        &format!("failed to decode {} mail payload", template.code()),
         AsterError::internal_error,
-    )
-}
-
-fn verification_link(runtime_config: &RuntimeConfig, token: &str) -> String {
-    site_url::public_app_url_or_path(
-        runtime_config,
-        &format!(
-            "/api/v1/auth/contact-verification/confirm?token={}",
-            urlencoding::encode(token)
-        ),
-    )
-}
-
-fn password_reset_link(runtime_config: &RuntimeConfig, token: &str) -> String {
-    site_url::public_app_url_or_path(
-        runtime_config,
-        &crate::config::frontend::app_path(&format!(
-            "/reset-password?token={}",
-            urlencoding::encode(token)
-        )),
-    )
-}
-
-fn external_auth_email_verification_link(runtime_config: &RuntimeConfig, token: &str) -> String {
-    site_url::public_app_url_or_path(
-        runtime_config,
-        &format!(
-            "/api/v1/auth/external-auth/email-verification/confirm?token={}",
-            urlencoding::encode(token)
-        ),
     )
 }
 
@@ -740,204 +825,4 @@ fn placeholder_set(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        MailTemplateCode, MailTemplatePayload, list_template_variable_groups, render,
-        validate_template_registry,
-    };
-    use crate::config::RuntimeConfig;
-    use crate::config::definitions::CONFIG_CATEGORY_MAIL_TEMPLATE;
-    use aster_forge_db::system_config;
-    use chrono::Utc;
-
-    fn config_model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
-            id: 1,
-            key: key.to_string(),
-            value: value.to_string(),
-            value_type: aster_forge_config::ConfigValueType::Multiline,
-            requires_restart: false,
-            is_sensitive: false,
-            source: aster_forge_config::ConfigSource::System,
-            visibility: aster_forge_config::ConfigVisibility::Private,
-            namespace: String::new(),
-            category: CONFIG_CATEGORY_MAIL_TEMPLATE.to_string(),
-            description: "test".to_string(),
-            updated_at: Utc::now(),
-            updated_by: None,
-        }
-    }
-
-    #[test]
-    fn render_password_reset_links_into_the_app() {
-        let runtime_config = RuntimeConfig::new();
-        let payload = MailTemplatePayload::password_reset("steve", "token-123", "Skins");
-        let stored = payload.to_stored().unwrap();
-        let rendered = render(&runtime_config, MailTemplateCode::PasswordReset, &stored).unwrap();
-
-        assert!(
-            rendered
-                .text_body
-                .contains("/app/reset-password?token=token-123"),
-            "{}",
-            rendered.text_body
-        );
-    }
-
-    #[test]
-    fn render_register_activation_builds_link_and_escapes_html() {
-        let runtime_config = RuntimeConfig::new();
-        let payload = MailTemplatePayload::register_activation("A&B", "token-123", "Drive & Files");
-        let stored = payload.to_stored().unwrap();
-        let rendered = render(
-            &runtime_config,
-            MailTemplateCode::RegisterActivation,
-            &stored,
-        )
-        .unwrap();
-
-        assert!(rendered.text_body.contains("token=token-123"));
-        assert!(rendered.html_body.starts_with("<!doctype html>"));
-        assert!(rendered.html_body.contains("A&amp;B"));
-        assert!(rendered.html_body.contains("Drive &amp; Files"));
-        assert!(rendered.subject.contains("Drive & Files"));
-    }
-
-    #[test]
-    fn render_external_auth_email_verification_builds_link_and_escapes_html() {
-        let runtime_config = RuntimeConfig::new();
-        let payload = MailTemplatePayload::external_auth_email_verification(
-            "oidc+user@example.com",
-            "token-123",
-            "Acme <SSO>",
-            "Drive & Files",
-            "30 minutes",
-        );
-        let stored = payload.to_stored().unwrap();
-        let rendered = render(
-            &runtime_config,
-            MailTemplateCode::ExternalAuthEmailVerification,
-            &stored,
-        )
-        .unwrap();
-
-        assert!(
-            rendered
-                .text_body
-                .contains("/api/v1/auth/external-auth/email-verification/confirm?token=token-123",)
-        );
-        assert!(rendered.html_body.contains("oidc+user@example.com"));
-        assert!(rendered.html_body.contains("Acme &lt;SSO&gt;"));
-        assert!(rendered.html_body.contains("Drive &amp; Files"));
-        assert!(rendered.html_body.contains("30 minutes"));
-        assert!(rendered.subject.contains("Drive & Files"));
-        assert!(rendered.text_body.contains("Acme <SSO>"));
-    }
-
-    #[test]
-    fn external_auth_email_verification_variables_exclude_username() {
-        validate_template_registry().unwrap();
-        let groups = list_template_variable_groups().unwrap();
-        let group = groups
-            .iter()
-            .find(|group| group.template_code == "external_auth_email_verification")
-            .expect("external auth email verification variable group should exist");
-        let tokens = group
-            .variables
-            .iter()
-            .map(|variable| variable.token.as_str())
-            .collect::<Vec<_>>();
-
-        assert_eq!(
-            tokens,
-            vec![
-                "{{email}}",
-                "{{verification_url}}",
-                "{{provider_name}}",
-                "{{site_name}}",
-                "{{expires_in}}",
-            ]
-        );
-        assert!(!tokens.contains(&"{{username}}"));
-    }
-
-    #[test]
-    fn render_login_email_code_sets_default_html_lang() {
-        let runtime_config = RuntimeConfig::new();
-        let payload = MailTemplatePayload::login_email_code(
-            "Alice",
-            "12345678",
-            "Drive & Files",
-            "5 minutes",
-        );
-        let stored = payload.to_stored().unwrap();
-        let rendered = render(&runtime_config, MailTemplateCode::LoginEmailCode, &stored).unwrap();
-
-        assert!(rendered.html_body.contains("<html lang=\"en\">"));
-        assert!(rendered.html_body.contains("12345678"));
-    }
-
-    #[test]
-    fn all_mail_template_variable_groups_include_site_name() {
-        for group in list_template_variable_groups().unwrap() {
-            assert!(
-                group
-                    .variables
-                    .iter()
-                    .any(|variable| variable.token == "{{site_name}}"),
-                "{} should expose site_name",
-                group.template_code
-            );
-        }
-    }
-
-    #[test]
-    fn stored_mail_payload_round_trips_with_template_code() {
-        let payload = MailTemplatePayload::contact_change_notice(
-            "Alice",
-            "old@example.com",
-            "new@example.com",
-            "AsterYggdrasil",
-        );
-        let stored = payload.to_stored().unwrap();
-
-        let decoded =
-            MailTemplatePayload::from_stored(MailTemplateCode::ContactChangeNotice, &stored)
-                .unwrap();
-
-        assert_eq!(decoded, payload);
-    }
-
-    #[test]
-    fn html_to_text_generates_multiline_fallback() {
-        let html = "<p>Hello &amp; welcome</p><p><a href=\"https://example.com\">https://example.com</a></p>";
-
-        assert_eq!(
-            aster_forge_mail::html_to_text(html),
-            "Hello & welcome\nhttps://example.com"
-        );
-    }
-
-    #[test]
-    fn html_to_text_ignores_head_content() {
-        let html = "<!doctype html><html><head><title>Ignore me</title><style>.note { color: red; }</style></head><body><p>Hello</p></body></html>";
-
-        assert_eq!(aster_forge_mail::html_to_text(html), "Hello");
-    }
-
-    #[test]
-    fn render_keeps_existing_full_html_documents() {
-        let runtime_config = RuntimeConfig::new();
-        runtime_config.apply(config_model(
-            crate::config::mail::MAIL_TEMPLATE_PASSWORD_RESET_HTML_KEY,
-            "<!doctype html><html><body><p>Hello {{username}}</p></body></html>",
-        ));
-
-        let payload = MailTemplatePayload::password_reset("Alice", "token-123", "AsterYggdrasil");
-        let stored = payload.to_stored().unwrap();
-        let rendered = render(&runtime_config, MailTemplateCode::PasswordReset, &stored).unwrap();
-
-        assert_eq!(rendered.html_body.matches("<html").count(), 1);
-        assert!(rendered.html_body.contains("<p>Hello Alice</p>"));
-    }
-}
+mod tests;

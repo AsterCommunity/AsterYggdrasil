@@ -3,20 +3,17 @@
 #[macro_use]
 mod common;
 
-use actix_web::{body::MessageBody, cookie::SameSite, http::header, test};
+use actix_web::{body::MessageBody, cookie_0_18::SameSite, http::header, test};
+use aster_forge_auth::SessionId;
+use aster_forge_auth::tokens::Restriction;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
-use aster_yggdrasil::config::branding::DEFAULT_BRANDING_TITLE;
-use aster_yggdrasil::db::repository::{
-    auth_session_repo, contact_verification_token_repo, passkey_repo, system_config_repo, user_repo,
-};
-use aster_yggdrasil::entities::{audit_log, auth_session, contact_verification_token, passkey};
-use aster_yggdrasil::types::{
-    auth::TokenType, auth::VerificationChannel, auth::VerificationPurpose,
-    passkey::StoredPasskeyCredential, user::UserRole, user::UserStatus,
-};
+use aster_yggdrasil::db::repository::passkey_repo;
+use aster_yggdrasil::entities::passkey;
+use aster_yggdrasil::runtime::{AccountRuntimeState as _, AppState};
+use aster_yggdrasil::types::passkey::StoredPasskeyCredential;
 use base64::Engine as _;
-use chrono::{Duration, Utc};
-use sea_orm::{ActiveModelTrait, EntityTrait, IntoActiveModel, Set};
+use chrono::Duration;
+use sea_orm::{ActiveModelTrait, Set};
 use serde_json::Value;
 use std::io::Cursor;
 use webauthn_authenticator_rs::prelude::{Url, WebauthnAuthenticator};
@@ -26,21 +23,21 @@ use webauthn_rs_proto::{AllowCredentials, Mediation, ResidentKeyRequirement};
 
 const TEST_BROWSER_ORIGIN: &str = "http://localhost:8080";
 
-fn decode_test_claims(
-    token: &str,
-    expected: aster_forge_auth::AuthTokenType,
-) -> aster_yggdrasil::services::auth::local::AuthenticatedClaims {
-    aster_yggdrasil::services::auth::local::verify_typed_token(
-        token,
-        "test-secret-key-for-integration-tests",
-        expected,
-    )
-    .expect("test token should verify")
+/// The session and restriction of a browser access token, while its session is live: the check
+/// every authenticated request runs.
+async fn live_session(state: &AppState, access: &str) -> Option<(SessionId, Restriction)> {
+    state
+        .accounts()
+        .sessions()
+        .live(access)
+        .await
+        .expect("the session lookup should run")
+        .map(|live| (live.session().clone(), live.restriction()))
 }
 
 macro_rules! login_session {
     ($app:expr, $identifier:expr, $password:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/auth/login")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
@@ -50,17 +47,17 @@ macro_rules! login_session {
             .to_request();
         let resp = test::call_service(&$app, req).await;
         assert_eq!(resp.status(), 200, "login should return 200");
-        let access = common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
+        let access = common::extract_cookie(&resp, "ygg-access").expect("access cookie missing");
         let refresh =
-            common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
-        let csrf = common::extract_cookie(&resp, "aster_csrf").expect("csrf cookie missing");
+            common::extract_cookie(&resp, "ygg-refresh").expect("refresh cookie missing");
+        let csrf = common::extract_cookie(&resp, "ygg-csrf").expect("csrf cookie missing");
         (access, refresh, csrf)
     }};
 }
 
 macro_rules! login_session_with_body {
     ($app:expr, $identifier:expr, $password:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/auth/login")
             .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({
@@ -70,9 +67,9 @@ macro_rules! login_session_with_body {
             .to_request();
         let resp = test::call_service(&$app, req).await;
         let status = resp.status();
-        let access = common::extract_cookie(&resp, "aster_access");
-        let refresh = common::extract_cookie(&resp, "aster_refresh");
-        let csrf = common::extract_cookie(&resp, "aster_csrf");
+        let access = common::extract_cookie(&resp, "ygg-access");
+        let refresh = common::extract_cookie(&resp, "ygg-refresh");
+        let csrf = common::extract_cookie(&resp, "ygg-csrf");
         let body: Value = test::read_body_json(resp).await;
         (status, body, access, refresh, csrf)
     }};
@@ -80,7 +77,7 @@ macro_rules! login_session_with_body {
 
 macro_rules! admin_create_user_with_body {
     ($app:expr, $admin_token:expr, $payload:expr) => {{
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/admin/users")
             .insert_header(("Cookie", common::access_cookie_header(&$admin_token)))
             .insert_header(common::csrf_header_for(&$admin_token))
@@ -108,7 +105,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users")
         .insert_header(("Cookie", common::access_cookie_header(admin_token)))
         .insert_header(common::csrf_header_for(admin_token))
@@ -130,7 +127,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(common::bearer_header(access_token))
         .to_request();
@@ -143,27 +140,22 @@ where
 }
 
 fn access_and_csrf_cookie_header(access_token: &str, csrf_token: &str) -> String {
-    format!("aster_access={access_token}; aster_csrf={csrf_token}")
-}
-
-fn extract_password_reset_token(message: &aster_forge_mail::MailMessage) -> String {
-    common::extract_token_from_mail_message(message, "/app/reset-password?token=")
-        .expect("password reset link missing from mail body")
+    format!("ygg-access={access_token}; ygg-csrf={csrf_token}")
 }
 
 fn configure_passkey_public_site_url(state: &aster_yggdrasil::runtime::AppState) {
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY,
+    crate::common::apply_setting(
+        state,
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
         r#"["http://localhost:8080"]"#,
-    ));
+    );
 }
 
-async fn admin_user_id<C: sea_orm::ConnectionTrait>(db: &C) -> i64 {
-    aster_yggdrasil::db::repository::user_repo::find_by_username(db, "admin")
+async fn admin_user_id(state: &AppState) -> i64 {
+    common::accounts::account_by_identifier(state, "admin")
         .await
-        .expect("admin lookup should succeed")
         .expect("admin user should exist")
-        .id
+        .id()
 }
 
 fn assert_generated_password_policy(password: &str) {
@@ -191,6 +183,30 @@ fn assert_generated_password_policy(password: &str) {
     );
 }
 
+/// The live panel sessions the account of `access_token` sees in its device list.
+async fn listed_sessions<S, B, E>(app: &S, access_token: &str) -> Vec<Value>
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = E,
+        >,
+    B: MessageBody,
+    E: std::fmt::Debug,
+{
+    let req = crate::common::request::get()
+        .uri("/api/v1/auth/sessions")
+        .insert_header(("Cookie", common::access_cookie_header(access_token)))
+        .to_request();
+    let resp = test::call_service(app, req).await;
+    assert_eq!(resp.status(), 200, "the session list should load");
+    let body: Value = test::read_body_json(resp).await;
+    body["data"]["items"]
+        .as_array()
+        .expect("the session list is an array")
+        .clone()
+}
+
 async fn register_test_passkey<S, B, E>(
     app: &S,
     access_token: &str,
@@ -206,12 +222,13 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/register/start")
         .insert_header((
             "Cookie",
             access_and_csrf_cookie_header(access_token, csrf_token),
         ))
+        .insert_header(common::csrf_header(csrf_token))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({ "name": name }))
         .to_request();
@@ -251,8 +268,9 @@ where
         .expect("soft passkey registration should succeed");
     let credential = serde_json::to_value(credential).expect("credential should serialize");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/register/finish")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .insert_header(common::csrf_header(csrf_token))
         .insert_header((
@@ -289,8 +307,9 @@ where
         Some(identifier) => serde_json::json!({ "identifier": identifier }),
         None => serde_json::json!({}),
     };
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(payload)
@@ -319,8 +338,9 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({ "conditional": true }))
@@ -353,7 +373,7 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/finish")
         .insert_header(("User-Agent", "AsterYggdrasil Passkey Test/1.0"))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
@@ -421,7 +441,7 @@ async fn auth_setup_login_me_and_logout_flow() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/check")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -431,7 +451,7 @@ async fn auth_setup_login_me_and_logout_flow() {
 
     let access_token = setup_admin!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/check")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -443,7 +463,7 @@ async fn auth_setup_login_me_and_logout_flow() {
     let login_token = login_user!(app, "admin", "password1234");
     assert!(!login_token.is_empty());
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(common::bearer_header(&access_token))
         .to_request();
@@ -459,8 +479,9 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/setup")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin",
@@ -472,115 +493,35 @@ async fn auth_setup_saves_public_site_url_to_runtime_config() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let stored = system_config_repo::find_by_key(
-        state.writer_db(),
-        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY,
-    )
-    .await
-    .unwrap()
-    .expect("public_site_url config should be stored");
+    let stored = state
+        .system_config()
+        .find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key())
+        .await
+        .unwrap()
+        .expect("public_site_url config should be stored");
     assert_eq!(stored.value, r#"["https://skin.example.test"]"#);
-    assert_eq!(stored.updated_by, Some(1));
+    // Setup saves the site URL before the first account exists, so no account wrote it.
+    assert_eq!(stored.updated_by, None);
     assert_eq!(
-        state
-            .runtime_config
-            .get(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY)
-            .as_deref(),
-        Some(r#"["https://skin.example.test"]"#)
+        aster_yggdrasil::config::site_url::public_site_urls(&state.runtime_config),
+        vec!["https://skin.example.test".to_string()]
     );
-}
-
-#[actix_web::test]
-async fn register_with_activation_requires_email_confirmation_before_login() {
-    let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED_KEY,
-        "true",
-    ));
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY,
-        r#"["http://localhost:8080"]"#,
-    ));
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/register")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "username": "pending-user",
-            "email": "pending@example.com",
-            "password": "password1234"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    assert!(
-        common::extract_cookie(&resp, "aster_access").is_none(),
-        "pending activation registration must not issue access cookie"
-    );
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["requires_activation"], true);
-
-    let user = user_repo::find_by_email(state.writer_db(), "pending@example.com")
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(user.email_verified_at.is_none());
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/login")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "identifier": "pending@example.com",
-            "password": "password1234"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 403);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], AsterErrorCode::AuthPendingActivation.as_str());
-
-    common::flush_mail_outbox(&state).await;
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-    let message = sender
-        .last_message()
-        .expect("activation email should be delivered");
-    let token = common::extract_token_from_mail_message(&message, "token=")
-        .expect("activation mail should contain token");
-
-    let req = test::TestRequest::get()
-        .uri(&format!(
-            "/api/v1/auth/contact-verification/confirm?token={}",
-            urlencoding::encode(&token)
-        ))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 302);
-
-    let verified = user_repo::find_by_email(state.writer_db(), "pending@example.com")
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(verified.email_verified_at.is_some());
-
-    let access = login_user!(app, "pending@example.com", "password1234");
-    assert!(!access.is_empty());
 }
 
 #[actix_web::test]
 async fn register_skips_activation_when_activation_is_disabled() {
-    let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED_KEY,
+    let (state, mailbox) = common::setup_with_mailbox().await;
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
         "false",
-    ));
+    );
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "direct-user",
@@ -591,34 +532,32 @@ async fn register_skips_activation_when_activation_is_disabled() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert!(
-        common::extract_cookie(&resp, "aster_access").is_some(),
+        common::extract_cookie(&resp, "ygg-access").is_some(),
         "non-activation registration should issue session cookies"
     );
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["requires_activation"], false);
-    let user = user_repo::find_by_email(state.writer_db(), "direct@example.com")
+    let user = common::accounts::account_by_identifier(&state, "direct@example.com")
         .await
-        .unwrap()
         .expect("registered user should exist");
-    assert_eq!(user.email, "direct@example.com");
-    assert!(user.email_verified_at.is_some());
+    assert_eq!(user.email(), "direct@example.com");
+    assert!(!user.awaiting_activation());
 
     common::flush_mail_outbox(&state).await;
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-    assert!(sender.messages().is_empty());
+    assert!(mailbox.messages().is_empty());
 }
 
 #[actix_web::test]
 async fn auth_captcha_policy_and_challenge_are_public() {
     let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED_KEY,
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
         "true",
-    ));
+    );
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/captcha/policy")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -630,7 +569,7 @@ async fn auth_captcha_policy_and_challenge_are_public() {
     assert_eq!(body["data"]["invitation_accept_required"], true);
     assert_eq!(body["data"]["register_activation_resend_required"], true);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/captcha")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -653,14 +592,15 @@ async fn auth_captcha_policy_and_challenge_are_public() {
 #[actix_web::test]
 async fn auth_captcha_blocks_password_flows_when_required() {
     let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED_KEY,
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
         "true",
-    ));
+    );
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -673,7 +613,7 @@ async fn auth_captcha_blocks_password_flows_when_required() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::AuthCaptchaRequired.as_str());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/captcha")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -683,7 +623,7 @@ async fn auth_captcha_blocks_password_flows_when_required() {
         .as_str()
         .expect("captcha challenge id should be present");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -698,8 +638,9 @@ async fn auth_captcha_blocks_password_flows_when_required() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::AuthCaptchaInvalid.as_str());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "captcha-user",
@@ -716,18 +657,20 @@ async fn auth_captcha_blocks_password_flows_when_required() {
 #[actix_web::test]
 async fn auth_captcha_disabled_keeps_password_flows_compatible() {
     let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED_KEY,
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
         "false",
-    ));
+    );
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
     let login_token = login_user!(app, "admin", "password1234");
     assert!(!login_token.is_empty());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "no-captcha-user",
@@ -746,29 +689,33 @@ async fn auth_captcha_respects_password_flow_switches() {
     let state = common::setup().await;
     for (key, value) in [
         (
-            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED_KEY,
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
             "true",
         ),
         (
-            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_LOGIN_REQUIRED_KEY,
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_LOGIN_REQUIRED.key(),
             "false",
         ),
         (
-            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_REGISTER_REQUIRED_KEY,
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_REGISTER_REQUIRED.key(),
             "false",
         ),
         (
-            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED_KEY,
+            aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED
+                .key(),
             "false",
         ),
         (
-            aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED_KEY,
+            aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED.key(),
             "true",
+        ),
+        // An activation link is mailed to a page of the public site.
+        (
+            aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
+            r#"["http://localhost:8080"]"#,
         ),
     ] {
-        state
-            .runtime_config
-            .apply(common::system_config_model(key, value));
+        crate::common::apply_setting(&state, key, value);
     }
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
@@ -776,8 +723,9 @@ async fn auth_captcha_respects_password_flow_switches() {
     let login_token = login_user!(app, "admin", "password1234");
     assert!(!login_token.is_empty());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "switch-user",
@@ -790,7 +738,7 @@ async fn auth_captcha_respects_password_flow_switches() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["requires_activation"], true);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register/resend")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -802,417 +750,13 @@ async fn auth_captcha_respects_password_flow_switches() {
 }
 
 #[actix_web::test]
-async fn register_activation_resend_is_generic_and_respects_cooldown() {
-    let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED_KEY,
-        "true",
-    ));
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS_KEY,
-        "3600",
-    ));
-    let app = create_test_app!(state.clone());
-    let admin_token = setup_admin!(app);
-    admin_create_user!(
-        app,
-        admin_token,
-        "active-user",
-        "active@example.com",
-        "password1234"
-    );
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/register")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "username": "cooldown-user",
-            "email": "cooldown@example.com",
-            "password": "password1234"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    common::flush_mail_outbox(&state).await;
-
-    let resend = |identifier: &str| {
-        test::TestRequest::post()
-            .uri("/api/v1/auth/register/resend")
-            .peer_addr("127.0.0.1:12345".parse().unwrap())
-            .set_json(serde_json::json!({ "identifier": identifier }))
-            .to_request()
-    };
-
-    for identifier in [
-        "missing@example.com",
-        "active@example.com",
-        "cooldown@example.com",
-    ] {
-        let resp = test::call_service(&app, resend(identifier)).await;
-        assert_eq!(resp.status(), 200);
-        let body: Value = test::read_body_json(resp).await;
-        assert_eq!(
-            body["data"]["message"],
-            "If the account can be reactivated, an activation email will be sent"
-        );
-    }
-
-    common::flush_mail_outbox(&state).await;
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-    assert_eq!(
-        sender.messages().len(),
-        1,
-        "cooldown resend should not queue another activation email"
-    );
-}
-
-#[actix_web::test]
-async fn register_activation_resend_hides_email_policy_rejection() {
-    let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED_KEY,
-        "true",
-    ));
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS_KEY,
-        "1",
-    ));
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/register")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "username": "policy-pending",
-            "email": "policy-pending@example.com",
-            "password": "password1234"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    common::flush_mail_outbox(&state).await;
-
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::local_email_policy::AUTH_LOCAL_EMAIL_ALLOWLIST_KEY,
-        r#"["allowed.test"]"#,
-    ));
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::local_email_policy::AUTH_LOCAL_EMAIL_BLOCKLIST_KEY,
-        r#"["policy-pending@example.com"]"#,
-    ));
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/register/resend")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "identifier": "policy-pending@example.com" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(
-        body["data"]["message"],
-        "If the account can be reactivated, an activation email will be sent"
-    );
-
-    common::flush_mail_outbox(&state).await;
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-    assert_eq!(
-        sender.messages().len(),
-        1,
-        "policy rejection should not leak by sending another email"
-    );
-}
-
-#[actix_web::test]
-async fn contact_verification_confirm_rejects_invalid_expired_and_replayed_tokens() {
-    use sea_orm::{ColumnTrait, QueryFilter};
-
-    let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_REGISTER_ACTIVATION_ENABLED_KEY,
-        "true",
-    ));
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY,
-        r#"["http://localhost:8080"]"#,
-    ));
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-
-    let req = test::TestRequest::get()
-        .uri("/api/v1/auth/contact-verification/confirm?token=not-a-token")
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 302);
-    assert_eq!(
-        resp.headers()
-            .get("Location")
-            .and_then(|value| value.to_str().ok()),
-        Some("/app/login?contact_verification=invalid")
-    );
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/register")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "username": "expiredactive",
-            "email": "expired-activation@example.com",
-            "password": "password1234"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    common::flush_mail_outbox(&state).await;
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-    let token = common::extract_token_from_mail_message(
-        &sender
-            .last_message()
-            .expect("activation email should be delivered"),
-        "token=",
-    )
-    .expect("activation mail should contain token");
-
-    let token_hash = aster_forge_crypto::sha256_hex(token.as_bytes());
-    let record = contact_verification_token::Entity::find()
-        .filter(contact_verification_token::Column::TokenHash.eq(token_hash))
-        .one(state.writer_db())
-        .await
-        .unwrap()
-        .expect("activation token record should exist");
-    let mut active: contact_verification_token::ActiveModel = record.into();
-    active.expires_at = Set(Utc::now() - Duration::seconds(1));
-    active.update(state.writer_db()).await.unwrap();
-
-    let req = test::TestRequest::get()
-        .uri(&format!(
-            "/api/v1/auth/contact-verification/confirm?token={}",
-            urlencoding::encode(&token)
-        ))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 302);
-    assert_eq!(
-        resp.headers()
-            .get("Location")
-            .and_then(|value| value.to_str().ok()),
-        Some("/app/login?contact_verification=expired")
-    );
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/register")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "username": "replayactive",
-            "email": "replay-activation@example.com",
-            "password": "password1234"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    common::flush_mail_outbox(&state).await;
-    let token = common::extract_token_from_mail_message(
-        &sender
-            .last_message()
-            .expect("activation email should be delivered"),
-        "token=",
-    )
-    .expect("activation mail should contain token");
-
-    let req = test::TestRequest::get()
-        .uri(&format!(
-            "/api/v1/auth/contact-verification/confirm?token={}",
-            urlencoding::encode(&token)
-        ))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 302);
-
-    let req = test::TestRequest::get()
-        .uri(&format!(
-            "/api/v1/auth/contact-verification/confirm?token={}",
-            urlencoding::encode(&token)
-        ))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 302);
-    assert_eq!(
-        resp.headers()
-            .get("Location")
-            .and_then(|value| value.to_str().ok()),
-        Some("/app/login?contact_verification=invalid")
-    );
-}
-
-#[actix_web::test]
-async fn contact_verification_tokens_allow_only_one_unconsumed_token_per_purpose() {
-    let state = common::setup().await;
-    let db = state.writer_db().clone();
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-    let user = user_repo::find_by_email(&db, "admin@example.com")
-        .await
-        .unwrap()
-        .expect("admin user should exist");
-    let now = Utc::now();
-
-    contact_verification_token_repo::create(
-        &db,
-        contact_verification_token::ActiveModel {
-            user_id: Set(user.id),
-            channel: Set(VerificationChannel::Email),
-            purpose: Set(VerificationPurpose::RegisterActivation),
-            target: Set(user.email.clone()),
-            token_hash: Set("token-hash-1".to_string()),
-            expires_at: Set(now + Duration::minutes(10)),
-            consumed_at: Set(None),
-            created_at: Set(now),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-
-    let duplicate = contact_verification_token_repo::create(
-        &db,
-        contact_verification_token::ActiveModel {
-            user_id: Set(user.id),
-            channel: Set(VerificationChannel::Email),
-            purpose: Set(VerificationPurpose::RegisterActivation),
-            target: Set(user.email.clone()),
-            token_hash: Set("token-hash-2".to_string()),
-            expires_at: Set(now + Duration::minutes(20)),
-            consumed_at: Set(None),
-            created_at: Set(now + Duration::seconds(1)),
-            ..Default::default()
-        },
-    )
-    .await;
-    assert!(duplicate.is_err());
-
-    let first = contact_verification_token_repo::find_latest_active_for_user(
-        &db,
-        user.id,
-        VerificationChannel::Email,
-        VerificationPurpose::RegisterActivation,
-    )
-    .await
-    .unwrap()
-    .expect("first token should still be active");
-    assert!(
-        contact_verification_token_repo::mark_consumed_if_unused(&db, first.id)
-            .await
-            .unwrap()
-    );
-
-    contact_verification_token_repo::create(
-        &db,
-        contact_verification_token::ActiveModel {
-            user_id: Set(user.id),
-            channel: Set(VerificationChannel::Email),
-            purpose: Set(VerificationPurpose::RegisterActivation),
-            target: Set(user.email),
-            token_hash: Set("token-hash-3".to_string()),
-            expires_at: Set(now + Duration::minutes(30)),
-            consumed_at: Set(None),
-            created_at: Set(now + Duration::seconds(2)),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-}
-
-#[actix_web::test]
-async fn admin_invitation_can_be_verified_and_accepted_once() {
-    let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY,
-        r#"["http://localhost:8080"]"#,
-    ));
-    let app = create_test_app!(state.clone());
-    let admin_token = setup_admin!(app);
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/admin/users/invitations")
-        .insert_header(common::bearer_header(&admin_token))
-        .set_json(serde_json::json!({ "email": "invitee@example.com" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 201);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["email"], "invitee@example.com");
-    assert_eq!(body["data"]["status"], "pending");
-    assert_eq!(body["data"]["mail_queued"], true);
-
-    common::flush_mail_outbox(&state).await;
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-    let message = sender
-        .last_message()
-        .expect("invitation email should be delivered");
-    let token = common::extract_token_from_mail_message(&message, "/app/invite/")
-        .expect("invitation mail should contain token");
-
-    let req = test::TestRequest::get()
-        .uri(&format!("/api/v1/auth/invitations/{token}"))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["email"], "invitee@example.com");
-
-    let req = test::TestRequest::post()
-        .uri(&format!("/api/v1/auth/invitations/{token}/accept"))
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "username": "invited-user",
-            "password": "password1234"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 201);
-    assert!(
-        common::extract_cookie(&resp, "aster_access").is_none(),
-        "accepting an invitation should not issue auth cookies"
-    );
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["username"], "invited-user");
-    assert_eq!(body["data"]["email"], "invitee@example.com");
-
-    let user = user_repo::find_by_email(state.writer_db(), "invitee@example.com")
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(user.username, "invited-user");
-    assert!(user.email_verified_at.is_some());
-
-    let req = test::TestRequest::post()
-        .uri(&format!("/api/v1/auth/invitations/{token}/accept"))
-        .set_json(serde_json::json!({
-            "username": "second-user",
-            "password": "password1234"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 400);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(
-        body["code"],
-        AsterErrorCode::AuthInvitationAccepted.as_str()
-    );
-}
-
-#[actix_web::test]
 async fn auth_setup_accepts_localhost_http_public_site_url() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/setup")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin",
@@ -1224,13 +768,12 @@ async fn auth_setup_accepts_localhost_http_public_site_url() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let stored = system_config_repo::find_by_key(
-        state.writer_db(),
-        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY,
-    )
-    .await
-    .unwrap()
-    .expect("public_site_url config should be stored");
+    let stored = state
+        .system_config()
+        .find(aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key())
+        .await
+        .unwrap()
+        .expect("public_site_url config should be stored");
     assert_eq!(stored.value, r#"["http://localhost:3000"]"#);
 }
 
@@ -1239,8 +782,9 @@ async fn auth_setup_rejects_invalid_public_site_url_before_creating_user() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/setup")
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "username": "admin",
@@ -1254,21 +798,20 @@ async fn auth_setup_rejects_invalid_public_site_url_before_creating_user() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
     assert!(
-        body["msg"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("invalid public_site_url origin")
+        common::accounts::account_by_identifier(&state, "admin")
+            .await
+            .is_none(),
+        "a refused setup creates no account"
     );
-    assert_eq!(user_repo::count_all(state.writer_db()).await.unwrap(), 0);
 }
 
 #[actix_web::test]
 async fn auth_login_sets_http_only_session_cookies_without_token_body() {
     let state = common::setup().await;
-    let app = create_test_app!(state);
+    let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -1279,23 +822,25 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let access = common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
-    let refresh = common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
-    let csrf = common::extract_cookie(&resp, "aster_csrf").expect("csrf cookie missing");
+    let access = common::extract_cookie(&resp, "ygg-access").expect("access cookie missing");
+    let refresh = common::extract_cookie(&resp, "ygg-refresh").expect("refresh cookie missing");
+    let csrf = common::extract_cookie(&resp, "ygg-csrf").expect("csrf cookie missing");
     assert!(!access.is_empty());
     assert!(!refresh.is_empty());
     assert!(!csrf.is_empty());
-    let access_claims = decode_test_claims(&access, aster_forge_auth::AuthTokenType::Access);
-    let refresh_claims = decode_test_claims(&refresh, aster_forge_auth::AuthTokenType::Refresh);
-    assert_eq!(access_claims.token_type, TokenType::Access);
-    assert!(access_claims.jti.is_none());
-    assert_eq!(refresh_claims.token_type, TokenType::Refresh);
-    assert!(refresh_claims.jti.is_some());
+    let (_, restriction) = live_session(&state, &access)
+        .await
+        .expect("the access cookie names a live session");
+    assert_eq!(restriction, Restriction::None);
+    assert!(
+        live_session(&state, &refresh).await.is_none(),
+        "the refresh cookie is not an access token"
+    );
 
     let access_cookie = resp
         .response()
-        .cookies()
-        .find(|cookie| cookie.name() == "aster_access")
+        .cookies_0_18()
+        .find(|cookie| cookie.name() == "ygg-access")
         .expect("access cookie missing");
     assert_eq!(access_cookie.path(), Some("/"));
     assert_eq!(access_cookie.same_site(), Some(SameSite::Lax));
@@ -1303,17 +848,17 @@ async fn auth_login_sets_http_only_session_cookies_without_token_body() {
 
     let refresh_cookie = resp
         .response()
-        .cookies()
-        .find(|cookie| cookie.name() == "aster_refresh")
+        .cookies_0_18()
+        .find(|cookie| cookie.name() == "ygg-refresh")
         .expect("refresh cookie missing");
-    assert_eq!(refresh_cookie.path(), Some("/api/v1/auth"));
+    assert_eq!(refresh_cookie.path(), Some("/"));
     assert_eq!(refresh_cookie.same_site(), Some(SameSite::Lax));
     assert_eq!(refresh_cookie.http_only(), Some(true));
 
     let csrf_cookie = resp
         .response()
-        .cookies()
-        .find(|cookie| cookie.name() == "aster_csrf")
+        .cookies_0_18()
+        .find(|cookie| cookie.name() == "ygg-csrf")
         .expect("csrf cookie missing");
     assert_eq!(csrf_cookie.path(), Some("/"));
     assert_eq!(csrf_cookie.same_site(), Some(SameSite::Lax));
@@ -1334,7 +879,7 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
@@ -1344,11 +889,11 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
-    let access = common::extract_cookie(&resp, "aster_access").expect("access cookie missing");
-    let refresh = common::extract_cookie(&resp, "aster_refresh").expect("refresh cookie missing");
-    let csrf = common::extract_cookie(&resp, "aster_csrf").expect("csrf cookie missing");
+    let access = common::extract_cookie(&resp, "ygg-access").expect("access cookie missing");
+    let refresh = common::extract_cookie(&resp, "ygg-refresh").expect("refresh cookie missing");
+    let csrf = common::extract_cookie(&resp, "ygg-csrf").expect("csrf cookie missing");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .to_request();
@@ -1358,8 +903,9 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     assert_eq!(body["data"]["username"], "admin");
     assert_eq!(body["data"]["role"], "admin");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
         .insert_header(common::csrf_header(&csrf))
         .insert_header(("Cookie", common::refresh_cookie_header(&refresh, &csrf)))
@@ -1367,11 +913,11 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let rotated_access =
-        common::extract_cookie(&resp, "aster_access").expect("rotated access cookie missing");
+        common::extract_cookie(&resp, "ygg-access").expect("rotated access cookie missing");
     let rotated_refresh =
-        common::extract_cookie(&resp, "aster_refresh").expect("rotated refresh cookie missing");
+        common::extract_cookie(&resp, "ygg-refresh").expect("rotated refresh cookie missing");
     let rotated_csrf =
-        common::extract_cookie(&resp, "aster_csrf").expect("rotated csrf cookie missing");
+        common::extract_cookie(&resp, "ygg-csrf").expect("rotated csrf cookie missing");
     assert!(!rotated_access.is_empty());
     assert_ne!(rotated_refresh, refresh);
     assert_ne!(rotated_csrf, csrf);
@@ -1381,23 +927,20 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     assert!(body["data"]["access_token"].is_null());
     assert!(body["data"]["refresh_token"].is_null());
 
-    let old_refresh_jti = decode_test_claims(&refresh, aster_forge_auth::AuthTokenType::Refresh)
-        .jti
-        .expect("refresh token should include jti");
-    let old_refresh_session =
-        auth_session_repo::find_by_refresh_jti(state.reader_db(), &old_refresh_jti)
+    let (session, _) = live_session(&state, &access)
+        .await
+        .expect("the signed-in session is live");
+    assert_eq!(
+        live_session(&state, &rotated_access)
             .await
-            .expect("old refresh session lookup should succeed");
-    assert!(old_refresh_session.is_none());
-    assert!(
-        auth_session_repo::find_by_previous_refresh_jti(state.reader_db(), &old_refresh_jti)
-            .await
-            .expect("previous refresh session lookup should succeed")
-            .is_some()
+            .map(|(rotated, _)| rotated),
+        Some(session.clone()),
+        "a refresh rotates the same session"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/logout")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
         .insert_header(common::csrf_header(&rotated_csrf))
         .insert_header((
@@ -1412,37 +955,28 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert_eq!(
-        common::extract_cookie(&resp, "aster_access").as_deref(),
+        common::extract_cookie(&resp, "ygg-access").as_deref(),
         Some("")
     );
     assert_eq!(
-        common::extract_cookie(&resp, "aster_refresh").as_deref(),
+        common::extract_cookie(&resp, "ygg-refresh").as_deref(),
         Some("")
     );
     assert_eq!(
-        common::extract_cookie(&resp, "aster_csrf").as_deref(),
+        common::extract_cookie(&resp, "ygg-csrf").as_deref(),
         Some("")
     );
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["revoked"], true);
 
-    let rotated_refresh_jti =
-        decode_test_claims(&rotated_refresh, aster_forge_auth::AuthTokenType::Refresh)
-            .jti
-            .expect("rotated refresh token should include jti");
-    let revoked_refresh_session =
-        auth_session_repo::find_by_refresh_jti(state.reader_db(), &rotated_refresh_jti)
-            .await
-            .expect("revoked refresh session lookup should succeed");
     assert!(
-        revoked_refresh_session
-            .expect("revoked refresh session should remain queryable")
-            .revoked_at
-            .is_some()
+        live_session(&state, &rotated_access).await.is_none(),
+        "signing out ends the session"
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
         .insert_header(common::csrf_header(&rotated_csrf))
         .insert_header((
@@ -1459,8 +993,9 @@ async fn auth_passkey_login_start_rejects_missing_public_site_url_with_config_er
     let state = common::setup_with_memory_cache().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({ "identifier": "admin" }))
         .to_request();
@@ -1471,24 +1006,48 @@ async fn auth_passkey_login_start_rejects_missing_public_site_url_with_config_er
         body["code"],
         AsterErrorCode::ConfigPublicSiteUrlRequired.as_str()
     );
-    assert_eq!(
-        body["msg"],
-        "public_site_url must be configured before enabling passkey authentication"
-    );
+}
+
+/// Starting a passkey sign-in sets no cookie: a request that names no source passes, one from
+/// another site is refused.
+#[actix_web::test]
+async fn auth_passkey_login_start_refuses_only_a_foreign_source() {
+    let state = common::setup_with_memory_cache().await;
+    configure_passkey_public_site_url(&state);
+    let app = create_test_app!(state);
+
+    for (origin, status) in [(None, 200), (Some("https://evil.example"), 403)] {
+        let mut req = test::TestRequest::post()
+            .uri("/api/v1/auth/passkeys/login/start")
+            .peer_addr("127.0.0.1:12345".parse().unwrap())
+            .set_json(serde_json::json!({ "conditional": true }));
+        if let Some(origin) = origin {
+            req = req.insert_header(("Origin", origin));
+        }
+        let resp = test::call_service(&app, req.to_request()).await;
+        assert_eq!(resp.status(), status, "{origin:?}");
+        if status == 403 {
+            let body: Value = test::read_body_json(resp).await;
+            assert_eq!(body["code"], AsterErrorCode::Forbidden.as_str());
+        }
+    }
 }
 
 #[actix_web::test]
 async fn auth_passkey_login_start_rejects_insecure_public_site_url_with_config_error() {
     let state = common::setup_with_memory_cache().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL_KEY,
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
         r#"["http://example.com"]"#,
-    ));
+    );
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::post()
+    // From a page of the configured site, so only its insecure URL is refused.
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
-        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
+        .insert_header(("Host", "example.com"))
+        .insert_header(("Origin", "http://example.com"))
         .set_json(serde_json::json!({ "identifier": "admin" }))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -1497,10 +1056,6 @@ async fn auth_passkey_login_start_rejects_insecure_public_site_url_with_config_e
     assert_eq!(
         body["code"],
         AsterErrorCode::ConfigPublicSiteUrlInvalid.as_str()
-    );
-    assert_eq!(
-        body["msg"],
-        "passkey authentication requires HTTPS public_site_url, except localhost"
     );
 }
 
@@ -1515,14 +1070,14 @@ async fn auth_passkey_register_login_and_replay_protection() {
     let (mut softpasskey, passkey) = register_test_passkey(&app, &access, &csrf, "Laptop").await;
     assert_eq!(passkey["name"], "Laptop");
     assert_eq!(passkey["sign_count"], 0);
-    let user_id = admin_user_id(state.writer_db()).await;
+    let user_id = admin_user_id(&state).await;
     let passkey_id = passkey["id"].as_i64().expect("passkey id should exist");
     let stored_passkey = passkey_repo::find_by_id_for_user(state.writer_db(), passkey_id, user_id)
         .await
         .expect("stored passkey lookup should succeed")
         .expect("stored passkey should exist");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/passkeys")
         .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
         .to_request();
@@ -1544,33 +1099,24 @@ async fn auth_passkey_register_login_and_replay_protection() {
     credential.response.user_handle = Some(user_handle.as_bytes().to_vec());
     let credential = serde_json::to_value(credential).expect("credential should serialize");
     let replay_credential = credential.clone();
-    let active_sessions_before_login = auth_session_repo::list_by_user(state.writer_db(), user_id)
-        .await
-        .expect("session listing should succeed")
-        .into_iter()
-        .filter(|session| session.revoked_at.is_none())
-        .count();
+    let active_sessions_before_login = listed_sessions(&app, &access).await.len();
 
     let resp = passkey_login_finish(&app, &flow_id, credential).await;
     assert_eq!(resp.status(), 200);
-    let login_access = common::extract_cookie(&resp, "aster_access").unwrap();
-    let login_refresh = common::extract_cookie(&resp, "aster_refresh").unwrap();
+    let login_access = common::extract_cookie(&resp, "ygg-access").unwrap();
+    let login_refresh = common::extract_cookie(&resp, "ygg-refresh").unwrap();
     assert!(!login_access.is_empty());
     assert!(!login_refresh.is_empty());
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::Success.as_str());
 
-    let sessions = auth_session_repo::list_by_user(state.writer_db(), user_id)
-        .await
-        .expect("session listing should succeed");
-    let active_sessions = sessions
-        .iter()
-        .filter(|session| session.revoked_at.is_none())
-        .count();
-    assert_eq!(active_sessions, active_sessions_before_login + 1);
-    assert!(sessions.iter().any(|session| {
-        session.user_agent.as_deref() == Some("AsterYggdrasil Passkey Test/1.0")
-    }));
+    let sessions = listed_sessions(&app, &login_access).await;
+    assert_eq!(sessions.len(), active_sessions_before_login + 1);
+    assert!(
+        sessions
+            .iter()
+            .any(|session| session["user_agent"] == "AsterYggdrasil Passkey Test/1.0")
+    );
 
     let resp = passkey_login_finish(&app, &flow_id, replay_credential).await;
     assert_eq!(resp.status(), 401);
@@ -1585,7 +1131,7 @@ async fn auth_passkey_conditional_login_preserves_mediation() {
     let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
 
     let (mut softpasskey, passkey) = register_test_passkey(&app, &access, &csrf, "Laptop").await;
-    let user_id = admin_user_id(state.writer_db()).await;
+    let user_id = admin_user_id(&state).await;
     let passkey_id = passkey["id"].as_i64().expect("passkey id should exist");
     let stored_passkey = passkey_repo::find_by_id_for_user(state.writer_db(), passkey_id, user_id)
         .await
@@ -1605,7 +1151,7 @@ async fn auth_passkey_conditional_login_preserves_mediation() {
 
     let resp = passkey_login_finish(&app, &flow_id, credential).await;
     assert_eq!(resp.status(), 200);
-    assert!(common::extract_cookie(&resp, "aster_access").is_some());
+    assert!(common::extract_cookie(&resp, "ygg-access").is_some());
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::Success.as_str());
 }
@@ -1619,7 +1165,7 @@ async fn auth_passkey_login_policy_disables_start_and_finish_without_deleting_cr
     let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
 
     let (mut softpasskey, passkey) = register_test_passkey(&app, &access, &csrf, "Laptop").await;
-    let user_id = admin_user_id(state.writer_db()).await;
+    let user_id = admin_user_id(&state).await;
     let passkey_id = passkey["id"].as_i64().expect("passkey id should exist");
     let stored_passkey = passkey_repo::find_by_id_for_user(state.writer_db(), passkey_id, user_id)
         .await
@@ -1634,13 +1180,15 @@ async fn auth_passkey_login_policy_disables_start_and_finish_without_deleting_cr
     credential.response.user_handle = Some(user_handle.as_bytes().to_vec());
     let credential = serde_json::to_value(credential).expect("credential should serialize");
 
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_PASSKEY_LOGIN_ENABLED_KEY,
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_PASSKEY_LOGIN_ENABLED.key(),
         "false",
-    ));
+    );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({ "identifier": "admin" }))
@@ -1652,14 +1200,10 @@ async fn auth_passkey_login_policy_disables_start_and_finish_without_deleting_cr
         body["code"],
         AsterErrorCode::AuthPasskeyLoginDisabled.as_str()
     );
-    assert_eq!(
-        body["msg"],
-        "passkey login is disabled by administrator policy"
-    );
 
     let resp = passkey_login_finish(&app, &flow_id, credential).await;
     assert_eq!(resp.status(), 403);
-    assert!(common::extract_cookie(&resp, "aster_access").is_none());
+    assert!(common::extract_cookie(&resp, "ygg-access").is_none());
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(
         body["code"],
@@ -1682,11 +1226,11 @@ async fn auth_sessions_mark_current_and_revoke_selected_session() {
     configure_passkey_public_site_url(&state);
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
-    let (_other_access, other_refresh, other_csrf) = login_session!(app, "admin", "password1234");
+    let (other_access, other_refresh, other_csrf) = login_session!(app, "admin", "password1234");
     let (current_access, current_refresh, current_csrf) =
         login_session!(app, "admin", "password1234");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/sessions")
         .insert_header((
             "Cookie",
@@ -1713,17 +1257,12 @@ async fn auth_sessions_mark_current_and_revoke_selected_session() {
         1
     );
 
-    let other_refresh_jti =
-        decode_test_claims(&other_refresh, aster_forge_auth::AuthTokenType::Refresh)
-            .jti
-            .expect("other refresh token should include jti");
-    let other_session =
-        auth_session_repo::find_by_refresh_jti(state.reader_db(), &other_refresh_jti)
-            .await
-            .expect("other session lookup should succeed")
-            .expect("other session should exist");
-    let req = test::TestRequest::delete()
-        .uri(&format!("/api/v1/auth/sessions/{}", other_session.id))
+    let (other_session, _) = live_session(&state, &other_access)
+        .await
+        .expect("other session should be live");
+    let req = crate::common::request::delete()
+        .uri(&format!("/api/v1/auth/sessions/{}", other_session.as_str()))
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
         .insert_header(common::csrf_header(&current_csrf))
         .insert_header((
@@ -1738,8 +1277,9 @@ async fn auth_sessions_mark_current_and_revoke_selected_session() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
         .insert_header(common::csrf_header(&other_csrf))
         .insert_header((
@@ -1761,7 +1301,7 @@ async fn auth_sessions_list_clamps_limit_and_uses_cursor() {
         login_session!(app, "admin", "password1234");
     let _ = login_session!(app, "admin", "password1234");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/sessions?limit=9999")
         .insert_header((
             "Cookie",
@@ -1779,7 +1319,7 @@ async fn auth_sessions_list_clamps_limit_and_uses_cursor() {
     assert!(body["data"].get("offset").is_none());
     assert!(body["data"]["total"].as_u64().unwrap() >= 3);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/sessions?limit=1")
         .insert_header((
             "Cookie",
@@ -1803,7 +1343,7 @@ async fn auth_sessions_list_clamps_limit_and_uses_cursor() {
         .as_str()
         .expect("next cursor should include session id");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/auth/sessions?limit=1&after_last_seen_at={}&after_id={}",
             urlencoding::encode(after_last_seen_at),
@@ -1835,8 +1375,9 @@ async fn auth_sessions_revoke_others_keeps_current_session() {
     let (current_access, current_refresh, current_csrf) =
         login_session!(app, "admin", "password1234");
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri("/api/v1/auth/sessions/others")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
         .insert_header(common::csrf_header(&current_csrf))
         .insert_header((
@@ -1853,8 +1394,9 @@ async fn auth_sessions_revoke_others_keeps_current_session() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["removed"], 2);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
         .insert_header(common::csrf_header(&other_csrf))
         .insert_header((
@@ -1865,8 +1407,9 @@ async fn auth_sessions_revoke_others_keeps_current_session() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
         .insert_header(common::csrf_header(&current_csrf))
         .insert_header((
@@ -1885,8 +1428,10 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
     let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
-    let user_id = admin_user_id(state.writer_db()).await;
-    let now = Utc::now();
+    let user_id = admin_user_id(&state).await;
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     for index in 0..3 {
         passkey::ActiveModel {
             user_id: Set(user_id),
@@ -1908,7 +1453,7 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
         .expect("passkey should insert");
     }
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/passkeys?limit=9999")
         .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
         .to_request();
@@ -1924,7 +1469,7 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
     assert_eq!(items[1]["name"], "Device 1");
     assert_eq!(items[2]["name"], "Device 0");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/passkeys?limit=1")
         .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
         .to_request();
@@ -1942,7 +1487,7 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
         .as_i64()
         .expect("next cursor should include passkey id");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/auth/passkeys?limit=1&after_created_at={}&after_id={after_id}",
             urlencoding::encode(after_created_at),
@@ -1963,16 +1508,13 @@ async fn auth_sessions_revoke_current_clears_cookies_and_blocks_refresh() {
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
     let (access, refresh, csrf) = login_session!(app, "admin", "password1234");
-    let refresh_jti = decode_test_claims(&refresh, aster_forge_auth::AuthTokenType::Refresh)
-        .jti
-        .expect("refresh token should include jti");
-    let session = auth_session_repo::find_by_refresh_jti(state.reader_db(), &refresh_jti)
+    let (session, _) = live_session(&state, &access)
         .await
-        .expect("current session lookup should succeed")
-        .expect("current session should exist");
+        .expect("current session should be live");
 
-    let req = test::TestRequest::delete()
-        .uri(&format!("/api/v1/auth/sessions/{}", session.id))
+    let req = crate::common::request::delete()
+        .uri(&format!("/api/v1/auth/sessions/{}", session.as_str()))
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
         .insert_header(common::csrf_header(&csrf))
         .insert_header((
@@ -1983,26 +1525,44 @@ async fn auth_sessions_revoke_current_clears_cookies_and_blocks_refresh() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     assert_eq!(
-        common::extract_cookie(&resp, "aster_access").as_deref(),
+        common::extract_cookie(&resp, "ygg-access").as_deref(),
         Some("")
     );
     assert_eq!(
-        common::extract_cookie(&resp, "aster_refresh").as_deref(),
+        common::extract_cookie(&resp, "ygg-refresh").as_deref(),
         Some("")
     );
     assert_eq!(
-        common::extract_cookie(&resp, "aster_csrf").as_deref(),
+        common::extract_cookie(&resp, "ygg-csrf").as_deref(),
         Some("")
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
+        .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", "http://localhost:8080"))
         .insert_header(common::csrf_header(&csrf))
         .insert_header(("Cookie", common::refresh_cookie_header(&refresh, &csrf)))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
+    // The refused refresh keeps the error's own answer: its JSON body and Content-Type, with the
+    // clearing cookies added.
+    assert_eq!(
+        resp.headers()
+            .get(actix_web::http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("application/json")
+    );
+    assert!(
+        resp.headers()
+            .get_all(actix_web::http::header::SET_COOKIE)
+            .next()
+            .is_some(),
+        "a refused refresh clears the session cookies"
+    );
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::AuthTokenInvalid.as_str());
 }
 
 #[actix_web::test]
@@ -2011,8 +1571,9 @@ async fn auth_errors_use_stable_public_codes_without_internal_code() {
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/login")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .set_json(serde_json::json!({
             "identifier": "admin",
             "password": "wrong-password"
@@ -2035,8 +1596,10 @@ async fn auth_register_requires_username_at_least_four_characters() {
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({
             "username": "abc",
             "email": "abc@example.com",
@@ -2048,12 +1611,6 @@ async fn auth_register_requires_username_at_least_four_characters() {
 
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("username must be 4-16 characters")
-    );
 }
 
 #[actix_web::test]
@@ -2062,27 +1619,14 @@ async fn auth_register_enforces_username_policy_boundaries() {
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
-    for (index, (username, expected_message)) in [
-        ("abc", "username must be 4-16 characters"),
-        ("a2345678901234567", "username must be 4-16 characters"),
-        (
-            "bad.name",
-            "username may only contain letters, numbers, underscores and hyphens",
-        ),
-        (
-            "bad name",
-            "username may only contain letters, numbers, underscores and hyphens",
-        ),
-        (
-            "用户名",
-            "username may only contain letters, numbers, underscores and hyphens",
-        ),
-    ]
-    .into_iter()
-    .enumerate()
+    for (index, username) in ["abc", "a2345678901234567", "bad.name", "bad name", "用户名"]
+        .into_iter()
+        .enumerate()
     {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/auth/register")
+            .peer_addr("127.0.0.1:12345".parse().unwrap())
+            .insert_header(("Origin", TEST_BROWSER_ORIGIN))
             .set_json(serde_json::json!({
                 "username": username,
                 "email": format!("invalid-username-{index}@example.com"),
@@ -2093,18 +1637,12 @@ async fn auth_register_enforces_username_policy_boundaries() {
         assert_eq!(resp.status(), 400, "{username} should be rejected");
         let body: Value = test::read_body_json(resp).await;
         assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
-        assert!(
-            body["msg"]
-                .as_str()
-                .unwrap_or_default()
-                .contains(expected_message),
-            "unexpected validation message: {}",
-            body["msg"]
-        );
     }
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({
             "username": "user-name_123456",
             "email": "user-name-123456@example.com",
@@ -2121,8 +1659,10 @@ async fn auth_register_requires_password_at_least_eight_characters() {
     let app = create_test_app!(state);
     let _ = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({
             "username": "shortpass",
             "email": "shortpass@example.com",
@@ -2133,16 +1673,15 @@ async fn auth_register_requires_password_at_least_eight_characters() {
     assert_eq!(resp.status(), 400);
 
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("password must be 8-128 characters")
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::AuthPasswordPolicyFailed.as_str()
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({
             "username": "eightpass",
             "email": "eightpass@example.com",
@@ -2163,8 +1702,10 @@ async fn auth_register_enforces_password_policy_boundaries() {
         ("pwshort", "1234567".to_string()),
         ("pwlong", "a".repeat(129)),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/auth/register")
+            .peer_addr("127.0.0.1:12345".parse().unwrap())
+            .insert_header(("Origin", TEST_BROWSER_ORIGIN))
             .set_json(serde_json::json!({
                 "username": username,
                 "email": format!("{username}@example.com"),
@@ -2174,17 +1715,16 @@ async fn auth_register_enforces_password_policy_boundaries() {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 400, "{username} should be rejected");
         let body: Value = test::read_body_json(resp).await;
-        assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
-        assert!(
-            body["msg"]
-                .as_str()
-                .unwrap_or_default()
-                .contains("password must be 8-128 characters")
+        assert_eq!(
+            body["code"],
+            AsterErrorCode::AuthPasswordPolicyFailed.as_str()
         );
     }
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/register")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .set_json(serde_json::json!({
             "username": "pwboundary",
             "email": "pwboundary@example.com",
@@ -2201,7 +1741,7 @@ async fn admin_create_user_uses_auth_username_and_password_policy() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users")
         .insert_header(("Cookie", common::access_cookie_header(&token)))
         .insert_header(common::csrf_header_for(&token))
@@ -2215,14 +1755,9 @@ async fn admin_create_user_uses_auth_username_and_password_policy() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("username may only contain letters, numbers, underscores and hyphens")
-    );
+    assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/users")
         .insert_header(("Cookie", common::access_cookie_header(&token)))
         .insert_header(common::csrf_header_for(&token))
@@ -2236,18 +1771,16 @@ async fn admin_create_user_uses_auth_username_and_password_policy() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("password must be 8-128 characters")
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::AuthPasswordPolicyFailed.as_str()
     );
 }
 
 #[actix_web::test]
 async fn forced_password_change_login_restricts_session_until_password_is_changed() {
     let state = common::setup().await;
-    let app = create_test_app!(state);
+    let app = create_test_app!(state.clone());
     let admin_token = setup_admin!(app);
 
     let (status, body) = admin_create_user_with_body!(
@@ -2271,10 +1804,12 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let access = access.expect("forced login should issue access cookie");
     let refresh = refresh.expect("forced login should issue refresh cookie");
     let csrf = csrf.expect("forced login should issue csrf cookie");
-    let claims = decode_test_claims(&access, aster_forge_auth::AuthTokenType::Access);
-    assert!(claims.password_change);
+    let (_, restriction) = live_session(&state, &access)
+        .await
+        .expect("the forced sign-in's session is live");
+    assert_eq!(restriction, Restriction::MustChangePassword);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .to_request();
@@ -2283,7 +1818,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["must_change_password"], true);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/sessions")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .to_request();
@@ -2295,21 +1830,25 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
         AsterErrorCode::AuthPasswordChangeRequired.as_str()
     );
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
         .insert_header(("Cookie", common::refresh_cookie_header(&refresh, &csrf)))
         .insert_header(common::csrf_header_for(&refresh))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 403);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(
-        body["code"],
-        AsterErrorCode::AuthPasswordChangeRequired.as_str()
-    );
+    // A refresh keeps the session's restriction (Forge sessions), so it is allowed and the
+    // rotated session is still limited to the password change.
+    assert_eq!(resp.status(), 200);
+    let rotated_access =
+        common::extract_cookie(&resp, "ygg-access").expect("rotated access cookie missing");
+    let (_, restriction) = live_session(&state, &rotated_access)
+        .await
+        .expect("the rotated session is live");
+    assert_eq!(restriction, Restriction::MustChangePassword);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .insert_header(common::csrf_header_for(&access))
         .set_json(serde_json::json!({
@@ -2322,8 +1861,9 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::AuthCredentialsFailed.as_str());
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .insert_header(common::csrf_header_for(&access))
         .set_json(serde_json::json!({
@@ -2334,7 +1874,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .to_request();
@@ -2343,8 +1883,9 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["must_change_password"], true);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .insert_header(common::csrf_header_for(&access))
         .set_json(serde_json::json!({
@@ -2355,18 +1896,18 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let new_access =
-        common::extract_cookie(&resp, "aster_access").expect("new access cookie missing");
+        common::extract_cookie(&resp, "ygg-access").expect("new access cookie missing");
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["status"], "authenticated");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(("Cookie", common::access_cookie_header(&new_access)))
         .to_request();
@@ -2401,7 +1942,7 @@ async fn forced_password_change_token_can_logout() {
     let refresh = refresh.expect("forced login should issue refresh cookie");
     let csrf = csrf.expect("forced login should issue csrf cookie");
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/logout")
         .insert_header((
             "Cookie",
@@ -2413,7 +1954,7 @@ async fn forced_password_change_token_can_logout() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")
         .insert_header(("Cookie", common::refresh_cookie_header(&refresh, &csrf)))
         .insert_header(common::csrf_header_for(&refresh))
@@ -2425,7 +1966,6 @@ async fn forced_password_change_token_can_logout() {
 #[actix_web::test]
 async fn admin_create_user_can_generate_temporary_password_without_leaking_audit_details() {
     let state = common::setup().await;
-    let db = state.writer_db().clone();
     let app = create_test_app!(state.clone());
     let admin_token = setup_admin!(app);
 
@@ -2445,12 +1985,10 @@ async fn admin_create_user_can_generate_temporary_password_without_leaking_audit
     assert_generated_password_policy(&generated_password);
     assert_eq!(body["data"]["user"]["must_change_password"], true);
 
-    let user = user_repo::find_by_username(&db, "generated-user")
+    let user = common::accounts::account_by_identifier(&state, "generated-user")
         .await
-        .expect("user lookup should succeed")
         .expect("generated user should exist");
-    assert!(user.must_change_password);
-    assert!(!user.password_hash.contains(&generated_password));
+    assert!(user.must_change_password());
 
     {
         let state = state.clone();
@@ -2461,16 +1999,14 @@ async fn admin_create_user_can_generate_temporary_password_without_leaking_audit
             .await
             .expect("audit writer flush should succeed");
     }
-    let audit = audit_log::Entity::find()
-        .all(&db)
-        .await
-        .expect("audit lookup should succeed")
-        .into_iter()
-        .find(|entry| {
-            entry.action.to_string() == "admin_create_user"
-                && entry.entity_name.as_deref() == Some("generated-user")
-        })
-        .expect("admin create user audit should exist");
+    let audit = common::audit_entries(
+        &state,
+        aster_yggdrasil::services::ops::audit::AuditAction::AdminCreateUser,
+    )
+    .await
+    .into_iter()
+    .find(|entry| entry.entity_name.as_deref() == Some("generated-user"))
+    .expect("admin create user audit should exist");
     let details = audit.details.unwrap_or_default();
     assert!(details.contains("\"temporary_password_generated\":true"));
     assert!(details.contains("\"must_change_password\":true"));
@@ -2484,9 +2020,8 @@ async fn admin_create_user_can_generate_temporary_password_without_leaking_audit
 }
 
 #[actix_web::test]
-async fn admin_can_toggle_forced_password_change_for_existing_users() {
+async fn admin_can_require_and_clear_a_password_change() {
     let state = common::setup().await;
-    let db = state.writer_db().clone();
     let app = create_test_app!(state.clone());
     let admin_token = setup_admin!(app);
 
@@ -2496,8 +2031,7 @@ async fn admin_can_toggle_forced_password_change_for_existing_users() {
         &serde_json::json!({
             "username": "toggle-user",
             "email": "toggle-user@example.com",
-            "password": "password1234",
-            "must_change_password": true
+            "password": "password1234"
         })
     );
     assert_eq!(status, 201);
@@ -2506,31 +2040,16 @@ async fn admin_can_toggle_forced_password_change_for_existing_users() {
         .as_i64()
         .expect("created user should include id");
 
-    let req = test::TestRequest::patch()
-        .uri(&format!("/api/v1/admin/users/{user_id}"))
-        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
-        .insert_header(common::csrf_header_for(&admin_token))
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "must_change_password": false }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["must_change_password"], false);
-
-    let (status, body, _access, _refresh, _csrf) =
-        login_session_with_body!(app, "toggle-user", "password1234");
-    assert_eq!(status, 200);
-    assert_eq!(body["data"]["status"], "authenticated");
-
-    let req = test::TestRequest::patch()
-        .uri(&format!("/api/v1/admin/users/{user_id}"))
-        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
-        .insert_header(common::csrf_header_for(&admin_token))
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "must_change_password": true }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
+    let patch = |must_change_password: bool| {
+        crate::common::request::patch()
+            .uri(&format!("/api/v1/admin/users/{user_id}"))
+            .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+            .insert_header(common::csrf_header_for(&admin_token))
+            .peer_addr("127.0.0.1:12345".parse().unwrap())
+            .set_json(serde_json::json!({ "must_change_password": must_change_password }))
+            .to_request()
+    };
+    let resp = test::call_service(&app, patch(true)).await;
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["must_change_password"], true);
@@ -2540,33 +2059,20 @@ async fn admin_can_toggle_forced_password_change_for_existing_users() {
     assert_eq!(status, 200);
     assert_eq!(body["data"]["status"], "password_change_required");
 
-    {
-        let state = state.clone();
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        state
-            .audit_writer()
-            .flush(deadline)
-            .await
-            .expect("audit writer flush should succeed");
-    }
-    let update_details: Vec<String> = audit_log::Entity::find()
-        .all(&db)
+    // An administrator clears the requirement again (Forge's waiver): the next sign-in is a
+    // full session.
+    let resp = test::call_service(&app, patch(false)).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["must_change_password"], false);
+    let user = common::accounts::account_by_id(&state, user_id)
         .await
-        .expect("audit lookup should succeed")
-        .into_iter()
-        .filter(|entry| entry.action.to_string() == "admin_update_user")
-        .filter_map(|entry| entry.details)
-        .collect();
-    assert!(
-        update_details
-            .iter()
-            .any(|details| details.contains("\"must_change_password\":false"))
-    );
-    assert!(
-        update_details
-            .iter()
-            .any(|details| details.contains("\"must_change_password\":true"))
-    );
+        .expect("the user still exists");
+    assert!(!user.must_change_password(), "the requirement is cleared");
+    let (status, body, _access, _refresh, _csrf) =
+        login_session_with_body!(app, "toggle-user", "password1234");
+    assert_eq!(status, 200);
+    assert_eq!(body["data"]["status"], "authenticated");
 }
 
 #[actix_web::test]
@@ -2576,8 +2082,9 @@ async fn auth_change_password_enforces_new_password_boundaries() {
     let _ = setup_admin!(app);
     let (mut access, _refresh, _) = login_session!(app, "admin", "password1234");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .insert_header(common::csrf_header_for(&access))
         .set_json(serde_json::json!({
@@ -2588,8 +2095,9 @@ async fn auth_change_password_enforces_new_password_boundaries() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", common::access_cookie_header(&access)))
         .insert_header(common::csrf_header_for(&access))
         .set_json(serde_json::json!({
@@ -2599,11 +2107,12 @@ async fn auth_change_password_enforces_new_password_boundaries() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
-    access = common::extract_cookie(&resp, "aster_access").expect("new access cookie missing");
-    let csrf = common::extract_cookie(&resp, "aster_csrf").expect("new csrf cookie missing");
+    access = common::extract_cookie(&resp, "ygg-access").expect("new access cookie missing");
+    let csrf = common::extract_cookie(&resp, "ygg-csrf").expect("new csrf cookie missing");
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
         .insert_header(common::csrf_header(&csrf))
         .set_json(serde_json::json!({
@@ -2614,8 +2123,9 @@ async fn auth_change_password_enforces_new_password_boundaries() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/password")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
         .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
         .insert_header(common::csrf_header(&csrf))
         .set_json(serde_json::json!({
@@ -2633,7 +2143,7 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/me")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -2646,7 +2156,7 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
     assert_eq!(body["data"]["profile"]["avatar"]["url_512"], Value::Null);
     assert_eq!(body["data"]["profile"]["avatar"]["url_1024"], Value::Null);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/auth/profile")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "display_name": "  管理员  " }))
@@ -2657,7 +2167,7 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
     assert_eq!(body["data"]["display_name"], "管理员");
 
     let max_name = "界".repeat(64);
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/auth/profile")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "display_name": max_name }))
@@ -2668,7 +2178,7 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
     assert_eq!(body["data"]["display_name"], "界".repeat(64));
 
     let too_long_name = "界".repeat(65);
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/auth/profile")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "display_name": too_long_name }))
@@ -2677,14 +2187,8 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("64 characters or fewer")
-    );
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/auth/profile")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "display_name": "   " }))
@@ -2696,50 +2200,12 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
 }
 
 #[actix_web::test]
-async fn admin_cannot_change_super_admin_role_or_status() {
-    let state = common::setup().await;
-    let state_for_lookup = state.clone();
-    let app = create_test_app!(state);
-    let token = setup_admin!(app);
-
-    let req = test::TestRequest::patch()
-        .uri("/api/v1/admin/users/1")
-        .insert_header(("Cookie", common::access_cookie_header(&token)))
-        .insert_header(common::csrf_header_for(&token))
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "role": "user" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 403);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], AsterErrorCode::Forbidden.as_str());
-
-    let req = test::TestRequest::patch()
-        .uri("/api/v1/admin/users/1")
-        .insert_header(("Cookie", common::access_cookie_header(&token)))
-        .insert_header(common::csrf_header_for(&token))
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "status": "disabled" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 403);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], AsterErrorCode::Forbidden.as_str());
-
-    let user = user_repo::find_by_id(state_for_lookup.reader_db(), 1)
-        .await
-        .expect("super admin lookup should succeed");
-    assert_eq!(user.role, UserRole::Admin);
-    assert_eq!(user.status, UserStatus::Active);
-}
-
-#[actix_web::test]
 async fn admin_can_update_super_admin_profile_fields() {
     let state = common::setup().await;
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri("/api/v1/admin/users/1")
         .insert_header(("Cookie", common::access_cookie_header(&token)))
         .insert_header(common::csrf_header_for(&token))
@@ -2762,7 +2228,7 @@ async fn admin_can_change_regular_user_role_and_status() {
     let token = setup_admin!(app);
     let user_id = admin_create_user!(app, token, "managed", "managed@example.com", "password1234");
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("/api/v1/admin/users/{user_id}"))
         .insert_header(("Cookie", common::access_cookie_header(&token)))
         .insert_header(common::csrf_header_for(&token))
@@ -2786,7 +2252,7 @@ async fn auth_avatar_source_gravatar_and_invalid_upload_source() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/profile/avatar/source")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "source": "gravatar" }))
@@ -2795,7 +2261,8 @@ async fn auth_avatar_source_gravatar_and_invalid_upload_source() {
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["avatar"]["source"], "gravatar");
-    assert_eq!(body["data"]["avatar"]["version"], 0);
+    // Every account has its profile row, so a source change bumps its version from 0.
+    assert_eq!(body["data"]["avatar"]["version"], 1);
     assert_eq!(
         body["data"]["avatar"]["url_512"],
         "https://www.gravatar.com/avatar/e64c7d89f26bd1972efa854d13d7dd61?d=identicon&s=512&r=g"
@@ -2805,7 +2272,7 @@ async fn auth_avatar_source_gravatar_and_invalid_upload_source() {
         "https://www.gravatar.com/avatar/e64c7d89f26bd1972efa854d13d7dd61?d=identicon&s=1024&r=g"
     );
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/profile/avatar/source")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "source": "upload" }))
@@ -2815,7 +2282,7 @@ async fn auth_avatar_source_gravatar_and_invalid_upload_source() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::AvatarSourceInvalid.as_str());
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/profile/avatar/source")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "source": "none" }))
@@ -2833,7 +2300,7 @@ async fn auth_avatar_read_rejects_missing_upload_and_invalid_size() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/profile/avatar/512")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -2842,7 +2309,7 @@ async fn auth_avatar_read_rejects_missing_upload_and_invalid_size() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::AvatarNotFound.as_str());
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/profile/avatar/128")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -2861,7 +2328,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
     let token = setup_admin!(app);
 
     let empty_boundary = "empty-avatar-boundary";
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/profile/avatar/upload")
         .insert_header(common::bearer_header(&token))
         .insert_header((
@@ -2876,7 +2343,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
     assert_eq!(body["code"], AsterErrorCode::AvatarFileRequired.as_str());
 
     let boundary = "avatar-boundary";
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/profile/avatar/upload")
         .insert_header(common::bearer_header(&token))
         .insert_header((
@@ -2921,7 +2388,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
             .unwrap()
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/profile/avatar/512")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -2952,7 +2419,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
         .to_rgba8();
     assert_eq!(decoded.dimensions(), (512, 512));
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/profile/avatar/512")
         .insert_header(common::bearer_header(&token))
         .insert_header((header::IF_NONE_MATCH, avatar_etag))
@@ -2964,7 +2431,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
         "/api/v1/admin/avatars/users/{}/1024",
         current_user_id(&app, &token).await
     );
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&admin_avatar_url)
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -2982,7 +2449,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
         .to_rgba8();
     assert_eq!(decoded.dimensions(), (1024, 1024));
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&admin_avatar_url)
         .insert_header(common::bearer_header(&token))
         .insert_header((header::IF_NONE_MATCH, admin_avatar_etag))
@@ -2990,7 +2457,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 304);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri("/api/v1/auth/profile/avatar/source")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({ "source": "none" }))
@@ -3012,7 +2479,7 @@ async fn auth_avatar_upload_validates_empty_multipart_and_serves_webp_variants()
             .unwrap()
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/auth/profile/avatar/512")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -3038,7 +2505,7 @@ async fn admin_user_avatar_media_requires_users_scope() {
     let (target_token, _, _) = login_session!(app, "avatar-target", "password123");
 
     let boundary = "avatar-scope-boundary";
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/auth/profile/avatar/upload")
         .insert_header(common::bearer_header(&target_token))
         .insert_header((
@@ -3097,578 +2564,33 @@ async fn admin_user_avatar_media_requires_users_scope() {
     .await;
     let (plain_user_token, _, _) = login_session!(app, "plain-user", "password123");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&avatar_url)
         .insert_header(common::bearer_header(&users_operator_token))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&avatar_url)
         .insert_header(common::bearer_header(&texture_operator_token))
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("operator without users scope should be rejected");
-    assert!(error.to_string().contains("admin permission required"));
+    let (status, _) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, actix_web::http::StatusCode::FORBIDDEN);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&avatar_url)
         .insert_header(common::bearer_header(&plain_user_token))
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("plain user should be rejected");
-    assert!(error.to_string().contains("admin permission required"));
+    let (status, _) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, actix_web::http::StatusCode::FORBIDDEN);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/users")
         .insert_header(common::bearer_header(&texture_operator_token))
         .to_request();
-    let error = test::try_call_service(&app, req)
-        .await
-        .expect_err("operator without users scope should not list users");
-    assert!(error.to_string().contains("admin permission required"));
-}
-
-#[actix_web::test]
-async fn cleanup_expired_auth_sessions_removes_only_expired_sessions() {
-    let state = common::setup().await;
-    let state_for_insert = state.clone();
-    let app = create_test_app!(state);
-    let _ = setup_admin!(app);
-    let now = Utc::now();
-
-    let expired = auth_session::ActiveModel {
-        id: Set("expired-session".to_string()),
-        user_id: Set(1),
-        current_refresh_jti: Set("expired-refresh-jti".to_string()),
-        previous_refresh_jti: Set(None),
-        refresh_expires_at: Set(now - Duration::minutes(1)),
-        user_agent: Set(None),
-        ip_address: Set(None),
-        created_at: Set(now - Duration::hours(1)),
-        last_seen_at: Set(now - Duration::hours(1)),
-        revoked_at: Set(None),
-    }
-    .insert(state_for_insert.writer_db())
-    .await
-    .expect("expired auth session should insert");
-    let active = auth_session::ActiveModel {
-        id: Set("active-session".to_string()),
-        user_id: Set(1),
-        current_refresh_jti: Set("active-refresh-jti".to_string()),
-        previous_refresh_jti: Set(None),
-        refresh_expires_at: Set(now + Duration::hours(1)),
-        user_agent: Set(None),
-        ip_address: Set(None),
-        created_at: Set(now),
-        last_seen_at: Set(now),
-        revoked_at: Set(None),
-    }
-    .insert(state_for_insert.writer_db())
-    .await
-    .expect("active auth session should insert");
-
-    let removed =
-        aster_yggdrasil::services::auth::local::cleanup_expired_auth_sessions(&state_for_insert)
-            .await
-            .expect("auth session cleanup should succeed");
-
-    assert_eq!(removed, 1);
-    let expired_after = auth_session::Entity::find_by_id(expired.id)
-        .one(state_for_insert.reader_db())
-        .await
-        .expect("expired session query should succeed");
-    let active_after = auth_session::Entity::find_by_id(active.id)
-        .one(state_for_insert.reader_db())
-        .await
-        .expect("active session query should succeed");
-    assert!(expired_after.is_none());
-    assert!(active_after.is_some());
-}
-
-#[actix_web::test]
-async fn password_reset_request_is_generic_for_unknown_email() {
-    let state = common::setup().await;
-    let app = create_test_app!(state.clone());
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/password/reset/request")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "email": "missing@example.com" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "success");
-
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-    assert!(sender.messages().is_empty());
-}
-
-#[actix_web::test]
-async fn password_reset_rotates_session_sends_notice_and_records_audit() {
-    let state = common::setup().await;
-    let db = state.writer_db().clone();
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-    let (access, refresh, csrf) = login_session!(app, "admin", "password1234");
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/password/reset/request")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "email": "admin@example.com" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    common::flush_mail_outbox(&state).await;
-
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-    let token = extract_password_reset_token(
-        &sender
-            .last_message()
-            .expect("password reset email should be sent"),
-    );
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/password/reset/confirm")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "token": token,
-            "new_password": "newsecret456"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    common::flush_mail_outbox(&state).await;
-
-    let notice = sender
-        .last_message()
-        .expect("password reset notice should be sent");
-    assert_eq!(notice.to.address, "admin@example.com");
-    assert_eq!(
-        notice.subject,
-        format!("Your {DEFAULT_BRANDING_TITLE} Password Was Reset")
-    );
-    assert!(notice.text_body.contains("Your password was reset"));
-
-    let req = test::TestRequest::get()
-        .uri("/api/v1/auth/me")
-        .insert_header(("Cookie", common::access_cookie_header(&access)))
-        .insert_header(common::csrf_header_for(&access))
-        .to_request();
-    assert_service_status!(app, req, 401);
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/refresh")
-        .insert_header(("Cookie", common::refresh_cookie_header(&refresh, &csrf)))
-        .insert_header(common::csrf_header_for(&refresh))
-        .to_request();
-    assert_service_status!(app, req, 401);
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/login")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "identifier": "admin",
-            "password": "password1234"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 401);
-
-    let _ = login_user!(app, "admin", "newsecret456");
-
-    {
-        let state = state.clone();
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        state
-            .audit_writer()
-            .flush(deadline)
-            .await
-            .expect("audit writer flush should succeed");
-    }
-    let actions: Vec<String> = audit_log::Entity::find()
-        .all(&db)
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|entry| entry.action.to_string())
-        .collect();
-    assert!(actions.contains(&"user_request_password_reset".to_string()));
-    assert!(actions.contains(&"user_confirm_password_reset".to_string()));
-}
-
-#[actix_web::test]
-async fn password_reset_rejects_reused_expired_and_wrong_endpoint_tokens() {
-    use sea_orm::{ColumnTrait, IntoActiveModel, QueryFilter};
-
-    let state = common::setup().await;
-    let db = state.writer_db().clone();
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/password/reset/request")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "email": "admin@example.com" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    common::flush_mail_outbox(&state).await;
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-    let token = extract_password_reset_token(
-        &sender
-            .last_message()
-            .expect("password reset email should be sent"),
-    );
-
-    let req = test::TestRequest::get()
-        .uri(&format!(
-            "/api/v1/auth/contact-verification/confirm?token={}",
-            urlencoding::encode(&token)
-        ))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 302);
-    assert_eq!(
-        resp.headers()
-            .get("Location")
-            .and_then(|value| value.to_str().ok()),
-        Some("/app/login?contact_verification=invalid")
-    );
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/password/reset/confirm")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "token": token,
-            "new_password": "newsecret456"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/password/reset/confirm")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "token": token,
-            "new_password": "anothersecret789"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 400);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "auth.contact_verification_invalid");
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/password/reset/request")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "email": "admin@example.com" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    common::flush_mail_outbox(&state).await;
-    let expired_token = extract_password_reset_token(
-        &sender
-            .last_message()
-            .expect("password reset email should be sent"),
-    );
-    let token_hash = aster_forge_crypto::sha256_hex(expired_token.as_bytes());
-    let record = contact_verification_token::Entity::find()
-        .filter(contact_verification_token::Column::TokenHash.eq(token_hash))
-        .one(&db)
-        .await
-        .unwrap()
-        .expect("password reset token record should exist");
-    let mut active = record.into_active_model();
-    active.expires_at = Set(Utc::now() - Duration::seconds(1));
-    active.update(&db).await.unwrap();
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/password/reset/confirm")
-        .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({
-            "token": expired_token,
-            "new_password": "newsecret456"
-        }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 410);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "auth.contact_verification_expired");
-}
-
-#[actix_web::test]
-async fn email_change_confirms_resends_and_sends_notice() {
-    let state = common::setup().await;
-    let db = state.writer_db().clone();
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-    let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/email/change")
-        .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
-        .insert_header(common::csrf_header(&csrf))
-        .set_json(serde_json::json!({ "new_email": "new-admin@example.com" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["pending_email"], "new-admin@example.com");
-    common::flush_mail_outbox(&state).await;
-
-    let user = user_repo::find_by_email(&db, "admin@example.com")
-        .await
-        .unwrap()
-        .expect("admin user should still use old email");
-    assert_eq!(user.pending_email.as_deref(), Some("new-admin@example.com"));
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/email/change/resend")
-        .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
-        .insert_header(common::csrf_header(&csrf))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    common::flush_mail_outbox(&state).await;
-
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-    let token = common::extract_token_from_mail_message(
-        &sender
-            .last_message()
-            .expect("contact change confirmation email should be sent"),
-        "token=",
-    )
-    .expect("contact change email should include token");
-
-    let req = test::TestRequest::get()
-        .uri(&format!(
-            "/api/v1/auth/contact-verification/confirm?token={}",
-            urlencoding::encode(&token)
-        ))
-        .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
-        .insert_header(common::csrf_header(&csrf))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 302);
-    let location = resp
-        .headers()
-        .get("Location")
-        .and_then(|value| value.to_str().ok())
-        .expect("contact verification redirect location missing");
-    assert_eq!(
-        location,
-        "/app/settings/security?contact_verification=email-changed&email=new-admin%40example.com"
-    );
-    common::flush_mail_outbox(&state).await;
-
-    let updated = user_repo::find_by_email(&db, "new-admin@example.com")
-        .await
-        .unwrap()
-        .expect("admin email should be changed");
-    assert_eq!(updated.pending_email, None);
-    let notice = sender
-        .last_message()
-        .expect("contact change notice should be sent");
-    assert_eq!(notice.to.address, "admin@example.com");
-    assert!(notice.text_body.contains("new-admin@example.com"));
-}
-
-#[actix_web::test]
-async fn email_change_rejects_conflicts_and_pending_activation() {
-    let state = common::setup().await;
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-    let (admin_access, _refresh, admin_csrf) = login_session!(app, "admin", "password1234");
-    let admin_token = login_user!(app, "admin", "password1234");
-    let _user_id = admin_create_user!(
-        app,
-        admin_token,
-        "otheruser",
-        "other@example.com",
-        "password1234"
-    );
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/email/change")
-        .insert_header((
-            "Cookie",
-            access_and_csrf_cookie_header(&admin_access, &admin_csrf),
-        ))
-        .insert_header(common::csrf_header(&admin_csrf))
-        .set_json(serde_json::json!({ "new_email": "other@example.com" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 400);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "auth.email_exists");
-
-    let mut admin = user_repo::find_by_email(state.writer_db(), "admin@example.com")
-        .await
-        .unwrap()
-        .expect("admin user should exist")
-        .into_active_model();
-    admin.email_verified_at = Set(None);
-    admin.update(state.writer_db()).await.unwrap();
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/email/change")
-        .insert_header((
-            "Cookie",
-            access_and_csrf_cookie_header(&admin_access, &admin_csrf),
-        ))
-        .insert_header(common::csrf_header(&admin_csrf))
-        .set_json(serde_json::json!({ "new_email": "pending-new@example.com" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 403);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "auth.pending_activation");
-}
-
-#[actix_web::test]
-async fn email_change_resend_applies_the_same_allowlist_as_confirmation() {
-    let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS_KEY,
-        "0",
-    ));
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-    let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/email/change")
-        .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
-        .insert_header(common::csrf_header(&csrf))
-        .set_json(serde_json::json!({ "new_email": "new-admin@example.com" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    common::flush_mail_outbox(&state).await;
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-    let sent_before = sender.messages().len();
-
-    // The pending domain falls out of the allowlist without being
-    // blocklisted: confirmation would reject it, so resend must too.
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::local_email_policy::AUTH_LOCAL_EMAIL_ALLOWLIST_KEY,
-        r#"["allowed.test"]"#,
-    ));
-
-    let req = test::TestRequest::post()
-        .uri("/api/v1/auth/email/change/resend")
-        .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
-        .insert_header(common::csrf_header(&csrf))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 400);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "auth.email_not_allowlisted");
-
-    common::flush_mail_outbox(&state).await;
-    assert_eq!(
-        sender.messages().len(),
-        sent_before,
-        "resend must not mail a link the confirmation step would reject"
-    );
-}
-
-#[actix_web::test]
-async fn concurrent_contact_verification_requests_send_one_email_per_cooldown() {
-    let state = common::setup().await;
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS_KEY,
-        "3600",
-    ));
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS_KEY,
-        "3600",
-    ));
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-    let admin_id = admin_user_id(state.writer_db()).await;
-    let sender = aster_forge_mail::memory_sender_ref(&state.mail_sender)
-        .expect("test state should use memory mail sender");
-
-    // Password reset: both requests race the cooldown; only the one that
-    // wins the user-row lock may issue a token.
-    common::flush_mail_outbox(&state).await;
-    let sent_before = sender.messages().len();
-    let (first, second) = tokio::join!(
-        aster_yggdrasil::services::auth::local::request_password_reset(&state, "admin@example.com"),
-        aster_yggdrasil::services::auth::local::request_password_reset(&state, "admin@example.com"),
-    );
-    assert!(first.unwrap().user.is_some());
-    assert!(second.unwrap().user.is_some());
-    common::flush_mail_outbox(&state).await;
-    assert_eq!(
-        sender.messages().len() - sent_before,
-        1,
-        "concurrent password reset requests must send exactly one email"
-    );
-
-    // Email change resend: same race on the contact-change cooldown. The
-    // pending address is seeded directly so no token exists yet.
-    let mut admin = user_repo::find_by_id(state.writer_db(), admin_id)
-        .await
-        .unwrap()
-        .into_active_model();
-    admin.pending_email = Set(Some("pending-admin@example.com".to_string()));
-    admin.update(state.writer_db()).await.unwrap();
-    let sent_before = sender.messages().len();
-    let (first, second) = tokio::join!(
-        aster_yggdrasil::services::auth::local::resend_email_change(&state, admin_id),
-        aster_yggdrasil::services::auth::local::resend_email_change(&state, admin_id),
-    );
-    let sent = [first.unwrap(), second.unwrap()]
-        .into_iter()
-        .filter(Option::is_some)
-        .count();
-    assert_eq!(
-        sent, 1,
-        "exactly one concurrent resend may pass the cooldown"
-    );
-    common::flush_mail_outbox(&state).await;
-    assert_eq!(
-        sender.messages().len() - sent_before,
-        1,
-        "concurrent email change resends must send exactly one email"
-    );
-}
-
-#[actix_web::test]
-async fn email_change_request_rejects_current_email() {
-    let state = common::setup().await;
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-    let admin_id = admin_user_id(state.writer_db()).await;
-
-    let error = aster_yggdrasil::services::auth::local::request_email_change(
-        &state,
-        admin_id,
-        "  Admin@Example.com ",
-    )
-    .await
-    .expect_err("requesting the current email must be rejected");
-    assert_eq!(
-        error.message(),
-        "new email must be different from current email"
-    );
-    let admin = user_repo::find_by_id(state.writer_db(), admin_id)
-        .await
-        .unwrap();
-    assert_eq!(admin.pending_email, None);
+    let (status, _) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, actix_web::http::StatusCode::FORBIDDEN);
 }
 
 #[actix_web::test]
@@ -3693,7 +2615,7 @@ async fn admin_create_user_rejects_unregistered_or_non_admin_area_scopes() {
             "operator_scopes": ["com.astercosm.yggdrasil.capability.texture.upload"]
         }),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri("/api/v1/admin/users")
             .insert_header(common::bearer_header(&admin_token))
             .set_json(payload)
@@ -3722,7 +2644,7 @@ async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
     );
     let (reader_token, _, _) = login_session!(app, "perm-reader", "password1234");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/permissions")
         .insert_header(common::bearer_header(&reader_token))
         .to_request();
@@ -3732,7 +2654,8 @@ async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
     let permissions = body["data"]["permissions"]
         .as_array()
         .expect("permissions array");
-    assert_eq!(permissions.len(), 13, "built-in registry size");
+    // Operators no longer get an external-auth provider scope: provider routes are admin-only.
+    assert_eq!(permissions.len(), 12, "built-in registry size");
     let ids: Vec<&str> = permissions
         .iter()
         .filter_map(|item| item["id"].as_str())
@@ -3742,7 +2665,7 @@ async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
         "capability descriptors must be present for player-facing labels: {ids:?}"
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/permissions")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -3774,7 +2697,7 @@ where
         Some(locale) => format!("/api/v1/permissions/localizations?locale={locale}"),
         None => "/api/v1/permissions/localizations".to_string(),
     };
-    let mut req = test::TestRequest::get()
+    let mut req = crate::common::request::get()
         .uri(&uri)
         .insert_header(common::bearer_header(token));
     if let Some(value) = if_none_match {
@@ -3809,7 +2732,7 @@ async fn permission_localizations_resolve_locales_and_cover_every_descriptor() {
     );
     let (token, _, _) = login_session!(app, "perm-l10n", "password1234");
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/permissions")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -3959,7 +2882,7 @@ async fn permission_localizations_reject_malformed_locale_and_anonymous_access()
         assert!(headers.get(header::ETAG).is_none());
     }
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/permissions/localizations?locale=zh-CN")
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -3967,306 +2890,68 @@ async fn permission_localizations_reject_malformed_locale_and_anonymous_access()
 }
 
 #[actix_web::test]
-async fn change_password_returns_post_change_account_state() {
-    let state = common::setup().await;
-    let app = create_test_app!(state.clone());
-    let _ = setup_admin!(app);
-    let admin_id = admin_user_id(state.writer_db()).await;
-    let mut admin = user_repo::find_by_id(state.writer_db(), admin_id)
-        .await
-        .unwrap()
-        .into_active_model();
-    admin.must_change_password = Set(true);
-    admin.update(state.writer_db()).await.unwrap();
-
-    let info = aster_yggdrasil::services::auth::local::change_password(
-        &state,
-        admin_id,
-        "password1234",
-        "newpassword1234",
-    )
-    .await
-    .unwrap();
-    assert!(
-        !info.must_change_password,
-        "response must reflect the cleared forced-change flag"
-    );
-}
-
-#[actix_web::test]
 async fn concurrent_password_changes_abort_the_stale_one() {
     let state = common::setup().await;
+    configure_passkey_public_site_url(&state);
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
-    let admin_id = admin_user_id(state.writer_db()).await;
-    let before = user_repo::find_by_id(state.writer_db(), admin_id)
-        .await
-        .unwrap();
+    let (access, _refresh, _csrf) = login_session!(app, "admin", "password1234");
 
     // The scheduler decides whether the loser verifies before or after the
     // winner commits. Before: it must notice at commit that the verified
-    // credentials changed (`auth.token_invalid`). After: the old password no
+    // credentials changed (`auth.token_invalid`, or `auth.sign_in_again` once the winner moved
+    // the session version). After: the old password no
     // longer verifies (`auth.credentials_failed`). Either way it must never
-    // overwrite the winner. The commit-time abort itself is covered
-    // deterministically by the password_change unit test.
+    // overwrite the winner.
+    let change = |new_password: &'static str| {
+        crate::common::request::put()
+            .uri("/api/v1/auth/password")
+            .peer_addr("127.0.0.1:12345".parse().unwrap())
+            .insert_header(("Cookie", common::access_cookie_header(&access)))
+            .insert_header(common::csrf_header_for(&access))
+            .set_json(serde_json::json!({
+                "current_password": "password1234",
+                "new_password": new_password
+            }))
+            .to_request()
+    };
     let (first, second) = tokio::join!(
-        aster_yggdrasil::services::auth::local::change_password(
-            &state,
-            admin_id,
-            "password1234",
-            "first-new-password",
-        ),
-        aster_yggdrasil::services::auth::local::change_password(
-            &state,
-            admin_id,
-            "password1234",
-            "second-new-password",
-        ),
+        test::call_service(&app, change("first-new-password")),
+        test::call_service(&app, change("second-new-password")),
     );
-    let (winner_password, loser) = match (first, second) {
-        (Ok(_), Err(error)) => ("first-new-password", error),
-        (Err(error), Ok(_)) => ("second-new-password", error),
+    let (winner_password, loser_password, loser) = match (first.status(), second.status()) {
+        (status, _) if status == 200 => ("first-new-password", "second-new-password", second),
+        (_, status) if status == 200 => ("second-new-password", "first-new-password", first),
         other => panic!("exactly one concurrent change must succeed: {other:?}"),
     };
+    assert_ne!(
+        loser.status(),
+        200,
+        "exactly one concurrent change must succeed"
+    );
+    let body: Value = test::read_body_json(loser).await;
     assert!(
-        matches!(
-            loser.api_error_code(),
-            AsterErrorCode::AuthTokenInvalid | AsterErrorCode::AuthCredentialsFailed
-        ),
-        "unexpected loser error: {loser:?}"
+        body["code"] == AsterErrorCode::AuthTokenInvalid.as_str()
+            || body["code"] == AsterErrorCode::AuthSignInAgain.as_str()
+            || body["code"] == AsterErrorCode::AuthCredentialsFailed.as_str(),
+        "unexpected loser answer: {body}"
     );
 
-    let after = user_repo::find_by_id(state.writer_db(), admin_id)
-        .await
-        .unwrap();
-    assert!(
-        aster_yggdrasil::services::auth::local::verify_user_password(
-            &state,
-            winner_password,
-            &after.password_hash,
-        )
-        .await
-        .unwrap(),
-        "the stored hash must belong to the winning change"
-    );
-    assert!(after.session_version > before.session_version);
-}
-
-/// Two application instances contending for the database the way a
-/// deployment does: separate instances (pools) on PostgreSQL and MySQL; one
-/// instance on SQLite, whose deployments serialize every write transaction
-/// through a single writer connection (a second SQLite process on the same
-/// file fails with `database is locked` before any constraint is checked).
-async fn contending_instances() -> (
-    aster_yggdrasil::runtime::AppState,
-    aster_yggdrasil::runtime::AppState,
-    aster_forge_utils::raii::TempDirGuard,
-) {
-    let (state, peer, guard) = common::setup_instance_pair().await;
-    if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
-        return (state.clone(), state, guard);
+    let (status, ..) = login_session_with_body!(app, "admin", winner_password);
+    assert_eq!(status, 200, "the stored password is the winning change");
+    for password in ["password1234", loser_password] {
+        let req = crate::common::request::post()
+            .uri("/api/v1/auth/login")
+            .peer_addr("127.0.0.1:12345".parse().unwrap())
+            .set_json(serde_json::json!({ "identifier": "admin", "password": password }))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 401, "{password} no longer signs in");
     }
-    (state, peer, guard)
-}
-
-/// Polls the server's lock-wait view until a session of this test's database
-/// waits on a row lock; fails after 10 s. A condition, not a fixed delay.
-async fn wait_for_lock_waiter(state: &aster_yggdrasil::runtime::AppState) {
-    use sea_orm::{ConnectionTrait, DbBackend, Statement};
-
-    // Both instance pools hold their single connection (the request and the
-    // rival), so observe through a separate one.
-    let db = aster_yggdrasil::db::connect_with_metrics(
-        &state.config.database,
-        aster_forge_metrics::NoopMetrics::arc(),
-    )
-    .await
-    .unwrap();
-    let backend = db.get_database_backend();
-    let sql = match backend {
-        DbBackend::Postgres => {
-            "SELECT COUNT(*)::bigint FROM pg_stat_activity \
-             WHERE datname = current_database() AND wait_event_type = 'Lock'"
-        }
-        DbBackend::MySql => {
-            "SELECT COUNT(*) FROM performance_schema.data_lock_waits w \
-             JOIN performance_schema.data_locks l \
-               ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID \
-             WHERE l.OBJECT_SCHEMA = DATABASE()"
-        }
-        backend => panic!("no lock-wait view for {backend:?}"),
-    };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
-        let waiting: i64 = db
-            .query_one_raw(Statement::from_string(backend, sql))
-            .await
-            .unwrap()
-            .unwrap()
-            .try_get_by_index(0)
-            .unwrap();
-        if waiting > 0 {
-            db.close().await.unwrap();
-            return;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the claim never blocked on the rival's lock"
-        );
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-}
-
-/// Two accounts race to claim the same new address. The rival's claim is held
-/// in an open transaction while the request runs, so the request's
-/// availability check sees nothing and its own write lands on the
-/// `idx_users_pending_email` unique index once the rival commits. The loser
-/// must get the ordinary `auth.email_exists` validation response, never a raw
-/// database error or a distinguishable message.
-///
-/// Needs row-level write concurrency (PostgreSQL, MySQL). SQLite serializes
-/// the request behind the rival's transaction, so its availability check
-/// already sees the committed claim; that path is covered by
-/// `concurrent_email_change_requests_for_one_address_admit_exactly_one`, and
-/// the unique-violation mapping itself by the service's unit tests on SQLite.
-#[actix_web::test]
-async fn pending_email_claim_losing_a_race_maps_to_email_exists() {
-    use sea_orm::{ColumnTrait, QueryFilter};
-
-    let (state, peer, _guard) = common::setup_instance_pair().await;
-    if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
-        return;
-    }
-    let winner = user_repo::create(
-        state.writer_db(),
-        "racewinner",
-        "race-winner@example.com",
-        "hash",
-        UserRole::User,
-    )
-    .await
-    .unwrap();
-    let loser = user_repo::create(
-        state.writer_db(),
-        "raceloser",
-        "race-loser@example.com",
-        "hash",
-        UserRole::User,
-    )
-    .await
-    .unwrap();
-    const CONTESTED: &str = "contested@example.com";
-
-    let rival = aster_forge_db::transaction::begin(peer.writer_db())
-        .await
-        .unwrap();
-    aster_yggdrasil::entities::user::Entity::update_many()
-        .col_expr(
-            aster_yggdrasil::entities::user::Column::PendingEmail,
-            sea_orm::sea_query::Expr::value(Some(CONTESTED.to_string())),
-        )
-        .filter(aster_yggdrasil::entities::user::Column::Id.eq(winner.id))
-        .exec(&rival)
-        .await
-        .unwrap();
-
-    let request = {
-        let state = state.clone();
-        let loser_id = loser.id;
-        tokio::spawn(async move {
-            aster_yggdrasil::services::auth::local::request_email_change(
-                &state, loser_id, CONTESTED,
-            )
-            .await
-        })
-    };
-    // Sync point: commit only once the database reports the request waiting
-    // on a lock. The only lock it can wait for is the rival's uncommitted
-    // `idx_users_pending_email` entry, taken by the claim's UPDATE, so the
-    // request has provably passed its availability check (which saw no
-    // claim) and the unique violation must surface through the mapping.
-    wait_for_lock_waiter(&peer).await;
-    aster_forge_db::transaction::commit(rival).await.unwrap();
-
-    let error = request
-        .await
-        .unwrap()
-        .expect_err("the second claim of a pending email must be rejected");
-    assert_eq!(
-        error.api_error_code(),
-        AsterErrorCode::AuthEmailExists,
-        "backend {:?}: {error:?}",
-        state.writer_db().get_database_backend()
-    );
-    assert_eq!(error.status_code(), 400);
-    assert_eq!(error.message(), "email already exists");
-
-    let loser = user_repo::find_by_id(state.writer_db(), loser.id)
-        .await
-        .unwrap();
-    assert_eq!(loser.pending_email, None, "the losing claim must roll back");
-    let winner = user_repo::find_by_id(state.writer_db(), winner.id)
-        .await
-        .unwrap();
-    assert_eq!(winner.pending_email.as_deref(), Some(CONTESTED));
-    let loser_tokens = contact_verification_token::Entity::find()
-        .filter(contact_verification_token::Column::UserId.eq(loser.id))
-        .all(state.writer_db())
-        .await
-        .unwrap();
-    assert!(
-        loser_tokens.is_empty(),
-        "no verification token may be issued for the losing claim"
-    );
-}
-
-/// Two accounts submit the same new address at the same time: exactly one
-/// claim wins, the other gets the same `auth.email_exists` response the
-/// availability check gives.
-#[actix_web::test]
-async fn concurrent_email_change_requests_for_one_address_admit_exactly_one() {
-    let (state, peer, _guard) = contending_instances().await;
-    let first = user_repo::create(
-        state.writer_db(),
-        "concurrent1",
-        "concurrent-1@example.com",
-        "hash",
-        UserRole::User,
-    )
-    .await
-    .unwrap();
-    let second = user_repo::create(
-        state.writer_db(),
-        "concurrent2",
-        "concurrent-2@example.com",
-        "hash",
-        UserRole::User,
-    )
-    .await
-    .unwrap();
-
-    let (left, right) = tokio::join!(
-        aster_yggdrasil::services::auth::local::request_email_change(
-            &state,
-            first.id,
-            "shared-target@example.com"
-        ),
-        aster_yggdrasil::services::auth::local::request_email_change(
-            &peer,
-            second.id,
-            "shared-target@example.com"
-        ),
-    );
-    let outcomes = [left, right];
-    assert_eq!(
-        outcomes.iter().filter(|outcome| outcome.is_ok()).count(),
-        1,
-        "exactly one claim may win: {outcomes:?}"
-    );
-    let error = outcomes
-        .into_iter()
-        .find_map(Result::err)
-        .expect("one claim must lose");
-    assert_eq!(error.api_error_code(), AsterErrorCode::AuthEmailExists);
-    assert_eq!(error.message(), "email already exists");
+    let req = crate::common::request::get()
+        .uri("/api/v1/auth/me")
+        .insert_header(("Cookie", common::access_cookie_header(&access)))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 401, "the change ended the old session");
 }

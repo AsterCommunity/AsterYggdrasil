@@ -1,10 +1,10 @@
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { AuthUserMenu } from "@/components/common/AuthUserMenu";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
-import { accountPaths, publicPaths } from "@/router/routePaths";
+import { accountPaths, loginPathWithReturn } from "@/router/routePaths";
 import type { AuthUserInfo } from "@/types/api";
 
 type Props = {
@@ -19,11 +19,12 @@ export function PublicTextureHeaderActions({
 	onLogout,
 }: Props) {
 	const { t } = useTranslation();
+	const location = useLocation();
 
 	if (!isAuthenticated || !user) {
 		return (
 			<Link
-				to={publicPaths.login}
+				to={loginPathWithReturn(`${location.pathname}${location.search}`)}
 				aria-label={t("home.loginRegister")}
 				data-theme-surface="control"
 				className={cn(

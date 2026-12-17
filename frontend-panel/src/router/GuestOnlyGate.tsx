@@ -1,12 +1,9 @@
 import { useEffect } from "react";
-import { Navigate, Outlet, useSearchParams } from "react-router-dom";
+import { Outlet, useNavigate, useSearchParams } from "react-router-dom";
 import { RouteAccessState } from "@/router/RouteAccessState";
 import { AuthRouteFallback } from "@/router/RouteFallback";
-import {
-	accountPaths,
-	RETURN_TO_PARAM,
-	safeReturnTo,
-} from "@/router/routePaths";
+import { leaveForReturnTarget } from "@/router/returnTarget";
+import { accountPaths, RETURN_TO_PARAM } from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 
 export function GuestOnlyGate() {
@@ -36,9 +33,7 @@ export function GuestOnlyGate() {
 		!mustChangePassword &&
 		searchParams.has(RETURN_TO_PARAM)
 	) {
-		return (
-			<Navigate to={safeReturnTo(searchParams.get(RETURN_TO_PARAM))} replace />
-		);
+		return <LeaveForReturnTarget value={searchParams.get(RETURN_TO_PARAM)} />;
 	}
 	if (isAuthenticated) {
 		return (
@@ -71,4 +66,13 @@ export function GuestOnlyGate() {
 		return <AuthRouteFallback />;
 	}
 	return <Outlet />;
+}
+
+/** Leaves the login page for a verified session's return target. */
+function LeaveForReturnTarget({ value }: { value: string | null }) {
+	const navigate = useNavigate();
+	useEffect(() => {
+		leaveForReturnTarget(navigate, value);
+	}, [navigate, value]);
+	return null;
 }

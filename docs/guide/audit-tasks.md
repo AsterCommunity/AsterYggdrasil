@@ -24,10 +24,14 @@ AsterYggdrasil 的管理员操作和协议关键行为会写入 audit log。周�
 
 ```text
 GET /api/v1/admin/audit-logs
+GET /api/v1/admin/audit-logs/export
 GET /api/v1/admin/tasks
 POST /api/v1/admin/tasks/cleanup
 POST /api/v1/admin/tasks/{id}/retry
+POST /api/v1/admin/tasks/{id}/cancel
 ```
+
+`/audit-logs/export` 接受和列表相同的过滤参数(不分页),以 CSV 流式下载全部匹配记录，新的在前;权限与列表相同。文本单元格由 AsterForge 统一转义，以 `=`、`+`、`-`、`@` 等开头的值前面会加 `'`,在表格软件里不会被当成公式执行。管理面板的审计页有「导出 CSV」按钮，按当前筛选导出。
 
 任务和审计都有 presentation 字段，前端应使用 presentation 中的稳定 code、title 和 detail，不要解析内部 payload 来判断展示文案。
 
@@ -36,21 +40,21 @@ POST /api/v1/admin/tasks/{id}/retry
 服务实例会运行周期任务：
 
 ```text
-background-task-dispatch
-mail-outbox-dispatch
 system-health-check
-auth-session-cleanup
-external-auth-flow-cleanup
-yggdrasil-token-cleanup
-audit-cleanup
-task-cleanup
+com.astercosm.forge.auth.upkeep
+com.astercosm.forge.auth.external.upkeep
 yggdrasil-storage-consistency-check
 yggdrasil-texture-cleanup
+com.astercosm.forge.audit.upkeep
+com.astercosm.forge.mail.upkeep
+com.astercosm.forge.tasks.upkeep
 ```
+
+审计日志、邮件 outbox 和已结束任务的清理由 AsterForge 的 upkeep 任务执行(`com.astercosm.forge.audit.upkeep`、`com.astercosm.forge.mail.upkeep`、`com.astercosm.forge.tasks.upkeep`),和其他维护任务一样按 `maintenance_cleanup_interval_secs` 运行，保留天数分别读 `audit_log_retention_days`、`mail_outbox_retention_days` 和 `task_retention_days`(0 表示永久保留)。
 
 Yggdrasil 相关任务：
 
-- `yggdrasil-token-cleanup`: 删除过期或已吊销 token。
+- `com.astercosm.forge.auth.upkeep`(AsterForge):删除已结束的会话和过期或已吊销的启动器 token。
 - `yggdrasil-storage-consistency-check`: 检查 texture DB 记录指向的对象是否缺失，以及 object storage key 是否仍匹配记录的 hash。
 - `yggdrasil-texture-cleanup`: 删除 storage 中没有 DB 引用的孤儿对象。
 

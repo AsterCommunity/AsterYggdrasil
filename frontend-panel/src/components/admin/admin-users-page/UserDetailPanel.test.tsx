@@ -44,7 +44,7 @@ vi.mock("@/services/permissionService", () => ({
 }));
 
 const user = createAdminUser({
-	active_session_count: 2,
+	email_standing: "assumed",
 	email_verified_at: null,
 	profile_count: 3,
 	profile: {
@@ -55,7 +55,7 @@ const user = createAdminUser({
 
 function renderPanel(overrides: Partial<AdminUserInfo> = {}) {
 	const onBack = vi.fn();
-	const onRevokeSessions = vi.fn().mockResolvedValue(2);
+	const onRevokeSessions = vi.fn().mockResolvedValue(undefined);
 	const onUpdate = vi.fn().mockResolvedValue(undefined);
 
 	render(
@@ -103,7 +103,7 @@ describe("UserDetailPanel", () => {
 		expect(screen.getByText("安全操作")).toBeInTheDocument();
 		expect(screen.getByText("@alex · alex@example.com")).toBeInTheDocument();
 		expect(screen.getByText("角色档案")).toBeInTheDocument();
-		expect(screen.getByText("活跃会话")).toBeInTheDocument();
+		expect(screen.getByText("邮箱默认可信")).toBeInTheDocument();
 		expect(screen.queryByText("会话版本")).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "保存更改" })).toBeDisabled();
 	});
@@ -257,7 +257,7 @@ describe("UserDetailPanel", () => {
 			total: 1,
 		});
 
-		const onRevokeSessions = vi.fn().mockResolvedValue(0);
+		const onRevokeSessions = vi.fn().mockResolvedValue(undefined);
 		const onUpdate = vi.fn().mockResolvedValue(undefined);
 		render(
 			<MemoryRouter initialEntries={["/app/admin/users/7"]}>
@@ -354,14 +354,7 @@ describe("UserDetailPanel", () => {
 		});
 	});
 
-	it("locks super admin role and status controls", () => {
-		renderPanel({ id: 1, role: "admin", status: "active" });
-
-		expect(screen.getByRole("combobox", { name: "角色" })).toBeDisabled();
-		expect(screen.getByRole("combobox", { name: "状态" })).toBeDisabled();
-	});
-
-	it("saves super admin profile fields without role or status payload", () => {
+	it("saves the first account's profile fields without role or status payload", () => {
 		const { onUpdate } = renderPanel({
 			id: 1,
 			role: "admin",
@@ -401,7 +394,11 @@ describe("UserDetailPanel", () => {
 		});
 		fireEvent.click(screen.getByRole("button", { name: "重置密码" }));
 
-		expect(screen.getByText("密码长度需为 8-128 个字符。")).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				"密码需为 8-128 个可打印 ASCII 字符（字母、数字、空格和符号）。",
+			),
+		).toBeInTheDocument();
 		expect(onUpdate).not.toHaveBeenCalled();
 
 		fireEvent.change(screen.getByLabelText("新密码"), {
@@ -412,7 +409,11 @@ describe("UserDetailPanel", () => {
 		});
 		fireEvent.click(screen.getByRole("button", { name: "重置密码" }));
 
-		expect(screen.getByText("密码长度需为 8-128 个字符。")).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				"密码需为 8-128 个可打印 ASCII 字符（字母、数字、空格和符号）。",
+			),
+		).toBeInTheDocument();
 		expect(onUpdate).not.toHaveBeenCalled();
 	});
 
@@ -455,12 +456,12 @@ describe("UserDetailPanel", () => {
 		expect(onUpdate).toHaveBeenCalledWith(7, { must_change_password: true });
 	});
 
-	it("can clear an existing force password change flag", () => {
+	it("clears a required password change from the security action", () => {
 		const { onUpdate } = renderPanel({ must_change_password: true });
 
-		fireEvent.click(
-			screen.getByRole("switch", { name: "下次登录必须修改密码" }),
-		);
+		const toggle = screen.getByRole("switch", { name: "下次登录必须修改密码" });
+		expect(toggle).toBeChecked();
+		fireEvent.click(toggle);
 
 		expect(onUpdate).toHaveBeenCalledWith(7, { must_change_password: false });
 	});
@@ -478,15 +479,31 @@ describe("UserDetailPanel", () => {
 		expect(onRevokeSessions).toHaveBeenCalledWith(7);
 	});
 
-	it("disables session revocation when there are no active sessions", () => {
-		renderPanel({ active_session_count: 0 });
+	it("keeps session revocation available: the list carries no session count", () => {
+		renderPanel();
 		const securitySection = screen
 			.getByText("安全操作")
 			.closest("section") as HTMLElement;
 
 		expect(
 			within(securitySection).getByRole("button", { name: "注销会话" }),
-		).toBeDisabled();
+		).toBeEnabled();
+	});
+
+	it("activates an account awaiting activation from the security action", () => {
+		const { onUpdate } = renderPanel({ email_standing: "awaiting_activation" });
+
+		fireEvent.click(screen.getByRole("button", { name: "激活账号" }));
+
+		expect(onUpdate).toHaveBeenCalledWith(7, { activate: true });
+	});
+
+	it("offers no activation to an account that is not awaiting it", () => {
+		renderPanel();
+
+		expect(
+			screen.queryByRole("button", { name: "激活账号" }),
+		).not.toBeInTheDocument();
 	});
 
 	it("navigates back to the user list from the page action", () => {

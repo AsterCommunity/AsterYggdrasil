@@ -1,36 +1,44 @@
-use chrono::Utc;
-use sea_orm::{ActiveValue::Set, IntoActiveModel};
+use aster_forge_auth::AuthConnection;
+use aster_forge_auth::external::store::ProviderId;
+use aster_forge_db::clock::WaitBound;
+use aster_forge_db::transaction::with_transaction;
+use sea_orm::{ActiveModelTrait as _, ActiveValue::Set, IntoActiveModel, TryIntoModel as _};
 
 use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::utils::OUTBOUND_HTTP_USER_AGENT;
-use aster_forge_api::{CursorPage, NullablePatch, StringIdCursor};
-use aster_forge_external_auth::providers::microsoft::{
+use aster_forge_api::{CursorPage, NullablePatch, PageLimit, StringIdCursor};
+use aster_forge_external_auth::provider::microsoft::{
     normalize_microsoft_tenant_input, normalize_microsoft_tenant_or_issuer_url,
 };
-use aster_forge_external_auth::{
-    ExternalAuthProviderConfig, ExternalAuthProviderDescriptor, default_registry,
+use aster_forge_external_auth::provider::normalize::{
+    self as forge_normalize, EndpointRequirement,
+};
+use aster_forge_external_auth::provider::{
+    ExternalAuthProviderConfig, ExternalAuthProviderDescriptor, ProviderEndpoint, default_registry,
 };
 use aster_yggdrasil_model::entities::external_auth_provider;
 use aster_yggdrasil_model::types::{
-    external_auth::ExternalAuthProviderKind, external_auth::ExternalAuthProviderOptions,
+    external_auth::ExternalAuthAccountCreation, external_auth::ExternalAuthProviderKind,
+    external_auth::ExternalAuthProviderOptions,
     external_auth::MicrosoftExternalAuthProviderOptions,
     external_auth::serialize_external_auth_provider_options,
 };
 
-use super::REDACTED_SECRET;
+use super::normalize::{SecretChange, secret_change};
 use super::normalize::{
-    normalize_allowed_domains, normalize_icon_url_input, normalize_issuer_url_input,
-    normalize_manual_endpoint_input, normalize_optional_claim, normalize_required,
-    normalize_scopes, normalize_scopes_with_default, normalize_secret_create,
-    normalize_secret_update, parse_allowed_domains,
+    normalize_allowed_domains, normalize_icon_url_input, normalize_optional_claim,
+    normalize_required, normalize_scopes, normalize_scopes_with_default, normalize_secret_create,
+    parse_allowed_domains,
 };
+use super::provider_config::{driver_config, stored_options, trusted_tenant};
 use super::{
     AdminExternalAuthProviderInfo, CreateExternalAuthProviderInput, ExternalAuthProviderKindInfo,
     ExternalAuthProviderTestCheck, ExternalAuthProviderTestParamsInput,
     ExternalAuthProviderTestResult, ExternalAuthPublicProvider, UpdateExternalAuthProviderInput,
 };
+use super::{EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN, EXTERNAL_AUTH_URL_MAX_LEN, REDACTED_SECRET};
 
 fn descriptor_to_info(descriptor: ExternalAuthProviderDescriptor) -> ExternalAuthProviderKindInfo {
     ExternalAuthProviderKindInfo {
@@ -73,11 +81,18 @@ fn provider_to_admin(
     model: external_auth_provider::Model,
 ) -> Result<AdminExternalAuthProviderInfo> {
     let allowed_domains = parse_allowed_domains(model.allowed_domains.as_deref())?;
-    let options = admin_provider_options(
-        model.provider_kind,
-        model.options.as_ref(),
-        model.issuer_url.as_deref(),
-    )?;
+    // An unreadable row is listed, marked, with empty options: saving its options repairs it.
+    let (options, options_unreadable) = match stored_options(&model) {
+        Ok(stored) => (
+            admin_provider_options(
+                model.provider_kind,
+                stored.into(),
+                model.issuer_url.as_deref(),
+            )?,
+            false,
+        ),
+        Err(_) => (ExternalAuthProviderOptions::default(), true),
+    };
     let issuer_url = admin_issuer_url(model.provider_kind, model.issuer_url, &options);
     let authorization_url = admin_manual_endpoint(model.provider_kind, model.authorization_url);
     let token_url = admin_manual_endpoint(model.provider_kind, model.token_url);
@@ -90,25 +105,20 @@ fn provider_to_admin(
         display_name: model.display_name,
         icon_url: model.icon_url,
         options,
+        options_unreadable,
         issuer_url,
         authorization_url,
         token_url,
         userinfo_url,
         client_id: model.client_id,
         client_secret: model
-            .client_secret
+            .sealed_client_secret
             .as_ref()
-            .filter(|secret| !secret.is_empty())
             .map(|_| REDACTED_SECRET.to_string()),
-        client_secret_configured: model
-            .client_secret
-            .as_ref()
-            .is_some_and(|secret| !secret.is_empty()),
+        client_secret_configured: model.sealed_client_secret.is_some(),
         scopes: model.scopes,
         enabled: model.enabled,
-        auto_provision_enabled: model.auto_provision_enabled,
-        auto_link_verified_email_enabled: model.auto_link_verified_email_enabled,
-        require_email_verified: model.require_email_verified,
+        account_creation: model.account_creation,
         subject_claim: model.subject_claim,
         username_claim: model.username_claim,
         display_name_claim: model.display_name_claim,
@@ -117,6 +127,8 @@ fn provider_to_admin(
         groups_claim: model.groups_claim,
         avatar_url_claim: model.avatar_url_claim,
         allowed_domains,
+        authoritative_domains: parse_allowed_domains(model.authoritative_domains.as_deref())?,
+        trusted_tenant: model.trusted_tenant,
         created_at: model.created_at,
         updated_at: model.updated_at,
     })
@@ -124,13 +136,9 @@ fn provider_to_admin(
 
 fn admin_provider_options(
     provider_kind: ExternalAuthProviderKind,
-    raw_options: &str,
+    mut options: ExternalAuthProviderOptions,
     legacy_issuer_url: Option<&str>,
 ) -> Result<ExternalAuthProviderOptions> {
-    let mut options =
-        aster_yggdrasil_model::types::external_auth::parse_external_auth_provider_options(
-            raw_options,
-        );
     if provider_kind == ExternalAuthProviderKind::Microsoft && options.microsoft.is_none() {
         let Some(legacy_issuer_url) = legacy_issuer_url else {
             return normalize_provider_options(provider_kind, options);
@@ -176,37 +184,6 @@ fn admin_manual_endpoint(
     }
 }
 
-pub(super) fn external_auth_provider_config(
-    provider: &external_auth_provider::Model,
-) -> ExternalAuthProviderConfig {
-    ExternalAuthProviderConfig {
-        id: provider.id,
-        key: provider.key.clone(),
-        provider_kind: provider.provider_kind.into(),
-        protocol: provider.protocol.into(),
-        options: aster_yggdrasil_model::types::external_auth::parse_external_auth_provider_options(
-            provider.options.as_ref(),
-        )
-        .into(),
-        issuer_url: provider.issuer_url.clone(),
-        authorization_url: provider.authorization_url.clone(),
-        token_url: provider.token_url.clone(),
-        userinfo_url: provider.userinfo_url.clone(),
-        client_id: provider.client_id.clone(),
-        client_secret: provider.client_secret.clone(),
-        scopes: provider.scopes.clone(),
-        subject_claim: provider.subject_claim.clone(),
-        username_claim: provider.username_claim.clone(),
-        display_name_claim: provider.display_name_claim.clone(),
-        email_claim: provider.email_claim.clone(),
-        email_verified_claim: provider.email_verified_claim.clone(),
-        groups_claim: provider.groups_claim.clone(),
-        avatar_url_claim: provider.avatar_url_claim.clone(),
-        outbound_http_user_agent: Some(OUTBOUND_HTTP_USER_AGENT.to_owned()),
-        outbound_http_client: None,
-    }
-}
-
 fn external_auth_provider_config_from_test_params(
     input: ExternalAuthProviderTestParamsInput,
 ) -> Result<ExternalAuthProviderConfig> {
@@ -227,26 +204,26 @@ fn external_auth_provider_config_from_test_params(
         issuer_url: normalize_provider_issuer_url_input(
             input.provider_kind,
             input.issuer_url,
-            descriptor.issuer_url_required,
+            descriptor.requirement(ProviderEndpoint::Issuer),
             true,
         )?,
-        authorization_url: normalize_manual_endpoint_input(
+        authorization_url: forge_normalize::normalize_manual_endpoint_input(
             input.authorization_url,
             "authorization_url",
-            descriptor.authorization_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Authorization),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?,
-        token_url: normalize_manual_endpoint_input(
+        token_url: forge_normalize::normalize_manual_endpoint_input(
             input.token_url,
             "token_url",
-            descriptor.token_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Token),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?,
-        userinfo_url: normalize_manual_endpoint_input(
+        userinfo_url: forge_normalize::normalize_manual_endpoint_input(
             input.userinfo_url,
             "userinfo_url",
-            descriptor.userinfo_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Userinfo),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?,
         client_id: normalize_required(&input.client_id, "client_id", 512)?,
         client_secret: normalize_secret_create(input.client_secret),
@@ -268,7 +245,7 @@ fn external_auth_provider_config_from_test_params(
 }
 
 fn map_driver_test_result(
-    result: aster_forge_external_auth::ExternalAuthProviderTestResult,
+    result: aster_forge_external_auth::provider::ExternalAuthProviderTestResult,
 ) -> ExternalAuthProviderTestResult {
     ExternalAuthProviderTestResult {
         provider: result.provider,
@@ -292,12 +269,17 @@ fn map_driver_test_result(
 fn normalize_provider_issuer_url_input(
     provider_kind: ExternalAuthProviderKind,
     value: Option<String>,
-    required: bool,
+    requirement: EndpointRequirement,
     allow_test_override: bool,
 ) -> Result<Option<String>> {
     match provider_kind {
         ExternalAuthProviderKind::Oidc | ExternalAuthProviderKind::GenericOAuth2 => {
-            normalize_issuer_url_input(value, required)
+            forge_normalize::normalize_issuer_url_input(
+                value,
+                requirement,
+                EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN,
+            )
+            .map_err(AsterError::from)
         }
         ExternalAuthProviderKind::Microsoft if allow_test_override => {
             Ok(normalize_microsoft_tenant_or_issuer_url(value)?)
@@ -308,7 +290,12 @@ fn normalize_provider_issuer_url_input(
             "Use options.microsoft.tenant for Microsoft providers",
         ),
         ExternalAuthProviderKind::Google if allow_test_override => {
-            normalize_issuer_url_input(value, false)
+            forge_normalize::normalize_issuer_url_input(
+                value,
+                EndpointRequirement::Optional,
+                EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN,
+            )
+            .map_err(AsterError::from)
         }
         ExternalAuthProviderKind::GitHub
         | ExternalAuthProviderKind::Google
@@ -395,13 +382,6 @@ fn serialize_options(
     })
 }
 
-fn default_require_email_verified(provider_kind: ExternalAuthProviderKind) -> bool {
-    !matches!(
-        provider_kind,
-        ExternalAuthProviderKind::Microsoft | ExternalAuthProviderKind::Qq
-    )
-}
-
 /// Lists all enabled providers for the public login page. Providers whose
 /// kind has no registered driver are hidden.
 pub async fn list_public_providers(
@@ -416,13 +396,12 @@ pub async fn list_public_providers(
 }
 
 /// Cursor-paginated variant of [`list_public_providers`], ordered by
-/// `(display_name, id)`; `limit` is clamped to 1..=100.
+/// `(display_name, id)`; `limit` is the handler's page size.
 pub async fn list_public_providers_paginated(
     state: &impl SharedRuntimeState,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(String, i64)>,
 ) -> Result<CursorPage<ExternalAuthPublicProvider, StringIdCursor>> {
-    let limit = limit.clamp(1, 100);
     let page = external_auth_provider_repo::find_enabled_cursor(
         state.writer_db(),
         limit,
@@ -430,9 +409,13 @@ pub async fn list_public_providers_paginated(
         default_registry().supported_kinds().map(Into::into),
     )
     .await?;
-    let next_cursor = provider_next_cursor(&page.items, page.has_more);
     let items = page.items.into_iter().map(provider_to_public).collect();
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 /// Lists enabled public providers restricted to one kind (e.g. only OIDC).
@@ -451,14 +434,13 @@ pub async fn list_public_providers_by_kind(
 }
 
 /// Cursor-paginated variant of [`list_public_providers_by_kind`], ordered by
-/// `(display_name, id)`; `limit` is clamped to 1..=100.
+/// `(display_name, id)`; `limit` is the handler's page size.
 pub async fn list_public_providers_by_kind_paginated(
     state: &impl SharedRuntimeState,
     provider_kind: ExternalAuthProviderKind,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(String, i64)>,
 ) -> Result<CursorPage<ExternalAuthPublicProvider, StringIdCursor>> {
-    let limit = limit.clamp(1, 100);
     let page = external_auth_provider_repo::find_enabled_by_kind_cursor(
         state.writer_db(),
         provider_kind,
@@ -466,25 +448,27 @@ pub async fn list_public_providers_by_kind_paginated(
         after,
     )
     .await?;
-    let next_cursor = provider_next_cursor(&page.items, page.has_more);
     let items = page
         .items
         .into_iter()
         .filter(|provider| default_registry().contains(provider.provider_kind.into()))
         .map(provider_to_public)
         .collect();
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 /// Cursor-paginated admin listing of every configured provider, including
-/// disabled ones, ordered by `(display_name, id)`; `limit` is clamped to
-/// 1..=100. Kinds without a registered driver are excluded.
+/// disabled ones, ordered by `(display_name, id)`; `limit` is the handler's page size. Kinds without a registered driver are excluded.
 pub async fn list_admin_providers(
     state: &impl SharedRuntimeState,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(String, i64)>,
 ) -> Result<CursorPage<AdminExternalAuthProviderInfo, StringIdCursor>> {
-    let limit = limit.clamp(1, 100);
     let page = external_auth_provider_repo::find_cursor(
         state.writer_db(),
         limit,
@@ -492,26 +476,17 @@ pub async fn list_admin_providers(
         default_registry().supported_kinds().map(Into::into),
     )
     .await?;
-    let next_cursor = provider_next_cursor(&page.items, page.has_more);
     let items = page
         .items
         .into_iter()
         .map(provider_to_admin)
         .collect::<Result<Vec<_>>>()?;
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
-}
-
-fn provider_next_cursor(
-    providers: &[external_auth_provider::Model],
-    has_more: bool,
-) -> Option<StringIdCursor> {
-    if !has_more {
-        return None;
-    }
-    providers.last().map(|provider| StringIdCursor {
-        value: provider.display_name.clone(),
-        id: provider.id,
-    })
+    Ok(CursorPage::new(
+        items,
+        page.total,
+        page.limit,
+        page.next_cursor,
+    ))
 }
 
 /// Returns capability metadata for every provider kind registered in the
@@ -570,26 +545,26 @@ pub async fn create_provider(
     let issuer_url = normalize_provider_issuer_url_input(
         provider_kind,
         legacy_issuer_url,
-        descriptor.issuer_url_required,
+        descriptor.requirement(ProviderEndpoint::Issuer),
         false,
     )?;
-    let authorization_url = normalize_manual_endpoint_input(
+    let authorization_url = forge_normalize::normalize_manual_endpoint_input(
         input.authorization_url,
         "authorization_url",
-        descriptor.authorization_url_required,
-        descriptor.manual_endpoint_configuration_supported,
+        descriptor.requirement(ProviderEndpoint::Authorization),
+        EXTERNAL_AUTH_URL_MAX_LEN,
     )?;
-    let token_url = normalize_manual_endpoint_input(
+    let token_url = forge_normalize::normalize_manual_endpoint_input(
         input.token_url,
         "token_url",
-        descriptor.token_url_required,
-        descriptor.manual_endpoint_configuration_supported,
+        descriptor.requirement(ProviderEndpoint::Token),
+        EXTERNAL_AUTH_URL_MAX_LEN,
     )?;
-    let userinfo_url = normalize_manual_endpoint_input(
+    let userinfo_url = forge_normalize::normalize_manual_endpoint_input(
         input.userinfo_url,
         "userinfo_url",
-        descriptor.userinfo_url_required,
-        descriptor.manual_endpoint_configuration_supported,
+        descriptor.requirement(ProviderEndpoint::Userinfo),
+        EXTERNAL_AUTH_URL_MAX_LEN,
     )?;
     let client_id = normalize_required(&input.client_id, "client_id", 512)?;
     let scopes = normalize_scopes_with_default(
@@ -598,7 +573,8 @@ pub async fn create_provider(
         descriptor.protocol.into(),
     )?;
     let allowed_domains = normalize_allowed_domains(input.allowed_domains)?;
-    let now = Utc::now();
+    // No lock: it stamps a new row no other transaction holds.
+    let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     let model = external_auth_provider::ActiveModel {
         key: Set(key),
         display_name: Set(display_name),
@@ -611,16 +587,12 @@ pub async fn create_provider(
         token_url: Set(token_url),
         userinfo_url: Set(userinfo_url),
         client_id: Set(client_id),
-        client_secret: Set(normalize_secret_create(input.client_secret)),
+        sealed_client_secret: Set(None),
         scopes: Set(scopes),
         enabled: Set(input.enabled.unwrap_or(true)),
-        auto_provision_enabled: Set(input.auto_provision_enabled.unwrap_or(false)),
-        auto_link_verified_email_enabled: Set(input
-            .auto_link_verified_email_enabled
-            .unwrap_or(false)),
-        require_email_verified: Set(input
-            .require_email_verified
-            .unwrap_or_else(|| default_require_email_verified(provider_kind))),
+        account_creation: Set(input
+            .account_creation
+            .unwrap_or(ExternalAuthAccountCreation::AfterMailConfirmation)),
         subject_claim: Set(normalize_optional_claim(
             input.subject_claim,
             "subject_claim",
@@ -647,12 +619,51 @@ pub async fn create_provider(
             "avatar_url_claim",
         )?),
         allowed_domains: Set(allowed_domains),
+        authoritative_domains: Set(normalize_allowed_domains(input.authoritative_domains)?),
+        trusted_tenant: Set(None),
         created_at: Set(now),
         updated_at: Set(now),
         ..Default::default()
     };
-    let provider = external_auth_provider_repo::create(state.writer_db(), model).await?;
+    let client_secret = normalize_secret_create(input.client_secret);
+    let keys = state.config().secrets.keys();
+    let provider = with_transaction(state.writer_db(), async |txn| {
+        let provider = external_auth_provider_repo::create(txn, model).await?;
+        // The envelope is bound to the provider's id, so it is written once the row has one.
+        let mut sealed = provider.clone().into_active_model();
+        if let Some(secret) = client_secret {
+            sealed.sealed_client_secret = Set(Some(seal(&keys, provider.id, &secret)?));
+        }
+        if let Some(tenant) = input.trusted_tenant.as_deref() {
+            sealed.trusted_tenant =
+                Set(Some(trusted_tenant(&provider, tenant)?.as_str().to_owned()));
+        }
+        if sealed.is_changed() {
+            return external_auth_provider_repo::update(txn, sealed).await;
+        }
+        Ok(provider)
+    })
+    .await?;
     provider_to_admin(provider)
+}
+
+/// `secret` sealed for the provider `provider_id`.
+fn seal(
+    keys: &aster_yggdrasil_migration::secrets::SecretKeys,
+    provider_id: i64,
+    secret: &str,
+) -> Result<String> {
+    keys.seal(
+        aster_yggdrasil_migration::secrets::SealedSecretSubject::ProviderClientSecret {
+            provider_id,
+        },
+        secret,
+    )
+    .map_err(|error| {
+        AsterError::internal_error(format!(
+            "sealing the client secret of external sign-in provider #{provider_id} failed: {error}"
+        ))
+    })
 }
 
 /// Applies a partial update to a provider. Absent fields keep their stored
@@ -683,7 +694,7 @@ pub async fn update_provider(
         active.issuer_url = Set(normalize_provider_issuer_url_input(
             existing.provider_kind,
             issuer_url,
-            descriptor.issuer_url_required,
+            descriptor.requirement(ProviderEndpoint::Issuer),
             false,
         )?);
     }
@@ -695,37 +706,42 @@ pub async fn update_provider(
         }
     }
     if let Some(authorization_url) = input.authorization_url.and_then(nullable_patch_to_update) {
-        active.authorization_url = Set(normalize_manual_endpoint_input(
+        active.authorization_url = Set(forge_normalize::normalize_manual_endpoint_input(
             authorization_url,
             "authorization_url",
-            descriptor.authorization_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Authorization),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?);
     }
     if let Some(token_url) = input.token_url.and_then(nullable_patch_to_update) {
-        active.token_url = Set(normalize_manual_endpoint_input(
+        active.token_url = Set(forge_normalize::normalize_manual_endpoint_input(
             token_url,
             "token_url",
-            descriptor.token_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Token),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?);
     }
     if let Some(userinfo_url) = input.userinfo_url.and_then(nullable_patch_to_update) {
-        active.userinfo_url = Set(normalize_manual_endpoint_input(
+        active.userinfo_url = Set(forge_normalize::normalize_manual_endpoint_input(
             userinfo_url,
             "userinfo_url",
-            descriptor.userinfo_url_required,
-            descriptor.manual_endpoint_configuration_supported,
+            descriptor.requirement(ProviderEndpoint::Userinfo),
+            EXTERNAL_AUTH_URL_MAX_LEN,
         )?);
     }
     if let Some(client_id) = input.client_id {
         active.client_id = Set(normalize_required(&client_id, "client_id", 512)?);
     }
-    if let Some(client_secret) = input.client_secret {
-        active.client_secret = Set(normalize_secret_update(
-            client_secret,
-            existing.client_secret.clone(),
-        ));
+    match input
+        .client_secret
+        .map_or(SecretChange::Keep, secret_change)
+    {
+        SecretChange::Keep => {}
+        SecretChange::Clear => active.sealed_client_secret = Set(None),
+        SecretChange::Replace(secret) => {
+            let keys = state.config().secrets.keys();
+            active.sealed_client_secret = Set(Some(seal(&keys, existing.id, &secret)?));
+        }
     }
     if let Some(scopes) = input.scopes {
         active.scopes = Set(normalize_scopes(Some(&scopes), existing.protocol)?);
@@ -733,14 +749,8 @@ pub async fn update_provider(
     if let Some(enabled) = input.enabled {
         active.enabled = Set(enabled);
     }
-    if let Some(value) = input.auto_provision_enabled {
-        active.auto_provision_enabled = Set(value);
-    }
-    if let Some(value) = input.auto_link_verified_email_enabled {
-        active.auto_link_verified_email_enabled = Set(value);
-    }
-    if let Some(value) = input.require_email_verified {
-        active.require_email_verified = Set(value);
+    if let Some(value) = input.account_creation {
+        active.account_creation = Set(value);
     }
     if let Some(value) = input.subject_claim.and_then(nullable_patch_to_update) {
         active.subject_claim = Set(normalize_optional_claim(value, "subject_claim")?);
@@ -769,14 +779,33 @@ pub async fn update_provider(
     if let Some(value) = input.allowed_domains.and_then(nullable_patch_to_update) {
         active.allowed_domains = Set(normalize_allowed_domains(value)?);
     }
-    active.updated_at = Set(Utc::now());
+    if let Some(value) = input
+        .authoritative_domains
+        .and_then(nullable_patch_to_update)
+    {
+        active.authoritative_domains = Set(normalize_allowed_domains(value)?);
+    }
+    if let Some(value) = input.trusted_tenant.and_then(nullable_patch_to_update) {
+        active.trusted_tenant = Set(value);
+    }
+    // The trusted tenant must fit the provider as it is after this change (its kind and
+    // configured tenant), whichever of them changed.
+    let changed = active.clone().try_into_model().map_err(AsterError::from)?;
+    if let Some(tenant) = changed.trusted_tenant.as_deref() {
+        active.trusted_tenant = Set(Some(trusted_tenant(&changed, tenant)?.as_str().to_owned()));
+    }
+    // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
+    active.updated_at = Set(state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("an external sign-in provider update"))?);
 
     let provider = external_auth_provider_repo::update(state.writer_db(), active).await?;
     provider_to_admin(provider)
 }
 
-/// Deletes the provider row; reports not found when its kind has no
-/// registered driver.
+/// Deletes the provider and every identity linked through it, in one transaction (Forge's
+/// identity table has no foreign key to the product's provider row); reports not found when its
+/// kind has no registered driver.
 pub async fn delete_provider(state: &impl SharedRuntimeState, id: i64) -> Result<()> {
     let provider = external_auth_provider_repo::find_by_id(state.writer_db(), id).await?;
     if !default_registry().contains(provider.provider_kind.into()) {
@@ -784,7 +813,24 @@ pub async fn delete_provider(state: &impl SharedRuntimeState, id: i64) -> Result
             "external auth provider #{id}"
         )));
     }
-    external_auth_provider_repo::delete(state.writer_db(), id).await
+    let external = state.accounts().external();
+    // Forge deletes the provider's row through the hook first, then its identities, the order a
+    // sign-in through it takes them: the two never miss each other.
+    let found = with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<bool> {
+            Ok(external
+                .delete_provider_in(auth, ProviderId::new(id))
+                .await?)
+        },
+    )
+    .await?;
+    if !found {
+        return Err(AsterError::record_not_found(format!(
+            "external auth provider #{id}"
+        )));
+    }
+    Ok(())
 }
 
 /// Runs the provider driver's connectivity test against the stored
@@ -798,10 +844,18 @@ pub async fn test_provider(
     let result = default_registry()
         .get_driver(provider.provider_kind.into())
         .map_err(AsterError::from)?
-        .test_provider(&external_auth_provider_config(&provider))
+        .test_provider(&driver_config(state.config(), &provider)?)
         .await
         .map_err(AsterError::from)?;
-    external_auth_provider_repo::touch_updated_at(state.writer_db(), id, Utc::now()).await?;
+    external_auth_provider_repo::touch_updated_at(
+        state.writer_db(),
+        id,
+        // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
+        state
+            .clock()
+            .now_unlocked(WaitBound::RowLocksOf("an external sign-in provider update"))?,
+    )
+    .await?;
     Ok(map_driver_test_result(result))
 }
 
@@ -812,7 +866,7 @@ pub async fn test_provider_params(
     input: ExternalAuthProviderTestParamsInput,
 ) -> Result<ExternalAuthProviderTestResult> {
     let provider = external_auth_provider_config_from_test_params(input)?;
-    let result = aster_forge_external_auth::default_registry()
+    let result = default_registry()
         .get_driver(provider.provider_kind)
         .map_err(AsterError::from)?
         .test_provider(&provider)

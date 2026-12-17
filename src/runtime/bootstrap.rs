@@ -13,7 +13,9 @@ use std::sync::Arc;
 pub struct BootstrappedRuntime {
     /// Prepared product runtime state.
     pub state: crate::runtime::AppState,
-    _logging: aster_forge_logging::LoggingInitResult,
+    /// The account flows' worker, which the role's components run.
+    pub flow_worker: crate::runtime::accounts::FlowWorker,
+    _logging: aster_forge_logging::LoggingGuard,
 }
 
 /// Installs process hooks, loads configuration, initializes logging, and prepares runtime state.
@@ -28,27 +30,18 @@ pub async fn bootstrap(
     );
     dotenvy::dotenv().ok();
 
-    // Forge JWT signing requires the crypto backend to be initialized before the
-    // first token is issued or verified. A second initialization is a no-op.
-    if let Err(error) = aster_forge_auth::initialize_jwt_crypto_provider() {
-        tracing::warn!(%error, "JWT crypto provider was already initialized");
-    }
+    let (config, notes) = crate::config::init_config_at(location)?;
 
-    let config = crate::config::init_config_at(location)?;
-    crate::api::middleware::csrf::init_token_names(
-        crate::config::DEFAULT_AUTH_CSRF_COOKIE_NAME,
-        crate::config::DEFAULT_AUTH_CSRF_HEADER_NAME,
-    )?;
+    // Notes the configuration file work produced reach the log once it runs.
+    let logging = aster_forge_logging::Logging::from_config(&config.logging)
+        .init(notes)
+        .map_err(|error| crate::errors::AsterError::config_error(error.to_string()))?;
 
-    let logging = aster_forge_logging::init_logging(&config.logging);
-    if let Some(warning) = logging.warning.as_ref() {
-        tracing::warn!("{warning}");
-    }
-
-    let state = crate::runtime::startup::common::prepare_common_state(config).await?;
+    let prepared = crate::runtime::startup::common::prepare_common_state(config).await?;
 
     Ok(BootstrappedRuntime {
-        state,
+        state: prepared.state,
+        flow_worker: prepared.flow_worker,
         _logging: logging,
     })
 }

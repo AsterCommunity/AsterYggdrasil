@@ -45,11 +45,11 @@ pub struct UpsertMinecraftProfileTexture {
 pub async fn upsert_for_profile<C: ConnectionTrait>(
     db: &C,
     input: UpsertMinecraftProfileTexture,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<ProfileTexture> {
     let texture = minecraft_texture_repo::find_by_id(db, input.texture_id)
         .await?
         .ok_or_else(|| AsterError::record_not_found(format!("texture '{}'", input.texture_id)))?;
-    let now = chrono::Utc::now();
     MinecraftProfileTexture::insert(minecraft_profile_texture::ActiveModel {
         profile_id: Set(input.profile_id),
         texture_id: Set(input.texture_id),
@@ -106,6 +106,7 @@ pub async fn rebind_if_current<C: ConnectionTrait>(
     texture_type: MinecraftTextureType,
     from_texture_id: i64,
     to_texture_id: i64,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool> {
     let result = MinecraftProfileTexture::update_many()
         .col_expr(
@@ -114,7 +115,7 @@ pub async fn rebind_if_current<C: ConnectionTrait>(
         )
         .col_expr(
             minecraft_profile_texture::Column::UpdatedAt,
-            sea_orm::sea_query::Expr::value(chrono::Utc::now()),
+            sea_orm::sea_query::Expr::value(now),
         )
         .filter(minecraft_profile_texture::Column::ProfileId.eq(profile_id))
         .filter(minecraft_profile_texture::Column::TextureType.eq(texture_type))
@@ -298,9 +299,8 @@ mod tests {
         UpsertMinecraftProfileTexture, delete_binding_if_current, find_by_profile_and_type,
         list_all, list_by_profile, list_by_texture_id, rebind_if_current, upsert_for_profile,
     };
-    use crate::config::DatabaseConfig;
     use crate::db::repository::{
-        minecraft_profile_repo, minecraft_texture_repo, texture_blob_repo, user_repo,
+        minecraft_profile_repo, minecraft_texture_repo, texture_blob_repo,
     };
     use crate::errors::AsterError;
     use aster_yggdrasil_model::types::{
@@ -309,39 +309,35 @@ mod tests {
     };
 
     struct Fixture {
+        /// Keeps the state (and its database) alive for the fixture's connection.
+        _state: crate::runtime::AppState,
         db: sea_orm::DatabaseConnection,
         user_id: i64,
     }
 
     impl Fixture {
         async fn new() -> Self {
-            let db = crate::db::connect_with_metrics(
-                &DatabaseConfig {
-                    url: "sqlite::memory:".into(),
-                    pool_size: 1,
-                    retry_count: 0,
-                },
-                aster_forge_metrics::NoopMetrics::arc(),
-            )
-            .await
-            .expect("profile texture repo test DB should connect");
-            aster_yggdrasil_migration::Migrator::up(&db, None)
-                .await
-                .expect("profile texture repo test migrations should succeed");
-            let user_id = user_repo::create(
-                &db,
+            let state = crate::runtime::test_support::setup_state().await;
+            let user_id = crate::runtime::test_support::create_account(
+                &state,
                 "binding-owner",
                 "binding-owner@example.test",
-                "hash",
                 UserRole::User,
             )
             .await
-            .unwrap()
-            .id;
-            Self { db, user_id }
+            .id();
+            let db = state.writer_db().clone();
+            Self {
+                _state: state,
+                db,
+                user_id,
+            }
         }
 
         async fn profile(&self, uuid_digit: char, name: &str) -> i64 {
+            let now = crate::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read");
             minecraft_profile_repo::create(
                 &self.db,
                 self.user_id,
@@ -349,6 +345,7 @@ mod tests {
                 name,
                 MinecraftTextureModel::Default,
                 "skin,cape",
+                now,
             )
             .await
             .unwrap()
@@ -356,6 +353,9 @@ mod tests {
         }
 
         async fn texture(&self, hash: &str, texture_type: MinecraftTextureType) -> i64 {
+            let now = crate::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read");
             let blob = texture_blob_repo::create(
                 &self.db,
                 texture_blob_repo::CreateTextureBlob {
@@ -364,6 +364,7 @@ mod tests {
                     mime_type: "image/png",
                     file_size: 4,
                 },
+                now,
             )
             .await
             .unwrap();
@@ -379,6 +380,7 @@ mod tests {
                         texture_model: MinecraftTextureModel::Default,
                         visibility: MinecraftTextureVisibility::Private,
                     },
+                    now,
                 )
                 .await
             })
@@ -393,6 +395,9 @@ mod tests {
             texture_id: i64,
             texture_type: MinecraftTextureType,
         ) -> crate::errors::Result<super::ProfileTexture> {
+            let now = crate::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read");
             upsert_for_profile(
                 &self.db,
                 UpsertMinecraftProfileTexture {
@@ -400,6 +405,7 @@ mod tests {
                     texture_id,
                     texture_type,
                 },
+                now,
             )
             .await
         }
@@ -461,6 +467,9 @@ mod tests {
 
     #[tokio::test]
     async fn rebind_if_current_only_moves_slots_still_on_the_snapshot_texture() {
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         let fx = Fixture::new().await;
         let profile = fx.profile('b', "Rebinder").await;
         let duplicate = fx.texture("cc03", MinecraftTextureType::Skin).await;
@@ -480,7 +489,8 @@ mod tests {
                 profile,
                 MinecraftTextureType::Skin,
                 duplicate,
-                canonical
+                canonical,
+                now
             )
             .await
             .unwrap()
@@ -497,7 +507,8 @@ mod tests {
                 profile,
                 MinecraftTextureType::Cape,
                 duplicate,
-                canonical
+                canonical,
+                now
             )
             .await
             .unwrap()
@@ -515,7 +526,8 @@ mod tests {
                 profile,
                 MinecraftTextureType::Skin,
                 player_choice,
-                canonical
+                canonical,
+                now
             )
             .await
             .unwrap()

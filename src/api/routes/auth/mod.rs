@@ -4,38 +4,36 @@
 //! account flows (setup, registration, contact verification, password reset,
 //! invitations), [`session`] the login session lifecycle, [`profile`] the
 //! signed-in user's profile and email, and [`passkeys`] WebAuthn credentials.
-//! This module owns route registration and the response/CSRF helpers the
-//! groups share.
+//! This module owns route registration and the helpers the groups share: the
+//! session cookies Forge sets, copied onto the response, and Forge's source
+//! check for the steps no session authenticates.
 
-mod cookies;
 pub mod external;
 pub mod passkeys;
 pub mod profile;
 pub mod public;
+pub mod reverify;
 pub mod session;
 
-use crate::api::middleware::csrf;
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
-use crate::config::auth_runtime::RuntimeAuthPolicy;
 use crate::errors::Result;
-use crate::runtime::AppState;
+use crate::runtime::{AccountRuntimeState as _, AppState};
 use crate::services::auth::local;
-use actix_web::http::header;
-use actix_web::{HttpRequest, HttpResponse, web};
-use aster_forge_middleware::actix::csrf::{RequestSourceMode, build_csrf_token};
-use aster_forge_utils::numbers::u64_to_i64;
+use crate::services::auth::request::refusal_error;
+use actix_web::{HttpRequest, HttpResponse, HttpResponseBuilder, web};
+use aster_forge_auth::browser::{RequestSourceMode, SourceChecked};
+use aster_forge_auth::cookies::CookieIntent;
+use aster_forge_middleware::browser::BrowserHeaders;
 use serde::Serialize;
-
-use self::cookies::{build_access_cookie, build_csrf_cookie, build_refresh_cookie};
 
 /// Configures the user-facing account endpoints under `/auth`: registration and
 /// login, password and email flows, profile/avatar, sessions, and passkeys.
 ///
 /// The per-IP `auth` tier wraps every endpoint that takes a credential or a
 /// single-use auth-flow token, or that sends account mail: setup, login,
-/// registration and its resend, contact verification, invitations, password
-/// reset and change, email change and its resend, and passkey login. They
+/// registration, its resend and activation, invitations, password reset and
+/// change, email change (request, resend, cancel, confirm), and passkey login. They
 /// share one bucket per client IP. The remaining routes are kept off that strict
 /// tier: `refresh` (a server-issued random refresh token the SPA presents
 /// whenever its access token expires, often from several tabs at once),
@@ -73,20 +71,39 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
                     .route(web::post().to(public::resend_register_activation)),
             )
             .service(
-                web::resource("/contact-verification/confirm")
+                web::resource("/register/activate")
                     .wrap(rate_limits.auth())
-                    .route(web::get().to(public::confirm_contact_verification)),
+                    .route(web::post().to(public::activate_account)),
             )
             .service(
                 web::scope("/password/reset")
                     .wrap(rate_limits.auth())
                     .route("/request", web::post().to(public::request_password_reset))
+                    .route("/preview", web::get().to(public::preview_password_reset))
                     .route("/confirm", web::post().to(public::confirm_password_reset)),
             )
             .service(
                 web::resource("/password")
                     .wrap(rate_limits.auth())
                     .route(web::put().to(session::change_password)),
+            )
+            .service(
+                web::scope("/reverify")
+                    .wrap(rate_limits.auth())
+                    .route("", web::post().to(reverify::reverify_with_password))
+                    .route(
+                        "/passkey/start",
+                        web::post().to(reverify::start_passkey_reverify),
+                    )
+                    .route(
+                        "/passkey/finish",
+                        web::post().to(reverify::finish_passkey_reverify),
+                    ),
+            )
+            .service(
+                web::resource("/access-review/finish")
+                    .wrap(rate_limits.auth())
+                    .route(web::post().to(session::finish_access_review)),
             )
             .service(
                 web::resource("/invitations/{token}")
@@ -122,7 +139,9 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
                 web::scope("/email/change")
                     .wrap(rate_limits.auth())
                     .route("", web::post().to(profile::request_email_change))
-                    .route("/resend", web::post().to(profile::resend_email_change)),
+                    .route("", web::delete().to(profile::cancel_email_change))
+                    .route("/resend", web::post().to(profile::resend_email_change))
+                    .route("/confirm", web::post().to(profile::confirm_email_change)),
             )
             .service(
                 web::scope("/profile")
@@ -176,72 +195,83 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     );
 }
 
+/// `builder` with the cookies Forge set or cleared, rendered with the request's own transport
+/// (its scheme and the configured public origins decide `__Host-` and `Secure`), and
+/// `Cache-Control: no-store`.
+///
+/// # Errors
+///
+/// An internal error without the request's origin (the client-address middleware is missing).
+pub(super) fn with_cookies(
+    state: &AppState,
+    req: &HttpRequest,
+    mut builder: HttpResponseBuilder,
+    cookies: &[CookieIntent],
+) -> Result<HttpResponseBuilder> {
+    for header in cookie_headers(state, req, cookies)? {
+        builder.append_header(header);
+    }
+    Ok(builder)
+}
+
+/// The headers that set or clear `cookies` on this request's transport, with
+/// `Cache-Control: no-store`.
+///
+/// # Errors
+///
+/// An internal error without the request's origin (the client-address middleware is missing).
+pub(super) fn cookie_headers(
+    state: &AppState,
+    req: &HttpRequest,
+    cookies: &[CookieIntent],
+) -> Result<Vec<(&'static str, String)>> {
+    let headers = BrowserHeaders::from_actix(req)?;
+    Ok(state
+        .accounts()
+        .browser(state.runtime_config())
+        .transport(&headers.request())
+        .response_headers(cookies))
+}
+
+/// A new session's `200` answer with `body`, its cookies set.
 pub(super) fn authenticated_response_with_body<T: Serialize>(
     state: &AppState,
-    session: local::AuthTokenBundle,
+    req: &HttpRequest,
+    session: &local::PanelSession,
     body: T,
 ) -> Result<HttpResponse> {
-    let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
-    let secure = auth_policy.cookie_secure;
-    let csrf_token = build_csrf_token();
-    let access_ttl = u64_to_i64(auth_policy.access_token_ttl_secs, "access token ttl")?;
-    let refresh_ttl = u64_to_i64(auth_policy.refresh_token_ttl_secs, "refresh token ttl")?;
-
-    Ok(HttpResponse::Ok()
-        .cookie(build_access_cookie(
-            &session.access_token,
-            access_ttl,
-            secure,
-        ))
-        .cookie(build_refresh_cookie(
-            &session.refresh_token,
-            refresh_ttl,
-            secure,
-        ))
-        .cookie(build_csrf_cookie(&csrf_token, refresh_ttl, secure))
-        .json(ApiResponse::ok(body)))
+    Ok(
+        with_cookies(state, req, HttpResponse::Ok(), session.cookies())?
+            .json(ApiResponse::ok(body)),
+    )
 }
 
+/// A new session's `200` answer: its status and the access token's lifetime, its cookies set.
 fn authenticated_response(
     state: &AppState,
-    session: local::AuthTokenBundle,
+    req: &HttpRequest,
+    session: &local::PanelSession,
 ) -> Result<HttpResponse> {
-    let response = session.response();
-    authenticated_response_with_body(state, session, response)
+    authenticated_response_with_body(state, req, session, session.response())
 }
 
-pub(super) fn authenticated_redirect_response(
+/// Refuses an unsafe step no session authenticates but that issues one (a sign-in, setup, a
+/// registration that signs in, an activation or reset link, a passkey sign-in, an external
+/// sign-in step) from an untrusted source: Forge's source check, whose proof is what issuing
+/// the step's session cookies takes (AsterForge#839).
+///
+/// # Errors
+///
+/// The forbidden answer of a refused source.
+pub(super) fn ensure_trusted_source(
     state: &AppState,
-    session: local::AuthTokenBundle,
-    location: String,
-) -> Result<HttpResponse> {
-    let auth_policy = RuntimeAuthPolicy::from_runtime_config(state.runtime_config());
-    let secure = auth_policy.cookie_secure;
-    let csrf_token = build_csrf_token();
-    let access_ttl = u64_to_i64(auth_policy.access_token_ttl_secs, "access token ttl")?;
-    let refresh_ttl = u64_to_i64(auth_policy.refresh_token_ttl_secs, "refresh token ttl")?;
-
-    Ok(HttpResponse::Found()
-        .append_header((header::LOCATION, location))
-        .cookie(build_access_cookie(
-            &session.access_token,
-            access_ttl,
-            secure,
-        ))
-        .cookie(build_refresh_cookie(
-            &session.refresh_token,
-            refresh_ttl,
-            secure,
-        ))
-        .cookie(build_csrf_cookie(&csrf_token, refresh_ttl, secure))
-        .finish())
-}
-
-fn ensure_cookie_write_allowed(state: &AppState, req: &HttpRequest) -> Result<()> {
-    csrf::ensure_request_source_allowed(
-        req,
-        state.runtime_config(),
-        RequestSourceMode::OptionalWhenPresent,
-    )?;
-    csrf::ensure_double_submit_token(req)
+    req: &HttpRequest,
+    mode: RequestSourceMode,
+) -> Result<SourceChecked> {
+    let headers = BrowserHeaders::from_actix(req)?;
+    state
+        .accounts()
+        .browser(state.runtime_config())
+        .check_source(&headers.request(), mode)
+        .map_err(refusal_error)
 }

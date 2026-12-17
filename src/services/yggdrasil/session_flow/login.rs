@@ -1,79 +1,83 @@
-use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
-use crate::db::repository::{minecraft_profile_repo, user_repo};
-use crate::runtime::DatabaseRuntimeState;
-use aster_yggdrasil_model::entities::{minecraft_profile, user};
+use aster_forge_auth::AccountId;
+use aster_forge_auth::accounts::Account;
+use aster_forge_validation::identity::login::LoginIdentifier;
+use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_protocol::YggdrasilUser;
 
-use super::error::{YggdrasilError, YggdrasilErrorKind};
+use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
+use crate::db::repository::minecraft_profile_repo;
+use crate::errors::Result;
+use crate::runtime::SharedRuntimeState;
+use crate::runtime::accounts::USERNAME_POLICY;
 
+/// What a launcher's `username` field signs in with.
 pub(super) struct LoginTarget {
-    pub(super) user: user::Model,
+    /// The identifier the password is verified for: the submitted one, or the username of the
+    /// account a profile name stands for.
+    pub(super) identifier: String,
+    /// The profile a profile-name sign-in selects.
     pub(super) forced_profile: Option<minecraft_profile::Model>,
 }
 
-pub(super) async fn resolve_login_target<S: DatabaseRuntimeState>(
+/// Resolves a launcher's `username` field. An account's username or address signs in as it is.
+/// Otherwise, while profile-name sign-in is on, a Minecraft profile's name stands for its owner:
+/// the password is verified for the owner's username (through Forge's verifier, with the
+/// owner's backoff bucket) and the profile is selected. Anything else is verified as submitted,
+/// so an unknown name costs what an unknown account costs.
+///
+/// Profile names are public (the profile lookup serves them), so resolving one before the
+/// verifier reveals nothing a client could not read.
+///
+/// # Errors
+///
+/// The store's or the repository's database error.
+pub(super) async fn resolve_login_target<S: SharedRuntimeState>(
     state: &S,
-    identifier: &str,
+    submitted: &str,
     policy: &RuntimeYggdrasilPolicy,
-) -> std::result::Result<LoginTarget, YggdrasilError> {
-    tracing::debug!(
-        identifier_len = identifier.len(),
-        identifier_has_at = identifier.contains('@'),
-        allow_profile_name_login = policy.allow_profile_name_login,
-        "resolving yggdrasil login target"
-    );
-    if let Some(user) = user_repo::find_by_identifier(state.writer_db(), identifier)
-        .await
-        .map_err(YggdrasilError::from)?
-    {
-        tracing::debug!(
-            user_id = user.id,
-            "yggdrasil login target resolved by local user identifier"
-        );
-        return Ok(LoginTarget {
-            user,
-            forced_profile: None,
-        });
-    }
-
-    if !policy.allow_profile_name_login {
-        tracing::debug!(
-            identifier_len = identifier.len(),
-            "yggdrasil login target rejected because profile-name login is disabled"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
-    }
-
-    let Some(profile) = minecraft_profile_repo::find_by_name(state.writer_db(), identifier)
-        .await
-        .map_err(YggdrasilError::from)?
-    else {
-        tracing::debug!(
-            identifier_len = identifier.len(),
-            "yggdrasil login target rejected because profile name was not found"
-        );
-        return Err(YggdrasilError::new(YggdrasilErrorKind::InvalidCredentials));
+) -> Result<LoginTarget> {
+    let as_submitted = || LoginTarget {
+        identifier: submitted.to_owned(),
+        forced_profile: None,
     };
-    let user = user_repo::find_by_id(state.writer_db(), profile.user_id)
-        .await
-        .map_err(YggdrasilError::from)?;
+    let accounts = state.accounts().accounts();
+    if let Ok(identifier) = LoginIdentifier::parse(submitted, &USERNAME_POLICY)
+        && accounts
+            .find_login_in(state.writer_db(), &identifier)
+            .await?
+            .is_some()
+    {
+        return Ok(as_submitted());
+    }
+    if !policy.allow_profile_name_login {
+        return Ok(as_submitted());
+    }
+    let Some(profile) = minecraft_profile_repo::find_by_name(state.writer_db(), submitted).await?
+    else {
+        return Ok(as_submitted());
+    };
+    let Some(owner) = accounts
+        .find_in(state.writer_db(), AccountId::new(profile.user_id))
+        .await?
+    else {
+        return Ok(as_submitted());
+    };
     tracing::debug!(
-        user_id = user.id,
+        user_id = owner.id().get(),
         profile_id = profile.id,
-        profile_uuid = %profile.uuid,
         "yggdrasil login target resolved by profile name"
     );
     Ok(LoginTarget {
-        user,
+        identifier: owner.username().to_owned(),
         forced_profile: Some(profile),
     })
 }
 
-pub(super) fn user_info(user: &user::Model) -> YggdrasilUser {
+/// The protocol's user object: the account's public id as an unhyphenated UUID, never the
+/// internal id.
+pub(super) fn user_info(account: &Account) -> YggdrasilUser {
     YggdrasilUser {
-        // authlib-injector serializes User ID as an unhyphenated UUID. Keep
-        // the internal auto-increment database id out of the protocol surface.
-        id: user.public_uuid.clone(),
+        id: account.public_id().get().simple().to_string(),
         properties: Vec::new(),
     }
 }

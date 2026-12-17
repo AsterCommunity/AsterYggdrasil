@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
@@ -31,6 +31,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { handleApiError } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import {
 	managedEnumField,
@@ -70,11 +71,17 @@ type AuditLogPageProps = {
 		entity_type?: AuditEntityType;
 		limit: number;
 	}) => Promise<AuditLogPageData>;
+	/** Downloads the entries the filters match as a CSV file; no button without it. */
+	exportCsv?: (filters: {
+		action?: string;
+		entity_type?: AuditEntityType;
+	}) => Promise<void>;
 	showActor: boolean;
 	translationPrefix: "account.auditPage" | "admin.auditPage";
 };
 
 export function AuditLogPage({
+	exportCsv,
 	list,
 	showActor,
 	translationPrefix,
@@ -152,6 +159,23 @@ export function AuditLogPage({
 		label: t("admin.pagination.pageSizeOption", { count: size }),
 		value: String(size),
 	}));
+
+	const [exporting, setExporting] = useState(false);
+	const handleExport = async () => {
+		if (!exportCsv || exporting) return;
+		setExporting(true);
+		try {
+			await exportCsv({
+				action: actionFilter || undefined,
+				entity_type:
+					entityTypeFilter === "__all__" ? undefined : entityTypeFilter,
+			});
+		} catch (exportError) {
+			handleApiError(exportError);
+		} finally {
+			setExporting(false);
+		}
+	};
 
 	const resetFilters = useCallback(() => {
 		setQuery({ action: "", entityType: "__all__" });
@@ -243,10 +267,29 @@ export function AuditLogPage({
 				title={t(`${translationPrefix}.title`)}
 				description={t(`${translationPrefix}.description`)}
 				actions={
-					<RefreshButton
-						loading={auditList.loading}
-						onClick={() => void auditList.reload()}
-					/>
+					<div className="flex flex-wrap gap-2">
+						{exportCsv ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								disabled={exporting}
+								onClick={() => void handleExport()}
+							>
+								<Icon
+									name={exporting ? "Spinner" : "Download"}
+									className={
+										exporting ? "mr-2 size-4 animate-spin" : "mr-2 size-4"
+									}
+								/>
+								{t("admin.auditPage.exportCsv")}
+							</Button>
+						) : null}
+						<RefreshButton
+							loading={auditList.loading}
+							onClick={() => void auditList.reload()}
+						/>
+					</div>
 				}
 				toolbar={toolbar}
 			/>

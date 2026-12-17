@@ -19,7 +19,7 @@ services/
 | Module | Domain | Submodules |
 | --- | --- | --- |
 | `services/auth/local/` | Site accounts: registration, setup, login/logout, token rotation and verification, sessions, contact verification, password change, token scope rules | `shared` `session` `login` `registration` `tokens` `contact_verification` `password_change` `token_scope` |
-| `services/auth/external/` | External auth providers, OAuth/OIDC flows, identity linking, password links | `login` `resolution` `providers` `links` `verification` `password_link` `normalize` |
+| `services/auth/external/` | External auth providers, the sign-in on Forge's external flows (start, callback, mail step, link page), linked identities | `sign_in` `mail_step` `link_page` `links` `providers` `provider_config` `hooks` `normalize` |
 | `services/auth/passkey.rs` | Passkey/WebAuthn registration and authentication | single file |
 | `services/auth/captcha.rs` | Captcha generation and verification | single file |
 | `services/user/profile/` | Site user profiles and avatars | `avatar*` `info` `details` `shared` |

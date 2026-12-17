@@ -486,52 +486,21 @@ export function AccessPanel({
 				</div>
 				<div className="flex items-start gap-3">
 					<Switch
-						id="external-auth-require-email-verified"
-						checked={form.requireEmailVerified}
+						id="external-auth-account-creation"
+						checked={form.accountCreation === "immediate"}
 						onCheckedChange={(value) =>
-							onFieldChange("requireEmailVerified", value)
+							onFieldChange(
+								"accountCreation",
+								value ? "immediate" : "after_mail_confirmation",
+							)
 						}
 					/>
 					<div className="space-y-1">
-						<Label htmlFor="external-auth-require-email-verified">
-							{t("admin.externalAuth.requireEmailVerified")}
+						<Label htmlFor="external-auth-account-creation">
+							{t("admin.externalAuth.accountCreationImmediate")}
 						</Label>
 						<p className="text-sm text-muted-foreground">
-							{t("admin.externalAuth.requireEmailVerifiedDesc")}
-						</p>
-					</div>
-				</div>
-				<div className="flex items-start gap-3">
-					<Switch
-						id="external-auth-auto-link"
-						checked={form.autoLinkVerifiedEmailEnabled}
-						onCheckedChange={(value) =>
-							onFieldChange("autoLinkVerifiedEmailEnabled", value)
-						}
-					/>
-					<div className="space-y-1">
-						<Label htmlFor="external-auth-auto-link">
-							{t("admin.externalAuth.autoLinkVerifiedEmail")}
-						</Label>
-						<p className="text-sm text-muted-foreground">
-							{t("admin.externalAuth.autoLinkVerifiedEmailDesc")}
-						</p>
-					</div>
-				</div>
-				<div className="flex items-start gap-3">
-					<Switch
-						id="external-auth-auto-provision"
-						checked={form.autoProvisionEnabled}
-						onCheckedChange={(value) =>
-							onFieldChange("autoProvisionEnabled", value)
-						}
-					/>
-					<div className="space-y-1">
-						<Label htmlFor="external-auth-auto-provision">
-							{t("admin.externalAuth.autoProvision")}
-						</Label>
-						<p className="text-sm text-muted-foreground">
-							{t("admin.externalAuth.autoProvisionDesc")}
+							{t("admin.externalAuth.accountCreationImmediateDesc")}
 						</p>
 					</div>
 				</div>
@@ -548,6 +517,33 @@ export function AccessPanel({
 						{t("admin.externalAuth.allowedDomainsDesc")}
 					</p>
 				</Field>
+				<Field label={t("admin.externalAuth.authoritativeDomains")}>
+					<Textarea
+						value={form.authoritativeDomains}
+						rows={2}
+						placeholder="example.com"
+						onChange={(event) =>
+							onFieldChange("authoritativeDomains", event.target.value)
+						}
+					/>
+					<p className="text-sm text-muted-foreground">
+						{t("admin.externalAuth.authoritativeDomainsDesc")}
+					</p>
+				</Field>
+				{form.providerKind === "microsoft" ? (
+					<Field label={t("admin.externalAuth.trustedTenant")}>
+						<Input
+							value={form.trustedTenant}
+							placeholder="00000000-0000-0000-0000-000000000000"
+							onChange={(event) =>
+								onFieldChange("trustedTenant", event.target.value)
+							}
+						/>
+						<p className="text-sm text-muted-foreground">
+							{t("admin.externalAuth.trustedTenantDesc")}
+						</p>
+					</Field>
+				) : null}
 			</div>
 		</section>
 	);
