@@ -9249,9 +9249,9 @@ export interface operations {
                 /** @description Optional filter restricting results to profiles owned by this user. */
                 user_id?: number | null;
                 /**
-             * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
-             *     valid profile name.
-             */
+                 * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
+                 *     valid profile name.
+                 */
                 name?: string | null;
                 /** @description Optional exact profile UUID filter; 32-character unsigned hexadecimal. */
                 uuid?: string | null;
@@ -12774,9 +12774,9 @@ export interface operations {
                 /** @description Optional filter restricting results to profiles owned by this user. */
                 user_id?: number | null;
                 /**
-             * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
-             *     valid profile name.
-             */
+                 * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
+                 *     valid profile name.
+                 */
                 name?: string | null;
                 /** @description Optional exact profile UUID filter; 32-character unsigned hexadecimal. */
                 uuid?: string | null;
@@ -13757,6 +13757,40 @@ export interface operations {
             };
         };
     };
+    auth_external_auth_finish_login: {
+        parameters: {
+            query?: {
+                /** @description Opaque flow state that ties the callback to the started login flow. */
+                state?: string | null;
+                /** @description Authorization code issued by the provider. */
+                code?: string | null;
+                /** @description Error code reported by the provider instead of a code. */
+                error?: string | null;
+                /** @description Human-readable provider error detail accompanying `error`. */
+                error_description?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed in, or sent to the mail step or the link page, or back to the login page with an error code */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     auth_external_auth_confirm_email_verification: {
         parameters: {
             query?: never;
@@ -14273,40 +14307,6 @@ export interface operations {
                 content?: never;
             };
             /** @description Per-IP public rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    auth_external_auth_finish_login: {
-        parameters: {
-            query?: {
-                /** @description Opaque flow state that ties the callback to the started login flow. */
-                state?: string | null;
-                /** @description Authorization code issued by the provider. */
-                code?: string | null;
-                /** @description Error code reported by the provider instead of a code. */
-                error?: string | null;
-                /** @description Human-readable provider error detail accompanying `error`. */
-                error_description?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Signed in, or sent to the mail step or the link page, or back to the login page with an error code */
-            302: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Per-IP auth rate limit */
             429: {
                 headers: {
                     [name: string]: unknown;
