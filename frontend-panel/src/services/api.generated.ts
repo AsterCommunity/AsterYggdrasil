@@ -5699,15 +5699,10 @@ export interface components {
             id: number;
             /**
              * @description Player-visible profile name (at most 16 characters), as the player spelled it;
-             *     changeable only through the controlled rename flow. Unique ignoring letter case through
-             *     [`Self::name_key`].
+             *     changeable only through the controlled rename flow. Unique ignoring letter case.
              */
             name: string;
-            /**
-             * @description Forge's case-insensitive key of [`Self::name`]: its unique index refuses two names that
-             *     differ only in letter case on every database. Written and looked up only through
-             *     `minecraft_profile_repo`.
-             */
+            /** @description Case-insensitive key of the profile name, unique across profiles. */
             name_key: string;
             /** @description Arm model skins are rendered with (`default` wide or `slim`). */
             texture_model: components["schemas"]["MinecraftTextureModel"];
