@@ -228,3 +228,22 @@ fn display_error_uses_display_representation() {
     assert_eq!(display_error("plain"), "plain");
     assert_eq!(display_error(42), "42");
 }
+
+/// A value that does not parse into its setting's type answers with the type's rule after the
+/// key: the parse error states the rule and never the value.
+#[test]
+fn a_setting_type_error_carries_its_rule() {
+    #[derive(Debug, thiserror::Error)]
+    #[error("the domain needs a dot")]
+    struct Rule;
+
+    let error = AsterError::from(aster_forge_config::ConfigCoreError::InvalidTypedValue {
+        key: "mail_from_address".to_string(),
+        source: Box::new(Rule),
+    });
+    assert_eq!(
+        error.to_string(),
+        "config mail_from_address is not a valid value of its setting type: the domain needs a dot"
+    );
+    assert_eq!(error.code(), AsterError::validation_error("").code());
+}
