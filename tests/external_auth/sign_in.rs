@@ -9,7 +9,7 @@ use aster_yggdrasil::db::repository::external_auth_provider_repo;
 use aster_yggdrasil::types::external_auth::{
     ExternalAuthAccountCreation, ExternalAuthProviderKind, StoredExternalAuthProviderOptions,
 };
-use chrono::{TimeDelta, Utc};
+use chrono::TimeDelta;
 use sea_orm::{ActiveValue::Set, IntoActiveModel};
 use serde_json::Value;
 
@@ -21,6 +21,15 @@ use crate::external_auth::oidc::{
 };
 
 const RETURN_PATH: &str = "/app/account/wardrobe";
+
+/// A manual clock starting at the current system time.
+fn manual_clock() -> ManualClock {
+    ManualClock::new(
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    )
+}
 
 #[actix_web::test]
 async fn callback_without_the_starting_browser_cookie_is_refused() {
@@ -69,7 +78,7 @@ async fn a_vouched_address_creates_the_account_and_signs_in_again_by_subject() {
 
 #[actix_web::test]
 async fn a_state_without_a_live_flow_goes_back_to_the_login_page_and_consumes_nothing() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = manual_clock();
     let mailbox = MemoryMailSender::default();
     let state = common::setup_with_clock(&clock, mailbox.sender()).await;
     configure_oidc_public_site_url(&state);

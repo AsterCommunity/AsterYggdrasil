@@ -7,7 +7,7 @@
 use actix_web::http::{Method, header};
 use actix_web::test;
 use base64::Engine as _;
-use chrono::{TimeDelta, Utc};
+use chrono::TimeDelta;
 use serde_json::{Value, json};
 use webauthn_authenticator_rs::prelude::{Url, WebauthnAuthenticator};
 use webauthn_authenticator_rs::softpasskey::SoftPasskey;
@@ -105,12 +105,22 @@ where
     .await
 }
 
+/// A manual clock starting at the current system time.
+fn manual_clock() -> ManualClock {
+    ManualClock::new(
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    )
+}
+
 /// Asking for a new address needs a recent sign-in: past the window it answers
 /// `403 auth.recent_sign_in_required`; the password confirms the same session, which sets no
 /// cookie, and the request goes through on a retry with the same token.
+
 #[actix_web::test]
 async fn the_password_confirms_a_stale_session_for_a_new_address() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = manual_clock();
     let (state, _mailbox) = setup_site_on(&clock).await;
     let app = create_test_app!(state);
     setup_admin!(app);
@@ -147,7 +157,7 @@ async fn the_password_confirms_a_stale_session_for_a_new_address() {
 /// password alone changes it, with no confirmation first.
 #[actix_web::test]
 async fn the_current_password_changes_the_password_of_a_stale_session() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = manual_clock();
     let (state, _mailbox) = setup_site_on(&clock).await;
     let app = create_test_app!(state);
     setup_admin!(app);
@@ -164,7 +174,7 @@ async fn the_current_password_changes_the_password_of_a_stale_session() {
 /// sign-in, `null` once it passed, open again after a confirmation.
 #[actix_web::test]
 async fn me_shows_the_recent_window_with_the_servers_time() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = manual_clock();
     let (state, _mailbox) = setup_site_on(&clock).await;
     let app = create_test_app!(state);
     setup_admin!(app);
@@ -211,7 +221,7 @@ async fn me_shows_the_recent_window_with_the_servers_time() {
 /// that ended answers `auth.sign_in_again` (not a confirmation) to a resend.
 #[actix_web::test]
 async fn a_resend_needs_no_recent_sign_in_and_an_ended_session_signs_in_again() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = manual_clock();
     let (state, _mailbox) = setup_site_on(&clock).await;
     let app = create_test_app!(state.clone());
     setup_admin!(app);
@@ -307,7 +317,7 @@ async fn a_wrong_password_is_refused_and_counts_toward_the_backoff() {
 /// `401 auth.sign_in_again`, and the client signs in.
 #[actix_web::test]
 async fn a_session_that_ended_is_not_confirmed() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = manual_clock();
     let (state, _mailbox) = setup_site_on(&clock).await;
     let app = create_test_app!(state.clone());
     setup_admin!(app);
@@ -343,7 +353,7 @@ async fn a_session_that_ended_is_not_confirmed() {
 /// The confirmation leaves the account's other sessions alone.
 #[actix_web::test]
 async fn a_confirmation_ends_no_other_session() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = manual_clock();
     let (state, _mailbox) = setup_site_on(&clock).await;
     let app = create_test_app!(state);
     setup_admin!(app);
@@ -373,7 +383,7 @@ async fn a_confirmation_ends_no_other_session() {
 /// and another account's passkey does not.
 #[actix_web::test]
 async fn a_passkey_of_the_account_confirms_and_another_accounts_does_not() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = manual_clock();
     let (state, _mailbox) = setup_site_on(&clock).await;
     let app = create_test_app!(state.clone());
     setup_admin!(app);
