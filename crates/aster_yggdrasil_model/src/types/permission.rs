@@ -378,7 +378,7 @@ impl From<PermissionLocalizationError> for PermissionRegistryError {
 ///
 /// Kept as a `const` array so the whole table is compile-time data; the unit
 /// tests re-validate every identifier through [`PermissionId::new`].
-pub const BUILTIN_DESCRIPTORS: [PermissionDescriptor; 12] = [
+pub const BUILTIN_DESCRIPTORS: [PermissionDescriptor; 11] = [
     PermissionDescriptor {
         id: permission::admin::OVERVIEW,
         kind: PermissionKind::AdminArea,
