@@ -106,6 +106,9 @@ async fn insert_profile_at(
         user_id: Set(user_id),
         uuid: Set(aster_forge_utils::id::new_short_token()),
         name: Set(name.to_string()),
+        name_key: Set(crate::db::repository::minecraft_profile_repo::name_key(
+            name,
+        )),
         texture_model: Set(MinecraftTextureModel::Default),
         uploadable_textures: Set("skin,cape".to_string()),
         created_at: Set(created_at),

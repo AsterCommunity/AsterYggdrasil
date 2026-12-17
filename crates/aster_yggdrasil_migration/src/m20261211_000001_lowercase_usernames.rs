@@ -8,9 +8,12 @@
 //! column is no longer the truth (the reshape drops it), so lowercasing it then would change
 //! nothing that is read.
 //!
-//! 1. Under one transaction, `LOWER(username)` is checked for collisions. Any collision refuses
-//!    the upgrade with every group and every account in it, and changes nothing; nothing is ever
-//!    renamed automatically.
+//! 1. Under one transaction, `LOWER(username)` is checked for collisions
+//!    ([`check_username_collisions`]). Any collision refuses the upgrade with every group and every
+//!    account in it, and changes nothing; nothing is ever renamed automatically. The upgrade
+//!    preflight ([`crate::upgrade_preflight`]) runs the same check before any migration of the
+//!    release, so on MySQL too a refusal leaves everything as it was; this one is the second
+//!    line.
 //! 2. In the same transaction every username is lowercased. On SQLite the `users_search_fts`
 //!    update trigger keeps the search table in step.
 //! 3. Last, `username` and `email` are made byte-exact on MySQL (`utf8mb4_0900_bin`, through
@@ -39,15 +42,12 @@ pub struct Migration;
 #[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // The import's own marker: without `password_hash` the table was moved already.
-        if !manager.has_table(USERS).await? || !manager.has_column(USERS, "password_hash").await? {
+        if !legacy_usernames_present(manager).await? {
             return Ok(());
         }
         with_transaction(manager.get_connection(), async |txn| {
-            let groups = collisions(txn).await?;
-            if !groups.is_empty() {
-                return Err(LowercaseError::Collisions(groups));
-            }
+            // The second line: the upgrade preflight checked the same before any migration ran.
+            check_username_collisions(txn).await?;
             txn.execute_sql(&format!("UPDATE {USERS} SET username = LOWER(username)"))
                 .await?;
             Ok(())
@@ -127,6 +127,29 @@ impl From<LowercaseError> for DbErr {
             ),
             LowercaseError::Database(other) => Self::Migration(other.to_string()),
         }
+    }
+}
+
+/// Whether the legacy `users` table still holds the usernames this migration lowercases: the
+/// import's own marker is `password_hash`, without which the table was moved already.
+pub(crate) async fn legacy_usernames_present(manager: &SchemaManager<'_>) -> Result<bool, DbErr> {
+    Ok(manager.has_table(USERS).await? && manager.has_column(USERS, "password_hash").await?)
+}
+
+/// Refuses, with every group, while usernames differ only in case; reads only. The upgrade
+/// preflight ([`crate::upgrade_preflight`]) and this migration's own transaction call it.
+///
+/// # Errors
+///
+/// [`LowercaseError::Collisions`] listing every group, or the failed statement.
+pub(crate) async fn check_username_collisions(
+    conn: &impl ConnectionTrait,
+) -> Result<(), LowercaseError> {
+    let groups = collisions(conn).await?;
+    if groups.is_empty() {
+        Ok(())
+    } else {
+        Err(LowercaseError::Collisions(groups))
     }
 }
 

@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **玩家名不区分大小写唯一；只差大小写的重名会拒绝升级** — 两个 Minecraft 档案的名字只差大小写时（`Steve` 和 `steve`，SQLite 和 PostgreSQL 上可能存在），升级会被拒绝：报错列出每组冲突的档案 id 和存储的名字，和只差大小写的用户名一起报出，不做任何修改，也不会自动改名。请在旧版本中把每组里除一个以外的档案改名（管理后台，或 `UPDATE minecraft_profiles SET name = '<新名字>' WHERE id = <id>;`）后再启动。升级指南列出了这一步。(#174)
+
 - **AsterForge 暂时锁定 git revision;beta.1 发布前不发版** — 由于 AsterForge 0.1.0-beta.1 还没有发布，全部 `aster_forge_*` crate 暂时来自同一个 AsterForge git revision(`9be6817a1`),不再来自 crates.io。`Cargo.lock` 从这个 git 源解析，`deny.toml` 只放行 AsterForge 仓库这一个 git 源。依赖 git revision 期间 AsterYggdrasil 不能发版，这个状态下的构建只用于测试。0.1.0-beta.1 发布到 crates.io 后改回 `=0.1.0-beta.1`。
 
 - **MySQL 最低 8.0.19,拒绝 MariaDB 和 TiDB** — 服务连上数据库后、执行任何迁移之前会先检查服务器:低于 8.0.19 的 MySQL、MariaDB(即使用 `mysql://` 连接)、TiDB,以及读不出版本的服务器，都会拒绝启动并在错误中写明原因。AsterForge 依赖 `CHECK` 约束(MySQL 8.0.16 起才真正执行)和派生表行构造器(8.0.19 起支持);MariaDB 和 TiDB 的版本号体系不同，表达式索引和这些特性也不兼容。`database-migrate` 对两端 MySQL 同样要求 8.0.19(此前接受 8.0.13)。PostgreSQL 和 SQLite 不变。详见部署总览里的支持的数据库表。
@@ -111,6 +113,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **账号级登录失败退避** — Web 登录与 Yggdrasil `authenticate` 按提交的标识符与客户端来源退避(见破坏性变更):15 分钟内第 3 次失败起拒绝 2s,逐次翻倍至 60s,以各 API 现有的限流形态返回 `429` + `Retry-After`。未知标识符与密码错误同样计数,密码正确但账号被禁用、待激活或封禁时不计数且清零;验证码先于退避校验;被拦截的尝试不计数也不延长退避;登录成功即重置。Yggdrasil `authenticate` 改为先校验密码再判断账号状态,未知、禁用、待激活、被封禁账号的拒绝耗时一致。跟随 `rate_limit.enabled`,需要 memory 或 Redis 缓存。(#96)
 
 - **运维 CLI 构建** — 默认构建、发布二进制和容器镜像均启用 `operations-cli`。使用 `--no-default-features --features server` 构建仍支持 `serve`、`version` 和管道输入的 `hash-password`。终端掩码输入需要 `operations-cli`。（#70）
+
+### Fixed
+
+- **所有数据库上玩家名都不区分大小写唯一** — 新建档案或改名时，名字和其他档案只差大小写会被拒绝（`minecraft_profile.name_taken`）；此前 SQLite 和 PostgreSQL 按字节比较名字，会接受和 `Steve` 并存的 `steve`。档案带有 Forge 的名字 key 并建了唯一索引，所有按名字的查找（Yggdrasil 按档案名登录、按名字批量查询档案、管理后台名字过滤）都忽略 ASCII 大小写，返回存储的写法。`database-migrate` 会复制这个 key。(#174)
 
 ## [v0.1.0-beta.2] - 2026-11-28
 

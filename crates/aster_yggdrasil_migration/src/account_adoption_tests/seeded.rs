@@ -148,3 +148,59 @@ async fn seeded_collision_database_is_refused_and_unchanged() {
     );
     assert!(has_table(&db, "users").await && !has_table(&db, "account_profiles").await);
 }
+
+/// #174 on the pre-adoption databases: a username and a player name that differ only in case
+/// from existing ones refuse the upgrade together, before any migration of the release runs,
+/// and nothing changes, on MySQL too. MySQL's legacy columns compare without case, so their
+/// unique indexes cannot hold such a pair; the test makes those two columns binary first, as a
+/// database created with a binary collation would have them.
+#[tokio::test]
+#[ignore = "needs a restored pre-adoption database (scripts/check-seeded-adoption.sh) and the \
+            product preflight hook (AsterForge#874)"]
+async fn seeded_database_refuses_case_only_usernames_and_player_names_unchanged() {
+    let db = seeded_database().await;
+    super::player_names::hold_case_only_duplicates(&db).await;
+    for sql in [
+        "INSERT INTO users (id, public_uuid, username, email, password_hash, role, status, \
+         session_version, email_verified_at, created_at, updated_at, must_change_password) \
+         SELECT 1001, '000000001001400080000000000003e9', 'BOBBUILDER', 'bob.upper@example.org', \
+         password_hash, role, status, session_version, email_verified_at, created_at, \
+         updated_at, must_change_password FROM users WHERE id = 2",
+        "INSERT INTO minecraft_profiles (id, user_id, uuid, name, texture_model, \
+         uploadable_textures, created_at, updated_at) \
+         SELECT 1001, 2, '000000000000000000000000000003e9', 'CaseTwin', 'default', \
+         'skin,cape', created_at, updated_at FROM users WHERE id = 2",
+        "INSERT INTO minecraft_profiles (id, user_id, uuid, name, texture_model, \
+         uploadable_textures, created_at, updated_at) \
+         SELECT 1002, 2, '000000000000000000000000000003ea', 'casetwin', 'default', \
+         'skin,cape', created_at, updated_at FROM users WHERE id = 2",
+    ] {
+        sea_orm_migration::sea_orm::ConnectionTrait::execute_raw(
+            &db,
+            sea_orm_migration::sea_orm::Statement::from_string(db.get_database_backend(), sql),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{sql}: {error}"));
+    }
+    let before = super::player_names::whole_database(&db).await;
+
+    let detail = migrations_error(migrate(&db).await.unwrap_err())
+        .operator_detail()
+        .to_string();
+
+    for expected in [
+        r#""bobbuilder": account 2 "BobBuilder", account 1001 "BOBBUILDER""#,
+        r#"minecraft_profiles scope []: id 1001 ("CaseTwin"), id 1002 ("casetwin")"#,
+    ] {
+        assert!(
+            detail.contains(expected),
+            "{expected} missing from {detail}"
+        );
+    }
+    assert!(!recorded(&db, FIRST).await);
+    assert_eq!(
+        super::player_names::whole_database(&db).await,
+        before,
+        "nothing changed"
+    );
+}

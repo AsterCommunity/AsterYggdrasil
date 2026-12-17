@@ -31,12 +31,12 @@ aster_forge_crypto = { workspace = true, features = ["secret-envelope"] }
 aster_forge_db = { workspace = true }
 # The database backends are selected here, once (AF #293): its default `sqlite`, `postgres` and
 # `mysql`, with the TLS backend chosen on `aster_forge_db` (RFC 0003, `rustls-aws-lc-rs`).
-aster_forge_db_migration = { workspace = true }
+aster_forge_db_migration = { workspace = true, features = ["name-key"] }
 aster_forge_mail = { workspace = true, features = ["migrations"] }
 aster_forge_runtime = { workspace = true, features = ["migrations"] }
 aster_forge_tasks = { workspace = true, features = ["migrations"] }
 aster_forge_utils = { workspace = true }
-aster_forge_validation = { workspace = true }
+aster_forge_validation = { workspace = true, features = ["name-key"] }
 serde_json = { workspace = true }
 # The runtime only: backends come from `aster_forge_db_migration`, TLS from `aster_forge_db`.
 sea-orm-migration = { workspace = true, features = ["runtime-tokio"] }
