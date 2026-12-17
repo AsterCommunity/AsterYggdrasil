@@ -2654,8 +2654,8 @@ async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
     let permissions = body["data"]["permissions"]
         .as_array()
         .expect("permissions array");
-    // Operators no longer get an external-auth provider scope: provider routes are admin-only.
-    assert_eq!(permissions.len(), 12, "built-in registry size");
+    // Operators no longer get the settings or an external-auth provider scope: those routes are admin-only.
+    assert_eq!(permissions.len(), 11, "built-in registry size");
     let ids: Vec<&str> = permissions
         .iter()
         .filter_map(|item| item["id"].as_str())

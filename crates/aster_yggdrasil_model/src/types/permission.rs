@@ -843,7 +843,7 @@ mod tests {
             Some("Texture upload and wardrobe")
         );
         assert_eq!(labels.len(), BUILTIN_DESCRIPTORS.len());
-        assert_eq!(registry.by_kind(PermissionKind::AdminArea).count(), 7);
+        assert_eq!(registry.by_kind(PermissionKind::AdminArea).count(), 6);
         assert_eq!(registry.by_kind(PermissionKind::Capability).count(), 5);
     }
 
