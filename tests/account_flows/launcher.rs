@@ -384,6 +384,94 @@ async fn a_refresh_after_join_keeps_has_joined() {
     assert_eq!(answer.body["id"], player.profile_id.as_str());
 }
 
+/// Requiring a password change ends every session of the account, launcher sessions included
+/// (Forge's administrative change moves the session version): the old token's refresh answers the
+/// protocol's invalid token, so a refresh never meets an account that must change its password.
+#[actix_web::test]
+async fn requiring_a_password_change_ends_every_launcher_session() {
+    let (state, _mailbox) = super::setup_site().await;
+    let app = create_test_app!(state.clone());
+    let admin = setup_admin!(app);
+    let player = player(&app, &admin, "lt_require").await;
+    assert_eq!(
+        crate::common::accounts::live_launcher_sessions(&state, "lt_require").await,
+        1
+    );
+
+    let required = admin_send(
+        &app,
+        &admin,
+        Method::PATCH,
+        &format!("/api/v1/admin/users/{}", player.id),
+        json!({ "must_change_password": true }),
+    )
+    .await;
+    assert_eq!(required.status, 200, "{}", required.body);
+
+    assert_eq!(
+        crate::common::accounts::live_launcher_sessions(&state, "lt_require").await,
+        0,
+        "every launcher session ended with the requirement"
+    );
+    let refreshed = post(
+        &app,
+        REFRESH,
+        None,
+        json!({ "accessToken": player.launcher, "clientToken": player.client }),
+    )
+    .await;
+    assert_eq!(refreshed.status, 403, "{}", refreshed.body);
+    assert_eq!(refreshed.body["error"], "ForbiddenOperationException");
+    assert_eq!(refreshed.body["errorMessage"], "Invalid token.");
+}
+
+/// An account created with a password change due never gets a launcher session: the launcher's
+/// sign-in names the change and issues nothing.
+#[actix_web::test]
+async fn an_account_created_with_a_required_change_gets_no_launcher_session() {
+    let (state, _mailbox) = super::setup_site().await;
+    let app = create_test_app!(state.clone());
+    let admin = setup_admin!(app);
+    let created = admin_send(
+        &app,
+        &admin,
+        Method::POST,
+        "/api/v1/admin/users",
+        json!({
+            "username": "lt_created",
+            "email": "lt_created@example.org",
+            "password": PASSWORD,
+            "must_change_password": true
+        }),
+    )
+    .await;
+    assert_eq!(created.status, 201, "{}", created.body);
+
+    let refused = authenticate(
+        &app,
+        "lt_created@example.org",
+        PASSWORD,
+        "lt-created-client",
+    )
+    .await;
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    assert_eq!(refused.body["error"], "ForbiddenOperationException");
+    assert_eq!(
+        refused.body["errorMessage"],
+        "Change your password on the website before signing in to the launcher."
+    );
+    assert!(
+        refused.body.get("accessToken").is_none(),
+        "{}",
+        refused.body
+    );
+    assert_eq!(
+        crate::common::accounts::live_launcher_sessions(&state, "lt_created").await,
+        0,
+        "no launcher session was issued"
+    );
+}
+
 /// An account that must change its password is told so by the launcher's sign-in, with the
 /// protocol's forbidden operation; its old launcher session ended with the requirement.
 #[actix_web::test]
