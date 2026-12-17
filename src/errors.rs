@@ -735,16 +735,18 @@ impl From<aster_forge_utils::UtilsError> for AsterError {
 
 /// Configuration errors by variant: a refused value is the caller's mistake, an
 /// unknown key a missing record, a store or notification failure internal.
-/// `Display` never contains the refused value. A cross-field refusal carries the product's rule
-/// (which names settings, never values), so the message says what to change.
+/// `Display` never contains the refused value. A type error and a cross-field refusal carry their
+/// rule (the type's parse error, the product's rule: they state the rule and never the value), so
+/// the message says what to change.
 impl From<aster_forge_config::ConfigCoreError> for AsterError {
     fn from(value: aster_forge_config::ConfigCoreError) -> Self {
         use aster_forge_config::ConfigCoreError as E;
         match &value {
-            E::RejectedValue { source, .. } => Self::validation_error(format!("{value}: {source}")),
+            E::InvalidTypedValue { source, .. } | E::RejectedValue { source, .. } => {
+                Self::validation_error(format!("{value}: {source}"))
+            }
             E::InvalidValue { .. }
             | E::InvalidStorageValue { .. }
-            | E::InvalidTypedValue { .. }
             | E::SealedSetting { .. }
             | E::RegisteredKeyAsCustom { .. }
             | E::Json(_) => Self::validation_error(value.to_string()),
