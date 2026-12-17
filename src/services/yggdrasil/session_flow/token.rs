@@ -87,9 +87,10 @@ pub(super) enum LauncherIssue {
     Issued(String),
     /// The account's access review is due: only the reset's session may go on.
     AccessReviewInProgress,
-    /// The account may not sign in now (gone, disabled, awaiting activation, its sessions ended
-    /// after the password passed, or it must change its password first, which a launcher cannot
-    /// do).
+    /// The account must change its password first, which a launcher cannot do.
+    PasswordChangeRequired,
+    /// The account may not sign in now (gone, disabled, awaiting activation, or its sessions
+    /// ended after the password passed).
     Refused,
 }
 
@@ -147,7 +148,7 @@ pub(super) async fn issue<S: SharedRuntimeState>(
                     .await?;
                     Ok(LauncherIssue::Issued(issued.into_token().into_string()))
                 }
-                BearerIssue::Restricted(..) => Ok(LauncherIssue::Refused),
+                BearerIssue::Restricted(..) => Ok(LauncherIssue::PasswordChangeRequired),
             }
         },
     )

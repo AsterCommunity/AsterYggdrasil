@@ -271,6 +271,7 @@ pub async fn revoke_session<S: SharedRuntimeState>(
             audit::details(audit::AuthSessionAuditDetails {
                 session_id: Some(session_id),
                 removed: None,
+                launcher_removed: None,
                 revoked_current: Some(revoked_current),
             })
         },
@@ -280,8 +281,9 @@ pub async fn revoke_session<S: SharedRuntimeState>(
     Ok(revoked_current)
 }
 
-/// Revokes every other panel session of the user, keeping the request's own (launcher sessions
-/// stay), and writes a user audit entry. Returns how many were revoked.
+/// Revokes every other panel session of the user, keeping the request's own, and every launcher
+/// session with them, under the account's lock in one transaction, and writes a user audit
+/// entry. Returns how many sessions ended, panel and launcher together.
 ///
 /// # Errors
 ///
@@ -294,9 +296,9 @@ pub async fn revoke_other_sessions<S: SharedRuntimeState>(
 ) -> Result<u64> {
     let proof = signed_in.proof()?;
     let kernel = state.accounts();
-    let removed = with_transaction(
+    let (panel, launcher) = with_transaction(
         &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<u64> {
+        async |auth| -> Result<(u64, u64)> {
             let SessionLock::Held(held) = kernel
                 .accounts()
                 .lock_session(auth, &proof, Recency::Any)
@@ -304,7 +306,9 @@ pub async fn revoke_other_sessions<S: SharedRuntimeState>(
             else {
                 return Err(AsterError::auth_token_invalid("the session ended"));
             };
-            Ok(kernel.sessions().revoke_others_in(&held).await?)
+            let panel = kernel.sessions().revoke_others_in(&held).await?;
+            let launcher = kernel.sessions().revoke_bearers_in(held.held()).await?;
+            Ok((panel, launcher))
         },
     )
     .await?;
@@ -320,12 +324,13 @@ pub async fn revoke_other_sessions<S: SharedRuntimeState>(
         || {
             audit::details(audit::AuthSessionAuditDetails {
                 session_id: None,
-                removed: Some(removed),
+                removed: Some(panel),
+                launcher_removed: Some(launcher),
                 revoked_current: Some(false),
             })
         },
     )
     .await;
-    tracing::debug!(user_id, removed, "other auth sessions revoked");
-    Ok(removed)
+    tracing::debug!(user_id, panel, launcher, "other auth sessions revoked");
+    Ok(panel.saturating_add(launcher))
 }

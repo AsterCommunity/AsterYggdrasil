@@ -96,6 +96,7 @@ where
             YggdrasilError::new(YggdrasilErrorKind::Internal)
         })?;
     let session = super::cache::YggdrasilJoinSession {
+        session_id: token.session().as_str().to_owned(),
         profile_id: profile.id,
         profile_uuid: profile.uuid.clone(),
         profile_name: profile.name.clone(),

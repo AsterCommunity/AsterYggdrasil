@@ -368,7 +368,7 @@
 		"revokeOtherSessions": "Revoke others",
 		"sessionRevoked": "Session revoked",
 		"currentSessionRevoked": "Current session revoked",
-		"otherSessionsRevoked": "Other sessions revoked",
+		"otherSessionsRevoked": "Other sessions revoked; launchers sign in again",
 		"createdAt": "Created",
 		"expiresAt": "Expires",
 		"ipAddress": "IP address",

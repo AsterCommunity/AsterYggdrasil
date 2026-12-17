@@ -332,15 +332,15 @@ pub async fn sessions(
     tag = "auth",
     operation_id = "revoke_other_auth_sessions",
     responses(
-        (status = 200, description = "Other login devices revoked", body = inline(ApiResponse<RemovedCountResponse>)),
+        (status = 200, description = "Other login devices and every launcher session revoked", body = inline(ApiResponse<RemovedCountResponse>)),
         (status = 401, description = "Missing or invalid access token"),
         (status = 403, description = "User is disabled"),
         (status = 429, description = "Per-IP api rate limit"),
     ),
     security(("bearer" = [])),
 )]
-/// Revokes every panel session of the current user except the request's own,
-/// returning the number of sessions removed.
+/// Revokes every panel session of the current user except the request's own, and every
+/// launcher session, returning the number of sessions removed.
 pub async fn delete_other_sessions(
     state: web::Data<AppState>,
     req: HttpRequest,

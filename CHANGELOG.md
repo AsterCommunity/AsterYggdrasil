@@ -98,6 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Launcher tokens end with the account's sessions** — The site's "sign out other sessions" (`DELETE /api/v1/auth/sessions/others`) now also ends every launcher session of the account, in the same transaction: launchers sign in again. The answer's `removed` and the audit entry count both (the entry's `launcher_removed` says how many were launchers'). An account that must change its password is told so by the launcher's `authenticate`: `403 ForbiddenOperationException` with "Change your password on the website before signing in to the launcher." instead of the invalid-credentials message.
+
 - **Launcher sign-ins have their own rate limit tier** — Yggdrasil `authenticate` and `signout` now read the new `[rate_limit.yggdrasil_auth]` tier (burst 20, then one request per second per client IP by default) instead of borrowing `rate_limit.auth` (burst 5, then one per 2s). Players behind one address add accounts in their launchers together, which the site's tighter tier refused. The site sign-in keeps `rate_limit.auth`, and so does the per-username attempt bucket every password attempt draws from. A `config.toml` without the new section takes its defaults.
 
 - **Sign-in rate limits during a Redis outage** — While the shared Redis store is unavailable, the sign-in rate limits (panel credential endpoints, Yggdrasil `authenticate` and `signout`, per address and per username) continue per instance instead of refusing requests. With one instance nothing changes; with several, each instance applies the limit on its own until Redis is back.
