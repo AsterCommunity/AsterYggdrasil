@@ -82,14 +82,13 @@ pub fn sign_in_cookie<B>(resp: &ServiceResponse<B>) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The provider's callback with `code=mock-code`, carrying `browser_cookie` when given. It comes
+/// The callback, the same for every provider, with `code=mock-code`, carrying `browser_cookie`
+/// when given. It comes
 /// as a browser sends the provider's redirect: a cross-site navigation, which the source check
 /// refuses, so a callback that signs in can only issue its session with the proof the sign-in
 /// hands out (AsterForge#845).
 pub async fn finish_callback<S, B, E>(
     app: &S,
-    kind: &str,
-    provider_key: &str,
     state: &str,
     browser_cookie: Option<&str>,
 ) -> ServiceResponse<B>
@@ -100,7 +99,7 @@ where
 {
     let mut req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/auth/external-auth/{kind}/{provider_key}/callback?code=mock-code&state={}",
+            "/api/v1/auth/external-auth/callback?code=mock-code&state={}",
             urlencoding::encode(state)
         ))
         .peer_addr(PEER.parse().expect("the test peer address parses"))

@@ -19,7 +19,6 @@ import type {
 	ExternalAuthProviderKindInfo,
 } from "@/types/api";
 import {
-	callbackUrl,
 	defaultScopesForKind,
 	type ExternalAuthProviderFieldChange,
 	type ExternalAuthProviderFormData,
@@ -413,12 +412,21 @@ export function ProviderFormFields({
 						className="md:col-span-2"
 					>
 						<div className="flex min-w-0 gap-2">
-							<Input readOnly value={callbackUrl(provider)} />
+							<Input
+								readOnly
+								value={provider.callback_url ?? ""}
+								placeholder={t("admin.externalAuth.callbackUrlUnavailable")}
+							/>
 							<Button
 								type="button"
 								variant="outline"
 								size="icon"
-								onClick={() => onCopyCallbackUrl(callbackUrl(provider))}
+								disabled={!provider.callback_url}
+								onClick={() => {
+									if (provider.callback_url) {
+										onCopyCallbackUrl(provider.callback_url);
+									}
+								}}
 								aria-label={t("admin.externalAuth.copyCallback")}
 							>
 								<Icon name="Copy" className="size-4" />
@@ -603,7 +611,10 @@ export function ProviderSummaryPanel({
 				</SummaryItem>
 				{provider ? (
 					<SummaryItem label={t("admin.externalAuth.callbackUrl")}>
-						<span className="break-all font-mono">{callbackUrl(provider)}</span>
+						<span className="break-all font-mono">
+							{provider.callback_url ??
+								t("admin.externalAuth.callbackUrlUnavailable")}
+						</span>
 					</SummaryItem>
 				) : null}
 			</dl>

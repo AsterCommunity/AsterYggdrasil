@@ -2,10 +2,14 @@
 //! callback, the mail step and the link page. Nothing links by address.
 
 use actix_web::test;
+use aster_forge_mail::testing::MemoryMailSender;
+use aster_forge_utils::time::ManualClock;
+use aster_yggdrasil::api::api_error_code::ApiErrorCode;
 use aster_yggdrasil::db::repository::external_auth_provider_repo;
 use aster_yggdrasil::types::external_auth::{
     ExternalAuthAccountCreation, ExternalAuthProviderKind, StoredExternalAuthProviderOptions,
 };
+use chrono::{TimeDelta, Utc};
 use sea_orm::{ActiveValue::Set, IntoActiveModel};
 use serde_json::Value;
 
@@ -30,7 +34,7 @@ async fn callback_without_the_starting_browser_cookie_is_refused() {
     let key = create_external_auth_provider_with_key(&app, &admin, options).await;
 
     let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
-    let resp = flow::finish_callback(&app, "oidc", &key, &sign_in.state, None).await;
+    let resp = flow::finish_callback(&app, &sign_in.state, None).await;
 
     flow::assert_error_redirect(&resp);
     server.stop(true).await;
@@ -49,38 +53,54 @@ async fn a_vouched_address_creates_the_account_and_signs_in_again_by_subject() {
     let key = create_external_auth_provider_with_key(&app, &admin, options).await;
 
     let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
-    let resp = flow::finish_callback(
-        &app,
-        "oidc",
-        &key,
-        &sign_in.state,
-        Some(&sign_in.browser_cookie),
-    )
-    .await;
+    let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
     let (location, _) = flow::assert_signed_in_redirect(&resp);
     assert!(location.contains(RETURN_PATH), "{location}");
 
     // The same callback again is a replay: refused.
-    let replay = flow::finish_callback(
-        &app,
-        "oidc",
-        &key,
-        &sign_in.state,
-        Some(&sign_in.browser_cookie),
-    )
-    .await;
+    let replay = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
     flow::assert_error_redirect(&replay);
 
     let again = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
-    let resp = flow::finish_callback(
-        &app,
-        "oidc",
-        &key,
-        &again.state,
-        Some(&again.browser_cookie),
-    )
-    .await;
+    let resp = flow::finish_callback(&app, &again.state, Some(&again.browser_cookie)).await;
     flow::assert_signed_in_redirect(&resp);
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn a_state_without_a_live_flow_goes_back_to_the_login_page_and_consumes_nothing() {
+    let clock = ManualClock::new(Utc::now());
+    let mailbox = MemoryMailSender::default();
+    let state = common::setup_with_clock(&clock, mailbox.sender()).await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let mut options = TestOidcProviderOptions::mock(&mock.issuer);
+    options.account_creation = ExternalAuthAccountCreation::Immediate;
+    options.authoritative_domains = vec!["example.com".to_string()];
+    let key = create_external_auth_provider_with_key(&app, &admin, options).await;
+    let start_again = Some(ApiErrorCode::ExternalAuthStateExpired.as_str());
+
+    // Unknown: a state no flow has, from a browser with a live sign-in, which it leaves alone.
+    let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let unknown = flow::finish_callback(&app, "no-such-state", Some(&sign_in.browser_cookie)).await;
+    assert_eq!(
+        flow::assert_error_redirect(&unknown).as_deref(),
+        start_again
+    );
+    let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
+    flow::assert_signed_in_redirect(&resp);
+
+    // Consumed: the same callback again.
+    let replay = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
+    assert_eq!(flow::assert_error_redirect(&replay).as_deref(), start_again);
+
+    // Expired: past the flow's ten minutes (last, as the mock's tokens keep the real time).
+    let late = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    clock.advance(TimeDelta::seconds(601));
+    let resp = flow::finish_callback(&app, &late.state, Some(&late.browser_cookie)).await;
+    assert_eq!(flow::assert_error_redirect(&resp).as_deref(), start_again);
     server.stop(true).await;
 }
 
@@ -100,14 +120,7 @@ async fn the_mail_step_confirms_only_in_the_starting_browser() {
     .await;
 
     let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
-    let resp = flow::finish_callback(
-        &app,
-        "oidc",
-        &key,
-        &sign_in.state,
-        Some(&sign_in.browser_cookie),
-    )
-    .await;
+    let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
     let pending = flow::mail_step_pending(&resp);
 
     // Another browser can neither ask for the mail nor confirm it.
@@ -159,14 +172,7 @@ async fn a_taken_address_is_linked_only_by_its_signed_in_owner() {
     let key = create_external_auth_provider_with_key(&app, &owner, options).await;
 
     let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
-    let resp = flow::finish_callback(
-        &app,
-        "oidc",
-        &key,
-        &sign_in.state,
-        Some(&sign_in.browser_cookie),
-    )
-    .await;
+    let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
     // No session by address: the owner signs in and links.
     let pending = flow::link_page_pending(&resp);
 
@@ -182,14 +188,7 @@ async fn a_taken_address_is_linked_only_by_its_signed_in_owner() {
 
     // Linked: the next sign-in through the provider signs the owner in.
     let again = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
-    let resp = flow::finish_callback(
-        &app,
-        "oidc",
-        &key,
-        &again.state,
-        Some(&again.browser_cookie),
-    )
-    .await;
+    let resp = flow::finish_callback(&app, &again.state, Some(&again.browser_cookie)).await;
     flow::assert_signed_in_redirect(&resp);
     server.stop(true).await;
 }
@@ -208,14 +207,7 @@ async fn a_declined_sign_in_cannot_be_linked() {
     let key = create_external_auth_provider_with_key(&app, &owner, options).await;
 
     let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
-    let resp = flow::finish_callback(
-        &app,
-        "oidc",
-        &key,
-        &sign_in.state,
-        Some(&sign_in.browser_cookie),
-    )
-    .await;
+    let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
     let pending = flow::link_page_pending(&resp);
 
     let declined = flow::decline_link(&app, &sign_in.browser_cookie, &pending).await;

@@ -16,6 +16,8 @@ use crate::external_auth::oidc::{
 };
 
 const RETURN_PATH: &str = "/app/account/wardrobe";
+/// The one callback every provider redirects back to.
+const CALLBACK_PATH: &str = "/api/v1/auth/external-auth/callback";
 
 /// A provider that creates accounts at once and vouches for `example.com` addresses.
 fn vouching(issuer: &str) -> TestOidcProviderOptions {
@@ -34,14 +36,7 @@ where
     E: std::fmt::Debug,
 {
     let returning = start_login(app, mock, "oidc", key, RETURN_PATH).await;
-    flow::finish_callback(
-        app,
-        "oidc",
-        key,
-        &returning.state,
-        Some(&returning.browser_cookie),
-    )
-    .await
+    flow::finish_callback(app, &returning.state, Some(&returning.browser_cookie)).await
 }
 
 #[actix_web::test]
@@ -98,7 +93,7 @@ async fn start_asks_for_a_code_with_pkce_and_a_nonce() {
     assert_eq!(authorize.client_id, TEST_CLIENT_ID);
     assert_eq!(
         authorize.redirect_uri,
-        format!("http://localhost:8080/api/v1/auth/external-auth/oidc/{key}/callback")
+        format!("{}{CALLBACK_PATH}", flow::TEST_BROWSER_ORIGIN)
     );
     assert!(
         authorize
@@ -341,14 +336,7 @@ async fn a_provider_disabled_after_the_start_refuses_the_callback() {
 
     let returning = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
     flow::update_provider(&app, &admin, id, serde_json::json!({ "enabled": false })).await;
-    let resp = flow::finish_callback(
-        &app,
-        "oidc",
-        &key,
-        &returning.state,
-        Some(&returning.browser_cookie),
-    )
-    .await;
+    let resp = flow::finish_callback(&app, &returning.state, Some(&returning.browser_cookie)).await;
     assert_eq!(
         flow::assert_error_redirect(&resp).as_deref(),
         Some(ApiErrorCode::ExternalAuthProviderDisabled.as_str())
@@ -357,27 +345,114 @@ async fn a_provider_disabled_after_the_start_refuses_the_callback() {
 }
 
 #[actix_web::test]
-async fn a_callback_through_another_provider_is_refused() {
+async fn each_provider_of_a_kind_signs_in_through_its_own_flow() {
+    let (first_mock, first_server) = start_mock_external_auth_provider().await;
+    let (second_mock, second_server) = start_mock_external_auth_provider().await;
+    second_mock.set_subject("oidc-subject-2");
+    second_mock.set_email("second-user@example.com");
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+    let (admin, _) = register_and_login!(app);
+    let first =
+        create_external_auth_provider_with_key(&app, &admin, vouching(&first_mock.issuer)).await;
+    let mut second_options = vouching(&second_mock.issuer);
+    second_options.display_name_prefix = "second".to_string();
+    let second = create_external_auth_provider_with_key(&app, &admin, second_options).await;
+
+    // Two browsers, one sign-in each, both coming back to the same callback URL.
+    let through_first = start_login(&app, &first_mock, "oidc", &first, RETURN_PATH).await;
+    let through_second = start_login(&app, &second_mock, "oidc", &second, RETURN_PATH).await;
+
+    // A state brought back by the other browser is no flow of that browser's: refused, and
+    // neither flow is consumed.
+    for (state, browser_cookie) in [
+        (&through_first.state, &through_second.browser_cookie),
+        (&through_second.state, &through_first.browser_cookie),
+    ] {
+        let resp = flow::finish_callback(&app, state, Some(browser_cookie)).await;
+        assert_eq!(
+            flow::assert_error_redirect(&resp).as_deref(),
+            Some(ApiErrorCode::ExternalAuthStateExpired.as_str())
+        );
+    }
+
+    // Each sign-in resolves its provider from its own flow.
+    for (returning, key) in [(&through_first, &first), (&through_second, &second)] {
+        let resp =
+            flow::finish_callback(&app, &returning.state, Some(&returning.browser_cookie)).await;
+        let (_, access) = flow::assert_signed_in_redirect(&resp);
+        let links = flow::links(&app, &access).await;
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0]["provider_key"], key.as_str());
+    }
+    first_server.stop(true).await;
+    second_server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn the_token_exchange_sends_the_redirect_uri_the_sign_in_started_with() {
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let state = common::setup().await;
+    // The sign-in starts on the second origin; the callback names no origin, so a redirect URI
+    // built again at the callback would be the first one's.
+    common::apply_setting(
+        &state,
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
+        r#"["http://localhost:8080","http://second.test"]"#,
+    );
+    let app = create_test_app!(state);
+    let (admin, _) = register_and_login!(app);
+    let key = create_external_auth_provider_with_key(&app, &admin, vouching(&mock.issuer)).await;
+
+    let req = crate::common::request::post()
+        .uri(&format!("/api/v1/auth/external-auth/oidc/{key}/start"))
+        .insert_header(("Host", "second.test"))
+        .insert_header(("Origin", "http://second.test"))
+        .set_json(serde_json::json!({ "return_path": RETURN_PATH }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let browser_cookie = flow::sign_in_cookie(&resp).expect("the start sets the sign-in's cookie");
+    let body: Value = test::read_body_json(resp).await;
+    let authorization_url = body["data"]["authorization_url"]
+        .as_str()
+        .expect("the authorization URL is answered");
+    request_mock_authorize(authorization_url).await;
+    let authorize = mock.last_authorize_request();
+    assert_eq!(
+        authorize.redirect_uri,
+        format!("http://second.test{CALLBACK_PATH}")
+    );
+
+    let resp = flow::finish_callback(&app, &authorize.state, Some(&browser_cookie)).await;
+    flow::assert_signed_in_redirect(&resp);
+    assert_eq!(mock.last_token_redirect_uri(), authorize.redirect_uri);
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn the_per_provider_callback_is_gone() {
     let (mock, server) = start_mock_external_auth_provider().await;
     let state = common::setup().await;
     configure_oidc_public_site_url(&state);
     let app = create_test_app!(state);
     let (admin, _) = register_and_login!(app);
     let key = create_external_auth_provider_with_key(&app, &admin, vouching(&mock.issuer)).await;
-    let mut other_options = vouching(&mock.issuer);
-    other_options.display_name_prefix = "other".to_string();
-    let other = create_external_auth_provider_with_key(&app, &admin, other_options).await;
-
     let returning = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
-    let resp = flow::finish_callback(
-        &app,
-        "oidc",
-        &other,
-        &returning.state,
-        Some(&returning.browser_cookie),
-    )
-    .await;
-    flow::assert_error_redirect(&resp);
+
+    let req = crate::common::request::get()
+        .uri(&format!(
+            "/api/v1/auth/external-auth/oidc/{key}/callback?code=mock-code&state={}",
+            urlencoding::encode(&returning.state)
+        ))
+        .insert_header(("Cookie", returning.browser_cookie.clone()))
+        .to_request();
+    assert_eq!(test::call_service(&app, req).await.status(), 404);
+
+    // The flow is still there for the callback.
+    let resp = flow::finish_callback(&app, &returning.state, Some(&returning.browser_cookie)).await;
+    flow::assert_signed_in_redirect(&resp);
     server.stop(true).await;
 }
 
@@ -449,14 +524,7 @@ async fn links_are_listed_and_removed_by_their_account() {
     let (owner, _) = register_and_login!(app);
     let key = create_external_auth_provider_with_key(&app, &owner, vouching(&mock.issuer)).await;
     let returning = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
-    let resp = flow::finish_callback(
-        &app,
-        "oidc",
-        &key,
-        &returning.state,
-        Some(&returning.browser_cookie),
-    )
-    .await;
+    let resp = flow::finish_callback(&app, &returning.state, Some(&returning.browser_cookie)).await;
     let pending = flow::link_page_pending(&resp);
     let linked = flow::complete_link(&app, &owner, &returning.browser_cookie, &pending).await;
     assert_eq!(linked.status(), 200);

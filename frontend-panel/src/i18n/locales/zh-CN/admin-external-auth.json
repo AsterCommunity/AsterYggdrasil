@@ -24,6 +24,7 @@
 			"userinfoUrl": "用户信息地址",
 			"scopes": "授权范围",
 			"callbackUrl": "回调 URL",
+			"callbackUrlUnavailable": "配置公开站点 URL 后才有回调 URL",
 			"kindLabel": "提供方类型",
 			"primaryEndpoint": "主端点",
 			"status": "状态",

@@ -1,10 +1,9 @@
-use crate::api::error_code::AsterErrorCode;
-use crate::errors::{AsterError, Result};
+use crate::errors::Result;
 use crate::runtime::SharedRuntimeState;
 use aster_forge_api::NullablePatch;
 use aster_forge_external_auth::provider::normalize as forge_normalize;
 use aster_forge_utils::url::RequestOrigin;
-use aster_yggdrasil_model::types::external_auth::{ExternalAuthProtocol, ExternalAuthProviderKind};
+use aster_yggdrasil_model::types::external_auth::ExternalAuthProtocol;
 
 use super::{DEFAULT_SCOPES, EXTERNAL_AUTH_URL_MAX_LEN, REDACTED_SECRET};
 
@@ -101,40 +100,25 @@ pub(super) fn normalize_return_path(value: Option<&str>) -> Result<String> {
         .map_err(crate::errors::AsterError::from)
 }
 
-fn callback_path(provider_kind: ExternalAuthProviderKind, provider_key: &str) -> String {
-    format!(
-        "/api/v1/auth/external-auth/{}/{provider_key}/callback",
-        provider_kind.as_str()
-    )
-}
+/// The one callback every provider redirects back to: the provider is the login flow's, never the
+/// URL's.
+const CALLBACK_PATH: &str = "/api/v1/auth/external-auth/callback";
 
-/// The absolute OAuth2 redirect URI of a provider's callback: the configured public origin the
-/// request came in on (the first one for any other host), joined with the callback path. Never
-/// built from the request's `Host` or forwarded headers.
-///
-/// # Errors
-///
-/// [`AsterErrorCode::ExternalAuthCallbackRedirectUriRequired`] while no public origin is
-/// configured.
-pub fn callback_redirect_uri(
+/// The absolute callback URL, the same for every provider and the redirect URI registered at the
+/// identity provider: the configured public origin the request came in on (the first one for any
+/// other host), joined with the callback path. Never built from the request's `Host` or forwarded
+/// headers. `None` while no public origin is configured.
+pub(super) fn callback_url(
     state: &impl SharedRuntimeState,
     origin: &RequestOrigin,
-    provider_kind: ExternalAuthProviderKind,
-    provider_key: &str,
-) -> Result<String> {
+) -> Option<String> {
     let public = state
         .runtime_config()
         .public_site_origins()
-        .for_request(origin)
-        .ok_or_else(|| {
-            AsterError::validation_error_code(
-                AsterErrorCode::ExternalAuthCallbackRedirectUriRequired,
-                "cannot build external auth callback redirect URI; configure public_site_url",
-            )
-        })?;
-    Ok(aster_forge_utils::url::join_origin_and_path(
+        .for_request(origin)?;
+    Some(aster_forge_utils::url::join_origin_and_path(
         public.as_str(),
-        &callback_path(provider_kind, provider_key),
+        CALLBACK_PATH,
     ))
 }
 

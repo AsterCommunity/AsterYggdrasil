@@ -52,6 +52,8 @@ POST /api/v1/auth/setup
 
 管理员在「管理 → 外部登录」配置提供方（OIDC、OAuth 2.0、GitHub、Google、Microsoft、QQ）。client secret 用 `secrets.master_key` 加密存储，保存后不再显示；不改该字段即保留原值。
 
+所有提供方都回到同一个回调 URL，即公开站点 URL 下的 `/api/v1/auth/external-auth/callback`（例如 `https://ygg.example.com/api/v1/auth/external-auth/callback`）。把它登记为身份提供方处客户端的重定向 URI；提供方列表和提供方页面会显示它，并可一键复制。它依赖公开站点 URL：未设置前不显示回调 URL，通过提供方登录也会被拒绝。配置了多个公开站点 URL 时，用户在哪个来源登录，就为哪个来源登记回调 URL。
+
 - **创建账号：** 默认关闭，首次登录要等用户通过邮件确认邮箱地址后才创建账号；开启后，提供方为该地址担保时首次登录立即创建账号。
 - **不会自动绑定：** 已属于某个账号的提供方地址绝不会自动绑定到该账号。用户需登录该账号，在账号设置里绑定提供方。
 - **允许的域名** 限制哪些邮箱域名可以通过该提供方登录。
