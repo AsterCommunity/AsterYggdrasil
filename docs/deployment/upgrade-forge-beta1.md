@@ -9,7 +9,7 @@
 1. **停掉所有实例。** 不支持滚动升级。请安排维护窗口：旧版本停止时正在发送的邮件会被丢弃，不会重试。
 2. **备份数据库和对象存储。** 迁移不可回滚；回滚只能恢复备份。
 3. **检查只有大小写不同的用户名。** 用户名会变为小写。如果两个账号会冲突（`Steve` 和 `steve`），升级拒绝启动，列出每组冲突，不做任何修改。请先在旧版本中把每对里的一个改名。
-4. **检查只有大小写不同的玩家名（Minecraft 档案名）。** 玩家名从这个版本起不区分大小写唯一。如果两个档案的名字只差大小写（`Steve` 和 `steve`），升级拒绝启动：报错列出每组冲突的档案 id 和名字，和用户名冲突一起报出，不做任何修改，也不会自动改名。可以提前查出这些档案和所属账号（`user_id`）：`SELECT id, user_id, name FROM minecraft_profiles WHERE LOWER(name) IN (SELECT LOWER(name) FROM minecraft_profiles GROUP BY LOWER(name) HAVING COUNT(*) > 1) ORDER BY LOWER(name), id;` 请把每组里除一个以外的档案改名后再升级：在旧版本的管理后台改，或执行 `UPDATE minecraft_profiles SET name = '<新名字>' WHERE id = <id>;`（3 到 16 个 ASCII 字母、数字或 `_`，不区分大小写唯一）。
+4. **检查只有大小写不同的玩家名（Minecraft 档案名）。** 玩家名从这个版本起不区分大小写唯一。如果两个档案的名字只差大小写（`Steve` 和 `steve`），升级拒绝启动：报错列出每组冲突的档案 id 和名字，和用户名冲突一起报出，不做任何修改，也不会自动改名。可以提前查出这些档案和所属账号（`user_id`）：`SELECT id, user_id, name FROM minecraft_profiles WHERE LOWER(name) IN (SELECT LOWER(name) FROM minecraft_profiles GROUP BY LOWER(name) HAVING COUNT(*) > 1) ORDER BY LOWER(name), id;` 请把每组里除一个以外的档案改名后再升级：在旧版本的管理后台改，或执行 `UPDATE minecraft_profiles SET name = '<新名字>' WHERE id = <id>;`（3 到 16 个 ASCII 字母、数字或 `_`，不区分大小写唯一）。如果升级已被拒绝，需要改名的账号和档案会打印到 stderr，不写入日志（用 `docker logs` 或服务管理器的日志查看）；这时请用数据库客户端改名，因为旧版本可能读不了这次启动补全过的 `config.toml`。
 5. **检查主密钥。** 首尾带空白的主密钥会在启动时被拒绝。请去掉密钥（以及设置它的环境变量）里的空白。
 6. **按新的取值范围检查已保存的设置**（见下）。超出范围的已存值会拒绝启动，并给出键名。
 7. **从环境中删除 `ASTER__CONFIG_SYNC__TOPIC`**：配置重载主题不再是可配置项，该变量会被拒绝。
