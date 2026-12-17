@@ -71,6 +71,7 @@
 | 邮件 outbox 保留（`mail_outbox_retention_days`） | 不超过 36500 天；`0` 表示永久保留 |
 | 任务保留（`task_retention_days`，原 `task_retention_hours`） | 整天数；`0` 表示永久保留 |
 | 维护间隔（`maintenance_cleanup_interval_secs`） | 60 秒到 1 天 |
+| `auth.jwt_secret`、`auth.mfa_secret_key`、`secrets.master_key`（`config.toml` 或环境变量） | 不能是 `config.example.toml` 附带的示例值;删掉这类值后，下次启动会自动生成 |
 
 已存值超出范围会拒绝启动并给出键名，升级会先转换的除外（见 CHANGELOG 中维护类设置一条）：维护间隔会钳到范围内（读不出的值改为 3600），审计保留保持旧版本的实际效果（`0`、负数、非整数改为 90 天），任务保留的小时数向上取整为天数。
 

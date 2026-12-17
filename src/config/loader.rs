@@ -144,6 +144,7 @@ impl ConfigLocation {
                 .map_aster_err(AsterError::config_error)?;
         }
         let raw = builder.build().map_err(|_| invalid_config())?;
+        crate::config::secrets::refuse_published_samples(&raw)?;
         let cfg: Config = raw.try_deserialize().map_err(|_| invalid_config())?;
         if cfg
             .database
@@ -239,6 +240,7 @@ fn load_from(
     }
 
     let raw = builder.build().map_aster_err(AsterError::config_error)?;
+    crate::config::secrets::refuse_published_samples(&raw)?;
 
     let config = deserialize_config(raw, base_dir, config_path)?;
     let mut notes = notes;

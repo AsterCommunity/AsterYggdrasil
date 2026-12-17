@@ -71,6 +71,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 | Mail outbox retention (`mail_outbox_retention_days`) | up to 36500 days; `0` keeps forever |
 | Task retention (`task_retention_days`, was `task_retention_hours`) | whole days; `0` keeps forever |
 | Maintenance interval (`maintenance_cleanup_interval_secs`) | 60 seconds to 1 day |
+| `auth.jwt_secret`, `auth.mfa_secret_key`, `secrets.master_key` (in `config.toml` or the environment) | not a sample value shipped in `config.example.toml`; remove such a value and the next start generates one |
 
 An out-of-range stored value refuses the startup, naming the key, except where the upgrade converts it first (see the CHANGELOG's maintenance-settings entry): the maintenance interval is clamped into its range (3600 for an unreadable value), the audit retention keeps what earlier releases ran (90 days for `0`, negative or non-integer), and task retention hours become whole days rounded up.
 
