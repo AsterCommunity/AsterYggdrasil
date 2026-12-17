@@ -96,8 +96,9 @@ pub(crate) enum LowercaseError {
     /// Usernames differ only in case.
     #[error(
         "{} groups of usernames differ only in case; usernames are case-insensitive from this \
-         release on and nothing was changed. Rename every account of each group but one with the \
-         previous release (nothing is renamed automatically), then start the upgrade again",
+         release on and nothing was changed. Rename every account of each group but one with a \
+         database client (nothing is renamed automatically), then start the upgrade again: \
+         UPDATE users SET username = '<new name>' WHERE id = <id>;",
         .0.len()
     )]
     Collisions(Vec<CollisionGroup>),

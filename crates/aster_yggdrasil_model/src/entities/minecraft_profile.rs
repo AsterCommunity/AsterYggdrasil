@@ -25,13 +25,11 @@ pub struct Model {
     #[sea_orm(unique)]
     pub uuid: String,
     /// Player-visible profile name (at most 16 characters), as the player spelled it;
-    /// changeable only through the controlled rename flow. Unique ignoring letter case through
-    /// [`Self::name_key`].
+    /// changeable only through the controlled rename flow. Unique ignoring letter case.
     #[sea_orm(unique)]
     pub name: String,
-    /// Forge's case-insensitive key of [`Self::name`]: its unique index refuses two names that
-    /// differ only in letter case on every database. Written and looked up only through
-    /// `minecraft_profile_repo`.
+    /// Case-insensitive key of the profile name, unique across profiles.
+    // Forge's key; written and looked up only through `minecraft_profile_repo`.
     #[sea_orm(unique)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub name_key: aster_forge_validation::name_key::NameKey,

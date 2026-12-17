@@ -51,10 +51,11 @@ UPDATE minecraft_profiles SET name = '<new name>' WHERE id = <id>; \
 (3 to 16 ASCII letters, digits and '_', unique ignoring letter case)";
 
 /// What a refusal before any migration left.
-const REFUSED_IN_PREFLIGHT: &str = "Nothing was changed on any database: the previous release \
-still runs, so the rename can also be made from its admin panel.";
+const REFUSED_IN_PREFLIGHT: &str = "Nothing was changed in the database. Run the UPDATE with a \
+database client: this start may have added settings to config.toml that the previous release does \
+not read.";
 
 /// What a refusal by the migration itself left.
-const REFUSED_IN_MIGRATION: &str = "On SQLite and PostgreSQL the run was rolled back and the \
-previous release still runs. On MySQL the earlier migrations of this release stay applied, so the \
-previous release does not start any more: run the UPDATE with a database client.";
+const REFUSED_IN_MIGRATION: &str = "Run the UPDATE with a database client, not with the previous \
+release: migrations of this release may already be applied, and this start may have added settings \
+to config.toml that the previous release does not read.";

@@ -305,18 +305,16 @@ async fn the_migration_resumes_a_run_a_crash_cut_short() {
             "{prefix}"
         );
         assert!(recorded(db, MIGRATION).await, "{prefix}");
-        if db.get_database_backend() != DatabaseBackend::Sqlite {
-            let keyless = execute_with_key(
-                db,
-                "UPDATE minecraft_profiles SET name_key = ? WHERE id = 1",
-                None,
-            )
-            .await;
-            assert!(
-                keyless.is_err(),
-                "{prefix}: the resumed run makes the key required"
-            );
-        }
+        let keyless = execute_with_key(
+            db,
+            "UPDATE minecraft_profiles SET name_key = ? WHERE id = 1",
+            None,
+        )
+        .await;
+        assert!(
+            keyless.is_err(),
+            "{prefix}: the resumed run makes the key required"
+        );
         database.cleanup().await;
     }
 }

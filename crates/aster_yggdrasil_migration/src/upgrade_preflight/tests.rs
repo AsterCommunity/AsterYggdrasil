@@ -48,7 +48,7 @@ fn both_refusals_are_reported_together() {
         r#""alice": account 1 "Alice", account 2 "alice""#,
         r#"minecraft_profiles scope []: id 1 ("Steve"), id 2 ("steve")"#,
         "UPDATE minecraft_profiles SET name = '<new name>' WHERE id = <id>;",
-        "Nothing was changed on any database",
+        "Nothing was changed in the database",
     ] {
         assert!(
             report.contains(expected),

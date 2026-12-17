@@ -39,7 +39,8 @@ pub fn name_key(name: &str) -> NameKey {
 /// (`minecraft_profile_name_is_valid`), for which Forge's folding is ASCII lowercase, so a lookup
 /// ignores ASCII letter case as Minecraft does. Any other spelling is no player's name and finds
 /// nothing (`None`): the folding goes beyond ASCII case (`ſ` folds to `s`), so `ſteve` would
-/// otherwise find `Steve`. A row found by key is confirmed with [`FoldedName::matches`].
+/// otherwise find `Steve`. [`find_by_name`] and [`list_by_names`] confirm a row found by key against
+/// its stored name.
 fn wanted_player_name(name: &str) -> Option<FoldedName> {
     aster_yggdrasil_protocol::minecraft_profile_name_is_valid(name).then(|| FoldedName::new(name))
 }
@@ -348,7 +349,7 @@ pub async fn list_by_names<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)?;
     Ok(profiles
         .into_iter()
-        .filter(|profile| wanted.iter().any(|name| name.matches(&profile.name)))
+        .filter(|profile| wanted.contains(&FoldedName::new(&profile.name)))
         .collect())
 }
 
