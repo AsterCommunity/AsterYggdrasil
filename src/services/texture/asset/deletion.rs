@@ -20,7 +20,7 @@ use crate::errors::Result;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::services::commit_effects::CommitEffects;
 use crate::services::texture::shared::is_valid_texture_hash;
-use crate::services::user;
+use crate::services::user::{self, ResourceWriter};
 use aster_forge_db::clock::{TxnClock, WaitBound};
 use aster_forge_db::transaction::{InTransaction, with_transaction_effects};
 use aster_yggdrasil_model::entities::minecraft_profile;
@@ -173,7 +173,8 @@ async fn unbind_profile_texture_on(
 
 async fn unbind_profile_texture<S>(
     state: &S,
-    profile_id: i64,
+    writer: ResourceWriter,
+    profile: &minecraft_profile::Model,
     texture_type: MinecraftTextureType,
     reason: &'static str,
 ) -> std::result::Result<Option<minecraft_profile_texture_repo::ProfileTexture>, TextureError>
@@ -184,10 +185,11 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
+            writer.ensure_in(txn, &[profile.user_id]).await?;
             unbind_profile_texture_on(
                 txn,
                 effects,
-                profile_id,
+                profile.id,
                 texture_type,
                 reason,
                 state.clock(),
@@ -223,7 +225,14 @@ where
         "deleting profile texture"
     );
     ensure_upload_allowed(profile, texture_type)?;
-    let deleted = unbind_profile_texture(state, profile.id, texture_type, "texture delete").await?;
+    let deleted = unbind_profile_texture(
+        state,
+        ResourceWriter::Owner,
+        profile,
+        texture_type,
+        "texture delete",
+    )
+    .await?;
     tracing::debug!(
         profile_id = profile.id,
         texture_type = ?texture_type,
@@ -251,9 +260,11 @@ where
 }
 
 /// Deletes a profile texture without enforcing the ban checks and the
-/// `uploadable_textures` allowlist; intended for administrative deletion paths.
+/// `uploadable_textures` allowlist; intended for administrative deletion paths. `staff` must be
+/// allowed to manage the profile's owner, judged in the deletion's transaction.
 pub async fn delete_texture_for_profile_unchecked<S>(
     state: &S,
+    staff: aster_forge_auth::AccountId,
     profile: &minecraft_profile::Model,
     texture_type: MinecraftTextureType,
 ) -> std::result::Result<Option<DeletedMinecraftTexture>, TextureError>
@@ -265,8 +276,14 @@ where
         texture_type = ?texture_type,
         "deleting profile texture without upload permission check"
     );
-    let deleted =
-        unbind_profile_texture(state, profile.id, texture_type, "admin texture delete").await?;
+    let deleted = unbind_profile_texture(
+        state,
+        ResourceWriter::Staff(staff),
+        profile,
+        texture_type,
+        "admin texture delete",
+    )
+    .await?;
     tracing::debug!(
         profile_id = profile.id,
         texture_type = ?texture_type,
@@ -282,9 +299,12 @@ where
 /// Deletes every profile texture binding that references the given SHA-256
 /// hash, plus the underlying texture assets with that hash. Invalid hashes
 /// return an empty result without touching storage. Used for hash-level admin
-/// cleanup (e.g. after a library texture is removed).
+/// cleanup (e.g. after a library texture is removed). `staff` must be allowed to manage every
+/// owner of an asset with the hash, judged in the deletion's transaction: one it may not manage
+/// refuses the whole deletion.
 pub async fn delete_textures_by_hash<S>(
     state: &S,
+    staff: aster_forge_auth::AccountId,
     hash: &str,
 ) -> std::result::Result<Vec<DeletedMinecraftTexture>, TextureError>
 where
@@ -298,8 +318,11 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
+            let rows = minecraft_texture_repo::list_by_hash(txn, hash).await?;
+            let owners: Vec<i64> = rows.iter().map(|row| row.user_id).collect();
+            ResourceWriter::Staff(staff).ensure_in(txn, &owners).await?;
             let mut deleted = Vec::new();
-            for row in minecraft_texture_repo::list_by_hash(txn, hash).await? {
+            for row in rows {
                 // A plain asset deletion: the hash cleanup removes every binding
                 // and membership regardless of who owns or collected it.
                 let Some((_, bindings)) = delete_asset_on(

@@ -88,11 +88,16 @@ pub(crate) async fn standing_in<T: InTransaction>(
     let AdminActor::Account(id) = actor else {
         return Ok(ActorStanding::Administrator);
     };
-    Ok(match role_in(txn, id).await? {
+    Ok(standing_of(role_in(txn, id).await?))
+}
+
+/// The standing an account of `role` acts with.
+const fn standing_of(role: UserRole) -> ActorStanding {
+    match role {
         UserRole::Admin => ActorStanding::Administrator,
         UserRole::Operator => ActorStanding::Operator,
         UserRole::User => ActorStanding::Other,
-    })
+    }
 }
 
 /// The role of the live account `id`, read in the transaction that holds it.
@@ -124,6 +129,61 @@ pub(crate) async fn ensure_in<T: InTransaction>(
         Ok(())
     } else {
         Err(not_permitted())
+    }
+}
+
+/// Who writes an account's resource (a Minecraft profile, its textures, a wardrobe texture): its
+/// owner, or staff through an admin route, who manage it as they manage its owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourceWriter {
+    /// The owner, in its own session.
+    Owner,
+    /// A staff account, judged by [`may`] against the owner's role.
+    Staff(AccountId),
+}
+
+impl ResourceWriter {
+    /// Refuses the write unless [`may`] lets the writer manage every account of `owners`: for
+    /// staff, the profile rows of the staff account and of the owners are locked in ascending id
+    /// order (before the resources', as the account purge locks them) and their roles read, so
+    /// neither role changes before the resource's transaction ends. The owner passes.
+    ///
+    /// # Errors
+    ///
+    /// `403 forbidden` when an owner is not the staff account's to manage, an internal error for
+    /// an account without its profile row, and the database error.
+    pub(crate) async fn ensure_in<T: InTransaction>(self, txn: &T, owners: &[i64]) -> Result<()> {
+        let Self::Staff(actor) = self else {
+            return Ok(());
+        };
+        let mut ids: Vec<i64> = owners.iter().copied().chain([actor.get()]).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let mut roles = Vec::with_capacity(ids.len());
+        for id in ids {
+            let profile = account_profile_repo::lock_by_id(txn, id)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::internal_error(format!("live account #{id} has no profile row"))
+                })?;
+            roles.push((id, profile.role));
+        }
+        let role_of = |id: i64| {
+            roles
+                .iter()
+                .find(|(row, _)| *row == id)
+                .map(|(_, role)| *role)
+        };
+        let standing = role_of(actor.get()).map_or(ActorStanding::Other, standing_of);
+        for owner in owners {
+            let Some(target) = role_of(*owner) else {
+                return Err(not_permitted());
+            };
+            if !may(standing, AdminAct::Manage { target }) {
+                return Err(not_permitted());
+            }
+        }
+        Ok(())
     }
 }
 

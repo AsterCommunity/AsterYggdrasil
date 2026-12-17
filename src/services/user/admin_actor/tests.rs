@@ -1,15 +1,6 @@
 use aster_yggdrasil_model::types::user::UserRole;
 
-use super::{ActorStanding, AdminAct, may};
-
-/// The standing an account of `role` acts with.
-const fn standing_of(role: UserRole) -> ActorStanding {
-    match role {
-        UserRole::Admin => ActorStanding::Administrator,
-        UserRole::Operator => ActorStanding::Operator,
-        UserRole::User => ActorStanding::Other,
-    }
-}
+use super::{AdminAct, may, standing_of};
 
 /// Every act, against a target of `target` where it has one.
 fn acts(target: UserRole) -> [AdminAct; 5] {
