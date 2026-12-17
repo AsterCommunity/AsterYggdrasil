@@ -16,7 +16,7 @@ use aster_yggdrasil_model::types::external_auth::ExternalAuthProviderKind;
 use serde::Serialize;
 
 use super::ExternalAuthCallbackQuery;
-use super::normalize::{callback_redirect_uri, normalize_key, normalize_return_path};
+use super::normalize::{callback_url, normalize_key, normalize_return_path};
 use super::provider_config::driver_config;
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::external_auth_provider_repo;
@@ -76,12 +76,12 @@ pub async fn start_login<S: SharedRuntimeState>(
 ) -> Result<Answered<LoginStart>> {
     let provider = enabled_provider(state, kind, key).await?;
     let return_path = normalize_return_path(return_path)?;
-    let redirect_uri = callback_redirect_uri(
-        state,
-        &request_origin(req)?,
-        provider.provider_kind,
-        &provider.key,
-    )?;
+    let redirect_uri = callback_url(state, &request_origin(req)?).ok_or_else(|| {
+        AsterError::validation_error_code(
+            AsterErrorCode::ExternalAuthCallbackRedirectUriRequired,
+            "cannot build external auth callback redirect URI; configure public_site_url",
+        )
+    })?;
     let driver = default_registry().get_driver(provider.provider_kind.into())?;
     let config = driver_config(state.config(), &provider)?;
     let started = state
@@ -93,22 +93,20 @@ pub async fn start_login<S: SharedRuntimeState>(
     Ok(started)
 }
 
-/// Takes the provider's callback in the browser that started the sign-in (`cookies`, the
-/// request's): consumes the login flow, exchanges the code with the driver, and lets Forge decide.
-/// The answer's cookies (the sign-in's, cleared once it ended) go onto the response whatever it
-/// is, a refusal included.
+/// Takes the callback, the same URL for every provider, in the browser that started the sign-in
+/// (`cookies`, the request's): consumes the login flow, which names the provider and the redirect
+/// URI the code was issued for, exchanges the code with that provider's driver, and lets Forge
+/// decide. The answer's cookies (the sign-in's, cleared once it ended) go onto the response
+/// whatever it is, a refusal included.
 ///
 /// # Errors
 ///
 /// The outer error is a failure (the driver, the stores): no cookie changed. The answer's own
 /// error is the provider's error answer, a missing code or state, an unknown, used, expired or
-/// other browser's flow ("start again"), a flow of another provider than the URL names, or a
-/// rejection (as its error code).
+/// other browser's flow ("start again"), or a rejection (as its error code).
 pub async fn finish_login<S: SharedRuntimeState>(
     state: &S,
     req: &HttpRequest,
-    kind: ExternalAuthProviderKind,
-    key: &str,
     query: &ExternalAuthCallbackQuery,
     cookies: CookieHeaders<'_>,
 ) -> Result<Answered<Result<ExternalCallbackOutcome>>> {
@@ -143,15 +141,6 @@ pub async fn finish_login<S: SharedRuntimeState>(
     let provider =
         external_auth_provider_repo::find_by_id(state.writer_db(), callback.provider().get())
             .await?;
-    if provider.provider_kind != kind || provider.key != normalize_key(key)? {
-        return Ok(Answered {
-            answer: Err(AsterError::validation_error_code(
-                AsterErrorCode::ExternalAuthStateInvalid,
-                "the callback names another provider than the sign-in started with",
-            )),
-            cookies: cleared,
-        });
-    }
     let driver = default_registry().get_driver(provider.provider_kind.into())?;
     let config = driver_config(state.config(), &provider)?;
     let profile = driver

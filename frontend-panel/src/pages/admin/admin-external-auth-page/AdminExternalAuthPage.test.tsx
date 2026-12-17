@@ -18,6 +18,11 @@ const toastMock = vi.hoisted(() => ({
 	success: vi.fn(),
 }));
 
+const clipboardMock = vi.hoisted(() => ({
+	copy: vi.fn(),
+	copied: false,
+}));
+
 const adminExternalAuthServiceMock = vi.hoisted(() => ({
 	create: vi.fn(),
 	delete: vi.fn(),
@@ -48,6 +53,10 @@ vi.mock("sonner", () => ({
 	toast: toastMock,
 }));
 
+vi.mock("@/hooks/useClipboard", () => ({
+	useClipboard: () => clipboardMock,
+}));
+
 vi.mock("@/services/adminService", async (importOriginal) => {
 	const actual =
 		await importOriginal<typeof import("@/services/adminService")>();
@@ -62,6 +71,9 @@ vi.mock("@/hooks/useApiError", () => ({
 		toastMock.error(error instanceof Error ? error.message : String(error));
 	},
 }));
+
+const CALLBACK_URL =
+	"https://ygg.example.com/api/v1/auth/external-auth/callback";
 
 const oidcKind = {
 	authorization_url_required: false,
@@ -98,6 +110,7 @@ function provider(
 		account_creation: "immediate",
 		allowed_domains: [],
 		authoritative_domains: [],
+		callback_url: CALLBACK_URL,
 		client_id: "client-123",
 		client_secret_configured: true,
 		created_at: "2026-06-20T00:00:00Z",
@@ -168,6 +181,7 @@ describe("AdminExternalAuthPage", () => {
 		adminExternalAuthServiceMock.list.mockResolvedValue(
 			providerPage([provider()]),
 		);
+		clipboardMock.copy.mockResolvedValue(true);
 	});
 
 	afterEach(() => {
@@ -294,6 +308,34 @@ describe("AdminExternalAuthPage", () => {
 		});
 		expect(toastMock.success).toHaveBeenCalledWith(
 			"admin.externalAuth.updated",
+		);
+	});
+
+	it("copies the callback URL the server answers", async () => {
+		await renderPage();
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "admin.externalAuth.copyCallback" }),
+		);
+
+		await waitFor(() => {
+			expect(clipboardMock.copy).toHaveBeenCalledWith(CALLBACK_URL);
+		});
+	});
+
+	it("offers no callback URL while no public site URL is configured", async () => {
+		adminExternalAuthServiceMock.list.mockResolvedValue(
+			providerPage([provider({ callback_url: null })]),
+		);
+		await renderPage();
+
+		const copy = screen.getByRole("button", {
+			name: "admin.externalAuth.copyCallback",
+		});
+		expect(copy).toBeDisabled();
+		expect(copy).toHaveAttribute(
+			"title",
+			"admin.externalAuth.callbackUrlUnavailable",
 		);
 	});
 

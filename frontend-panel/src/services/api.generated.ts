@@ -1228,6 +1228,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/external-auth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Takes every provider's callback in the browser that started the sign-in (the provider is the
+         *     login flow's): signs in with session cookies, or sends the browser to the mail step (an address
+         *     to confirm) or the link page (an account has the address: its owner signs in and links).
+         */
+        get: operations["auth_external_auth_finish_login"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/external-auth/email-verification/confirm": {
         parameters: {
             query?: never;
@@ -1363,27 +1384,6 @@ export interface paths {
         };
         /** Lists enabled external auth providers filtered to one provider kind. */
         get: operations["auth_external_auth_list_providers_by_kind"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/external-auth/{kind}/{provider}/callback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Takes the provider's callback in the browser that started the sign-in: signs in with session
-         *     cookies, or sends the browser to the mail step (an address to confirm) or the link page (an
-         *     account has the address: its owner signs in and links).
-         */
-        get: operations["auth_external_auth_finish_login"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2957,6 +2957,11 @@ export interface components {
             authorization_url?: string | null;
             /** @description Claim name override for the avatar URL. */
             avatar_url_claim?: string | null;
+            /**
+             * @description The callback URL to register at the identity provider as the redirect URI, the same for
+             *     every provider; `None` while no public site URL is configured.
+             */
+            callback_url?: string | null;
             /** @description OAuth client id registered at the provider. */
             client_id: string;
             /** @description Redacted placeholder; the real secret is never returned to clients. */
@@ -2989,7 +2994,7 @@ export interface components {
              *     when Microsoft options carry the tenant instead.
              */
             issuer_url?: string | null;
-            /** @description Stable public identifier used in login and callback routes. */
+            /** @description Stable public identifier used in the login route. */
             key: string;
             /**
              * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
@@ -4180,6 +4185,11 @@ export interface components {
                 authorization_url?: string | null;
                 /** @description Claim name override for the avatar URL. */
                 avatar_url_claim?: string | null;
+                /**
+                 * @description The callback URL to register at the identity provider as the redirect URI, the same for
+                 *     every provider; `None` while no public site URL is configured.
+                 */
+                callback_url?: string | null;
                 /** @description OAuth client id registered at the provider. */
                 client_id: string;
                 /** @description Redacted placeholder; the real secret is never returned to clients. */
@@ -4212,7 +4222,7 @@ export interface components {
                  *     when Microsoft options carry the tenant instead.
                  */
                 issuer_url?: string | null;
-                /** @description Stable public identifier used in login and callback routes. */
+                /** @description Stable public identifier used in the login route. */
                 key: string;
                 /**
                  * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
@@ -8641,6 +8651,11 @@ export interface operations {
                             authorization_url?: string | null;
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
+                            /**
+                             * @description The callback URL to register at the identity provider as the redirect URI, the same for
+                             *     every provider; `None` while no public site URL is configured.
+                             */
+                            callback_url?: string | null;
                             /** @description OAuth client id registered at the provider. */
                             client_id: string;
                             /** @description Redacted placeholder; the real secret is never returned to clients. */
@@ -8673,7 +8688,7 @@ export interface operations {
                              *     when Microsoft options carry the tenant instead.
                              */
                             issuer_url?: string | null;
-                            /** @description Stable public identifier used in login and callback routes. */
+                            /** @description Stable public identifier used in the login route. */
                             key: string;
                             /**
                              * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
@@ -8849,6 +8864,11 @@ export interface operations {
                             authorization_url?: string | null;
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
+                            /**
+                             * @description The callback URL to register at the identity provider as the redirect URI, the same for
+                             *     every provider; `None` while no public site URL is configured.
+                             */
+                            callback_url?: string | null;
                             /** @description OAuth client id registered at the provider. */
                             client_id: string;
                             /** @description Redacted placeholder; the real secret is never returned to clients. */
@@ -8881,7 +8901,7 @@ export interface operations {
                              *     when Microsoft options carry the tenant instead.
                              */
                             issuer_url?: string | null;
-                            /** @description Stable public identifier used in login and callback routes. */
+                            /** @description Stable public identifier used in the login route. */
                             key: string;
                             /**
                              * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
@@ -9037,6 +9057,11 @@ export interface operations {
                             authorization_url?: string | null;
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
+                            /**
+                             * @description The callback URL to register at the identity provider as the redirect URI, the same for
+                             *     every provider; `None` while no public site URL is configured.
+                             */
+                            callback_url?: string | null;
                             /** @description OAuth client id registered at the provider. */
                             client_id: string;
                             /** @description Redacted placeholder; the real secret is never returned to clients. */
@@ -9069,7 +9094,7 @@ export interface operations {
                              *     when Microsoft options carry the tenant instead.
                              */
                             issuer_url?: string | null;
-                            /** @description Stable public identifier used in login and callback routes. */
+                            /** @description Stable public identifier used in the login route. */
                             key: string;
                             /**
                              * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
@@ -14269,12 +14294,7 @@ export interface operations {
                 error_description?: string | null;
             };
             header?: never;
-            path: {
-                /** @description External auth provider kind */
-                kind: components["schemas"]["ExternalAuthProviderKind"];
-                /** @description External auth provider slug */
-                provider: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;

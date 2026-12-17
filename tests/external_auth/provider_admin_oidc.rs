@@ -93,6 +93,103 @@ async fn admin_provider_api_masks_secret_and_public_list_only_shows_enabled() {
     server.stop(true).await;
 }
 
+/// The admin answer at `uri` (`GET`, or `PATCH` with `change`), `200`.
+async fn admin_answer<S, B, E>(
+    app: &S,
+    admin_token: &str,
+    uri: &str,
+    change: Option<Value>,
+) -> Value
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = E,
+        >,
+    B: actix_web::body::MessageBody,
+    E: std::fmt::Debug,
+{
+    let req = match change {
+        Some(change) => crate::common::request::patch().set_json(change),
+        None => crate::common::request::get(),
+    }
+    .uri(uri)
+    .insert_header(("Cookie", common::access_cookie_header(admin_token)))
+    .insert_header(common::csrf_header_for(admin_token))
+    .to_request();
+    let resp = test::call_service(app, req).await;
+    assert_eq!(resp.status(), 200);
+    test::read_body_json(resp).await
+}
+
+#[actix_web::test]
+async fn every_provider_shows_the_one_callback_url() {
+    const CALLBACK_URL: &str = "http://localhost:8080/api/v1/auth/external-auth/callback";
+    let (mock_provider, server) = start_mock_external_auth_provider().await;
+
+    // No public site URL: no callback URL to register yet.
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+    let created = create_external_auth_provider(
+        &app,
+        &admin_token,
+        &mock_provider.issuer,
+        true,
+        ExternalAuthAccountCreation::AfterMailConfirmation,
+    )
+    .await;
+    assert_eq!(created["data"]["callback_url"], Value::Null);
+
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let created = create_external_auth_provider(
+            &app,
+            &admin_token,
+            &mock_provider.issuer,
+            true,
+            ExternalAuthAccountCreation::AfterMailConfirmation,
+        )
+        .await;
+        assert_eq!(created["data"]["callback_url"], CALLBACK_URL);
+        ids.push(
+            created["data"]["id"]
+                .as_i64()
+                .expect("the provider has an id"),
+        );
+    }
+
+    let listed = admin_answer(
+        &app,
+        &admin_token,
+        "/api/v1/admin/external-auth/providers",
+        None,
+    )
+    .await;
+    let items = listed["data"]["items"]
+        .as_array()
+        .expect("the providers are a page");
+    assert_eq!(items.len(), 2);
+    assert!(
+        items
+            .iter()
+            .all(|item| item["callback_url"] == CALLBACK_URL)
+    );
+    for id in ids {
+        let uri = format!("/api/v1/admin/external-auth/providers/{id}");
+        let fetched = admin_answer(&app, &admin_token, &uri, None).await;
+        assert_eq!(fetched["data"]["callback_url"], CALLBACK_URL);
+        let change = serde_json::json!({ "enabled": false });
+        let updated = admin_answer(&app, &admin_token, &uri, Some(change)).await;
+        assert_eq!(updated["data"]["callback_url"], CALLBACK_URL);
+    }
+    server.stop(true).await;
+}
+
 #[actix_web::test]
 async fn admin_provider_kind_api_drives_create_contract() {
     let (mock_provider, server) = start_mock_external_auth_provider().await;

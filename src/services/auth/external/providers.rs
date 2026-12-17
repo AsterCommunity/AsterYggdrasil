@@ -18,6 +18,7 @@ use aster_forge_external_auth::provider::normalize::{
 use aster_forge_external_auth::provider::{
     ExternalAuthProviderConfig, ExternalAuthProviderDescriptor, ProviderEndpoint, default_registry,
 };
+use aster_forge_utils::url::RequestOrigin;
 use aster_yggdrasil_model::entities::external_auth_provider;
 use aster_yggdrasil_model::types::{
     external_auth::ExternalAuthAccountCreation, external_auth::ExternalAuthProviderKind,
@@ -26,7 +27,7 @@ use aster_yggdrasil_model::types::{
     external_auth::serialize_external_auth_provider_options,
 };
 
-use super::normalize::{SecretChange, secret_change};
+use super::normalize::{SecretChange, callback_url, secret_change};
 use super::normalize::{
     normalize_allowed_domains, normalize_icon_url_input, normalize_optional_claim,
     normalize_required, normalize_scopes, normalize_scopes_with_default, normalize_secret_create,
@@ -79,6 +80,7 @@ fn nullable_patch_to_update<T>(value: NullablePatch<T>) -> Option<Option<T>> {
 
 fn provider_to_admin(
     model: external_auth_provider::Model,
+    callback_url: Option<String>,
 ) -> Result<AdminExternalAuthProviderInfo> {
     let allowed_domains = parse_allowed_domains(model.allowed_domains.as_deref())?;
     // An unreadable row is listed, marked, with empty options: saving its options repairs it.
@@ -100,6 +102,7 @@ fn provider_to_admin(
     Ok(AdminExternalAuthProviderInfo {
         id: model.id,
         key: model.key,
+        callback_url,
         provider_kind: model.provider_kind,
         protocol: model.protocol,
         display_name: model.display_name,
@@ -466,6 +469,7 @@ pub async fn list_public_providers_by_kind_paginated(
 /// disabled ones, ordered by `(display_name, id)`; `limit` is the handler's page size. Kinds without a registered driver are excluded.
 pub async fn list_admin_providers(
     state: &impl SharedRuntimeState,
+    origin: &RequestOrigin,
     limit: PageLimit,
     after: Option<(String, i64)>,
 ) -> Result<CursorPage<AdminExternalAuthProviderInfo, StringIdCursor>> {
@@ -476,10 +480,11 @@ pub async fn list_admin_providers(
         default_registry().supported_kinds().map(Into::into),
     )
     .await?;
+    let callback = callback_url(state, origin);
     let items = page
         .items
         .into_iter()
-        .map(provider_to_admin)
+        .map(|model| provider_to_admin(model, callback.clone()))
         .collect::<Result<Vec<_>>>()?;
     Ok(CursorPage::new(
         items,
@@ -503,6 +508,7 @@ pub fn list_provider_kinds() -> Vec<ExternalAuthProviderKindInfo> {
 /// uses a kind that has no registered driver.
 pub async fn get_admin_provider(
     state: &impl SharedRuntimeState,
+    origin: &RequestOrigin,
     id: i64,
 ) -> Result<AdminExternalAuthProviderInfo> {
     let provider = external_auth_provider_repo::find_by_id(state.writer_db(), id).await?;
@@ -511,7 +517,7 @@ pub async fn get_admin_provider(
             "external auth provider #{id}"
         )));
     }
-    provider_to_admin(provider)
+    provider_to_admin(provider, callback_url(state, origin))
 }
 
 /// Creates a provider row from the admin input: generates a unique random
@@ -519,6 +525,7 @@ pub async fn get_admin_provider(
 /// optional flags, and returns the stored provider in admin form.
 pub async fn create_provider(
     state: &impl SharedRuntimeState,
+    origin: &RequestOrigin,
     input: CreateExternalAuthProviderInput,
 ) -> Result<AdminExternalAuthProviderInfo> {
     let descriptor = default_registry()
@@ -644,7 +651,7 @@ pub async fn create_provider(
         Ok(provider)
     })
     .await?;
-    provider_to_admin(provider)
+    provider_to_admin(provider, callback_url(state, origin))
 }
 
 /// `secret` sealed for the provider `provider_id`.
@@ -671,6 +678,7 @@ fn seal(
 /// from omission. Secret updates honor the redacted placeholder.
 pub async fn update_provider(
     state: &impl SharedRuntimeState,
+    origin: &RequestOrigin,
     id: i64,
     input: UpdateExternalAuthProviderInput,
 ) -> Result<AdminExternalAuthProviderInfo> {
@@ -800,7 +808,7 @@ pub async fn update_provider(
         .now_unlocked(WaitBound::RowLocksOf("an external sign-in provider update"))?);
 
     let provider = external_auth_provider_repo::update(state.writer_db(), active).await?;
-    provider_to_admin(provider)
+    provider_to_admin(provider, callback_url(state, origin))
 }
 
 /// Deletes the provider and every identity linked through it, in one transaction (Forge's

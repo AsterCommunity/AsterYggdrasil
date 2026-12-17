@@ -15,6 +15,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 7. **Remove `ASTER__CONFIG_SYNC__TOPIC`** from the environment: the configuration reload topic is no longer a setting, and the variable is refused.
 8. **Plan for the new master key, `[secrets] master_key`.** The first start generates it and saves it in `config.toml` (unless the environment sets it, `ASTER__SECRETS__MASTER_KEY`). Back it up with the database: every instance that shares the database needs the same key. The SMTP password, the Yggdrasil signing key and the external sign-in providers' client secrets are stored encrypted with it; the first start encrypts the existing values. Losing the key means entering the SMTP password and the client secrets again and rotating the signing key (launchers then fetch the new public key from the metadata); a start with another key is refused, naming `secrets.master_key`. `database-migrate` needs the same key, as `--master-key` (or `ASTER_CLI_MASTER_KEY`).
 9. **Check the secrets for sample values.** If `auth.jwt_secret`, `auth.mfa_secret_key` or `secrets.master_key`, in `config.toml` or set by `ASTER__AUTH__JWT_SECRET`, `ASTER__AUTH__MFA_SECRET_KEY` or `ASTER__SECRETS__MASTER_KEY`, still has a sample value shipped in `config.example.toml`, the startup is refused. Remove the value (or unset the variable) and the next start generates a random one and writes it to `config.toml`. With several instances, give every instance the same value.
+10. **Register the new external sign-in callback URL.** Every provider now comes back to one callback, `https://<public origin>/api/v1/auth/external-auth/callback`, instead of `/api/v1/auth/external-auth/{kind}/{provider}/callback`. Before upgrading, add it to the redirect URIs of every OIDC/OAuth2 client registered at the identity providers (once per public site URL origin users sign in on); remove the old per-provider URIs after the upgrade. The old callback path answers 404.
 
 ## What changes for users
 
@@ -52,6 +53,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
   - a trusted Microsoft tenant is stored as its tenant UUID; enable the `xms_edov` optional claim in the app registration;
   - provider routes are admin-only: operators lose the external-auth provider scope;
   - provider client secrets are stored encrypted.
+  - every provider has the same callback URL, `/api/v1/auth/external-auth/callback` under the public site URL; the provider list and the provider's page show it, and the admin API answers it as `callback_url` (`null` while no public site URL is configured).
   - an external sign-in provider whose stored options are corrupt refuses sign-in until an administrator fixes it: the provider list marks its options as unreadable, and saving the provider's options again repairs it.
 - **The users list shows each account's email standing** (awaiting activation, unchecked, assumed, confirmed) instead of a count of active sessions.
 - **Mail audit entries carry `details.correlation_id`.**

@@ -34,7 +34,7 @@ async fn dex_authorization_code_sign_in() {
     options.authoritative_domains = vec!["example.com".to_string()];
     let key = create_external_auth_provider_with_key(&app, &admin, options).await;
 
-    let config = dex_config(&dex_issuer, &key);
+    let config = dex_config(&dex_issuer);
     drop(listener);
     let _container = GenericImage::new("ghcr.io/dexidp/dex", DEX_TEST_IMAGE_TAG)
         .with_wait_for(WaitFor::message_on_either_std("listening on"))
@@ -47,8 +47,7 @@ async fn dex_authorization_code_sign_in() {
     wait_for_dex_discovery(&dex_issuer).await;
 
     let started = flow::start_sign_in(&app, "oidc", &key, RETURN_PATH).await;
-    let callback_url =
-        complete_dex_password_login(&dex_issuer, &key, &started.authorization_url).await;
+    let callback_url = complete_dex_password_login(&dex_issuer, &started.authorization_url).await;
     let callback = reqwest::Url::parse(&callback_url).expect("the callback URL parses");
     let req = crate::common::request::get()
         .uri(&callback[url::Position::BeforePath..])

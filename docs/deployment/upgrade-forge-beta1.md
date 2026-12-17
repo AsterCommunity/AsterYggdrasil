@@ -15,6 +15,7 @@
 7. **从环境中删除 `ASTER__CONFIG_SYNC__TOPIC`**：配置重载主题不再是可配置项，该变量会被拒绝。
 8. **为新的主密钥 `[secrets] master_key` 做好准备。** 首次启动会生成它并保存到 `config.toml`（环境变量 `ASTER__SECRETS__MASTER_KEY` 已设置时除外）。请和数据库一起备份：共用同一个数据库的所有实例必须使用同一个密钥。SMTP 密码、Yggdrasil 签名密钥和外部登录提供方的客户端密钥都用它加密存储，首次启动会把已有的值加密。密钥丢失后，需要重新填写 SMTP 密码和客户端密钥，并轮换签名密钥（启动器随后从 metadata 获取新的公钥）；用其他密钥启动会被拒绝，并指明 `secrets.master_key`。`database-migrate` 需要同一个密钥，通过 `--master-key`（或 `ASTER_CLI_MASTER_KEY`）传入。
 9. **检查密钥是否还是示例值。** `config.toml` 中或经 `ASTER__AUTH__JWT_SECRET`、`ASTER__AUTH__MFA_SECRET_KEY`、`ASTER__SECRETS__MASTER_KEY` 设置的 `auth.jwt_secret`、`auth.mfa_secret_key`、`secrets.master_key`,如果仍是 `config.example.toml` 附带的示例值，启动会被拒绝。删掉该值(或取消设置该变量),下次启动会随机生成并写入 `config.toml`。多实例部署时，所有实例要设成同一个值。
+10. **登记新的外部登录回调 URL。** 所有提供方现在都回到同一个回调 `https://<公开站点地址>/api/v1/auth/external-auth/callback`，不再是 `/api/v1/auth/external-auth/{kind}/{provider}/callback`。升级前，把它加进身份提供方处登记的每个 OIDC/OAuth2 客户端的重定向 URI（用户登录所用的每个公开站点 URL 来源各登记一次）；升级后再删掉旧的按提供方区分的 URI。旧的回调路径返回 404。
 
 ## 用户可见的变化
 
@@ -52,6 +53,7 @@
   - 受信任的 Microsoft 租户改为保存租户 UUID；请在应用注册中启用 `xms_edov` 可选声明；
   - 提供方管理接口仅限管理员：运营人员失去外部认证提供方权限；
   - 提供方的客户端密钥加密保存。
+  - 所有提供方共用同一个回调 URL，即公开站点 URL 下的 `/api/v1/auth/external-auth/callback`；提供方列表和提供方页面会显示它，管理 API 以 `callback_url` 返回（未配置公开站点 URL 时为 `null`）。
   - 已保存的选项损坏的外部登录提供方会拒绝登录，直到管理员修复：提供方列表会把它的选项标记为无法读取，重新保存该提供方的选项即可修复。
 - **用户列表显示每个账号的邮箱状态**（等待激活、未核实、假定、已确认），不再显示活跃会话数。
 - **邮件审计记录带有 `details.correlation_id`。**
