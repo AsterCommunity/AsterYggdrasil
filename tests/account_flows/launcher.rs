@@ -6,7 +6,7 @@
 use actix_web::http::Method;
 use serde_json::{Value, json};
 
-use super::{Answer, PASSWORD, admin_view, call, login, mailed_link, post, register, request};
+use super::{Answer, PASSWORD, admin_view, call, mailed_link, post, register, request};
 
 const AUTHENTICATE: &str = "/api/yggdrasil/authserver/authenticate";
 const VALIDATE: &str = "/api/yggdrasil/authserver/validate";
@@ -26,8 +26,8 @@ pub struct Player {
     pub email: String,
 }
 
-/// Registers `name`, signs in to the site, makes the profile `{name}mc` and signs in to a
-/// launcher with it selected.
+/// Registers `name`, which signs in to the site, makes the profile `{name}mc` and signs in to a
+/// launcher with it selected: one site session and one launcher session.
 pub async fn player<S, B>(app: &S, admin: &str, name: &str) -> Player
 where
     S: actix_web::dev::Service<
@@ -40,10 +40,7 @@ where
     let email = format!("{name}@example.org");
     let registered = register(app, name, &email).await;
     assert_eq!(registered.status, 200, "{}", registered.body);
-    let site = login(app, name, PASSWORD)
-        .await
-        .access
-        .expect("the site session's cookie");
+    let site = registered.access.expect("registering signs in to the site");
     let profile_name = format!("{}mc", name.replace(['_', '-'], ""));
     let profile = post(
         app,
