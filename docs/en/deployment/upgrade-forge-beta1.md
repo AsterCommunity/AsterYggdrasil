@@ -13,6 +13,7 @@ This release moves accounts, sessions, mail, audit, configuration and background
 5. **Check stored settings against the new bounds** (below). A stored value outside its range refuses the startup, naming the key.
 6. **Remove `ASTER__CONFIG_SYNC__TOPIC`** from the environment: the configuration reload topic is no longer a setting, and the variable is refused.
 7. **Plan for the new master key, `[secrets] master_key`.** The first start generates it and saves it in `config.toml` (unless the environment sets it, `ASTER__SECRETS__MASTER_KEY`). Back it up with the database: every instance that shares the database needs the same key. The SMTP password, the Yggdrasil signing key and the external sign-in providers' client secrets are stored encrypted with it; the first start encrypts the existing values. Losing the key means entering the SMTP password and the client secrets again and rotating the signing key (launchers then fetch the new public key from the metadata); a start with another key is refused, naming `secrets.master_key`. `database-migrate` needs the same key, as `--master-key` (or `ASTER_CLI_MASTER_KEY`).
+8. **Check the secrets for sample values.** If `auth.jwt_secret`, `auth.mfa_secret_key` or `secrets.master_key`, in `config.toml` or set by `ASTER__AUTH__JWT_SECRET`, `ASTER__AUTH__MFA_SECRET_KEY` or `ASTER__SECRETS__MASTER_KEY`, still has a sample value shipped in `config.example.toml`, the startup is refused. Remove the value (or unset the variable) and the next start generates a random one and writes it to `config.toml`. With several instances, give every instance the same value.
 
 ## What changes for users
 
@@ -71,7 +72,6 @@ This release moves accounts, sessions, mail, audit, configuration and background
 | Mail outbox retention (`mail_outbox_retention_days`) | up to 36500 days; `0` keeps forever |
 | Task retention (`task_retention_days`, was `task_retention_hours`) | whole days; `0` keeps forever |
 | Maintenance interval (`maintenance_cleanup_interval_secs`) | 60 seconds to 1 day |
-| `auth.jwt_secret`, `auth.mfa_secret_key`, `secrets.master_key` (in `config.toml` or the environment) | not a sample value shipped in `config.example.toml`; remove such a value and the next start generates one |
 
 An out-of-range stored value refuses the startup, naming the key, except where the upgrade converts it first (see the CHANGELOG's maintenance-settings entry): the maintenance interval is clamped into its range (3600 for an unreadable value), the audit retention keeps what earlier releases ran (90 days for `0`, negative or non-integer), and task retention hours become whole days rounded up.
 

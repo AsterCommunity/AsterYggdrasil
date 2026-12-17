@@ -13,6 +13,7 @@
 5. **按新的取值范围检查已保存的设置**（见下）。超出范围的已存值会拒绝启动，并给出键名。
 6. **从环境中删除 `ASTER__CONFIG_SYNC__TOPIC`**：配置重载主题不再是可配置项，该变量会被拒绝。
 7. **为新的主密钥 `[secrets] master_key` 做好准备。** 首次启动会生成它并保存到 `config.toml`（环境变量 `ASTER__SECRETS__MASTER_KEY` 已设置时除外）。请和数据库一起备份：共用同一个数据库的所有实例必须使用同一个密钥。SMTP 密码、Yggdrasil 签名密钥和外部登录提供方的客户端密钥都用它加密存储，首次启动会把已有的值加密。密钥丢失后，需要重新填写 SMTP 密码和客户端密钥，并轮换签名密钥（启动器随后从 metadata 获取新的公钥）；用其他密钥启动会被拒绝，并指明 `secrets.master_key`。`database-migrate` 需要同一个密钥，通过 `--master-key`（或 `ASTER_CLI_MASTER_KEY`）传入。
+8. **检查密钥是否还是示例值。** `config.toml` 中或经 `ASTER__AUTH__JWT_SECRET`、`ASTER__AUTH__MFA_SECRET_KEY`、`ASTER__SECRETS__MASTER_KEY` 设置的 `auth.jwt_secret`、`auth.mfa_secret_key`、`secrets.master_key`,如果仍是 `config.example.toml` 附带的示例值，启动会被拒绝。删掉该值(或取消设置该变量),下次启动会随机生成并写入 `config.toml`。多实例部署时，所有实例要设成同一个值。
 
 ## 用户可见的变化
 
@@ -71,7 +72,6 @@
 | 邮件 outbox 保留（`mail_outbox_retention_days`） | 不超过 36500 天；`0` 表示永久保留 |
 | 任务保留（`task_retention_days`，原 `task_retention_hours`） | 整天数；`0` 表示永久保留 |
 | 维护间隔（`maintenance_cleanup_interval_secs`） | 60 秒到 1 天 |
-| `auth.jwt_secret`、`auth.mfa_secret_key`、`secrets.master_key`（`config.toml` 或环境变量） | 不能是 `config.example.toml` 附带的示例值;删掉这类值后，下次启动会自动生成 |
 
 已存值超出范围会拒绝启动并给出键名，升级会先转换的除外（见 CHANGELOG 中维护类设置一条）：维护间隔会钳到范围内（读不出的值改为 3600），审计保留保持旧版本的实际效果（`0`、负数、非整数改为 90 天），任务保留的小时数向上取整为天数。
 
