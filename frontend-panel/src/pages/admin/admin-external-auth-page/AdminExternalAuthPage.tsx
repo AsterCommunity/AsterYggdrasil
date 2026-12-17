@@ -351,6 +351,7 @@ function ExternalAuthPageDialogs({
 				}
 				cancelLabel={t("common.close")}
 				confirmLabel={t("admin.externalAuth.copyCallback")}
+				confirmDisabled={!state.createdProvider?.callback_url}
 				onConfirm={() => {
 					const url = state.createdProvider?.callback_url;
 					if (url) void actions.copyCallback(url);

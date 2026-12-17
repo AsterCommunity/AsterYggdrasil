@@ -339,6 +339,54 @@ describe("AdminExternalAuthPage", () => {
 		);
 	});
 
+	it.each([
+		{ url: null, disabled: true },
+		{ url: CALLBACK_URL, disabled: false },
+	])(
+		"offers to copy a new provider's callback URL only when there is one ($url)",
+		async ({ url, disabled }) => {
+			adminExternalAuthServiceMock.create.mockResolvedValue(
+				provider({ callback_url: url }),
+			);
+			await renderPage();
+
+			const dialog = openCreateDialog();
+			fireEvent.click(
+				within(dialog).getByRole("button", { name: /Generic OAuth2/ }),
+			);
+			for (const label of [
+				"admin.externalAuth.displayName",
+				"admin.externalAuth.clientId",
+			]) {
+				const field = (
+					await within(dialog).findByText(label, { selector: "label" })
+				).parentElement as HTMLElement;
+				fireEvent.change(within(field).getByRole("textbox"), {
+					target: { value: "new" },
+				});
+			}
+			for (let step = 0; step < 5; step += 1) {
+				const next = within(dialog).queryByRole("button", {
+					name: "common.next",
+				});
+				if (!next) break;
+				fireEvent.click(next);
+			}
+			fireEvent.click(
+				within(dialog).getByRole("button", { name: "common.create" }),
+			);
+
+			await screen.findByText(
+				url ?? "admin.externalAuth.callbackUrlUnavailable",
+				{ selector: "p" },
+			);
+			const copy = within(topDialog()).getByRole("button", {
+				name: "admin.externalAuth.copyCallback",
+			});
+			expect(copy).toHaveProperty("disabled", disabled);
+		},
+	);
+
 	it("deletes a provider after confirmation", async () => {
 		await renderPage();
 
