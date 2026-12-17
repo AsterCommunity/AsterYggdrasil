@@ -5,7 +5,6 @@
 //!
 //! TODO(1.0): remove when the history is squashed into a baseline that starts after 0.1.0.
 
-use aster_forge_db::ExecuteSql as _;
 use sea_orm_migration::prelude::*;
 
 /// The removed scope, as `m20261126_000001_namespace_permission_ids` stored it.
@@ -18,12 +17,13 @@ pub struct Migration;
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         manager
-            .get_connection()
-            .execute_sql(&format!(
-                "DELETE FROM user_operator_scopes WHERE scope = '{SETTINGS_SCOPE}'"
-            ))
-            .await?;
-        Ok(())
+            .execute(
+                Query::delete()
+                    .from_table(UserOperatorScopes::Table)
+                    .and_where(Expr::col(UserOperatorScopes::Scope).eq(SETTINGS_SCOPE))
+                    .to_owned(),
+            )
+            .await
     }
 
     async fn down(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
@@ -32,4 +32,10 @@ impl MigrationTrait for Migration {
                 .to_owned(),
         ))
     }
+}
+
+#[derive(DeriveIden)]
+enum UserOperatorScopes {
+    Table,
+    Scope,
 }
