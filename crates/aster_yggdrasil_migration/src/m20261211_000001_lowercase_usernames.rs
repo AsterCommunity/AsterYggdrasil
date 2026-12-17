@@ -50,7 +50,7 @@ impl MigrationTrait for Migration {
             check_username_collisions(txn).await?;
             txn.execute_sql(&format!("UPDATE {USERS} SET username = LOWER(username)"))
                 .await?;
-            Ok(())
+            Ok::<(), LowercaseError>(())
         })
         .await?;
         ByteExactColumns::new()
