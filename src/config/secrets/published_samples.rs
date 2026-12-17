@@ -1,7 +1,8 @@
-//! Values the example configuration shipped for the generated secrets. A deployment that copied
-//! one runs with a value anyone can read, so startup refuses them wherever they come from: the
-//! configuration file or the environment.
+//! Values the example configuration shipped for the generated secrets. These are meant to be random
+//! per deployment, so startup refuses a sample wherever it comes from: the configuration file or the
+//! environment.
 
+use crate::config::loader::GENERATED_SECRETS;
 use crate::errors::{AsterError, Result};
 
 /// Every value an example configuration (`config.example.toml`) shipped for a generated secret.
@@ -21,12 +22,17 @@ const PUBLISHED_SAMPLES: [&str; 4] = [
     "replace-with-other-64-hex-characters",
 ];
 
-/// The generated secrets, as configuration keys, with the variable that sets each.
-const CHECKED_SECRETS: [(&str, &str); 3] = [
-    ("auth.jwt_secret", "ASTER__AUTH__JWT_SECRET"),
-    ("auth.mfa_secret_key", "ASTER__AUTH__MFA_SECRET_KEY"),
-    ("secrets.master_key", "ASTER__SECRETS__MASTER_KEY"),
-];
+/// Every generated secret ([`GENERATED_SECRETS`]) as its configuration key, with the variable that
+/// sets it.
+fn checked_secrets() -> impl Iterator<Item = (String, String)> {
+    GENERATED_SECRETS.iter().map(|generated| {
+        let path = [generated.table, &[generated.key]].concat();
+        (
+            path.join("."),
+            format!("ASTER__{}", path.join("__").to_uppercase()),
+        )
+    })
+}
 
 /// Whether `value` is a shipped sample, as a file or an environment file may deliver it: with
 /// surrounding whitespace or quotes (on one side or both), in any letter case.
@@ -44,8 +50,7 @@ pub(crate) fn is_published_sample(value: &str) -> bool {
 ///
 /// A configuration error listing each secret that keeps a sample.
 pub(crate) fn refuse_published_samples(configuration: &config::Config) -> Result<()> {
-    let found: Vec<String> = CHECKED_SECRETS
-        .iter()
+    let found: Vec<String> = checked_secrets()
         .filter(|(key, _)| {
             configuration
                 .get_string(key)

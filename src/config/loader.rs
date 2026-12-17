@@ -277,7 +277,7 @@ fn validate_config(mut cfg: Config, base_dir: &Path, config_path: &Path) -> Resu
 /// The secrets generated on first start and written to the configuration file, unless the
 /// environment sets them: the JWT signing secret, the MFA key and the master key product secrets
 /// are sealed with. Every instance sharing a database needs the same values.
-const GENERATED_SECRETS: &[GeneratedSecret<'static>] = &[
+pub(super) const GENERATED_SECRETS: &[GeneratedSecret<'static>] = &[
     GeneratedSecret {
         table: &["auth"],
         key: "jwt_secret",

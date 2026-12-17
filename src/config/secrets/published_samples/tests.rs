@@ -1,5 +1,12 @@
-use super::{CHECKED_SECRETS, PUBLISHED_SAMPLES, is_published_sample, refuse_published_samples};
+use super::{PUBLISHED_SAMPLES, checked_secrets, is_published_sample, refuse_published_samples};
 use crate::config::loader::process_environment;
+
+/// The secrets checked, spelled out: one that drops out of the check fails here.
+const CHECKED_SECRETS: [(&str, &str); 3] = [
+    ("auth.jwt_secret", "ASTER__AUTH__JWT_SECRET"),
+    ("auth.mfa_secret_key", "ASTER__AUTH__MFA_SECRET_KEY"),
+    ("secrets.master_key", "ASTER__SECRETS__MASTER_KEY"),
+];
 
 /// A merged configuration as the loader builds one: `file` (TOML) with `variables` over it.
 fn merged(file: &str, variables: &[(&str, &str)]) -> config::Config {
@@ -37,6 +44,13 @@ fn assert_no_sample(message: &str) {
     for sample in PUBLISHED_SAMPLES {
         assert!(!lowercase.contains(sample), "{message}");
     }
+}
+
+#[test]
+fn every_generated_secret_is_checked_by_its_key_and_variable() {
+    let checked: Vec<(String, String)> = checked_secrets().collect();
+    let expected = CHECKED_SECRETS.map(|(key, variable)| (key.to_owned(), variable.to_owned()));
+    assert_eq!(checked, expected);
 }
 
 #[test]

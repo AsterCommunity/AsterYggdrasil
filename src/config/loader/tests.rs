@@ -695,7 +695,7 @@ fn the_example_configuration_starts_and_gets_its_secrets_generated() {
 }
 
 /// A start refuses a configuration file that keeps a shipped sample, the master key's included
-/// (its sample would otherwise only read as a malformed key).
+/// (its sample is long and varied enough to pass as a key otherwise).
 #[test]
 fn load_at_refuses_the_shipped_sample_secrets() {
     use super::ConfigLocation;
