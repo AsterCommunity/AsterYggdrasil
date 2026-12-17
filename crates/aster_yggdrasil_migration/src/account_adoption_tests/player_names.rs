@@ -195,11 +195,11 @@ async fn the_upgrade_fills_every_key_and_the_index_refuses_case_only_duplicates(
 async fn case_only_player_names_refuse_the_run_that_would_key_them() {
     let database = legacy_database("ygg_player_names_refused").await;
     let db = &database.db;
-    migrate_until(db, ProductMigrationStop::Before(MIGRATION)).await;
     hold_case_only_duplicates(db).await;
     for (id, name) in [(1, "Steve"), (2, "steve"), (3, "Notch")] {
         profile(db, id, name).await;
     }
+    migrate_until(db, ProductMigrationStop::Before(MIGRATION)).await;
 
     let detail = migrations_error(migrate(db).await.unwrap_err())
         .operator_detail()
