@@ -114,6 +114,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Operator CLI builds** — Default builds, release binaries, and published images include `operations-cli`. A build with `--no-default-features --features server` keeps `serve`, `version`, and piped `hash-password` input. Masked terminal input requires `operations-cli`. (#70)
 
+### Fixed
+
+- **Refused admin texture deletions answer `403`** — When an admin texture deletion (a profile texture, textures by hash, or a texture library texture) is refused, the route now answers `403` instead of `500`.
+
 ## [v0.1.0-beta.2] - 2026-11-28
 
 ### Release Highlights
