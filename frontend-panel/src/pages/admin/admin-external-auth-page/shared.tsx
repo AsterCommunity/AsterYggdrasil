@@ -459,13 +459,6 @@ function isRedactedSecret(value: string) {
 	return value.trim() === REDACTED_SECRET;
 }
 
-export function callbackUrl(provider: AdminExternalAuthProviderInfo) {
-	const origin = typeof window === "undefined" ? "" : window.location.origin;
-	return provider.key
-		? `${origin}/api/v1/auth/external-auth/${encodeURIComponent(provider.provider_kind)}/${encodeURIComponent(provider.key)}/callback`
-		: "";
-}
-
 export function requiredFieldsMissing(
 	form: ExternalAuthProviderFormData,
 	kind: ExternalAuthProviderKindInfo | null,

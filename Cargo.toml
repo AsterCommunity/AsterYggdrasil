@@ -19,8 +19,8 @@ aster_yggdrasil_outbound = { path = "crates/aster_yggdrasil_outbound" }
 aster_yggdrasil_texture_storage = { path = "crates/aster_yggdrasil_texture_storage" }
 moka = "0.12.16"
 # Pin all Forge mechanisms together to one AsterForge git revision until
-# 0.1.0-beta.1 is published on crates.io (no release from this state); then
-# back to the exact crates.io versions. Members add only their required features.
+# 0.1.0-beta.1 is published on crates.io; then back to the exact crates.io
+# versions. Members add only their required features.
 aster_forge_middleware = { git = "https://github.com/AsterCommunity/AsterForge", rev = "265bb2a72846f4b59ccd5ac46d4109b6fb187fc0" }
 aster_forge_observability = { git = "https://github.com/AsterCommunity/AsterForge", rev = "265bb2a72846f4b59ccd5ac46d4109b6fb187fc0" }
 aster_forge_alloc = { git = "https://github.com/AsterCommunity/AsterForge", rev = "265bb2a72846f4b59ccd5ac46d4109b6fb187fc0" }
@@ -268,7 +268,7 @@ aster_forge_mail = { workspace = true, features = ["runtime-component", "store"]
 aster_forge_storage_core = { workspace = true }
 aster_forge_tasks = { workspace = true, features = ["runtime-component", "store"] }
 aster_forge_utils = { workspace = true, features = ["serde"] }
-aster_forge_validation = { workspace = true }
+aster_forge_validation = { workspace = true, features = ["name-key"] }
 actix-web = { workspace = true }
 actix-multipart = { workspace = true }
 async-trait = { workspace = true }
@@ -318,8 +318,9 @@ webauthn-rs-proto = { workspace = true }
 chrono = { workspace = true, default-features = false, features = ["clock"] }
 
 [dev-dependencies]
-# The integration tests' hooks (see the `test-support` feature).
-aster_yggdrasil = { path = ".", features = ["test-support"] }
+# The integration tests' hooks (see the `test-support` feature). Without the default features, so
+# a `--no-default-features` test build stays without them.
+aster_yggdrasil = { path = ".", default-features = false, features = ["test-support"] }
 sea-orm = { workspace = true, features = ["mock"] }
 actix-http = { workspace = true }
 aster_forge_config = { workspace = true, features = ["test-support"] }

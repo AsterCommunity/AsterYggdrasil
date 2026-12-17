@@ -29,7 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **操作员只管理普通用户** — 拥有用户管理权限的操作员可以管理普通用户：修改、禁用、删除、登出和封禁，以及创建、邀请普通用户。操作员不能通过管理接口修改管理员、其他操作员或自己的账号(自己的账号在个人设置中修改)，不能修改任何人的角色和权限，也不能创建管理员或操作员，这些请求返回 `403`。账号拥有的资源同样适用这条规则：拥有档案或材质库权限的操作员只能对普通用户的 Minecraft 档案改名、删除，移除档案材质，以及删除材质(按哈希或从材质库);对管理员或操作员的这些资源，相应接口返回 `403`。管理员之间可以互相管理，包括密码、邮箱和用户名;只有最后一个活跃管理员不能被禁用、降级或删除。操作员不再获得设置权限：设置(`/api/v1/admin/config`)和会话转发服务器(`/api/v1/admin/yggdrasil/session-forward-servers`)仅限管理员，该权限已从操作员权限中移除，升级时会从持有它的操作员身上删除(其他权限保留)。管理后台只展示当前登录者可以执行的账号操作，并对操作员隐藏设置和会话转发入口。
 
-- **AsterForge 暂时锁定 git revision;beta.1 发布前不发版** — 由于 AsterForge 0.1.0-beta.1 还没有发布，全部 `aster_forge_*` crate 暂时来自同一个 AsterForge git revision(`9be6817a1`),不再来自 crates.io。`Cargo.lock` 从这个 git 源解析，`deny.toml` 只放行 AsterForge 仓库这一个 git 源。依赖 git revision 期间 AsterYggdrasil 不能发版，这个状态下的构建只用于测试。0.1.0-beta.1 发布到 crates.io 后改回 `=0.1.0-beta.1`。
+- **启动时拒绝 config.example.toml 附带的示例密钥** — `auth.jwt_secret`、`auth.mfa_secret_key` 与 `secrets.master_key` 仍是示例配置附带的值时拒绝启动，无论来自 `config.toml` 还是 `ASTER__AUTH__JWT_SECRET`、`ASTER__AUTH__MFA_SECRET_KEY`、`ASTER__SECRETS__MASTER_KEY`;比较时忽略首尾空白和引号，也不区分大小写。错误信息列出每个命中的密钥及其环境变量，不包含取值：从 `config.toml` 删除该项或取消设置该变量，下次启动会随机生成并写回(共用同一数据库的实例需要相同的值)。`config.example.toml` 不再附带这些密钥的值,`database-migrate` 的 `--master-key`(`ASTER_CLI_MASTER_KEY`)同样拒绝这类值。沿用示例 `jwt_secret` 的部署在删掉该行之前无法启动;新生成的密钥会让旧会话失效，而本版本本来就要求所有人重新登录。
+
+- **玩家名不区分大小写唯一；只差大小写的重名会拒绝升级** — 两个 Minecraft 档案的名字只差大小写时（`Steve` 和 `steve`），升级会被拒绝：报错列出每组冲突的档案 id 和存储的名字，和只差大小写的用户名一起报出，不做任何修改，也不会自动改名。请在升级前把每组里除一个以外的档案改名：在旧版本的管理后台改，或用数据库客户端执行 `UPDATE minecraft_profiles SET name = '<新名字>' WHERE id = <id>;`，升级被拒绝后也用后一种方式。需要修改的行打印到 stderr，不写入日志。升级指南列出了这一步。(#174)
+
+- **所有提供方共用一个外部登录回调 URL** — 所有外部登录提供方现在都回到 `GET /api/v1/auth/external-auth/callback`;按提供方区分的 `/api/v1/auth/external-auth/{kind}/{provider}/callback` 已删除（返回 404),也不会从旧地址重定向。提供方取自回调所消费的登录流程，即登录开始时的那个提供方；换取 code 时使用该流程保存的重定向 URI。升级前，请把 `https://<公开站点地址>/api/v1/auth/external-auth/callback` 加进身份提供方处登记的每个 OIDC/OAuth2 客户端的重定向 URI,升级后再删掉旧的按提供方区分的 URI;升级前开始的登录需要重新开始。管理提供方 API 以 `callback_url` 返回该地址（未配置公开站点 URL 时为 `null`),管理面板直接显示并复制它，不再在浏览器里自行拼接。生成的 SDK 中 `auth_external_auth_finish_login` 操作不再有路径参数。(#194)
+
+- **AsterForge beta.1 发布前通过 git 提交引入** — 由于 AsterForge 0.1.0-beta.1 还没有发布到 crates.io，这个版本通过一个 git 提交依赖 AsterForge，所有 `aster_forge_*` crate 在 `Cargo.toml` 中固定到同一个提交。`Cargo.lock` 从该提交解析这些 crate，`deny.toml` 只放行 AsterForge 仓库这一个 git 源。因此从源码构建除了 crates.io，还需要能访问 GitHub。AsterForge 0.1.0-beta.1 发布后，依赖切回 crates.io。
 
 - **MySQL 最低 8.0.19,拒绝 MariaDB 和 TiDB** — 服务连上数据库后、执行任何迁移之前会先检查服务器:低于 8.0.19 的 MySQL、MariaDB(即使用 `mysql://` 连接)、TiDB,以及读不出版本的服务器，都会拒绝启动并在错误中写明原因。AsterForge 依赖 `CHECK` 约束(MySQL 8.0.16 起才真正执行)和派生表行构造器(8.0.19 起支持);MariaDB 和 TiDB 的版本号体系不同，表达式索引和这些特性也不兼容。`database-migrate` 对两端 MySQL 同样要求 8.0.19(此前接受 8.0.13)。PostgreSQL 和 SQLite 不变。详见部署总览里的支持的数据库表。
 
@@ -88,7 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `POST /api/v1/auth/login` 与 Yggdrasil `POST /authserver/authenticate` 在标识符处于登录失败退避期间可能返回 `429` 并带 `Retry-After` 头(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。
   - 把衣柜材质的模型改成拥有者已收藏的材质/模型组合时返回 `400 wardrobe.texture_duplicate`。(#91、#96)
 
-- **站点拆分为首页与 `/app` 应用，旧面板地址失效** — 玩家与管理面板移到 `/app/*`，其余路径都属于首页一侧，默认就是原有的公开入口页（在 `/` 提供）。路由只看第一个路径段：未知的 `/app/*` 路由回到 `/app`；首页一侧在默认的 `builtin` 模式下，未匹配的无扩展名路径回到 `/`（`/missing.png` 这类缺失文件返回 404，API 和健康检查路径从不属于首页一侧），`landing_mode = "disabled"` 时则跳到 `/app`。旧面板地址没有指向新地址的兼容重定向，因此指向 `/account`、`/account/*`、`/admin/*`、`/login`、`/settings/security` 等旧地址的书签和链接现在会落到 `/`（首页关闭时落到 `/app`）；新位置是加上 `/app` 前缀的同名路径（`/app/account`、`/app/admin/*`、`/app/login`、`/app/settings/security` 等）；`/` 仍然显示公开入口页。公开材质库保留在以往版本发布的地址 `/textures` 与 `/textures/{id}`，现在属于首页一侧：默认的 `builtin` 首页提供它，换成其他首页模式时这两个路径归该首页处理(自定义首页可基于公开的材质库接口自行实现)。服务端生成的链接（重置密码与邀请邮件、联系方式验证、外部登录的返回与错误跳转、Yggdrasil `meta.links.register`）均改为 `/app/...`。升级前已经发出的重置/邀请邮件仍是旧地址，升级后请重新发送。API、Yggdrasil 协议和外部登录回调地址不变，`/` 继续返回 `X-Authlib-Injector-API-Location`（现在 `HEAD` 也会返回）。旧版本注册在 `/` 的 Service Worker 会被自注销的 `/sw.js` 自动清理。
+- **站点拆分为首页与 `/app` 应用，旧面板地址失效** — 玩家与管理面板移到 `/app/*`，其余路径都属于首页一侧，默认就是原有的公开入口页（在 `/` 提供）。路由只看第一个路径段：未知的 `/app/*` 路由回到 `/app`；首页一侧在默认的 `builtin` 模式下，未匹配的无扩展名路径回到 `/`（`/missing.png` 这类缺失文件返回 404，API 和健康检查路径从不属于首页一侧），`landing_mode = "disabled"` 时则跳到 `/app`。旧面板地址没有指向新地址的兼容重定向，因此指向 `/account`、`/account/*`、`/admin/*`、`/login`、`/settings/security` 等旧地址的书签和链接现在会落到 `/`（首页关闭时落到 `/app`）；新位置是加上 `/app` 前缀的同名路径（`/app/account`、`/app/admin/*`、`/app/login`、`/app/settings/security` 等）；`/` 仍然显示公开入口页。公开材质库保留在以往版本发布的地址 `/textures` 与 `/textures/{id}`，现在属于首页一侧：默认的 `builtin` 首页提供它，换成其他首页模式时这两个路径归该首页处理(自定义首页可基于公开的材质库接口自行实现)。服务端生成的链接（重置密码与邀请邮件、联系方式验证、外部登录的返回与错误跳转、Yggdrasil `meta.links.register`）均改为 `/app/...`。升级前已经发出的重置/邀请邮件仍是旧地址，升级后请重新发送。API 和 Yggdrasil 协议地址不变（外部登录回调改为所有提供方共用一个地址，见上文），`/` 继续返回 `X-Authlib-Injector-API-Location`（现在 `HEAD` 也会返回）。旧版本注册在 `/` 的 Service Worker 会被自注销的 `/sw.js` 自动清理。
 
 - **材质 schema 与审核寻址** — 合并后不可回滚的迁移 `m20261129_000001_texture_assets_and_blobs` 把对象元数据移入 `minecraft_texture_blobs`,收藏关系移入 `wardrobe_items`,审核历史移入 `texture_library_rounds`,并删除被吸收的材质列。启动时的升级沿用现有的 Forge 迁移锁;SQLite 升级使用单个写连接,提交前校验外键,无论成功还是失败都恢复原来的外键约束模式。升级前请备份数据库和对象存储,回滚需要恢复该备份。审核端点改为 `/admin/texture-library/rounds/{round_id}/approve|reject|unpublish`,请重新构建面板并更新客户端。新上传使用不可变的 `{shard}/{hash}/{generation}.png` 对象 key;已有对象 key 仍可读取。
 
@@ -117,6 +123,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **运维 CLI 构建** — 默认构建、发布二进制和容器镜像均启用 `operations-cli`。使用 `--no-default-features --features server` 构建仍支持 `serve`、`version` 和管道输入的 `hash-password`。终端掩码输入需要 `operations-cli`。（#70）
 
 ### Fixed
+
+- **所有数据库上玩家名都不区分大小写唯一** — 新建档案或改名时，名字和其他档案只差大小写会被拒绝（`minecraft_profile.name_taken`）。档案带有 Forge 的名字 key 并建了唯一索引，所有按名字的查找（Yggdrasil 按档案名登录、按名字批量查询档案、管理后台名字过滤）都忽略 ASCII 大小写，返回存储的写法。`database-migrate` 会复制这个 key。(#174)
 
 - **被拒绝的管理端材质删除返回 `403`** — 管理端删除材质(档案材质、按哈希删除或材质库材质)被拒绝时，接口现在返回 `403`,不再返回 `500`。
 

@@ -36,14 +36,7 @@ async fn a_stale_session_links_once_it_confirms_its_password() {
     let key = create_external_auth_provider_with_key(&app, &owner, options).await;
 
     let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
-    let resp = flow::finish_callback(
-        &app,
-        "oidc",
-        &key,
-        &sign_in.state,
-        Some(&sign_in.browser_cookie),
-    )
-    .await;
+    let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
     let pending = flow::link_page_pending(&resp);
 
     clock.advance(TimeDelta::seconds(601));

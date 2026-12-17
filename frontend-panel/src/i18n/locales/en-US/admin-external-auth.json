@@ -24,6 +24,7 @@
 			"userinfoUrl": "Userinfo URL",
 			"scopes": "Scopes",
 			"callbackUrl": "Callback URL",
+			"callbackUrlUnavailable": "Set the public site URL to get the callback URL",
 			"kindLabel": "Provider type",
 			"primaryEndpoint": "Primary endpoint",
 			"status": "Status",

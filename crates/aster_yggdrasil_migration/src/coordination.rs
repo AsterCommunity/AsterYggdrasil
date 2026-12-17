@@ -26,12 +26,14 @@ pub const MIGRATION_LOCK_NAMESPACE: &str = "aster_yggdrasil:database_migrations"
 /// database) is refused before any migration runs, instead of being treated as new.
 const EXISTING_INSTALL_MARKERS: &[&str] = &["users", "user_profiles", "auth_sessions"];
 
-/// The options every product migration run and history inspection uses: the lock identity and
-/// the install markers. No upgrade floor is declared: every released version upgrades directly.
+/// The options every product migration run and history inspection uses: the lock identity, the
+/// install markers and the upgrade preflight ([`crate::upgrade_preflight`]). No upgrade floor is
+/// declared: every released version upgrades directly.
 #[must_use]
 pub fn database_migration_lock_options() -> MigrationLockOptions {
     MigrationLockOptions::new(MIGRATION_LOCK_NAMESPACE)
         .with_existing_install_markers(EXISTING_INSTALL_MARKERS)
+        .with_preflight(crate::upgrade_preflight::refusals)
 }
 
 /// The Forge domains this product uses, one migration set each. Dropping one whose entries

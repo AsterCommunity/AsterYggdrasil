@@ -662,3 +662,62 @@ fn load_at_refuses_a_weak_master_key_naming_the_setting() {
 
     let _ = std::fs::remove_dir_all(instance);
 }
+
+/// Copying the example configuration and starting works: the example ships no secret, and the
+/// first start generates each one and writes it back.
+#[test]
+fn the_example_configuration_starts_and_gets_its_secrets_generated() {
+    use super::ConfigLocation;
+    use secrecy::ExposeSecret;
+
+    let instance = make_temp_dir("example-config");
+    write(
+        &instance.join("config.toml"),
+        include_bytes!("../../../config.example.toml"),
+    );
+    let location = ConfigLocation::resolve(Some(&instance.join("config.toml")), None).unwrap();
+
+    let config = super::load_at(&location).unwrap().config;
+    let written = std::fs::read_to_string(instance.join("config.toml")).unwrap();
+    for value in [
+        config.auth.jwt_secret.expose_secret(),
+        config.auth.mfa_secret_key.expose_secret(),
+        config.secrets.master_key.expose_secret(),
+    ] {
+        assert!(!crate::config::secrets::is_published_sample(value));
+        assert!(
+            written.contains(value),
+            "the generated secret is written back"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(instance);
+}
+
+/// A start refuses a configuration file that keeps a shipped sample, the master key's included,
+/// naming each setting.
+#[test]
+fn load_at_refuses_the_shipped_sample_secrets() {
+    use super::ConfigLocation;
+
+    let instance = make_temp_dir("sample-secrets");
+    write(
+        &instance.join("config.toml"),
+        b"[auth]\njwt_secret = \"replace-with-a-long-random-secret\"\n\
+          [secrets]\nmaster_key = \"replace-with-64-hex-characters-from-32-random-bytes\"\n",
+    );
+    let location = ConfigLocation::resolve(Some(&instance.join("config.toml")), None).unwrap();
+
+    let error = super::load_at(&location).unwrap_err().to_string();
+    assert!(
+        error.contains("auth.jwt_secret (ASTER__AUTH__JWT_SECRET)"),
+        "{error}"
+    );
+    assert!(
+        error.contains("secrets.master_key (ASTER__SECRETS__MASTER_KEY)"),
+        "{error}"
+    );
+    assert!(!error.contains("replace-with"), "{error}");
+
+    let _ = std::fs::remove_dir_all(instance);
+}

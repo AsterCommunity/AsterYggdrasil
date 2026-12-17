@@ -29,7 +29,6 @@ pub use link_page::{
 };
 pub use links::{delete_link, list_links_paginated};
 pub use mail_step::{MailStepOutcome, confirm_mail_step, request_mail_step};
-pub use normalize::callback_redirect_uri;
 pub use provider_config::{driver_config, provider_policy};
 pub use providers::{
     create_provider, delete_provider, get_admin_provider, list_admin_providers,
@@ -213,8 +212,11 @@ pub struct ExternalAuthLinkInfo {
 pub struct AdminExternalAuthProviderInfo {
     /// Provider row id used in admin update/delete/test routes.
     pub id: i64,
-    /// Stable public identifier used in login and callback routes.
+    /// Stable public identifier used in the login route.
     pub key: String,
+    /// The callback URL to register at the identity provider as the redirect URI, the same for
+    /// every provider; `None` while no public site URL is configured.
+    pub callback_url: Option<String>,
     /// Provider kind (OIDC, GitHub, Google, Microsoft, QQ).
     pub provider_kind: ExternalAuthProviderKind,
     /// Protocol family the kind implements.

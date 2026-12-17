@@ -131,3 +131,28 @@ fn malformed_or_invalid_existing_configuration_is_rejected_without_writes() {
     );
     assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
 }
+
+/// The operations CLI reads the configuration the server would and refuses the same samples,
+/// from the environment too.
+#[test]
+fn a_shipped_sample_secret_is_refused_from_the_environment() {
+    let root = root();
+    let path = root.path().join("config.toml");
+    std::fs::write(&path, b"[server]\nport = 3100\n").unwrap();
+    let location = ConfigLocation::resolve(Some(&path), None).unwrap();
+    let error = location
+        .load_read_only(
+            Some("sqlite::memory:"),
+            env(&[(
+                "ASTER__SECRETS__MASTER_KEY",
+                "'replace-with-64-hex-characters-from-32-random-bytes'",
+            )]),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("secrets.master_key (ASTER__SECRETS__MASTER_KEY)"),
+        "{error}"
+    );
+    assert!(!error.contains("replace-with"), "{error}");
+}

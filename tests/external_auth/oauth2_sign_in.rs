@@ -34,14 +34,7 @@ where
     E: std::fmt::Debug,
 {
     let returning = start_login(app, mock, KIND, key, RETURN_PATH).await;
-    flow::finish_callback(
-        app,
-        KIND,
-        key,
-        &returning.state,
-        Some(&returning.browser_cookie),
-    )
-    .await
+    flow::finish_callback(app, &returning.state, Some(&returning.browser_cookie)).await
 }
 
 #[actix_web::test]
@@ -65,7 +58,7 @@ async fn start_asks_for_a_code_with_pkce_and_no_nonce() {
     assert_eq!(authorize.client_id, TEST_CLIENT_ID);
     assert_eq!(
         authorize.redirect_uri,
-        format!("http://localhost:8080/api/v1/auth/external-auth/{KIND}/{key}/callback")
+        "http://localhost:8080/api/v1/auth/external-auth/callback"
     );
     assert_eq!(authorize.scope.as_deref(), Some("read:user user:email"));
     assert_eq!(authorize.state, returning.state);
@@ -243,23 +236,11 @@ async fn a_replayed_or_subjectless_callback_signs_nobody_in() {
     );
 
     let returning = start_login(&app, &mock, KIND, &key, RETURN_PATH).await;
-    let first = flow::finish_callback(
-        &app,
-        KIND,
-        &key,
-        &returning.state,
-        Some(&returning.browser_cookie),
-    )
-    .await;
+    let first =
+        flow::finish_callback(&app, &returning.state, Some(&returning.browser_cookie)).await;
     flow::assert_signed_in_redirect(&first);
-    let replay = flow::finish_callback(
-        &app,
-        KIND,
-        &key,
-        &returning.state,
-        Some(&returning.browser_cookie),
-    )
-    .await;
+    let replay =
+        flow::finish_callback(&app, &returning.state, Some(&returning.browser_cookie)).await;
     flow::assert_error_redirect(&replay);
 
     mock.set_subject(None);
@@ -286,14 +267,7 @@ async fn a_disabled_provider_or_account_refuses_the_callback() {
 
     let returning = start_login(&app, &mock, KIND, &key, RETURN_PATH).await;
     flow::update_provider(&app, &admin, id, serde_json::json!({ "enabled": false })).await;
-    let resp = flow::finish_callback(
-        &app,
-        KIND,
-        &key,
-        &returning.state,
-        Some(&returning.browser_cookie),
-    )
-    .await;
+    let resp = flow::finish_callback(&app, &returning.state, Some(&returning.browser_cookie)).await;
     assert_eq!(
         flow::assert_error_redirect(&resp).as_deref(),
         Some(ApiErrorCode::ExternalAuthProviderDisabled.as_str())

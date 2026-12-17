@@ -90,7 +90,7 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
                     .route(web::post().to(start_login)),
             )
             .service(
-                web::resource("/{kind}/{provider}/callback")
+                web::resource("/callback")
                     .wrap(rate_limits.auth())
                     .route(web::get().to(finish_login)),
             ),
@@ -230,34 +230,24 @@ pub async fn start_login(
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/auth/external-auth/{kind}/{provider}/callback",
+    path = "/api/v1/auth/external-auth/callback",
     tag = "external-auth",
     operation_id = "auth_external_auth_finish_login",
-    params(
-        ("kind" = ExternalAuthProviderKind, Path, description = "External auth provider kind"),
-        ("provider" = String, Path, description = "External auth provider slug"),
-        ExternalAuthCallbackQuery,
-    ),
+    params(ExternalAuthCallbackQuery),
     responses(
         (status = 302, description = "Signed in, or sent to the mail step or the link page, or back to the login page with an error code"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
-/// Takes the provider's callback in the browser that started the sign-in: signs in with session
-/// cookies, or sends the browser to the mail step (an address to confirm) or the link page (an
-/// account has the address: its owner signs in and links).
+/// Takes every provider's callback in the browser that started the sign-in (the provider is the
+/// login flow's): signs in with session cookies, or sends the browser to the mail step (an address
+/// to confirm) or the link page (an account has the address: its owner signs in and links).
 pub async fn finish_login(
     state: web::Data<AppState>,
     req: HttpRequest,
-    path: web::Path<(String, String)>,
     query: web::Query<ExternalAuthCallbackQuery>,
 ) -> Result<HttpResponse> {
     validate_request(&*query)?;
-    let (kind, provider) = path.into_inner();
-    let kind = match parse_kind(&kind) {
-        Ok(kind) => kind,
-        Err(error) => return Ok(error_redirect(state.get_ref(), &error)),
-    };
     let query = external::ExternalAuthCallbackQuery {
         code: query.code.clone(),
         state: query.state.clone(),
@@ -265,15 +255,7 @@ pub async fn finish_login(
         error_description: query.error_description.clone(),
     };
     let cookies = FlowCookies::of(state.get_ref(), &req)?;
-    let finished = match external::finish_login(
-        state.get_ref(),
-        &req,
-        kind,
-        &provider,
-        &query,
-        cookies.read(),
-    )
-    .await
+    let finished = match external::finish_login(state.get_ref(), &req, &query, cookies.read()).await
     {
         Ok(finished) => finished,
         Err(error) => return Ok(error_redirect(state.get_ref(), &error)),

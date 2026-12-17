@@ -12,6 +12,7 @@ mod database;
 mod external;
 mod legacy;
 mod operator_scopes;
+mod player_names;
 mod restart;
 mod search;
 mod seeded;

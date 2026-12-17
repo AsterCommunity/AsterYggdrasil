@@ -1228,6 +1228,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/external-auth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Takes every provider's callback in the browser that started the sign-in (the provider is the
+         *     login flow's): signs in with session cookies, or sends the browser to the mail step (an address
+         *     to confirm) or the link page (an account has the address: its owner signs in and links).
+         */
+        get: operations["auth_external_auth_finish_login"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/external-auth/email-verification/confirm": {
         parameters: {
             query?: never;
@@ -1363,27 +1384,6 @@ export interface paths {
         };
         /** Lists enabled external auth providers filtered to one provider kind. */
         get: operations["auth_external_auth_list_providers_by_kind"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/external-auth/{kind}/{provider}/callback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Takes the provider's callback in the browser that started the sign-in: signs in with session
-         *     cookies, or sends the browser to the mail step (an address to confirm) or the link page (an
-         *     account has the address: its owner signs in and links).
-         */
-        get: operations["auth_external_auth_finish_login"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2957,6 +2957,11 @@ export interface components {
             authorization_url?: string | null;
             /** @description Claim name override for the avatar URL. */
             avatar_url_claim?: string | null;
+            /**
+             * @description The callback URL to register at the identity provider as the redirect URI, the same for
+             *     every provider; `None` while no public site URL is configured.
+             */
+            callback_url?: string | null;
             /** @description OAuth client id registered at the provider. */
             client_id: string;
             /** @description Redacted placeholder; the real secret is never returned to clients. */
@@ -2989,7 +2994,7 @@ export interface components {
              *     when Microsoft options carry the tenant instead.
              */
             issuer_url?: string | null;
-            /** @description Stable public identifier used in login and callback routes. */
+            /** @description Stable public identifier used in the login route. */
             key: string;
             /**
              * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
@@ -3036,7 +3041,10 @@ export interface components {
              * @description Cursor: id of the last item on the previous page.
              */
             after_id?: number | null;
-            /** @description Optional exact profile name filter; must be a valid profile name. */
+            /**
+             * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
+             *     valid profile name.
+             */
             name?: string | null;
             /**
              * @description Optional search term matched case-insensitively against profile name
@@ -4177,6 +4185,11 @@ export interface components {
                 authorization_url?: string | null;
                 /** @description Claim name override for the avatar URL. */
                 avatar_url_claim?: string | null;
+                /**
+                 * @description The callback URL to register at the identity provider as the redirect URI, the same for
+                 *     every provider; `None` while no public site URL is configured.
+                 */
+                callback_url?: string | null;
                 /** @description OAuth client id registered at the provider. */
                 client_id: string;
                 /** @description Redacted placeholder; the real secret is never returned to clients. */
@@ -4209,7 +4222,7 @@ export interface components {
                  *     when Microsoft options carry the tenant instead.
                  */
                 issuer_url?: string | null;
-                /** @description Stable public identifier used in login and callback routes. */
+                /** @description Stable public identifier used in the login route. */
                 key: string;
                 /**
                  * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
@@ -5685,10 +5698,12 @@ export interface components {
              */
             id: number;
             /**
-             * @description Player-visible profile name (at most 16 characters); unique across profiles and
-             *     changeable only through the controlled rename flow.
+             * @description Player-visible profile name (at most 16 characters), as the player spelled it;
+             *     changeable only through the controlled rename flow. Unique ignoring letter case.
              */
             name: string;
+            /** @description Case-insensitive key of the profile name, unique across profiles. */
+            name_key: string;
             /** @description Arm model skins are rendered with (`default` wide or `slim`). */
             texture_model: components["schemas"]["MinecraftTextureModel"];
             /** @description When the profile was last modified. */
@@ -8631,6 +8646,11 @@ export interface operations {
                             authorization_url?: string | null;
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
+                            /**
+                             * @description The callback URL to register at the identity provider as the redirect URI, the same for
+                             *     every provider; `None` while no public site URL is configured.
+                             */
+                            callback_url?: string | null;
                             /** @description OAuth client id registered at the provider. */
                             client_id: string;
                             /** @description Redacted placeholder; the real secret is never returned to clients. */
@@ -8663,7 +8683,7 @@ export interface operations {
                              *     when Microsoft options carry the tenant instead.
                              */
                             issuer_url?: string | null;
-                            /** @description Stable public identifier used in login and callback routes. */
+                            /** @description Stable public identifier used in the login route. */
                             key: string;
                             /**
                              * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
@@ -8839,6 +8859,11 @@ export interface operations {
                             authorization_url?: string | null;
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
+                            /**
+                             * @description The callback URL to register at the identity provider as the redirect URI, the same for
+                             *     every provider; `None` while no public site URL is configured.
+                             */
+                            callback_url?: string | null;
                             /** @description OAuth client id registered at the provider. */
                             client_id: string;
                             /** @description Redacted placeholder; the real secret is never returned to clients. */
@@ -8871,7 +8896,7 @@ export interface operations {
                              *     when Microsoft options carry the tenant instead.
                              */
                             issuer_url?: string | null;
-                            /** @description Stable public identifier used in login and callback routes. */
+                            /** @description Stable public identifier used in the login route. */
                             key: string;
                             /**
                              * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
@@ -9027,6 +9052,11 @@ export interface operations {
                             authorization_url?: string | null;
                             /** @description Claim name override for the avatar URL. */
                             avatar_url_claim?: string | null;
+                            /**
+                             * @description The callback URL to register at the identity provider as the redirect URI, the same for
+                             *     every provider; `None` while no public site URL is configured.
+                             */
+                            callback_url?: string | null;
                             /** @description OAuth client id registered at the provider. */
                             client_id: string;
                             /** @description Redacted placeholder; the real secret is never returned to clients. */
@@ -9059,7 +9089,7 @@ export interface operations {
                              *     when Microsoft options carry the tenant instead.
                              */
                             issuer_url?: string | null;
-                            /** @description Stable public identifier used in login and callback routes. */
+                            /** @description Stable public identifier used in the login route. */
                             key: string;
                             /**
                              * @description Kind-specific options; for Microsoft providers this carries the tenant. Empty while
@@ -9213,7 +9243,10 @@ export interface operations {
                 limit?: number | null;
                 /** @description Optional filter restricting results to profiles owned by this user. */
                 user_id?: number | null;
-                /** @description Optional exact profile name filter; must be a valid profile name. */
+                /**
+                 * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
+                 *     valid profile name.
+                 */
                 name?: string | null;
                 /** @description Optional exact profile UUID filter; 32-character unsigned hexadecimal. */
                 uuid?: string | null;
@@ -12735,7 +12768,10 @@ export interface operations {
                 limit?: number | null;
                 /** @description Optional filter restricting results to profiles owned by this user. */
                 user_id?: number | null;
-                /** @description Optional exact profile name filter; must be a valid profile name. */
+                /**
+                 * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
+                 *     valid profile name.
+                 */
                 name?: string | null;
                 /** @description Optional exact profile UUID filter; 32-character unsigned hexadecimal. */
                 uuid?: string | null;
@@ -13716,6 +13752,40 @@ export interface operations {
             };
         };
     };
+    auth_external_auth_finish_login: {
+        parameters: {
+            query?: {
+                /** @description Opaque flow state that ties the callback to the started login flow. */
+                state?: string | null;
+                /** @description Authorization code issued by the provider. */
+                code?: string | null;
+                /** @description Error code reported by the provider instead of a code. */
+                error?: string | null;
+                /** @description Human-readable provider error detail accompanying `error`. */
+                error_description?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed in, or sent to the mail step or the link page, or back to the login page with an error code */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP auth rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     auth_external_auth_confirm_email_verification: {
         parameters: {
             query?: never;
@@ -14232,45 +14302,6 @@ export interface operations {
                 content?: never;
             };
             /** @description Per-IP public rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    auth_external_auth_finish_login: {
-        parameters: {
-            query?: {
-                /** @description Opaque flow state that ties the callback to the started login flow. */
-                state?: string | null;
-                /** @description Authorization code issued by the provider. */
-                code?: string | null;
-                /** @description Error code reported by the provider instead of a code. */
-                error?: string | null;
-                /** @description Human-readable provider error detail accompanying `error`. */
-                error_description?: string | null;
-            };
-            header?: never;
-            path: {
-                /** @description External auth provider kind */
-                kind: components["schemas"]["ExternalAuthProviderKind"];
-                /** @description External auth provider slug */
-                provider: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Signed in, or sent to the mail step or the link page, or back to the login page with an error code */
-            302: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Per-IP auth rate limit */
             429: {
                 headers: {
                     [name: string]: unknown;
