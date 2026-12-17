@@ -32,7 +32,7 @@ use aster_forge_db::DbError;
 use aster_forge_db::transaction::with_transaction;
 use aster_forge_db_migration::{ByteExactColumns, RefusalReport};
 use sea_orm_migration::prelude::*;
-use sea_orm_migration::sea_orm::{ConnectionTrait, Statement};
+use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 
 use crate::legacy_users::USERS;
 
@@ -159,22 +159,39 @@ pub(crate) async fn check_username_collisions(
     }
 }
 
+/// Reads `(lowercase name, id, stored username)` of every account whose username equals another's
+/// once lowercased, by lowercase name, then id.
+fn collisions_statement(backend: DatabaseBackend) -> Statement {
+    const LOWERED: &str = "lowered";
+    // A derived table: MySQL refuses the same grouping inside `IN (...)` under
+    // `ONLY_FULL_GROUP_BY` (error 1055).
+    let groups = Query::select()
+        .expr_as(Func::lower(Expr::col(USERNAME)), LOWERED)
+        .from(USERS)
+        .group_by_col(LOWERED)
+        .and_having(Func::count(Expr::col(Asterisk)).gt(1))
+        .to_owned();
+    backend.build(
+        Query::select()
+            .column(("g", LOWERED))
+            .columns([("u", "id"), ("u", USERNAME)])
+            .from_as(USERS, "u")
+            .join_subquery(
+                JoinType::InnerJoin,
+                groups,
+                "g",
+                Expr::expr(Func::lower(Expr::col(("u", USERNAME)))).equals(("g", LOWERED)),
+            )
+            .order_by(("g", LOWERED), Order::Asc)
+            .order_by(("u", "id"), Order::Asc),
+    )
+}
+
 /// Every group of accounts whose usernames are equal once lowercased, by lowercase name, each
 /// by id.
 async fn collisions(conn: &impl ConnectionTrait) -> Result<Vec<CollisionGroup>, DbErr> {
-    let backend = conn.get_database_backend();
     let rows = conn
-        .query_all_raw(Statement::from_string(
-            backend,
-            format!(
-                // A derived table: MySQL refuses the same grouping inside `IN (...)` under
-                // `ONLY_FULL_GROUP_BY` (error 1055).
-                "SELECT g.lowered, u.id, u.username FROM {USERS} u JOIN \
-                 (SELECT LOWER(username) AS lowered FROM {USERS} GROUP BY lowered \
-                 HAVING COUNT(*) > 1) g ON LOWER(u.username) = g.lowered \
-                 ORDER BY g.lowered, u.id"
-            ),
-        ))
+        .query_all_raw(collisions_statement(conn.get_database_backend()))
         .await?;
     let mut groups: Vec<CollisionGroup> = Vec::new();
     for row in rows {
