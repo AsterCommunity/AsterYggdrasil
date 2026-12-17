@@ -2,7 +2,7 @@
 
 这个版本把账号、会话、邮件、审计、配置和后台任务迁到 AsterForge 的共享表。首次启动时会就地迁移数据库。升级前请读完这一页。
 
-> **尚未发版。** 在 AsterForge 0.1.0-beta.1 发布到 crates.io 之前,AsterYggdrasil 依赖 AsterForge 的一个 git revision,这个状态下不会发版。开发分支的构建只用于测试;生产实例请只升级到已发布的版本。
+> **AsterForge 依赖。** 这个版本通过 git 提交依赖 AsterForge，等 AsterForge 0.1.0-beta.1 发布后切回 crates.io。这不影响下面的升级步骤。生产实例请只升级到已发布的版本；开发分支的构建只用于测试。
 
 ## 升级前
 

@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **所有提供方共用一个外部登录回调 URL** — 所有外部登录提供方现在都回到 `GET /api/v1/auth/external-auth/callback`;按提供方区分的 `/api/v1/auth/external-auth/{kind}/{provider}/callback` 已删除（返回 404),也不会从旧地址重定向。提供方取自回调所消费的登录流程，即登录开始时的那个提供方；换取 code 时使用该流程保存的重定向 URI。升级前，请把 `https://<公开站点地址>/api/v1/auth/external-auth/callback` 加进身份提供方处登记的每个 OIDC/OAuth2 客户端的重定向 URI,升级后再删掉旧的按提供方区分的 URI;升级前开始的登录需要重新开始。管理提供方 API 以 `callback_url` 返回该地址（未配置公开站点 URL 时为 `null`),管理面板直接显示并复制它，不再在浏览器里自行拼接。生成的 SDK 中 `auth_external_auth_finish_login` 操作不再有路径参数。(#194)
 
-- **AsterForge 暂时锁定 git revision;beta.1 发布前不发版** — 由于 AsterForge 0.1.0-beta.1 还没有发布，全部 `aster_forge_*` crate 暂时来自同一个 AsterForge git revision(`9be6817a1`),不再来自 crates.io。`Cargo.lock` 从这个 git 源解析，`deny.toml` 只放行 AsterForge 仓库这一个 git 源。依赖 git revision 期间 AsterYggdrasil 不能发版，这个状态下的构建只用于测试。0.1.0-beta.1 发布到 crates.io 后改回 `=0.1.0-beta.1`。
+- **AsterForge beta.1 发布前通过 git 提交引入** — 由于 AsterForge 0.1.0-beta.1 还没有发布到 crates.io，这个版本通过一个 git 提交依赖 AsterForge，所有 `aster_forge_*` crate 在 `Cargo.toml` 中固定到同一个提交。`Cargo.lock` 从该提交解析这些 crate，`deny.toml` 只放行 AsterForge 仓库这一个 git 源。因此从源码构建除了 crates.io，还需要能访问 GitHub。AsterForge 0.1.0-beta.1 发布后，依赖切回 crates.io。
 
 - **MySQL 最低 8.0.19,拒绝 MariaDB 和 TiDB** — 服务连上数据库后、执行任何迁移之前会先检查服务器:低于 8.0.19 的 MySQL、MariaDB(即使用 `mysql://` 连接)、TiDB,以及读不出版本的服务器，都会拒绝启动并在错误中写明原因。AsterForge 依赖 `CHECK` 约束(MySQL 8.0.16 起才真正执行)和派生表行构造器(8.0.19 起支持);MariaDB 和 TiDB 的版本号体系不同，表达式索引和这些特性也不兼容。`database-migrate` 对两端 MySQL 同样要求 8.0.19(此前接受 8.0.13)。PostgreSQL 和 SQLite 不变。详见部署总览里的支持的数据库表。
 

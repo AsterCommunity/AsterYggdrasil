@@ -2,7 +2,7 @@
 
 This release moves accounts, sessions, mail, audit, configuration and background tasks onto AsterForge's shared tables. The upgrade migrates the database in place at the first start. Read this page before you upgrade.
 
-> **Not released yet.** Until AsterForge 0.1.0-beta.1 is published on crates.io, AsterYggdrasil depends on an AsterForge git revision, and no release is made from that state. Builds from the development branch are for testing; upgrade production instances only with a published release.
+> **AsterForge dependency.** This release depends on AsterForge through a git commit and switches back to crates.io once AsterForge 0.1.0-beta.1 is published. That changes nothing in the steps below. Upgrade production instances only with a published release; builds from the development branch are for testing.
 
 ## Before you upgrade
 
