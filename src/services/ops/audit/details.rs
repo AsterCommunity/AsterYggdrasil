@@ -105,6 +105,9 @@ pub struct AuthSessionAuditDetails<'a> {
     /// Number of sessions removed by a bulk revocation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub removed: Option<u64>,
+    /// Number of launcher (Yggdrasil) sessions a bulk revocation ended with them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launcher_removed: Option<u64>,
     /// Whether the calling session itself was revoked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revoked_current: Option<bool>,

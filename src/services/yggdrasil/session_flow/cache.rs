@@ -15,8 +15,13 @@ const PROFILE_PROPERTIES_GROUP: &str = "com.astercosm.yggdrasil.profile-properti
 const SESSION_FORWARD_SERVER_TTL_SECS: u64 = 60;
 const SESSION_FORWARD_SERVER_KEY: &str = "yggdrasil:session-forward:enabled:v1";
 
+/// A launcher's `join`, for the server's `hasJoined` within [`JOIN_SESSION_TTL_SECS`]. A record
+/// of an earlier layout (without `session_id`) does not decode and reads as a miss; records live
+/// 30 seconds, so none outlasts an upgrade for long.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct YggdrasilJoinSession {
+    /// The `sid` of the launcher session that joined: `hasJoined` checks it is still live.
+    pub(super) session_id: String,
     pub(super) profile_id: i64,
     pub(super) profile_uuid: String,
     pub(super) profile_name: String,

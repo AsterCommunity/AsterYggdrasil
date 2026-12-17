@@ -5,6 +5,7 @@
 pub mod activation;
 pub mod email_change;
 pub mod invitation;
+pub mod launcher;
 pub mod registration_window;
 pub mod reset;
 pub mod reverify;

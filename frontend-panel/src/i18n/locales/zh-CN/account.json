@@ -365,7 +365,7 @@
 		"revokeOtherSessions": "注销其他会话",
 		"sessionRevoked": "会话已注销",
 		"currentSessionRevoked": "当前会话已注销",
-		"otherSessionsRevoked": "其他会话已注销",
+		"otherSessionsRevoked": "其他会话已注销，启动器需要重新登录",
 		"createdAt": "创建时间",
 		"expiresAt": "过期时间",
 		"ipAddress": "IP 地址",

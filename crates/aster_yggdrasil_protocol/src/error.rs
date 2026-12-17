@@ -21,6 +21,9 @@ pub enum YggdrasilErrorKind {
     /// The credentials are right, but the account's access review (after a password reset) is
     /// due: only the session the reset signed in may go on, which a launcher is not.
     AccessReviewPending,
+    /// The credentials are right, but the account must change its password first, which a
+    /// launcher cannot do: the user changes it on the website.
+    PasswordChangeRequired,
     /// The access token already has a profile assigned to it.
     AccessTokenAlreadyHasProfile,
     /// The targeted profile is not owned by the authenticated user.
@@ -74,6 +77,7 @@ impl YggdrasilError {
             YggdrasilErrorKind::InvalidToken
             | YggdrasilErrorKind::InvalidCredentials
             | YggdrasilErrorKind::AccessReviewPending
+            | YggdrasilErrorKind::PasswordChangeRequired
             | YggdrasilErrorKind::ForbiddenProfile => StatusCode::FORBIDDEN,
             YggdrasilErrorKind::AccessTokenAlreadyHasProfile
             | YggdrasilErrorKind::BadRequest
@@ -95,6 +99,7 @@ impl YggdrasilError {
             YggdrasilErrorKind::InvalidToken
             | YggdrasilErrorKind::InvalidCredentials
             | YggdrasilErrorKind::AccessReviewPending
+            | YggdrasilErrorKind::PasswordChangeRequired
             | YggdrasilErrorKind::ForbiddenProfile => "ForbiddenOperationException",
             YggdrasilErrorKind::ProfileNotFound => "NotFound",
             YggdrasilErrorKind::Internal => "InternalServerError",
@@ -113,6 +118,9 @@ impl YggdrasilError {
                 "Finish the account review from the session you reset your password in, or reset \
                  it again."
                     .to_string()
+            }
+            YggdrasilErrorKind::PasswordChangeRequired => {
+                "Change your password on the website before signing in to the launcher.".to_string()
             }
             YggdrasilErrorKind::AccessTokenAlreadyHasProfile => {
                 "Access token already has a profile assigned.".to_string()
@@ -148,6 +156,7 @@ mod tests {
             YggdrasilErrorKind::InvalidToken,
             YggdrasilErrorKind::InvalidCredentials,
             YggdrasilErrorKind::AccessReviewPending,
+            YggdrasilErrorKind::PasswordChangeRequired,
             YggdrasilErrorKind::ForbiddenProfile,
         ] {
             let error = YggdrasilError::new(kind);
@@ -207,6 +216,10 @@ mod tests {
                 YggdrasilErrorKind::AccessReviewPending,
                 "Finish the account review from the session you reset your password in, or reset \
                  it again.",
+            ),
+            (
+                YggdrasilErrorKind::PasswordChangeRequired,
+                "Change your password on the website before signing in to the launcher.",
             ),
             (
                 YggdrasilErrorKind::AccessTokenAlreadyHasProfile,
