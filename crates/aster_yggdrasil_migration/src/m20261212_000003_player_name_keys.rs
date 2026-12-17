@@ -107,6 +107,7 @@ async fn require_keys(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
             )
             .await;
     }
+    // Handwritten SQL: sea-query has no trigger statements.
     for (trigger, event) in SQLITE_TRIGGERS {
         manager
             .get_connection()

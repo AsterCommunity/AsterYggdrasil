@@ -28,13 +28,15 @@
 
 use std::fmt;
 
+use aster_forge_db::DbError;
 use aster_forge_db::transaction::with_transaction;
-use aster_forge_db::{DbError, ExecuteSql as _};
 use aster_forge_db_migration::{ByteExactColumns, RefusalReport};
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::{ConnectionTrait, Statement};
 
 use crate::legacy_users::USERS;
+
+const USERNAME: &str = "username";
 
 #[derive(DeriveMigrationName)]
 pub struct Migration;
@@ -48,8 +50,11 @@ impl MigrationTrait for Migration {
         with_transaction(manager.get_connection(), async |txn| {
             // The second line: the upgrade preflight checked the same before any migration ran.
             check_username_collisions(txn).await?;
-            txn.execute_sql(&format!("UPDATE {USERS} SET username = LOWER(username)"))
-                .await?;
+            let lowercase = Query::update()
+                .table(USERS)
+                .value(USERNAME, Func::lower(Expr::col(USERNAME)))
+                .to_owned();
+            txn.execute(&lowercase).await?;
             Ok::<(), LowercaseError>(())
         })
         .await?;
