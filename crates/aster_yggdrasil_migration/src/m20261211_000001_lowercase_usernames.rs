@@ -8,12 +8,9 @@
 //! column is no longer the truth (the reshape drops it), so lowercasing it then would change
 //! nothing that is read.
 //!
-//! 1. Under one transaction, `LOWER(username)` is checked for collisions
-//!    ([`check_username_collisions`]). Any collision refuses the upgrade with every group and every
-//!    account in it, and changes nothing; nothing is ever renamed automatically. The upgrade
-//!    preflight ([`crate::upgrade_preflight`]) runs the same check before any migration of the
-//!    release, so on MySQL too a refusal leaves everything as it was; this one is the second
-//!    line.
+//! 1. Usernames that collide once lowercased ([`UsernameCollisions`]) refuse the upgrade in the
+//!    upgrade preflight ([`crate::upgrade_preflight`]), before anything changes; nothing is ever
+//!    renamed automatically. This migration reads them again under its own transaction.
 //! 2. In the same transaction every username is lowercased. On SQLite the `users_search_fts`
 //!    update trigger keeps the search table in step.
 //! 3. Last, `username` and `email` are made byte-exact on MySQL (`utf8mb4_0900_bin`, through
@@ -30,11 +27,12 @@ use std::fmt;
 
 use aster_forge_db::DbError;
 use aster_forge_db::transaction::with_transaction;
-use aster_forge_db_migration::{ByteExactColumns, RefusalReport};
+use aster_forge_db_migration::{ByteExactColumns, RefusalReport, RefusedCheck};
 use sea_orm_migration::prelude::*;
-use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
+use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseBackend, QueryResult, Statement};
 
 use crate::legacy_users::USERS;
+use crate::upgrade_preflight::WITH_A_DATABASE_CLIENT;
 
 const USERNAME: &str = "username";
 
@@ -48,8 +46,12 @@ impl MigrationTrait for Migration {
             return Ok(());
         }
         with_transaction(manager.get_connection(), async |txn| {
-            // The second line: the upgrade preflight checked the same before any migration ran.
-            check_username_collisions(txn).await?;
+            let rows = txn
+                .query_all_raw(collisions_statement(txn.get_database_backend()))
+                .await?;
+            if let Some(refused) = UsernameCollisions::of(&rows)? {
+                return Err(LowercaseError::Collisions(refused));
+            }
             let lowercase = Query::update()
                 .table(USERS)
                 .value(USERNAME, Func::lower(Expr::col(USERNAME)))
@@ -95,18 +97,60 @@ impl fmt::Display for CollisionGroup {
     }
 }
 
+/// Usernames that differ only in case: every group, by lowercase name, its accounts by id. Neither
+/// `Display` nor `Debug` holds a username; the report lists them for the operator.
+#[derive(thiserror::Error)]
+#[error(
+    "{} groups of usernames differ only in case; usernames are case-insensitive from this release on",
+    .0.len()
+)]
+pub(crate) struct UsernameCollisions(Vec<CollisionGroup>);
+
+impl UsernameCollisions {
+    /// The groups in the rows [`collisions_statement`] read; `None` without one.
+    pub(crate) fn of(rows: &[QueryResult]) -> Result<Option<Self>, DbErr> {
+        let mut groups: Vec<CollisionGroup> = Vec::new();
+        for row in rows {
+            let lowercase: String = row.try_get_by_index(0)?;
+            let account = (row.try_get_by_index::<i64>(1)?, row.try_get_by_index(2)?);
+            match groups.last_mut() {
+                Some(group) if group.lowercase == lowercase => group.accounts.push(account),
+                _ => groups.push(CollisionGroup {
+                    lowercase,
+                    accounts: vec![account],
+                }),
+            }
+        }
+        Ok((!groups.is_empty()).then_some(Self(groups)))
+    }
+}
+
+impl fmt::Debug for UsernameCollisions {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("UsernameCollisions")
+            .field("groups", &self.0.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl RefusedCheck for UsernameCollisions {
+    fn report(&self) -> RefusalReport {
+        RefusalReport::new(format!(
+            "{self}. Nothing is renamed automatically: rename every account of each group but \
+             one, then start the upgrade again: \
+             UPDATE users SET username = '<new name>' WHERE id = <id>; {WITH_A_DATABASE_CLIENT}"
+        ))
+        .list("  ", &self.0)
+    }
+}
+
 /// Why lowercasing refused or failed. Nothing changed either way.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum LowercaseError {
     /// Usernames differ only in case.
-    #[error(
-        "{} groups of usernames differ only in case; usernames are case-insensitive from this \
-         release on and nothing was changed. Rename every account of each group but one with a \
-         database client (nothing is renamed automatically), then start the upgrade again: \
-         UPDATE users SET username = '<new name>' WHERE id = <id>;",
-        .0.len()
-    )]
-    Collisions(Vec<CollisionGroup>),
+    #[error("{0}")]
+    Collisions(UsernameCollisions),
     /// A statement failed; the transaction rolled back.
     #[error("lowercasing usernames failed in the database")]
     Database(#[from] DbError),
@@ -126,11 +170,7 @@ impl From<LowercaseError> for DbErr {
             LowercaseError::Database(
                 DbError::Driver(driver) | DbError::CommitOutcomeUnknown(driver),
             ) => driver.into_driver(),
-            LowercaseError::Collisions(ref groups) => Self::Migration(
-                RefusalReport::new(error.to_string())
-                    .list("  ", groups)
-                    .into_string(),
-            ),
+            LowercaseError::Collisions(refused) => Self::Migration(refused.report().into_string()),
             LowercaseError::Database(other) => Self::Migration(other.to_string()),
         }
     }
@@ -142,26 +182,9 @@ pub(crate) async fn legacy_usernames_present(manager: &SchemaManager<'_>) -> Res
     Ok(manager.has_table(USERS).await? && manager.has_column(USERS, "password_hash").await?)
 }
 
-/// Refuses, with every group, while usernames differ only in case; reads only. The upgrade
-/// preflight ([`crate::upgrade_preflight`]) and this migration's own transaction call it.
-///
-/// # Errors
-///
-/// [`LowercaseError::Collisions`] listing every group, or the failed statement.
-pub(crate) async fn check_username_collisions(
-    conn: &impl ConnectionTrait,
-) -> Result<(), LowercaseError> {
-    let groups = collisions(conn).await?;
-    if groups.is_empty() {
-        Ok(())
-    } else {
-        Err(LowercaseError::Collisions(groups))
-    }
-}
-
 /// Reads `(lowercase name, id, stored username)` of every account whose username equals another's
 /// once lowercased, by lowercase name, then id.
-fn collisions_statement(backend: DatabaseBackend) -> Statement {
+pub(crate) fn collisions_statement(backend: DatabaseBackend) -> Statement {
     const LOWERED: &str = "lowered";
     // A derived table: MySQL refuses the same grouping inside `IN (...)` under
     // `ONLY_FULL_GROUP_BY` (error 1055).
@@ -185,25 +208,4 @@ fn collisions_statement(backend: DatabaseBackend) -> Statement {
             .order_by(("g", LOWERED), Order::Asc)
             .order_by(("u", "id"), Order::Asc),
     )
-}
-
-/// Every group of accounts whose usernames are equal once lowercased, by lowercase name, each
-/// by id.
-async fn collisions(conn: &impl ConnectionTrait) -> Result<Vec<CollisionGroup>, DbErr> {
-    let rows = conn
-        .query_all_raw(collisions_statement(conn.get_database_backend()))
-        .await?;
-    let mut groups: Vec<CollisionGroup> = Vec::new();
-    for row in rows {
-        let lowercase: String = row.try_get_by_index(0)?;
-        let account = (row.try_get_by_index::<i64>(1)?, row.try_get_by_index(2)?);
-        match groups.last_mut() {
-            Some(group) if group.lowercase == lowercase => group.accounts.push(account),
-            _ => groups.push(CollisionGroup {
-                lowercase,
-                accounts: vec![account],
-            }),
-        }
-    }
-    Ok(groups)
 }

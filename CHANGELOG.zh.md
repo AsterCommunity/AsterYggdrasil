@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **启动时拒绝 config.example.toml 附带的示例密钥** — `auth.jwt_secret`、`auth.mfa_secret_key` 与 `secrets.master_key` 仍是示例配置附带的值时拒绝启动，无论来自 `config.toml` 还是 `ASTER__AUTH__JWT_SECRET`、`ASTER__AUTH__MFA_SECRET_KEY`、`ASTER__SECRETS__MASTER_KEY`;比较时忽略首尾空白和引号，也不区分大小写。错误信息列出每个命中的密钥及其环境变量，不包含取值：从 `config.toml` 删除该项或取消设置该变量，下次启动会随机生成并写回(共用同一数据库的实例需要相同的值)。`config.example.toml` 不再附带这些密钥的值,`database-migrate` 的 `--master-key`(`ASTER_CLI_MASTER_KEY`)同样拒绝这类值。沿用示例 `jwt_secret` 的部署在删掉该行之前无法启动;新生成的密钥会让旧会话失效，而本版本本来就要求所有人重新登录。
 
-- **玩家名不区分大小写唯一；只差大小写的重名会拒绝升级** — 两个 Minecraft 档案的名字只差大小写时（`Steve` 和 `steve`），升级会被拒绝：报错列出每组冲突的档案 id 和存储的名字，和只差大小写的用户名一起报出，不做任何修改，也不会自动改名。请在旧版本中把每组里除一个以外的档案改名（管理后台，或 `UPDATE minecraft_profiles SET name = '<新名字>' WHERE id = <id>;`）后再启动。升级指南列出了这一步。(#174)
+- **玩家名不区分大小写唯一；只差大小写的重名会拒绝升级** — 两个 Minecraft 档案的名字只差大小写时（`Steve` 和 `steve`），升级会被拒绝：报错列出每组冲突的档案 id 和存储的名字，和只差大小写的用户名一起报出，不做任何修改，也不会自动改名。请在升级前把每组里除一个以外的档案改名：在旧版本的管理后台改，或用数据库客户端执行 `UPDATE minecraft_profiles SET name = '<新名字>' WHERE id = <id>;`，升级被拒绝后也用后一种方式。需要修改的行打印到 stderr，不写入日志。升级指南列出了这一步。(#174)
 
 - **所有提供方共用一个外部登录回调 URL** — 所有外部登录提供方现在都回到 `GET /api/v1/auth/external-auth/callback`;按提供方区分的 `/api/v1/auth/external-auth/{kind}/{provider}/callback` 已删除（返回 404),也不会从旧地址重定向。提供方取自回调所消费的登录流程，即登录开始时的那个提供方；换取 code 时使用该流程保存的重定向 URI。升级前，请把 `https://<公开站点地址>/api/v1/auth/external-auth/callback` 加进身份提供方处登记的每个 OIDC/OAuth2 客户端的重定向 URI,升级后再删掉旧的按提供方区分的 URI;升级前开始的登录需要重新开始。管理提供方 API 以 `callback_url` 返回该地址（未配置公开站点 URL 时为 `null`),管理面板直接显示并复制它，不再在浏览器里自行拼接。生成的 SDK 中 `auth_external_auth_finish_login` 操作不再有路径参数。(#194)
 

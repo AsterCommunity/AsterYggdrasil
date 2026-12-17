@@ -155,8 +155,7 @@ async fn seeded_collision_database_is_refused_and_unchanged() {
 /// unique indexes cannot hold such a pair; the test makes those two columns binary first, as a
 /// database created with a binary collation would have them.
 #[tokio::test]
-#[ignore = "needs a restored pre-adoption database (scripts/check-seeded-adoption.sh) and the \
-            product preflight hook (AsterForge#874)"]
+#[ignore = "needs a restored pre-adoption database: scripts/check-seeded-adoption.sh"]
 async fn seeded_database_refuses_case_only_usernames_and_player_names_unchanged() {
     let db = seeded_database().await;
     super::player_names::hold_case_only_duplicates(&db).await;

@@ -68,7 +68,7 @@ pub mod secrets;
 mod test_support;
 pub mod texture_search;
 mod time;
-pub mod upgrade_preflight;
+mod upgrade_preflight;
 
 pub use coordination::{
     MIGRATION_LOCK_NAMESPACE, MigrateError, database_migration_lock_options, forge_migrations,

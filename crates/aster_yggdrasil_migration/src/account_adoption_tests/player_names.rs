@@ -1,12 +1,12 @@
 //! Player names unique ignoring letter case (#174): `m20261212_000003_player_name_keys` fills the
-//! keys and holds them in a unique index, refusing case-only duplicates first and resuming a run
-//! a crash cut short; the upgrade preflight reports them together with colliding usernames, before
-//! any migration changes anything.
+//! keys and holds them in a unique index, resuming a run a crash cut short; the upgrade preflight
+//! refuses case-only duplicates, together with colliding usernames, before anything changes.
 
+use aster_forge_db_migration::ForgeMigrationsErrorKind;
 use aster_forge_db_migration::testing::{ProductMigrationStop, capture_schema};
 use aster_forge_validation::name_key::FoldedName;
 use sea_orm_migration::SchemaManager;
-use sea_orm_migration::prelude::{Alias, Expr, MigrationTrait, MigratorTrait, Query};
+use sea_orm_migration::prelude::{Alias, Expr, MigrationTrait, Query};
 use sea_orm_migration::sea_orm::{
     ConnectionTrait, DatabaseBackend, DatabaseConnection, FromQueryResult, JsonValue, Statement,
 };
@@ -14,10 +14,8 @@ use sea_orm_migration::sea_orm::{
 use super::FIRST;
 use super::database::{Database, migrate, migrations_error, recorded, scalar};
 use super::legacy::{self, NewUser};
-use crate::Migrator;
 use crate::m20261212_000003_player_name_keys::Migration as PlayerNameKeys;
 use crate::test_support::migrate_until;
-use crate::upgrade_preflight::upgrade_preflight;
 
 const MIGRATION: &str = "m20261212_000003_player_name_keys";
 const NAME_KEY_UNIQUE: &str = "idx_minecraft_profiles_name_key_unique";
@@ -190,12 +188,14 @@ async fn the_upgrade_fills_every_key_and_the_index_refuses_case_only_duplicates(
     database.cleanup().await;
 }
 
-/// The migration's own check (the second line): names that differ only in case refuse it before
-/// any DDL of its own, listing them, and renaming nothing; once renamed, the upgrade goes through.
+/// Player names that differ only in case refuse the upgrade, listing them and renaming nothing;
+/// once renamed as the report says, the upgrade goes through. They are checked only in a run that
+/// applies the key migration: the migrations before it run over them.
 #[tokio::test]
-async fn case_only_player_names_refuse_the_migration_before_its_ddl() {
+async fn case_only_player_names_refuse_the_run_that_would_key_them() {
     let database = legacy_database("ygg_player_names_refused").await;
     let db = &database.db;
+    migrate_until(db, ProductMigrationStop::Before(MIGRATION)).await;
     hold_case_only_duplicates(db).await;
     for (id, name) in [(1, "Steve"), (2, "steve"), (3, "Notch")] {
         profile(db, id, name).await;
@@ -215,6 +215,10 @@ async fn case_only_player_names_refuse_the_migration_before_its_ddl() {
         );
     }
     assert!(!detail.contains("Notch"), "{detail}");
+    assert!(
+        !detail.contains("usernames"),
+        "the applied username migration is not checked again: {detail}"
+    );
     assert!(!recorded(db, MIGRATION).await);
     assert!(
         !has_name_key(db).await,
@@ -410,64 +414,23 @@ fn assert_both_listed(report: &str) {
     assert!(!report.contains("Notch"), "{report}");
 }
 
-fn every_migration() -> Vec<String> {
-    Migrator::migrations()
-        .iter()
-        .map(|migration| migration.name().to_owned())
-        .collect()
-}
-
-/// The preflight itself: both kinds reported in one error, the database read only.
-#[tokio::test]
-async fn the_preflight_reports_both_kinds_and_changes_nothing() {
-    let database = conflicting_database("ygg_upgrade_preflight").await;
-    let db = &database.db;
-    let before = whole_database(db).await;
-
-    let error = upgrade_preflight(&SchemaManager::new(db), &every_migration())
-        .await
-        .unwrap_err();
-
-    assert_both_listed(&error.to_string());
-    assert_eq!(whole_database(db).await, before, "the preflight only reads");
-    database.cleanup().await;
-}
-
-/// A check runs only while the migration it guards is pending.
-#[tokio::test]
-async fn the_preflight_checks_only_pending_migrations() {
-    let database = conflicting_database("ygg_upgrade_preflight_pending").await;
-    let db = &database.db;
-    let manager = SchemaManager::new(db);
-
-    upgrade_preflight(&manager, &[])
-        .await
-        .expect("nothing pending, nothing checked");
-    let only_names = upgrade_preflight(&manager, &[MIGRATION.to_owned()])
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(
-        only_names.contains(r#"id 2 ("steve")"#) && !only_names.contains("alice"),
-        "{only_names}"
-    );
-    database.cleanup().await;
-}
-
 /// The upgrade refuses both kinds together before any migration runs: on MySQL too, the schema
 /// and the data stay byte for byte as before, no Forge table and no history row added.
 #[tokio::test]
-#[ignore = "AsterForge#874: needs the product preflight hook in Migrator::run"]
 async fn the_upgrade_refuses_both_kinds_before_anything_changes() {
     let database = conflicting_database("ygg_upgrade_refused_unchanged").await;
     let db = &database.db;
     let before = whole_database(db).await;
 
-    let detail = migrations_error(migrate(db).await.unwrap_err())
-        .operator_detail()
-        .to_string();
+    let error = migrations_error(migrate(db).await.unwrap_err());
 
-    assert_both_listed(&detail);
+    assert_eq!(error.kind(), ForgeMigrationsErrorKind::RefusedData);
+    assert_both_listed(&error.operator_detail().to_string());
+    for logged in [error.to_string(), format!("{error:?}")] {
+        for name in ["alice", "Alice", "steve", "Steve"] {
+            assert!(!logged.contains(name), "a stored name in {logged}");
+        }
+    }
     assert!(!recorded(db, FIRST).await);
     assert_eq!(whole_database(db).await, before, "nothing changed");
     database.cleanup().await;

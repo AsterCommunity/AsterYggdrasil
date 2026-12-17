@@ -5,10 +5,9 @@
 //! transaction, and a unique index on it refuses a second profile whose name differs only in
 //! letter case. The displayed name keeps the player's spelling.
 //!
-//! Colliding names refuse the upgrade, listing every group, and nothing is renamed: the upgrade
-//! preflight ([`crate::upgrade_preflight`]) checks them before any migration of the release, and
-//! this migration checks again first (the second line), before any DDL of its own; `fill` checks
-//! a third time under its locks.
+//! Colliding names refuse the upgrade in the upgrade preflight ([`crate::upgrade_preflight`]),
+//! before anything changes, listing every group, and nothing is renamed; `fill` checks again under
+//! its locks.
 //!
 //! The name's own unique index stays: it refuses nothing the key index allows (player names are
 //! ASCII, and two names it calls equal differ at most in letter case, so they share a key). On
@@ -29,8 +28,7 @@ use aster_forge_db_migration::{ByteExactColumns, ddl};
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::DatabaseBackend;
 
-use crate::player_names::{self, RefusedAt, TABLE};
-use crate::upgrade_preflight::check_player_name_collisions;
+use crate::player_names::{self, TABLE};
 
 const NAME_KEY: &str = "name_key";
 const NAME_KEY_UNIQUE: &str = "idx_minecraft_profiles_name_key_unique";
@@ -48,9 +46,6 @@ pub struct Migration;
 #[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        check_player_name_collisions(manager)
-            .await
-            .map_err(|error| player_names::migration_error(error, RefusedAt::Migration))?;
         if !manager.has_column(TABLE, NAME_KEY).await? {
             manager
                 .alter_table(
@@ -61,10 +56,7 @@ impl MigrationTrait for Migration {
                 )
                 .await?;
         }
-        player_names::columns()
-            .fill(manager)
-            .await
-            .map_err(|error| player_names::migration_error(error, RefusedAt::Migration))?;
+        player_names::columns().fill(manager).await?;
         require_keys(manager).await?;
         if !manager.has_index(TABLE, NAME_KEY_UNIQUE).await? {
             manager
