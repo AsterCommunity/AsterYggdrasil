@@ -694,8 +694,8 @@ fn the_example_configuration_starts_and_gets_its_secrets_generated() {
     let _ = std::fs::remove_dir_all(instance);
 }
 
-/// A start refuses a configuration file that keeps a shipped sample, the master key's included
-/// (its sample is long and varied enough to pass as a key otherwise).
+/// A start refuses a configuration file that keeps a shipped sample, the master key's included,
+/// naming each setting.
 #[test]
 fn load_at_refuses_the_shipped_sample_secrets() {
     use super::ConfigLocation;
