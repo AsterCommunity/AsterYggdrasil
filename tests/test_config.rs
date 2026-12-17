@@ -306,3 +306,33 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
         after_public
     );
 }
+
+/// A from address that breaks the address rule answers 400 with the rule after the key, so the
+/// administrator sees why; the rule's wording is Forge's.
+#[actix_web::test]
+async fn an_invalid_mail_from_address_names_its_rule() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let token = setup_admin!(app);
+
+    let req = crate::common::request::put()
+        .uri(&format!(
+            "/api/v1/admin/config/{}",
+            aster_yggdrasil::config::mail::MAIL_FROM_ADDRESS.key()
+        ))
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({ "value": "ygg@localhost" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    let message = body["msg"].as_str().expect("the error has a message");
+    let rule = message
+        .strip_prefix("config mail_from_address is not a valid value of its setting type: ")
+        .unwrap_or_else(|| panic!("the message names the key and then the rule: {message}"));
+    assert!(!rule.is_empty(), "the rule follows the key: {message}");
+    assert!(
+        !message.contains("ygg@localhost"),
+        "the value stays out: {message}"
+    );
+}

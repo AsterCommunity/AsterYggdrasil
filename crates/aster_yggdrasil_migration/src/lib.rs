@@ -61,11 +61,14 @@ mod m20261211_000007_external_auth_provider_policy;
 mod m20261211_000008_drop_external_auth_operator_scope;
 mod m20261212_000001_mail_only_switches;
 mod m20261212_000002_stage_sealed_settings;
+mod m20261212_000003_player_name_keys;
+mod player_names;
 pub mod secrets;
 #[cfg(test)]
 mod test_support;
 pub mod texture_search;
 mod time;
+mod upgrade_preflight;
 
 pub use coordination::{
     MIGRATION_LOCK_NAMESPACE, MigrateError, database_migration_lock_options, forge_migrations,
@@ -119,6 +122,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261211_000008_drop_external_auth_operator_scope::Migration),
             Box::new(m20261212_000001_mail_only_switches::Migration),
             Box::new(m20261212_000002_stage_sealed_settings::Migration),
+            Box::new(m20261212_000003_player_name_keys::Migration),
         ]
     }
 }

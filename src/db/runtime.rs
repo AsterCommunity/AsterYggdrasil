@@ -64,7 +64,8 @@ pub struct PreparedDatabase {
 ///
 /// # Errors
 /// Returns the open failure, the migration failure (its operator detail is
-/// logged here, never put into the error) or the search readiness refusal.
+/// logged here, or printed to stderr when it lists refused rows, never put into
+/// the error) or the search readiness refusal.
 pub async fn prepare_database(
     config: &aster_forge_db::DatabaseConfig,
     metrics: &SharedMetricsRecorder,
@@ -76,6 +77,18 @@ pub async fn prepare_database(
         Ok(ready) => ready,
         Err(error) => {
             match &error {
+                // The rows to fix hold usernames and player names: for the operator's console,
+                // never for the log.
+                MigrateError::Migrations(failed)
+                    if failed.kind() == ForgeMigrationsErrorKind::RefusedData =>
+                {
+                    tracing::error!(
+                        kind = failed.kind().as_str(),
+                        error = %failed,
+                        "startup migrations refused the data; the rows to fix are on stderr"
+                    );
+                    eprintln!("{}", failed.operator_detail());
+                }
                 MigrateError::Migrations(failed) => tracing::error!(
                     kind = failed.kind().as_str(),
                     detail = %failed.operator_detail(),
@@ -105,13 +118,15 @@ pub async fn prepare_database(
     Ok(PreparedDatabase { handles, ready })
 }
 
-/// A refused history or a product setup mistake is a configuration error the
+/// A refused history, refused data or a product setup mistake is a configuration error the
 /// operator acts on; a failed run is a database failure. Secrets left staged
 /// refuse startup either way, naming the fix.
 pub(crate) fn migration_error(error: &MigrateError) -> AsterError {
     match error {
         MigrateError::Migrations(failed) => match failed.kind() {
-            ForgeMigrationsErrorKind::RefusedHistory | ForgeMigrationsErrorKind::Misconfigured => {
+            ForgeMigrationsErrorKind::RefusedHistory
+            | ForgeMigrationsErrorKind::RefusedData
+            | ForgeMigrationsErrorKind::Misconfigured => {
                 AsterError::config_error(failed.to_string())
             }
             ForgeMigrationsErrorKind::Failed => AsterError::database_operation(failed.to_string()),

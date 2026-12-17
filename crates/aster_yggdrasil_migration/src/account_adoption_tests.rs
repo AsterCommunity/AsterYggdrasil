@@ -11,6 +11,7 @@ mod collision;
 mod database;
 mod external;
 mod legacy;
+mod player_names;
 mod restart;
 mod search;
 mod seeded;

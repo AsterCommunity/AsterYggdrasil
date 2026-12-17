@@ -151,7 +151,7 @@ const WEB_LIMITED: &[Endpoint] = &[
         r#"{"pending":"00000000-0000-0000-0000-000000000000","token":"missing"}"#,
     ),
     post("/api/v1/auth/external-auth/oidc/missing/start", "{}"),
-    get("/api/v1/auth/external-auth/oidc/missing/callback?code=c&state=s"),
+    get("/api/v1/auth/external-auth/callback?code=c&state=s"),
 ];
 
 /// Yggdrasil endpoints behind the `auth` tier (protocol body on rejection).

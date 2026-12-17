@@ -1338,7 +1338,8 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
         assert_eq!(body["code"], "bad_request");
     }
 
-    let min_profile = create_profile!(app, &access, "Ab1");
+    // The search below matches UUIDs too: the name has letters no hex UUID contains.
+    let min_profile = create_profile!(app, &access, "Xy1");
     let max_profile = create_profile!(app, &access, "ABCDEFGHIJKLMNOP");
 
     let req = crate::common::request::get()
@@ -1354,7 +1355,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     let items = body["data"]["items"].as_array().unwrap();
     assert_eq!(items.len(), 2);
     assert_eq!(items[0]["id"], min_profile);
-    assert_eq!(items[0]["name"], "Ab1");
+    assert_eq!(items[0]["name"], "Xy1");
     assert_eq!(items[1]["id"], max_profile);
     assert_eq!(items[1]["name"], "ABCDEFGHIJKLMNOP");
 
@@ -1403,7 +1404,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(page_items[0]["id"], max_profile);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/profiles/minecraft?query=Ab1")
+        .uri("/api/v1/profiles/minecraft?query=Xy1")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -1413,7 +1414,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     let search_items = body["data"]["items"].as_array().unwrap();
     assert_eq!(search_items.len(), 1);
     assert_eq!(search_items[0]["id"], min_profile);
-    assert_eq!(search_items[0]["name"], "Ab1");
+    assert_eq!(search_items[0]["name"], "Xy1");
 
     let req = crate::common::request::get()
         .uri("/api/v1/profiles/minecraft?query=mnop")
@@ -1518,7 +1519,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     let items = body["data"]["items"].as_array().unwrap();
-    assert_eq!(items[0]["name"], "Ab1");
+    assert_eq!(items[0]["name"], "Xy1");
 }
 
 #[actix_web::test]

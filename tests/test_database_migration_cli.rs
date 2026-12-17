@@ -126,6 +126,8 @@ async fn table_snapshot(db: &DatabaseConnection, table: &str) -> Vec<Value> {
                         })
                         .expect("timestamp should decode to an instant");
                     *cell = Value::from(instant.to_rfc3339());
+                } else if let Some(bytes) = binary_cell(cell) {
+                    *cell = Value::from(hex::encode(bytes));
                 }
             }
             value
@@ -133,6 +135,23 @@ async fn table_snapshot(db: &DatabaseConnection, table: &str) -> Vec<Value> {
         .collect();
     values.sort_by_key(Value::to_string);
     values
+}
+
+/// The bytes of a binary cell, as each backend's JSON decoding gives them: an array of byte
+/// numbers from SQLite and MySQL, and on PostgreSQL a UUID for 16 bytes (sea-orm tries `uuid`
+/// before bytes on `bytea`). The product stores UUIDs as undashed text, so a dashed UUID can only
+/// be such a cell. Compared as hex, a binary cell is equal across backends.
+fn binary_cell(cell: &Value) -> Option<Vec<u8>> {
+    match cell {
+        Value::Array(items) => items
+            .iter()
+            .map(|item| item.as_u64().and_then(|byte| u8::try_from(byte).ok()))
+            .collect(),
+        Value::String(text) if text.len() == 36 => uuid::Uuid::try_parse(text)
+            .ok()
+            .map(|uuid| uuid.as_bytes().to_vec()),
+        _ => None,
+    }
 }
 
 /// Every `sqlite_schema` row (tables, indexes, triggers, views) of a SQLite
@@ -253,8 +272,18 @@ async fn seed_database(url: &str, user_count: usize) -> DatabaseConnection {
     }
 
     if user_count > 0 {
+        // The name key is bytes, written as a hex literal in each backend's syntax.
+        let key = hex::encode(
+            aster_yggdrasil::db::repository::minecraft_profile_repo::name_key("MigratedPlayer")
+                .as_bytes(),
+        );
+        let key = if db.get_database_backend() == sea_orm::DbBackend::Postgres {
+            format!("decode('{key}', 'hex')")
+        } else {
+            format!("X'{key}'")
+        };
         db.execute_unprepared_sql(&format!(
-            "INSERT INTO minecraft_profiles (id, user_id, uuid, name, texture_model, uploadable_textures, created_at, updated_at) VALUES (7, 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'MigratedPlayer', 'default', 'skin,cape', '{now}', '{now}')"
+            "INSERT INTO minecraft_profiles (id, user_id, uuid, name, name_key, texture_model, uploadable_textures, created_at, updated_at) VALUES (7, 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'MigratedPlayer', {key}, 'default', 'skin,cape', '{now}', '{now}')"
         ), None)
         .await
         .expect("Minecraft profile fixture should insert");

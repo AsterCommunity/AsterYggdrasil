@@ -7,10 +7,7 @@ use crate::test_support::{secret_keys, system_clock, test_database};
 /// Key columns of tables a later adoption step imports into Forge (and
 /// drops) or canonicalizes; each step removes its entries, and the assertion
 /// fails on an entry that went stale.
-const PENDING_ELSEWHERE: &[(&str, &str)] = &[
-    ("minecraft_profiles", "name"),
-    ("passkeys", "credential_id"),
-];
+const PENDING_ELSEWHERE: &[(&str, &str)] = &[("passkeys", "credential_id")];
 
 /// Every listed table and column exists on every backend, and on MySQL each
 /// one ends byte-exact, the unique and primary keys included.

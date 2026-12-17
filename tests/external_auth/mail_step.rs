@@ -35,14 +35,7 @@ where
     E: std::fmt::Debug,
 {
     let returning = start_login(app, mock, "oidc", key, RETURN_PATH).await;
-    let resp = flow::finish_callback(
-        app,
-        "oidc",
-        key,
-        &returning.state,
-        Some(&returning.browser_cookie),
-    )
-    .await;
+    let resp = flow::finish_callback(app, &returning.state, Some(&returning.browser_cookie)).await;
     AtMailStep {
         pending: flow::mail_step_pending(&resp),
         browser_cookie: returning.browser_cookie,

@@ -68,5 +68,11 @@ fn serialize_master_key<S: Serializer>(key: &MasterKey, serializer: S) -> Result
     serializer.serialize_str(key.expose_secret())
 }
 
+mod published_samples;
+
+#[cfg(any(test, feature = "operations-cli"))]
+pub(crate) use published_samples::is_published_sample;
+pub(crate) use published_samples::refuse_published_samples;
+
 #[cfg(test)]
 mod tests;

@@ -16,7 +16,7 @@ import {
 	ExternalAuthProvidersTableHeader,
 	ExternalAuthProvidersTableRow,
 } from "./ExternalAuthProvidersTable";
-import { callbackUrl, EXTERNAL_AUTH_PAGE_SIZE_OPTIONS } from "./shared";
+import { EXTERNAL_AUTH_PAGE_SIZE_OPTIONS } from "./shared";
 import {
 	type AdminExternalAuthPageController,
 	type ExternalAuthUiState,
@@ -344,14 +344,17 @@ function ExternalAuthPageDialogs({
 				}}
 				title={t("admin.externalAuth.callbackTitle")}
 				description={
-					state.createdProvider ? callbackUrl(state.createdProvider) : undefined
+					state.createdProvider
+						? (state.createdProvider.callback_url ??
+							t("admin.externalAuth.callbackUrlUnavailable"))
+						: undefined
 				}
 				cancelLabel={t("common.close")}
 				confirmLabel={t("admin.externalAuth.copyCallback")}
+				confirmDisabled={!state.createdProvider?.callback_url}
 				onConfirm={() => {
-					if (state.createdProvider) {
-						void actions.copyCallback(callbackUrl(state.createdProvider));
-					}
+					const url = state.createdProvider?.callback_url;
+					if (url) void actions.copyCallback(url);
 				}}
 			/>
 		</>

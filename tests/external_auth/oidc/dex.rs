@@ -18,7 +18,7 @@ pub fn reserve_localhost_port() -> (u16, std::net::TcpListener) {
     (port, listener)
 }
 
-pub fn dex_config(issuer: &str, provider_key: &str) -> String {
+pub fn dex_config(issuer: &str) -> String {
     format!(
         r#"issuer: {issuer}
 storage:
@@ -30,7 +30,7 @@ oauth2:
 staticClients:
   - id: {TEST_CLIENT_ID}
     redirectURIs:
-      - {TEST_BROWSER_ORIGIN}/api/v1/auth/external-auth/oidc/{provider_key}/callback
+      - {TEST_BROWSER_ORIGIN}/api/v1/auth/external-auth/callback
     name: AsterDrive Test
     secret: {DEX_TEST_CLIENT_SECRET}
 enablePasswordDB: true
@@ -96,11 +96,7 @@ async fn request_dex_redirect(
     );
 }
 
-pub async fn complete_dex_password_login(
-    issuer: &str,
-    provider_key: &str,
-    authorization_url: &str,
-) -> String {
+pub async fn complete_dex_password_login(issuer: &str, authorization_url: &str) -> String {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(StdDuration::from_secs(10))
@@ -153,8 +149,7 @@ pub async fn complete_dex_password_login(
         .and_then(|value| value.to_str().ok())
         .expect("Dex login redirect should include Location");
     let redirect = absolute_location(&login_url, location);
-    let expected_callback =
-        format!("{TEST_BROWSER_ORIGIN}/api/v1/auth/external-auth/oidc/{provider_key}/callback");
+    let expected_callback = format!("{TEST_BROWSER_ORIGIN}/api/v1/auth/external-auth/callback");
     assert_eq!(
         redirect.as_str().split('?').next(),
         Some(expected_callback.as_str()),
