@@ -19,18 +19,6 @@ ignore = [
     # feature 集，在 crypto-glue / webauthn-rs / openidconnect 发布兼容版本前无法升级。
     "RUSTSEC-2023-0071",
 
-    # h2 0.3.x unbounded empty DATA frames (RUSTSEC-2026-0258)
-    # actix-http 3.x 仍依赖 h2 ^0.3；h2 0.4 不满足该依赖的 semver 约束。
-    # 待 actix-http 发布切换到 h2 >= 0.4.16 后立即删除本项并刷新 Cargo.lock。
-    "RUSTSEC-2026-0258",
-
-    # cookie 0.16.x PrivateJar nonce reuse after fork (RUSTSEC-2026-0594)
-    # Yggdrasil 从不调用 PrivateJar，actix 单进程 runtime 不 fork；
-    # 受影响的加密代码不参与编译（默认/all-features 只启用 percent-encode）。
-    # actix-web 4.x requires cookie ^0.16，0.18.3 不是兼容升级。
-    # Actix 升级 cookie 后移除本项；启用 private/secure 前重新评估。
-    "RUSTSEC-2026-0594",
-
     # chrono unmaintained (RUSTSEC-2026-0543)
     # 维护状态例外：SeaORM / actix / Forge 全生态仍以 chrono 为标准时间类型。
     # 只接受维护告警，不豁免 chrono 的其他安全公告；待生态迁移后再评估。
@@ -81,7 +69,5 @@ wildcards = "allow"
 unknown-registry = "warn"
 unknown-git = "warn"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = []
-
-[sources.allow-org]
-github = ["AsterCommunity"]
+# AsterForge 在 0.1.0-beta.1 发布到 crates.io 之前锁定 git revision;只放行这一个 git 源。
+allow-git = ["https://github.com/AsterCommunity/AsterForge"]

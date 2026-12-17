@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **AsterForge 暂时锁定 git revision;beta.1 发布前不发版** — 由于 AsterForge 0.1.0-beta.1 还没有发布，全部 `aster_forge_*` crate 暂时来自同一个 AsterForge git revision(`9be6817a1`),不再来自 crates.io。`Cargo.lock` 从这个 git 源解析，`deny.toml` 只放行 AsterForge 仓库这一个 git 源。依赖 git revision 期间 AsterYggdrasil 不能发版，这个状态下的构建只用于测试。0.1.0-beta.1 发布到 crates.io 后改回 `=0.1.0-beta.1`。
+
 - **MySQL 最低 8.0.19,拒绝 MariaDB 和 TiDB** — 服务连上数据库后、执行任何迁移之前会先检查服务器:低于 8.0.19 的 MySQL、MariaDB(即使用 `mysql://` 连接)、TiDB,以及读不出版本的服务器，都会拒绝启动并在错误中写明原因。AsterForge 依赖 `CHECK` 约束(MySQL 8.0.16 起才真正执行)和派生表行构造器(8.0.19 起支持);MariaDB 和 TiDB 的版本号体系不同，表达式索引和这些特性也不兼容。`database-migrate` 对两端 MySQL 同样要求 8.0.19(此前接受 8.0.13)。PostgreSQL 和 SQLite 不变。详见部署总览里的支持的数据库表。
 
 - **管理 API 改走 `api` 档,`write` 档删除** — 管理后台一个页面会同时加载多个列表，管理 API 自己的 `[rate_limit.write]` 档(默认每个客户端 IP 突发 10 次，之后每 2s 一次)在正常使用中就会返回 `429`。管理 API(`/api/v1/admin/*`)现在和其他需要登录的 API 共用 `rate_limit.api` 的桶(默认突发 120,之后每秒一次),读写都算在内。`[rate_limit.write]` 被删除：首次启动会把它从 `config.toml` 中删掉(备份为 `config.toml.bak-*`),仍设置 `ASTER__RATE_LIMIT__WRITE__*` 环境变量时拒绝启动。依赖原来更紧的管理端限制的站点可以调低 `rate_limit.api`,它作用于全部需要登录的 API。
