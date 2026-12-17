@@ -27,8 +27,18 @@ pub struct DatabaseMigrateArgs {
     pub yes: bool,
 }
 
-/// A weak, padded or malformed key is refused before anything connects; the error never carries
-/// the key.
-fn parse_master_key(value: &str) -> Result<MasterKey, aster_forge_crypto::MasterKeyProblem> {
-    MasterKey::new(value)
+/// A sample value shipped in config.example.toml, or a weak, padded or malformed key, is refused
+/// before anything connects; the error never carries the key.
+fn parse_master_key(value: &str) -> Result<MasterKey, String> {
+    if crate::config::secrets::is_published_sample(value) {
+        return Err(
+            "--master-key (ASTER_CLI_MASTER_KEY) is a sample value shipped in config.example.toml; \
+             pass the instance's own secrets.master_key"
+                .to_owned(),
+        );
+    }
+    MasterKey::new(value).map_err(|problem| problem.to_string())
 }
+
+#[cfg(test)]
+mod tests;
