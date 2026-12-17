@@ -6,9 +6,7 @@
 use aster_forge_db_migration::testing::{ProductMigrationStop, capture_schema};
 use aster_forge_validation::name_key::FoldedName;
 use sea_orm_migration::SchemaManager;
-use sea_orm_migration::prelude::{
-    Alias, Expr, MigrationName, MigrationTrait, MigratorTrait, Query,
-};
+use sea_orm_migration::prelude::{Alias, Expr, MigrationTrait, MigratorTrait, Query};
 use sea_orm_migration::sea_orm::{
     ConnectionTrait, DatabaseBackend, DatabaseConnection, FromQueryResult, JsonValue, Statement,
 };
