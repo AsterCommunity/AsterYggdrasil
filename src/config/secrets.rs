@@ -70,7 +70,9 @@ fn serialize_master_key<S: Serializer>(key: &MasterKey, serializer: S) -> Result
 
 mod published_samples;
 
-pub(crate) use published_samples::{is_published_sample, refuse_published_samples};
+#[cfg(any(test, feature = "operations-cli"))]
+pub(crate) use published_samples::is_published_sample;
+pub(crate) use published_samples::refuse_published_samples;
 
 #[cfg(test)]
 mod tests;
