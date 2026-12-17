@@ -318,8 +318,9 @@ webauthn-rs-proto = { workspace = true }
 chrono = { workspace = true, default-features = false, features = ["clock"] }
 
 [dev-dependencies]
-# The integration tests' hooks (see the `test-support` feature).
-aster_yggdrasil = { path = ".", features = ["test-support"] }
+# The integration tests' hooks (see the `test-support` feature). Without the default features, so
+# a `--no-default-features` test build stays without them.
+aster_yggdrasil = { path = ".", default-features = false, features = ["test-support"] }
 sea-orm = { workspace = true, features = ["mock"] }
 actix-http = { workspace = true }
 aster_forge_config = { workspace = true, features = ["test-support"] }
