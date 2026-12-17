@@ -1,7 +1,7 @@
 //! Removes the settings operator scope: operators no longer receive the settings scope. The
-//! settings (the mail server, the public site URL, the mail templates) and the session forward
-//! servers are for administrators only, so the scope no longer exists and the operators holding it
-//! lose it; their other scopes stay. Idempotent; irreversible (`down` refuses).
+//! settings and the session forward servers are for administrators only, so the scope no longer
+//! exists and the operators holding it lose it; their other scopes stay. Idempotent; irreversible
+//! (`down` refuses).
 //!
 //! TODO(1.0): remove when the history is squashed into a baseline that starts after 0.1.0.
 

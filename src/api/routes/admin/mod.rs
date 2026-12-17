@@ -78,8 +78,7 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
                     .route("", web::get().to(get_system_info)),
             )
             .service(
-                // Administrators only: the settings hold the mail server, the public site URL
-                // and the templates every mailed link goes through.
+                // Administrators only.
                 web::scope("/config")
                     .wrap(RequireAdmin)
                     .route("", web::get().to(list_config))
