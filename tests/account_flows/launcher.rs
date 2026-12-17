@@ -508,3 +508,65 @@ async fn a_required_password_change_is_named_to_the_launcher() {
 
     assert_launcher_token_ended(&app, &player, &player.launcher, "password change required").await;
 }
+
+/// A join made before the account changed answers no `hasJoined` once the change ends the
+/// launcher session or bars the account from Yggdrasil access.
+#[actix_web::test]
+async fn has_joined_follows_the_session_and_the_account_after_join() {
+    let (state, _mailbox) = super::setup_site().await;
+    let app = create_test_app!(state);
+    let admin = setup_admin!(app);
+    for (name, change) in [
+        ("lt_hj_disable", "disable"),
+        ("lt_hj_access", "access ban"),
+        ("lt_hj_others", "sign out others"),
+    ] {
+        let player = player(&app, &admin, name).await;
+        let joined = join(&app, &player, &player.launcher, name).await;
+        assert_eq!(joined.status, 204, "{change}: {}", joined.body);
+        let before = has_joined(&app, &player, name).await;
+        assert_eq!(before.status, 200, "{change}: {}", before.body);
+
+        let answer = match change {
+            "disable" => {
+                admin_send(
+                    &app,
+                    &admin,
+                    Method::PATCH,
+                    &format!("/api/v1/admin/users/{}", player.id),
+                    json!({ "status": "disabled" }),
+                )
+                .await
+            }
+            "access ban" => {
+                admin_send(
+                    &app,
+                    &admin,
+                    Method::POST,
+                    &format!("/api/v1/admin/users/{}/bans", player.id),
+                    json!({
+                        "scopes": ["com.astercosm.yggdrasil.capability.yggdrasil.access"],
+                        "reason": "launcher access withdrawn"
+                    }),
+                )
+                .await
+            }
+            _ => {
+                call(
+                    &app,
+                    request(
+                        Method::DELETE,
+                        "/api/v1/auth/sessions/others",
+                        Some(&player.site),
+                    )
+                    .to_request(),
+                )
+                .await
+            }
+        };
+        assert_eq!(answer.status, 200, "{change}: {}", answer.body);
+
+        let after = has_joined(&app, &player, name).await;
+        assert_eq!(after.status, 204, "{change}: {}", after.body);
+    }
+}
