@@ -20,10 +20,11 @@ pub(super) struct LoginTarget {
 }
 
 /// Resolves a launcher's `username` field. An account's username or address signs in as it is.
-/// Otherwise, while profile-name sign-in is on, a Minecraft profile's name stands for its owner:
-/// the password is verified for the owner's username (through Forge's verifier, with the
-/// owner's backoff bucket) and the profile is selected. Anything else is verified as submitted,
-/// so an unknown name costs what an unknown account costs.
+/// Otherwise, while profile-name sign-in is on, a Minecraft profile's name (ignoring letter case,
+/// as player names compare) stands for its owner: the password is verified for the owner's
+/// username (through Forge's verifier, with the owner's backoff bucket) and the profile is
+/// selected. Anything else is verified as submitted, so an unknown name costs what an unknown
+/// account costs.
 ///
 /// Profile names are public (the profile lookup serves them), so resolving one before the
 /// verifier reveals nothing a client could not read.

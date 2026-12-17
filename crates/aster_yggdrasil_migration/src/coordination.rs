@@ -88,6 +88,8 @@ impl Migrator {
         clock: Clock,
         keys: &SecretKeys,
     ) -> Result<ForgeReady, MigrateError> {
+        // TODO(AsterForge#874): register `crate::upgrade_preflight::UpgradePreflight` as the
+        // product preflight, so the upgrade's refusals run before any entry changes anything.
         let ready = run_product_migrations::<Self>(
             database,
             forge_migrations(),

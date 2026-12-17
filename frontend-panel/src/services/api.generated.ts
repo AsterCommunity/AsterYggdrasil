@@ -3036,7 +3036,10 @@ export interface components {
              * @description Cursor: id of the last item on the previous page.
              */
             after_id?: number | null;
-            /** @description Optional exact profile name filter; must be a valid profile name. */
+            /**
+             * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
+             *     valid profile name.
+             */
             name?: string | null;
             /**
              * @description Optional search term matched case-insensitively against profile name
@@ -5685,10 +5688,17 @@ export interface components {
              */
             id: number;
             /**
-             * @description Player-visible profile name (at most 16 characters); unique across profiles and
-             *     changeable only through the controlled rename flow.
+             * @description Player-visible profile name (at most 16 characters), as the player spelled it;
+             *     changeable only through the controlled rename flow. Unique ignoring letter case through
+             *     [`Self::name_key`].
              */
             name: string;
+            /**
+             * @description Forge's case-insensitive key of [`Self::name`]: its unique index refuses two names that
+             *     differ only in letter case on every database. Written and looked up only through
+             *     `minecraft_profile_repo`.
+             */
+            name_key: string;
             /** @description Arm model skins are rendered with (`default` wide or `slim`). */
             texture_model: components["schemas"]["MinecraftTextureModel"];
             /** @description When the profile was last modified. */
@@ -9213,7 +9223,10 @@ export interface operations {
                 limit?: number | null;
                 /** @description Optional filter restricting results to profiles owned by this user. */
                 user_id?: number | null;
-                /** @description Optional exact profile name filter; must be a valid profile name. */
+                /**
+             * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
+             *     valid profile name.
+             */
                 name?: string | null;
                 /** @description Optional exact profile UUID filter; 32-character unsigned hexadecimal. */
                 uuid?: string | null;
@@ -12735,7 +12748,10 @@ export interface operations {
                 limit?: number | null;
                 /** @description Optional filter restricting results to profiles owned by this user. */
                 user_id?: number | null;
-                /** @description Optional exact profile name filter; must be a valid profile name. */
+                /**
+             * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
+             *     valid profile name.
+             */
                 name?: string | null;
                 /** @description Optional exact profile UUID filter; 32-character unsigned hexadecimal. */
                 uuid?: string | null;
