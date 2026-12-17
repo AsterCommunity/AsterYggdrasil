@@ -3,6 +3,7 @@
 pub mod account;
 pub mod account_hooks;
 pub mod admin;
+mod admin_actor;
 mod admin_guard;
 pub mod ban;
 pub mod invitation;

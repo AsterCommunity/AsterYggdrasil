@@ -18,6 +18,7 @@ import { RoleBadge, StatusBadge } from "./UsersTable";
 export function UserDetailAccountSection({
 	email,
 	operatorScopes,
+	rightsLocked,
 	role,
 	savingProfile,
 	status,
@@ -30,6 +31,8 @@ export function UserDetailAccountSection({
 }: {
 	email: string;
 	operatorScopes: PermissionId[];
+	/** Roles and permissions are the administrators' to change. */
+	rightsLocked: boolean;
 	role: UserRole;
 	savingProfile: boolean;
 	status: UserStatus;
@@ -76,7 +79,7 @@ export function UserDetailAccountSection({
 					>
 						<SelectTrigger
 							aria-label={t("admin.users.roleLabel")}
-							disabled={savingProfile}
+							disabled={savingProfile || rightsLocked}
 						>
 							<SelectValue>
 								{(value: UserRole | null) => (
@@ -127,7 +130,7 @@ export function UserDetailAccountSection({
 				{role === "operator" ? (
 					<div className="md:col-span-2">
 						<OperatorScopeSelector
-							disabled={savingProfile}
+							disabled={savingProfile || rightsLocked}
 							value={operatorScopes}
 							onChange={onPermissionIdsChange}
 						/>

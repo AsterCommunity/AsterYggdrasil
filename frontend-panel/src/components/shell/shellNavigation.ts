@@ -92,7 +92,7 @@ export const adminNavItems: ShellNavItem[] = [
 		to: adminPaths.yggdrasilForwarding,
 		labelKey: "admin.nav.yggdrasilForwarding",
 		icon: "Shuffle",
-		operatorScope: "com.astercosm.yggdrasil.permission.admin.settings",
+		// Administrators only, as the settings.
 		preload: () =>
 			import(
 				"@/pages/admin/admin-yggdrasil-forwarding-page/AdminYggdrasilForwardingPage"
@@ -126,7 +126,7 @@ export const adminNavItems: ShellNavItem[] = [
 		to: adminPaths.settings,
 		labelKey: "admin.nav.settings",
 		icon: "Gear",
-		operatorScope: "com.astercosm.yggdrasil.permission.admin.settings",
+		// Administrators only: no operator scope covers the settings.
 		preload: () =>
 			import("@/pages/admin/admin-settings-page/AdminSettingsPage"),
 	},

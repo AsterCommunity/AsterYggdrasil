@@ -24,6 +24,7 @@ use crate::runtime::accounts::USERNAME_POLICY;
 use crate::runtime::{MailRuntimeState, SharedRuntimeState};
 use crate::services::auth::local;
 use crate::services::ops::audit::AuditRequestInfo;
+use crate::services::user::admin_actor::{self, AdminAct};
 
 const GENERATED_PASSWORD_LENGTH: usize = 24;
 const GENERATED_PASSWORD_UPPERCASE: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -124,6 +125,10 @@ where
                 Created::Held(created) => {
                     let id = created.account().id().get();
                     let txn = created.auth().transaction();
+                    // Forge's creation carries no role: the account's is judged here, under the
+                    // actor's lock (an operator creates ordinary users only). A refusal rolls the
+                    // creation back.
+                    admin_actor::ensure_in(&txn, &actor, AdminAct::Create { role }).await?;
                     account_profile_repo::create(
                         &txn,
                         NewAccountProfile {
@@ -160,9 +165,8 @@ where
         },
     )
     .await?
-    // Yggdrasil's hook lets any administrator create (the route's guard decides who is one), so
-    // this answers only a future rule.
-    .ok_or_else(|| AsterError::auth_forbidden("the account creation was refused"))?;
+    // Yggdrasil's hook refused the creation (`admin_actor`): Forge audited it.
+    .ok_or_else(admin_actor::not_permitted)?;
     let user = match status {
         UserStatus::Active => get_user(state, account_id).await?,
         UserStatus::Disabled => {

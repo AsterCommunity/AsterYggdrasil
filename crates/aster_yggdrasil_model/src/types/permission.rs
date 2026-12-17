@@ -416,12 +416,6 @@ pub const BUILTIN_DESCRIPTORS: [PermissionDescriptor; 12] = [
         group: "admin_panel",
     },
     PermissionDescriptor {
-        id: permission::admin::SETTINGS,
-        kind: PermissionKind::AdminArea,
-        label_i18n_key: "admin.users.operatorScope.settings",
-        group: "admin_panel",
-    },
-    PermissionDescriptor {
         id: capability::yggdrasil::ACCESS,
         kind: PermissionKind::Capability,
         label_i18n_key: "admin.users.bans.scope.yggdrasil_access",
@@ -478,11 +472,6 @@ pub const BUILTIN_PERMISSION_MESSAGES: &[PermissionLocalizationMessage<'static>]
         "admin.users.operatorScope.tasks",
         "Background tasks",
         "后台任务"
-    ),
-    crate::permission_message!(
-        "admin.users.operatorScope.settings",
-        "System settings",
-        "系统设置"
     ),
     crate::permission_message!(
         "admin.users.bans.scope.yggdrasil_access",
@@ -695,9 +684,6 @@ pub mod permission {
         /// Background task management.
         pub const TASKS: PermissionId =
             PermissionId::builtin("com.astercosm.yggdrasil.permission.admin.tasks");
-        /// Runtime and system configuration.
-        pub const SETTINGS: PermissionId =
-            PermissionId::builtin("com.astercosm.yggdrasil.permission.admin.settings");
     }
 }
 

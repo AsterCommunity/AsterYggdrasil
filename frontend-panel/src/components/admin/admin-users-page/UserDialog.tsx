@@ -20,7 +20,9 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { canAssignRights } from "@/lib/adminActor";
 import { emailSchema, passwordSchema, usernameSchema } from "@/lib/validation";
+import { useAuthStore } from "@/stores/authStore";
 import type {
 	CreateAdminUserRequest,
 	PermissionId,
@@ -110,6 +112,7 @@ function UserDialogForm({
 	const { t } = useTranslation();
 	const [form, setForm] = useState<UserForm>(emptyForm);
 	const [errors, setErrors] = useState<UserFormErrors>({});
+	const assignRights = canAssignRights(useAuthStore((state) => state.user));
 	const roleOptions = [
 		{ label: t("admin.users.role.user"), value: "user" },
 		{ label: t("admin.users.role.operator"), value: "operator" },
@@ -239,6 +242,8 @@ function UserDialogForm({
 					<Select
 						items={roleOptions}
 						value={form.role}
+						// An operator creates ordinary users only.
+						disabled={!assignRights}
 						onValueChange={(value) =>
 							setForm((current) => ({
 								...current,

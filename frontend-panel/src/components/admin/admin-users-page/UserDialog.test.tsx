@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { UserDialog } from "@/components/admin/admin-users-page/UserDialog";
+import { setAuthenticatedUser } from "@/test/authState";
+import { createAuthUser } from "@/test/fixtures";
 
 function renderDialog() {
 	const onOpenChange = vi.fn();
@@ -31,6 +33,7 @@ function fillRequiredFields() {
 describe("UserDialog", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		setAuthenticatedUser(createAuthUser({ id: 1, role: "admin" }));
 	});
 
 	it("allows creating a user without an explicit password", () => {
