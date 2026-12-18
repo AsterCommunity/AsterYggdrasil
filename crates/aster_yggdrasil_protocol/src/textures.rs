@@ -61,6 +61,10 @@ pub fn encode_textures_property_value(
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Assertions index freshly serialized JSON with fixed wire-field keys."
+)]
 mod tests {
     use std::collections::BTreeMap;
 

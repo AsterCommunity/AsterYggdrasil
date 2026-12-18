@@ -293,6 +293,10 @@ fn is_false(value: &bool) -> bool {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Assertions index freshly serialized JSON with fixed wire-field keys."
+)]
 mod tests {
     use super::{
         MinecraftServicesBanStatus, MinecraftServicesBannedScopes, YggdrasilErrorBody,
