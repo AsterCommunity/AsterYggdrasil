@@ -189,6 +189,14 @@ impl From<AsterError> for TextureError {
                 source: Some(value),
             };
         }
+        // Staff writing a resource of an account it may not manage (`user::ResourceWriter`).
+        if matches!(value, AsterError::AuthForbidden(_)) {
+            return Self {
+                kind: TextureErrorKind::ForbiddenProfile,
+                detail: None,
+                source: Some(value),
+            };
+        }
         // Every other AsterError comes from the database or another internal
         // dependency, never from object storage (that arrives as
         // `TextureStoreError`). Reporting it as a storage failure sent
@@ -298,5 +306,16 @@ mod tests {
             error.into_internal_error().api_error_code_override(),
             Some(crate::api::error_code::AsterErrorCode::UserBanForbidden)
         );
+    }
+
+    #[test]
+    fn staff_refusals_keep_their_forbidden_answer() {
+        let error = TextureError::from(AsterError::auth_forbidden("not this account"));
+
+        assert_eq!(error.kind(), TextureErrorKind::ForbiddenProfile);
+        assert!(matches!(
+            error.into_internal_error(),
+            AsterError::AuthForbidden(_)
+        ));
     }
 }

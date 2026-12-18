@@ -9,36 +9,132 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **审计日志 CSV 导出** — `GET /api/v1/admin/audit-logs/export` 按列表的过滤条件,以 CSV 流式导出全部匹配的审计记录，新的在前，逐页读取，不把日志整体读进内存;权限与列表相同。行、分页和单元格编码(RFC 4180 引号、公式转义)由 AsterForge 负责，列中另加操作者用户名和 details。管理端审计页新增「导出 CSV」按钮。(#93)
+
 - **材质搜索** — 公开材质库、衣柜和管理端材质库列表支持 `q`:作为一个不区分大小写的子串,匹配展示名、标签名以及上传者的用户名和展示名(从不匹配邮箱)。结果按展示名、标签、上传者的相关度排序,同档按最新排序;游标新增 `rank`,翻页时以 `after_rank` 传回(带 `q` 翻页时必填,不带 `q` 时拒绝)。空白的 `q` 保持原有列表;`keyword` 作为过滤条件保留。迁移 `m20261201_000001_texture_search_indexes` 新增由数据库维护的索引(SQLite FTS5 trigram 表及触发器、PostgreSQL `pg_trgm` GIN 索引——会安装 `pg_trgm` 扩展、MySQL 关闭停用词创建的 ngram `FULLTEXT` 索引),可回滚。可见性与审核过滤留在查询层,公开材质库的搜索永远不会显示私有、未发布、被拒或已撤回的材质(拥有者仍能搜到自己的材质,管理端列表可搜到全部)。缺少搜索索引或触发器、或 SQLite 不支持 FTS5 trigram 时拒绝启动。中文在所有后端都可搜索;SQLite 与 PostgreSQL 区分重音,MySQL 取决于列排序规则。材质库页面的搜索框改用 `q`。(#115)
 
 - **可配置的前端目录** — 新增静态配置段 `[frontend]`，取代写死的 `./frontend-override`：`app_dir` 替换内置 app，`landing_mode = "builtin" | "dir" | "disabled" | "redirect"` 配合 `landing_dir` / `landing_redirect_url` 控制首页，`landing_csp` 设置首页的 CSP。配置的目录整体替换对应一侧，不再逐文件回退到内置资源；文件查找限制在规范化后的根目录内（允许根目录本身是符号链接，拒绝越界符号链接和点文件）。详见新增的「自定义前端」文档。本版本仍兼容 `./frontend-override` 并输出弃用警告，下个版本移除；放在其中的构建需要按 `/app/` 公共路径重新构建。
+
+- **离线数据库迁移** — `database-migrate` 在 SQLite、PostgreSQL 与 MySQL 8.0.13+ 之间复制实例的全部表,支持只读预览/校验、显式写入确认、独占目标执行、原子批次检查点与断点续传、序列重置,以及行数/唯一/外键检查。与 Drive 一样,执行时在产品迁移之外按需创建 CLI 私有的检查点表。源库必须是当前的产品 schema 且主键稳定;SQLite 端点必须是持久文件,PostgreSQL 目标需要直连或会话级连接池。SQLite 只读检查可能生成 WAL 附属文件。有损转换、不受支持的 schema 语义和未完成的收尾会阻止迁移或切换就绪。报告区分「跳过了约束检查」与「零冲突」,迁移已被取代时引导改用全新的空目标,而不是无法完成的续传。URL 支持从环境变量输入,并在报告、错误和检查点中脱敏。材质对象不会移动,存储 key 保持不变。(#69)
 
 - **后端持有的权限标签翻译** — 权限标签翻译与描述符一起放在 model crate 中，任何已登录账号都可通过 `GET /api/v1/permissions/localizations?locale=` 获取。locale 依次按精确匹配、父标签（`zh-CN` → `zh`）、`en` 解析；响应返回 `requested_locale` / `resolved_locale`，并带强 ETag、`304 Not Modified` 与 `Cache-Control: private, no-cache`。翻译缺失或 key 不一致时启动直接失败，不会把原始 key 暴露给用户。面板按语言安装该翻译包，缺失时回退到前端静态 key，再回退到描述符的英文 `label`。描述符 `label` 现在也来自同一张表，部分英文标签随之变化（例如 `Overview` → `Admin overview`）。（#47）
 
 - **构建身份** — `aster_yggdrasil version [--json]` 无需加载实例配置，即可查看包版本、Git revision、可判定的工作树状态、目标平台、构建 profile、已编译 feature 和构建时间。与 AsterDrive 一致，Cargo 监听 `src/`、`crates/`、已知 Git 文件及 Git 元数据，提交和显式 revision 覆盖会刷新身份；`target/` 产物及根目录新建的临时文件不触发构建。（#68）
 
+- **确认是你** — 需要近期登录的操作(添加 passkey、关联外部账号、申请更换为新邮箱)不再需要重新登录:用 `POST /api/v1/auth/reverify`(`{password}`),或用账号自己的 passkey 走 `POST /api/v1/auth/reverify/passkey/start` 和 `/finish`,确认当前会话，此后该会话算作刚刚登录，客户端重试原操作即可。不会结束任何会话，cookie 和 token 都不变。密码错误计入登录失败退避;会话已结束时返回 `401 auth.sign_in_again`。审计日志记为 `user_reverify`。`GET /api/v1/auth/me` 新增 `recent_until`(会话在此之前算作近期登录，超过后为 `null`)和 `now`(服务端当前时间，用来和前者比较),客户端可以在打开这类表单之前先请用户确认。修改密码不再要求近期登录：当前密码即可证明身份。
+
+- **验证当前邮箱** — 还没有被证明的地址(首个管理员的邮箱，或管理员创建的账号)可以在设置页验证：系统向当前地址发送一封链接，在登录状态下打开即完成验证：地址保持不变，不会再收到"邮箱已更换"通知，审计日志记为 `user_email_proven`。不要求最近登录。设置页会显示邮箱状态，只在有待确认的更换时才提供重发和取消。
+
 ### Breaking Changes
 
+- **移除从未被使用的 `auth.mfa_secret_key`** — 这个密钥在每次首次启动时生成、写进 `config.toml`，并被要求妥善保管备份，但没有任何版本读过它：Yggdrasil 没有 MFA（面板 MFA 继续留给独立的工作）。下次启动会自动把它从 `config.toml` 中删除（原文件备份为 `config.toml.bak-*`）；仍设置环境变量 `ASTER__AUTH__MFA_SECRET_KEY` 会拒绝启动，请取消设置。MFA 回归时会声明自己的、用途明确的密钥，而不是复用这一个。(#172)
+
+- **操作员只管理普通用户** — 拥有用户管理权限的操作员可以管理普通用户：修改、禁用、删除、登出和封禁，以及创建、邀请普通用户。操作员不能通过管理接口修改管理员、其他操作员或自己的账号(自己的账号在个人设置中修改)，不能修改任何人的角色和权限，也不能创建管理员或操作员，这些请求返回 `403`。账号拥有的资源同样适用这条规则：拥有档案或材质库权限的操作员只能对普通用户的 Minecraft 档案改名、删除，移除档案材质，以及删除材质(按哈希或从材质库);对管理员或操作员的这些资源，相应接口返回 `403`。管理员之间可以互相管理，包括密码、邮箱和用户名;只有最后一个活跃管理员不能被禁用、降级或删除。操作员不再获得设置权限：设置(`/api/v1/admin/config`)和会话转发服务器(`/api/v1/admin/yggdrasil/session-forward-servers`)仅限管理员，该权限已从操作员权限中移除，升级时会从持有它的操作员身上删除(其他权限保留)。管理后台只展示当前登录者可以执行的账号操作，并对操作员隐藏设置和会话转发入口。
+
+- **启动时拒绝 config.example.toml 附带的示例密钥** — `auth.jwt_secret` 与 `secrets.master_key` 仍是示例配置附带的值时拒绝启动，无论来自 `config.toml` 还是 `ASTER__AUTH__JWT_SECRET`、`ASTER__SECRETS__MASTER_KEY`;比较时忽略首尾空白和引号，也不区分大小写。错误信息列出每个命中的密钥及其环境变量，不包含取值：从 `config.toml` 删除该项或取消设置该变量，下次启动会随机生成并写回(共用同一数据库的实例需要相同的值)。`config.example.toml` 不再附带这些密钥的值,`database-migrate` 的 `--master-key`(`ASTER_CLI_MASTER_KEY`)同样拒绝这类值。沿用示例 `jwt_secret` 的部署在删掉该行之前无法启动;新生成的密钥会让旧会话失效，而本版本本来就要求所有人重新登录。
+
+- **玩家名不区分大小写唯一；只差大小写的重名会拒绝升级** — 两个 Minecraft 档案的名字只差大小写时（`Steve` 和 `steve`），升级会被拒绝：报错列出每组冲突的档案 id 和存储的名字，和只差大小写的用户名一起报出，不做任何修改，也不会自动改名。请在升级前把每组里除一个以外的档案改名：在旧版本的管理后台改，或用数据库客户端执行 `UPDATE minecraft_profiles SET name = '<新名字>' WHERE id = <id>;`，升级被拒绝后也用后一种方式。需要修改的行打印到 stderr，不写入日志。升级指南列出了这一步。(#174)
+
+- **所有提供方共用一个外部登录回调 URL** — 所有外部登录提供方现在都回到 `GET /api/v1/auth/external-auth/callback`;按提供方区分的 `/api/v1/auth/external-auth/{kind}/{provider}/callback` 已删除（返回 404),也不会从旧地址重定向。提供方取自回调所消费的登录流程，即登录开始时的那个提供方；换取 code 时使用该流程保存的重定向 URI。升级前，请把 `https://<公开站点地址>/api/v1/auth/external-auth/callback` 加进身份提供方处登记的每个 OIDC/OAuth2 客户端的重定向 URI,升级后再删掉旧的按提供方区分的 URI;升级前开始的登录需要重新开始。管理提供方 API 以 `callback_url` 返回该地址（未配置公开站点 URL 时为 `null`),管理面板直接显示并复制它，不再在浏览器里自行拼接。生成的 SDK 中 `auth_external_auth_finish_login` 操作不再有路径参数。(#194)
+
+- **AsterForge beta.1 发布前通过 git 提交引入** — 由于 AsterForge 0.1.0-beta.1 还没有发布到 crates.io，这个版本通过一个 git 提交依赖 AsterForge，所有 `aster_forge_*` crate 在 `Cargo.toml` 中固定到同一个提交。`Cargo.lock` 从该提交解析这些 crate，`deny.toml` 只放行 AsterForge 仓库这一个 git 源。因此从源码构建除了 crates.io，还需要能访问 GitHub。AsterForge 0.1.0-beta.1 发布后，依赖切回 crates.io。
+
+- **MySQL 最低 8.0.19,拒绝 MariaDB 和 TiDB** — 服务连上数据库后、执行任何迁移之前会先检查服务器:低于 8.0.19 的 MySQL、MariaDB(即使用 `mysql://` 连接)、TiDB,以及读不出版本的服务器，都会拒绝启动并在错误中写明原因。AsterForge 依赖 `CHECK` 约束(MySQL 8.0.16 起才真正执行)和派生表行构造器(8.0.19 起支持);MariaDB 和 TiDB 的版本号体系不同，表达式索引和这些特性也不兼容。`database-migrate` 对两端 MySQL 同样要求 8.0.19(此前接受 8.0.13)。PostgreSQL 和 SQLite 不变。详见部署总览里的支持的数据库表。
+
+- **管理 API 改走 `api` 档,`write` 档删除** — 管理后台一个页面会同时加载多个列表，管理 API 自己的 `[rate_limit.write]` 档(默认每个客户端 IP 突发 10 次，之后每 2s 一次)在正常使用中就会返回 `429`。管理 API(`/api/v1/admin/*`)现在和其他需要登录的 API 共用 `rate_limit.api` 的桶(默认突发 120,之后每秒一次),读写都算在内。`[rate_limit.write]` 被删除：首次启动会把它从 `config.toml` 中删掉(备份为 `config.toml.bak-*`),仍设置 `ASTER__RATE_LIMIT__WRITE__*` 环境变量时拒绝启动。依赖原来更紧的管理端限制的站点可以调低 `rate_limit.api`,它作用于全部需要登录的 API。
+
+- **`/auth/me` 返回邮箱状态和待确认的更换** — 当前用户信息(`GET /api/v1/auth/me`,以及接受邀请的返回)删除 `email_verified`,改为 `email_standing`(`awaiting_activation`、`unchecked`、`assumed`、`proven`,与管理后台用户列表已有的取值相同，schema 现名 `UserEmailStanding`)和 `email_change_pending`。首个管理员的邮箱是 `assumed`(初始化时不发邮件),设置页以前把它显示成未验证。没有待确认的更换时重发，现在返回 `404 auth.email_change_not_pending`,不再是通用的 `not_found`;取消返回 `{ "cancelled": bool }`(是否真的有待确认的更换),不再是固定文案。确认邮箱更换(`POST /api/v1/auth/email/change/confirm`)除了 `changed` 和 `choose_another`,现在还可能返回 `proven`(链接指向的是当前地址)。读取 `email_verified` 的客户端改为判断 `email_standing == "proven"`。
+
+- **账号、会话及其流程迁到 AsterForge beta.1** — 请先阅读新的升级指南（部署 → 升级到 Forge beta.1）。升级前停掉所有实例（不支持滚动升级）并安排维护窗口；备份数据库和对象存储（迁移不可回滚）。
+  - 所有人需要在面板和启动器中重新登录。升级前寄出的激活、密码重置、邮箱更换链接失效，尚未发出的这类邮件和待确认的邮箱更换被丢弃，请重新申请。尚未被接受的邀请在升级时作废，未发出的邀请邮件被丢弃，管理员需要重新发送。进行中的外部登录需要重新开始。卡在 `processing` 的邮件会被丢弃。
+  - 用户名统一为小写。存在仅大小写不同的用户名时拒绝升级并列出冲突，请先手动改名。
+  - 第一个账号不再特殊：管理员之间可以互相管理，只有最后一个活跃管理员不能被禁用、降级或删除。
+  - 管理员 `PATCH /api/v1/admin/users/{id}` 传 `must_change_password: false` 会取消已要求的改密(同一请求里设置的临时密码登录后也不再要求改密)。
+  - 登录已超过十分钟时，添加 passkey、关联外部账号(原为 `401`)和申请更换为新邮箱(原为 `401 auth.sign_in_again`)返回 `403 auth.recent_sign_in_required`;用 `POST /api/v1/auth/reverify` 确认后重试。重发、确认和取消邮箱更换在会话已结束时仍返回 `401 auth.sign_in_again`。
+  - 开启激活时，用已占用的邮箱注册与正常注册回答相同（"请查收邮件"，邮箱主人会收到提醒）。激活需要链接和账号密码（`POST /api/v1/auth/register/activate`），并直接登录；`GET /api/v1/auth/contact-verification/confirm` 已移除。重置密码后会登录以检查访问方式；邮箱从未确认过的账号重置时还会移除其通行密钥、关联登录和启动器会话（页面通过 `GET /api/v1/auth/password/reset/preview` 获知）。修改自己的密码保留当前会话并结束其他会话。邮箱更换新增 `DELETE /api/v1/auth/email/change`（取消）和 `POST /api/v1/auth/email/change/confirm`（在已登录会话中确认）。
+  - 重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成；没有待完成的检查时返回 `409 auth.access_review_not_due`，不改任何 cookie，客户端直接继续。
+  - 邀请只通过邮件发送：邀请链接只发到受邀地址，不出现在其他任何地方。创建邀请的响应不再包含 `invitation_url` 和 `mail_queued`，管理后台不再提供复制链接；链接发不出去时发邀请会被拒绝：未配置邮件发送时返回 `503 mail.not_configured`，未配置 `public_site_url` 时返回 `503 config.public_site_url_required`。邀请列表的条目用 `ended_at` 代替 `accepted_at`、`revoked_at` 和 `updated_at`，已接受的邀请不再保留地址（地址归账号所有）。
+  - 接受邀请创建的账号，邮箱状态为“已证明”：只有发到该地址的邮件带有这条链接。
+  - 邀请的错误码 `auth.invitation_invalid`、`auth.invitation_expired`、`auth.invitation_accepted` 和 `auth.invitation_revoked` 合并为 `auth.link_not_valid`，所有已失效链接都用这个回答。
+  - 邮件中的链接把密钥放在 URL 片段里（`/app/activate#token=…`、`/app/reset-password#token=…`、`/app/confirm-email#token=…`、`/app/invite#token=…`），并指向请求所用的公开站点地址。
+  - 删除用户会立即结束其会话、启动器会话、通行密钥和关联登录并释放用户名；随后由后台任务（账号清理，任务列表中的 `com.astercosm.forge.auth.account_purge`）删除其档案、材质和头像。管理操作和删除在同一事务中审计，记录操作的管理员。
+  - 只能靠邮件工作的设置需要先配置邮件发送：在设置 `mail_smtp_host` 和 `mail_from_address` 之前，开启 `auth_register_activation_enabled` 或 `auth_email_code_login_enabled` 会被拒绝；其中任一开关开启时，清空这两项邮件设置也会被拒绝。升级时，若这类开关已开启但未配置邮件发送，会被关闭一次，并在服务器日志中输出一条写明该设置的警告。已经在等待激活的账号，可在管理后台用户页面用**激活账号**恢复（`PATCH /api/v1/admin/users/{id}` 传 `activate: true`）。
+  - 邮件中的链接指向 `public_site_url`。未配置时，需要发送链接的请求（待激活的注册、重置密码、邮箱更换、重发激活邮件）和以前一样返回 `500 config.public_site_url_required`，面板也会隐藏重置密码和更换邮箱的入口（公开标志 `mail_delivery_configured` 改为 `mail_links_available`：邮件发送和 `public_site_url` 都已配置）。设置页在 `public_site_url` 为空时拒绝开启 `auth_register_activation_enabled`，在它开启时拒绝清空 `public_site_url`。已存有这种组合的站点仍能启动，服务器日志会输出一条写明该设置的 ERROR：升级后请设置公开站点地址；在此之前，注册激活、重置密码等会返回配置错误。
+  - 邮件已发送和投递失败的审计记录带有 `details.correlation_id`，与触发该邮件的请求审计记录使用同一个键。
+  - SMTP 服务器永久拒收的邮件（除认证失败外的 5xx 回复），或收件人地址无法解析的邮件，在第一次尝试时即判为失败，不再重试到次数用尽。
+  - 管理概览中的活跃启动器令牌数，包含因档案改名而暂时失效的令牌：它们仍是有效会话。
+  - 登录拒绝统一回答 `auth.credentials_failed`；被禁用和待激活的账号不再有单独的错误码，无论密码是否正确。旧密码哈希在下次登录时升级。
+  - 设置取值范围：访问令牌和刷新令牌有效期 ≤ 365 天；链接有效期 ≤ 30 天；冷却时间 ≤ 1 天；验证码有效期 ≤ 1 小时；审计保留 ≤ 36500 天（`0` 表示永久保留）；任务保留按整天计（`0` 表示永久保留）；维护间隔 60 秒到 1 天。**激活链接有效期（`auth_register_activation_ttl_secs`）至少 10 分钟，修改对之后的注册生效。** 已存值超出范围会拒绝启动并给出键名，升级会先转换的维护类设置除外（见维护类设置一条）。
+  - 无效的 `trusted_proxies` 条目和无法表示的限流档位会拒绝启动；会检查 Redis 淘汰策略。首尾带空白的主密钥会被拒绝。首次启动会重写 `config.toml`（备份为 `config.toml.bak-*`）；`ASTER__CONFIG_SYNC__TOPIC` 会被拒绝。数据库错误不再暴露驱动文本。
+  - 外部登录：不再按邮箱自动关联（邮箱已占用时提示"先登录再关联"）；`auto_provision_enabled` 改为账号创建方式，`auto_link_verified_email_enabled` 已移除；受信任的 Microsoft 租户改存租户 UUID（请启用 `xms_edov` 可选声明）；提供方接口仅限管理员，运营人员失去外部认证提供方权限；提供方密钥加密保存。 `require_email_verified` 同样移除（提供方是否为地址担保取决于其已验证声明、新增的权威域名和类型）。提供方密钥用新的 `[secrets] master_key` 加密保存，该密钥首次启动时生成：同一数据库的所有实例必须使用同一把密钥，`database-migrate` 通过 `--master-key` 接收。已绑定的身份随提供方一并删除。
+  - 已保存的选项损坏的外部登录提供方会拒绝登录（`external_auth.provider_misconfigured`），直到管理员修复；管理后台的提供方列表会标记它（`options_unreadable`），重新保存其选项即可修复。
+  - SMTP 密码和 Yggdrasil 签名密钥同样用 `[secrets] master_key` 加密保存，首次启动会加密已有的值。管理 API 从不返回它们，只报告是否已设置（`sealed`）；SMTP 密码在设置页替换或清除，签名密钥只能通过轮换 action 更换，签名公钥不再能直接写入。主密钥丢失后需要重新填写 SMTP 密码并轮换签名密钥。
+  - 外部登录页面：登录页上的密码绑定已移除。本站已有账户使用该邮箱时，账户本人登录后在新的绑定页（`/app/external-auth/link`）绑定外部账户；提供方无法担保的邮箱在 `/app/external-auth/confirm-email` 通过邮件确认，且须在发起登录的浏览器中完成。API：移除 `POST /api/v1/auth/external-auth/password-link`；`email-verification/start` 接收 `{pending, email}`，`email-verification/confirm` 改为携带 `{pending, token}` 的 `POST`；新增 `GET`/`POST /api/v1/auth/external-auth/link`（其描述以 `address: {kind, email}` 给出提供方报告的邮箱，`kind` 为 `none`、`no_other_account` 或 `another_account`）与 `POST /api/v1/auth/external-auth/link/decline`。邮件确认链接的密钥放在 URL 片段中（`#token=…&pending=…`）。外部登录的 cookie 由 AsterForge 设置和清除（HTTPS 下带 `__Host-` 前缀）。
+  - 由页面发起的外部登录步骤（`POST /api/v1/auth/external-auth/{kind}/{provider}/start`、`email-verification/start`、`email-verification/confirm` 和 `link/decline`）要求请求来自本站页面：`Origin`、`Referer` 或 `Sec-Fetch-Site` 指向不受信任的来源，或者完全没有这些头时，返回 `403 forbidden`。浏览器会自动带上这些头；直接调用这些步骤的非浏览器客户端会收到 `403`。
+- **面板会话改用 AsterForge 的浏览器会话** — 客户端和运维需要相应调整:
+  - `POST /api/v1/auth/refresh` 只读取 refresh cookie,不再接受请求体里的 `refresh_token`。
+  - 会话 cookie 改名为 `ygg-access`、`ygg-refresh` 和 `ygg-csrf`,HTTPS 下带 `__Host-` 前缀;`GET /api/v1/public/frontend-config` 新增 `csrf_cookie_name`,面板从这里读取 CSRF cookie 名。升级后所有人需要重新登录。
+  - 删除了 `auth_cookie_secure` 设置和 `[auth].bootstrap_insecure_cookies`:cookie 属性由每个请求自己的协议决定。
+  - 新密码限定为 8 到 128 个可打印 ASCII 字符;已有密码仍然可以登录。
+  - 账号处于待完成的访问复核时，登录返回 `409 auth.access_review_pending`,启动器的 `authenticate` 返回同样原因的 `ForbiddenOperationException`。
+  - `auth-session-cleanup`、`yggdrasil-token-cleanup` 和 `contact-verification-token-cleanup` 三个任务已删除，改由 AsterForge 的 `com.astercosm.forge.auth.upkeep` 按维护间隔清理已结束的会话、启动器 token 和过期链接。
+  - `auth_register_activation_ttl_secs` 修改后不需要重启，下一次注册就生效。
+
+- **维护类设置改由 AsterForge 的 upkeep 执行** — 审计日志和邮件 outbox 的清理改为 AsterForge 的 upkeep 任务，按维护间隔运行;产品自己的审计清理任务已删除。不可逆迁移 `m20261210_000006_legacy_maintenance_settings` 会让已存的值保持旧版本实际执行的效果，并在 INFO 日志里记下每个被修改或新增的值。
+  - `audit_log_retention_days`:`0` 现在表示永久保留审计记录;负数和非整数在写入时会被拒绝。旧版本对已存的 `0`、负数、非整数或读不出来的值实际按 90 天执行，所以升级时把这些值改为 `90`;正整数保持原值(最大 36500)。
+  - `maintenance_cleanup_interval_secs` 只接受 60 到 86400 秒。升级时把已存的值钳到这个范围内(小于 60 改为 60,大于 86400 改为 86400);0、负数、非整数或读不出来的值改为旧版本实际执行的 `3600`。超出范围的新值在写入时会被拒绝。
+  - 新增设置 `mail_outbox_retention_days`(`0` 表示永久保留):超过这个天数的已投递、失败或被取代的邮件 outbox 记录会被删除。已有站点和以前一样保留所有 outbox 记录：升级时为它们写入 `0`;想开始清理的话，把它设成一个天数。全新安装默认 30 天。
+  - 管理概览：系统健康状态改为读取定时检查的最近一次运行结果。`system_health.components` 每项对应一个检查(`system_health_check`、`yggdrasil_storage_consistency`);删除了 `system_health.task_id` 和各项的 `details`。
+
+- **后台任务改由 AsterForge 的任务队列执行** — Yggdrasil 自己的任务表和调度器已删除。材质预览作为 AsterForge 队列上的一种任务运行，名称不变，仍是三次尝试。不可逆迁移 `m20261210_000007_import_background_tasks` 把所有任务搬进 AsterForge 的表，保留 id、状态、尝试次数、结果和时间，然后删除 `background_tasks`。定时维护任务的运行历史(`system_runtime` 任务)不搬，由定时任务自己的运行状态取代。升级前请停掉所有实例。
+  - `task_retention_hours` 改为 `task_retention_days`(`0` 表示永久保留已结束的任务)。升级时把已存的值向上取整到整天(`ceil(小时 / 24)`:1 到 24 小时变成 1 天，25 小时变成 2 天);0、负数、非整数或读不出来的值写入 1 天，也就是旧版本实际执行的 24 小时。没有存值时默认 1 天。每个被转换的值都会记一条 INFO 日志。
+  - 删除 `background_task_max_attempts`:每种任务自己决定尝试次数。启动时会删掉已存的这个键。
+  - 管理端任务 API:列表按从新到旧排序，只用 `after_id` 翻页(删除 `after_updated_at`);每项带 `entry` 字段：`"task"` 表示后面是任务的各字段,`"undecodable"` 表示这个版本读不出的已存任务，只带 `id`。新增状态 `canceling`。删除 `expires_at`。删除 `system_runtime` 类型及其 payload、结果和展示码。新增 `POST /api/v1/admin/tasks/{id}/cancel`,请求取消排队中或运行中的任务(审计动作 `task_cancel`)。
+
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
-  - `POST /api/v1/auth/login`:禁用或待激活账号输错密码时,现在与未知账号一样返回 `401 auth.credentials_failed`;只有密码正确时才返回 `403 auth.user_disabled` / `auth.pending_activation`。
+  - `POST /api/v1/auth/login`:禁用或待激活账号与未知账号一样返回 `401 auth.credentials_failed`,不再有单独的错误码(见上方 AsterForge beta.1 条目)。
   - `POST /api/v1/auth/login` 与 Yggdrasil `POST /authserver/authenticate` 在标识符处于登录失败退避期间可能返回 `429` 并带 `Retry-After` 头(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。
   - 把衣柜材质的模型改成拥有者已收藏的材质/模型组合时返回 `400 wardrobe.texture_duplicate`。(#91、#96)
 
-- **站点拆分为首页与 `/app` 应用，旧面板地址失效** — 玩家与管理面板移到 `/app/*`，其余路径都属于首页一侧，默认就是原有的公开入口页（在 `/` 提供）。路由只看第一个路径段：未知的 `/app/*` 路由回到 `/app`；首页一侧在默认的 `builtin` 模式下，未匹配的无扩展名路径回到 `/`（`/missing.png` 这类缺失文件返回 404，API 和健康检查路径从不属于首页一侧），`landing_mode = "disabled"` 时则跳到 `/app`。旧面板地址没有指向新地址的兼容重定向，因此指向 `/account`、`/account/*`、`/admin/*`、`/login`、`/textures/*`、`/settings/security` 等旧地址的书签和链接现在会落到 `/`（首页关闭时落到 `/app`）；新位置是加上 `/app` 前缀的同名路径（`/app/account`、`/app/admin/*`、`/app/login`、`/app/textures/*`、`/app/settings/security` 等）；`/` 仍然显示公开入口页。服务端生成的链接（重置密码与邀请邮件、联系方式验证、外部登录的返回与错误跳转、Yggdrasil `meta.links.register`）均改为 `/app/...`。升级前已经发出的重置/邀请邮件仍是旧地址，升级后请重新发送。API、Yggdrasil 协议和外部登录回调地址不变，`/` 继续返回 `X-Authlib-Injector-API-Location`（现在 `HEAD` 也会返回）。旧版本注册在 `/` 的 Service Worker 会被自注销的 `/sw.js` 自动清理。
+- **站点拆分为首页与 `/app` 应用，旧面板地址失效** — 玩家与管理面板移到 `/app/*`，其余路径都属于首页一侧，默认就是原有的公开入口页（在 `/` 提供）。路由只看第一个路径段：未知的 `/app/*` 路由回到 `/app`；首页一侧在默认的 `builtin` 模式下，未匹配的无扩展名路径回到 `/`（`/missing.png` 这类缺失文件返回 404，API 和健康检查路径从不属于首页一侧），`landing_mode = "disabled"` 时则跳到 `/app`。旧面板地址没有指向新地址的兼容重定向，因此指向 `/account`、`/account/*`、`/admin/*`、`/login`、`/settings/security` 等旧地址的书签和链接现在会落到 `/`（首页关闭时落到 `/app`）；新位置是加上 `/app` 前缀的同名路径（`/app/account`、`/app/admin/*`、`/app/login`、`/app/settings/security` 等）；`/` 仍然显示公开入口页。公开材质库保留在以往版本发布的地址 `/textures` 与 `/textures/{id}`，现在属于首页一侧：默认的 `builtin` 首页提供它，换成其他首页模式时这两个路径归该首页处理(自定义首页可基于公开的材质库接口自行实现)。服务端生成的链接（重置密码与邀请邮件、联系方式验证、外部登录的返回与错误跳转、Yggdrasil `meta.links.register`）均改为 `/app/...`。升级前已经发出的重置/邀请邮件仍是旧地址，升级后请重新发送。API 和 Yggdrasil 协议地址不变（外部登录回调改为所有提供方共用一个地址，见上文），`/` 继续返回 `X-Authlib-Injector-API-Location`（现在 `HEAD` 也会返回）。旧版本注册在 `/` 的 Service Worker 会被自注销的 `/sw.js` 自动清理。
 
-- **凭据与认证流程端点的按 IP 限流** — `rate_limit.auth` 档(默认每个客户端 IP 突发 5 次,之后每 2s 一次)现在真正保护 Web 登录、初始化、注册及重发激活邮件、联系方式验证、密码重置与修改、邀请、邮箱变更及重发、Passkey 登录、外部认证流程端点,以及 Yggdrasil `authenticate` 与 `signout`;此前它没有接到任何路由。超限时返回 `429` 并带 `Retry-After`(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。Yggdrasil `refresh`、`validate`、`invalidate` 保持豁免,启动器(HMCL、PCL)刷新和校验 token 不会被限流;站点会话刷新不走此档,改为较宽松的 `api` 档(#122)。客户端 IP 只采信 `network_trust.trusted_proxies` 内对端提供的 `X-Forwarded-For`;部署在反向代理之后时必须把代理列入其中,否则所有玩家会共用代理地址的桶。该限流先于验证码和登录失败退避执行,并跟随 `rate_limit.enabled`。限流状态现由所有 HTTP worker 共享,管理 API 的 `write` 档也随之按进程而非按 worker 计数。`[rate_limit.*]` 某一档只写一个字段时,另一个字段现在取该档自己的默认值(此前所有档缺省的 `burst_size` 都变成 60、`seconds_per_request` 变成 1)。共享同一出口地址(NAT、学校、局域网活动)的玩家共用一个桶,此类站点应调大 `rate_limit.auth.burst_size`。(#119)
+- **材质 schema 与审核寻址** — 合并后不可回滚的迁移 `m20261129_000001_texture_assets_and_blobs` 把对象元数据移入 `minecraft_texture_blobs`,收藏关系移入 `wardrobe_items`,审核历史移入 `texture_library_rounds`,并删除被吸收的材质列。启动时的升级沿用现有的 Forge 迁移锁;SQLite 升级使用单个写连接,提交前校验外键,无论成功还是失败都恢复原来的外键约束模式。升级前请备份数据库和对象存储,回滚需要恢复该备份。审核端点改为 `/admin/texture-library/rounds/{round_id}/approve|reject|unpublish`,请重新构建面板并更新客户端。新上传使用不可变的 `{shard}/{hash}/{generation}.png` 对象 key;已有对象 key 仍可读取。
 
-- **按 IP 的 `public` 与 `api` 档已生效** — `rate_limit.public`(默认突发 30 次,之后每秒一次)现在保护站点的匿名读取:材质库浏览(`texture-library/tags`、`/textures`、`/textures/{id}`)、`public/frontend-config`、`auth/check`、验证码策略与签发,以及外部认证 provider 列表。`rate_limit.api`(默认突发 120 次,之后每秒一次)现在保护 `/admin` 之外需要会话认证的站点 API:账号、权限、Minecraft 档案、衣柜、材质库复制与举报、`auth/me`、`auth/refresh`、`auth/logout`、个人资料与头像、会话、Passkey 管理和外部认证绑定;Yggdrasil 材质上传/删除 API(`PUT`/`DELETE /api/user/profile/{uuid}/{type}`)使用相同阈值、独立的桶,并返回 `TooManyRequestsException`。此前这两档没有接到任何路由。每档按客户端 IP 一个桶,由该档全部路由共享,与其他档互不影响;每条路由最多属于一档,限流先于认证执行。超限时返回 `429` 并带 `Retry-After`。启动器与游戏服务器流量(metadata、`join`/`hasJoined`、档案与名称查询、`minecraftservices`、token 的 refresh/validate/invalidate、材质字节)以及生成的材质预览不受任何档限制,游戏服务器从同一地址解析大量玩家时不会被限流。大量用户共享出口地址的站点应调大这两档的 `burst_size`。(#122)
+- **凭据与认证流程端点的按 IP 限流** — `rate_limit.auth` 档(默认每个客户端 IP 突发 5 次,之后每 2s 一次)现在真正保护 Web 登录、初始化、注册及重发激活邮件、联系方式验证、密码重置与修改、邀请、邮箱变更及重发、Passkey 登录、外部认证流程端点,以及 Yggdrasil `authenticate` 与 `signout`;此前它没有接到任何路由。超限时返回 `429` 并带 `Retry-After`(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。Yggdrasil `refresh`、`validate`、`invalidate` 保持豁免,启动器(HMCL、PCL)刷新和校验 token 不会被限流;站点会话刷新不走此档,改为较宽松的 `api` 档(#122)。客户端 IP 只采信 `network_trust.trusted_proxies` 内对端提供的 `X-Forwarded-For`;部署在反向代理之后时必须把代理列入其中,否则所有玩家会共用代理地址的桶。该限流先于验证码和登录失败退避执行,并跟随 `rate_limit.enabled`。限流状态现由所有 HTTP worker 共享。`[rate_limit.*]` 某一档只写一个字段时,另一个字段现在取该档自己的默认值(此前所有档缺省的 `burst_size` 都变成 60、`seconds_per_request` 变成 1)。共享同一出口地址(NAT、学校、局域网活动)的玩家共用一个桶,此类站点应调大 `rate_limit.auth.burst_size`。(#119)
+
+- **登录退避按标识符与客户端来源计数** — 登录退避现在按提交的标识符与客户端来源(IPv6 取 /64)分别计数,一个来源的失败不再延迟其他来源的登录。每次密码尝试(面板登录、Yggdrasil `authenticate` 与 `signout`)还会跨来源消耗该标识符的一个令牌桶,档位为 `rate_limit.auth`;Yggdrasil 自己为 `authenticate` 和 `signout` 设的按用户名令牌桶已移除(两者现在共用该标识符的额度)。按 IP 的 `rate_limit.auth` 档与 Web 登录验证码不变。
+
+- **按 IP 的 `public` 与 `api` 档已生效** — `rate_limit.public`(默认突发 30 次,之后每秒一次)现在保护站点的匿名读取:材质库浏览(`texture-library/tags`、`/textures`、`/textures/{id}`)、`public/frontend-config`、`auth/check`、验证码策略与签发,以及外部认证 provider 列表。`rate_limit.api`(默认突发 120 次,之后每秒一次)现在保护需要会话认证的站点 API:账号、权限、Minecraft 档案、衣柜、材质库复制与举报、`auth/me`、`auth/refresh`、`auth/logout`、个人资料与头像、会话、Passkey 管理和外部认证绑定;Yggdrasil 材质上传/删除 API(`PUT`/`DELETE /api/user/profile/{uuid}/{type}`)使用相同阈值、独立的桶,并返回 `TooManyRequestsException`。此前这两档没有接到任何路由。每档按客户端 IP 一个桶,由该档全部路由共享,与其他档互不影响;每条路由最多属于一档,限流先于认证执行。超限时返回 `429` 并带 `Retry-After`。启动器与游戏服务器流量(metadata、`join`/`hasJoined`、档案与名称查询、`minecraftservices`、token 的 refresh/validate/invalidate、材质字节)以及生成的材质预览不受任何档限制,游戏服务器从同一地址解析大量玩家时不会被限流。大量用户共享出口地址的站点应调大这两档的 `burst_size`。(#122)
+
+- **`[texture_storage]` 配置节会被拒绝** — `config.toml` 里仍写着 v0.1.0-alpha.6 之前的 `[texture_storage]` 节时，启动按未知字段报错拒绝；请把该节改名为 `[object_storage]`。改名与迁移步骤已在 v0.1.0-alpha.6 公告，兼容别名此后又经历了 v0.1.0-beta.1 与 v0.1.0-beta.2 两个升级窗口。（#170）
+
+- **外部认证请求的旧字段别名已移除** — 管理 provider API 不再接受 `authorization_url` 的旧别名 `authorize_url`（provider 创建、更新和试参）与 `provider_kind` 的旧别名 `kind`（provider 试参）：创建与更新现在按未知字段返回 `400`，试参则直接忽略。请发送 `authorization_url` 与 `provider_kind`，管理面板本就如此。外部登录的 start 请求体（`POST /api/v1/auth/external-auth/{kind}/{provider}/start`）移除从未被读取的 `redirect_uri` 字段——回调跳转目标由服务端从公开站点 URL 推导，仍发送 `redirect_uri` 的旧缓存页面不受影响（未知请求字段会被忽略）。（#170）
+
+- **启动时修复仅早期发布写入的存量数据** — 本次发布后的首次启动会重写两种现行发布不再写入的形态。`branding_description` 仍是服务模板占位文案（"Reusable Aster service foundation" 及其变体）的站点，会被改写为当前默认值，从未自定义描述的站点不再显示模板演示文案；自定义过的描述永远不会命中。早于 per-kind options 写入的 Microsoft 外部登录 provider，会把嵌在存量 `issuer_url` 里的 tenant 回填进 `options.microsoft.tenant` 并清空 URL 列——即管理表单今天保存的形态；无论回填与否登录本就正常。无法解析的行保持原样并给出警告（管理员重新保存该 provider 即可修复），修复过程幂等。（#170）
 
 ### Changed
+
+- **启动器令牌随账号的会话一起结束** — 网站上的"登出其他会话"(`DELETE /api/v1/auth/sessions/others`)会在同一事务里结束该账号全部的启动器会话，启动器需要重新登录。返回的 `removed` 和审计记录都计入两者(记录里的 `launcher_removed` 是其中启动器会话的数量)。服务器的 `hasJoined` 只在发起 `join` 的启动器会话仍然有效、账号仍可登录且没有被禁止使用 Yggdrasil 时才返回玩家。必须先修改密码的账号在启动器 `authenticate` 时会得到明确提示:`403 ForbiddenOperationException`,errorMessage 为 "Change your password on the website before signing in to the launcher.",不再是"用户名或密码错误"。
+
+- **启动器登录有了自己的限流档** — Yggdrasil `authenticate` 与 `signout` 改读新增的 `[rate_limit.yggdrasil_auth]` 档(默认每个客户端 IP 突发 20 次，之后每秒一次),不再借用 `rate_limit.auth`(突发 5 次，之后每 2s 一次)。同一出口地址后的玩家会一起在启动器里添加账号，站点那档更紧的限制会拒绝他们。站点登录仍走 `rate_limit.auth`,每次密码尝试都要经过的按用户名尝试桶也仍跟随它。`config.toml` 里没有这一节时取默认值。
+
+- **Redis 故障期间的登录限流** — 共享的 Redis 存储不可用时,登录相关限流(面板凭据接口、Yggdrasil `authenticate` 与 `signout`,按地址和按用户名)改为在各实例本地继续计数,不再拒绝请求。单实例部署没有变化;多实例部署在 Redis 恢复前由各实例分别执行限额。
+
+- **显式的材质生命周期** — 逻辑资产共享按引用计数的物理 blob;上传预留、发布与可重试的清理是相互独立的状态,延迟的清理不会删除重新上传的代次。删除资产时在事务内移除依赖记录,即使提交确认丢失也会使缓存投影失效。审核对话框保留打开时的轮次标识,举报指向实际被举报的那次发布,而不是之后的重新提交。历史上重复的资产、档案绑定、标签和审核记录在迁移后都会保留。离线数据库迁移按依赖顺序复制新的产品表,并保持对目标的独占会话。
 
 - **材质 blob 反查命中自校验** — 共享的 hash → blob 反查缓存命中后,先用一条走索引的查询回 DB 确认再返回;陈旧条目会被删除并重新回填。失效丢失或与写入竞争时只多一次读:删除提交之后才开始的反查,在共享缓存的任何节点上都不会再解析到已删除材质或已退役的 blob 代次(提交前已完成校验的在途请求仍可能完成)。内容寻址的字节 LRU 不变。已评估 AsterDrive 的事件总线失效方案并决定不采纳:`CommitEffects` 已按事务结果集中失效(见 `developer-docs/zh-CN/architecture/caching.md`)。(#89)
 
 - **衣柜条目按拥有者与材质指纹唯一** — 迁移 `m20261130_000001_wardrobe_item_fingerprints` 新增 `wardrobe_items.fingerprint`(`{type}:{model}:{hash}`)及 `(user_id, fingerprint)` 唯一索引,覆盖 SQLite、PostgreSQL 与 MySQL。已存在的重复条目保留而不合并:texture id 最小的条目保留指纹,其余条目以 NULL 指纹照常工作。历史绑定注册扫描改为在拥有者行锁下通过「插入或取胜者」的 upsert 完成转化/改绑,扫描顺序与并发上传都不会再产生第二个条目,已有条目的展示名也不会被覆盖。把衣柜材质的模型改成拥有者已收藏的组合时返回 `400 wardrobe.texture_duplicate`。该迁移可回滚。(#91)
 
-- **账号级登录失败退避** — Web 登录与 Yggdrasil `authenticate` 按提交的标识符退避:15 分钟内第 3 次失败起拒绝 2s,逐次翻倍至 60s,以各 API 现有的限流形态返回 `429` + `Retry-After`。未知标识符与密码错误同样计数,密码正确但账号被禁用、待激活或封禁时不计数且清零;验证码先于退避校验;被拦截的尝试不计数也不延长退避;登录成功即重置。Yggdrasil `authenticate` 改为先校验密码再判断账号状态,未知、禁用、待激活、被封禁账号的拒绝耗时一致。跟随 `rate_limit.enabled`,需要 memory 或 Redis 缓存。(#96)
+- **账号级登录失败退避** — Web 登录与 Yggdrasil `authenticate` 按提交的标识符与客户端来源退避(见破坏性变更):15 分钟内第 3 次失败起拒绝 2s,逐次翻倍至 60s,以各 API 现有的限流形态返回 `429` + `Retry-After`。未知标识符与密码错误同样计数,密码正确但账号被禁用、待激活或封禁时不计数且清零;验证码先于退避校验;被拦截的尝试不计数也不延长退避;登录成功即重置。Yggdrasil `authenticate` 改为先校验密码再判断账号状态,未知、禁用、待激活、被封禁账号的拒绝耗时一致。跟随 `rate_limit.enabled`,需要 memory 或 Redis 缓存。(#96)
 
 - **运维 CLI 构建** — 默认构建、发布二进制和容器镜像均启用 `operations-cli`。使用 `--no-default-features --features server` 构建仍支持 `serve`、`version` 和管道输入的 `hash-password`。终端掩码输入需要 `operations-cli`。（#70）
+
+### Fixed
+
+- **所有数据库上玩家名都不区分大小写唯一** — 新建档案或改名时，名字和其他档案只差大小写会被拒绝（`minecraft_profile.name_taken`）。档案带有 Forge 的名字 key 并建了唯一索引，所有按名字的查找（Yggdrasil 按档案名登录、按名字批量查询档案、管理后台名字过滤）都忽略 ASCII 大小写，返回存储的写法。`database-migrate` 会复制这个 key。(#174)
+
+- **被拒绝的管理端材质删除返回 `403`** — 管理端删除材质(档案材质、按哈希删除或材质库材质)被拒绝时，接口现在返回 `403`,不再返回 `500`。
 
 ## [v0.1.0-beta.2] - 2026-11-28
 

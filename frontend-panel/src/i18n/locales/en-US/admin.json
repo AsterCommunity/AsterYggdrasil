@@ -107,8 +107,7 @@
 				"issueSummary": "Affected checks: {{components}}.",
 				"issueSeparator": ", ",
 				"issueComponent": "{{component}}: {{status}}",
-				"noSummary": "The latest health check reported an issue without component details.",
-				"viewHistory": "View task history"
+				"noSummary": "The latest health check reported an issue without component details."
 			}
 		},
 		"showFilters": "Filters",
@@ -393,6 +392,7 @@
 		"auditPage": {
 			"title": "Audit",
 			"description": "Search audit events created by account, authentication, texture, and administrative actions.",
+			"exportCsv": "Export CSV",
 			"action": "Action",
 			"after": "After",
 			"before": "Before",

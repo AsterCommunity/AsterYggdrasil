@@ -17,7 +17,6 @@ import type {
 	ExternalAuthProviderKindInfo,
 } from "@/types/api";
 import {
-	callbackUrl,
 	ExternalAuthProviderIcon,
 	kindDisplayName,
 	primaryEndpoint,
@@ -142,6 +141,15 @@ export function ExternalAuthProvidersTableRow({
 							? t("admin.externalAuth.enabled")
 							: t("admin.externalAuth.disabled")}
 					</Badge>
+					{provider.options_unreadable ? (
+						<Badge
+							variant="outline"
+							className="rounded-md border-destructive/30 bg-destructive/10 text-destructive"
+							title={t("admin.externalAuth.optionsUnreadableDesc")}
+						>
+							{t("admin.externalAuth.optionsUnreadable")}
+						</Badge>
+					) : null}
 					<Badge variant="outline" className="rounded-md">
 						{provider.protocol}
 					</Badge>
@@ -156,10 +164,17 @@ export function ExternalAuthProvidersTableRow({
 						type="button"
 						variant="ghost"
 						size="icon"
-						disabled={deleting || testing}
+						disabled={deleting || testing || !provider.callback_url}
 						aria-label={t("admin.externalAuth.copyCallback")}
-						title={t("admin.externalAuth.copyCallback")}
-						onClick={() => onCopyCallbackUrl(callbackUrl(provider))}
+						title={
+							provider.callback_url
+								? t("admin.externalAuth.copyCallback")
+								: t("admin.externalAuth.callbackUrlUnavailable")
+						}
+						onClick={() => {
+							if (provider.callback_url)
+								onCopyCallbackUrl(provider.callback_url);
+						}}
 					>
 						<Icon name="Copy" className="size-4" />
 					</Button>

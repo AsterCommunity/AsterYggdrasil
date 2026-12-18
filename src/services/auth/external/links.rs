@@ -1,98 +1,84 @@
-use chrono::Utc;
+//! The external identities linked to an account (Forge's identity store): the account's list and
+//! an unlink under the account's lock. Expired sign-ins are Forge's upkeep (`ExternalStores::upkeep`).
 
-use crate::db::repository::{
-    external_auth_email_verification_flow_repo, external_auth_identity_repo,
-    external_auth_login_flow_repo, external_auth_provider_repo,
-};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
+use aster_forge_auth::AccountId;
+use aster_forge_auth::AuthConnection;
+use aster_forge_auth::external::store::{ExternalIdentity, IdentityCursor, IdentityId, Unlink};
+use aster_forge_auth::sessions::{Recency, SessionLock, SessionProof};
+use aster_forge_db::transaction::with_transaction;
+use aster_yggdrasil_model::entities::external_auth_provider;
+
+use crate::db::repository::external_auth_provider_repo;
 use crate::errors::Result;
 use crate::runtime::SharedRuntimeState;
-use aster_forge_api::{CursorPage, DateTimeIdCursor};
-use aster_yggdrasil_model::entities::{external_auth_identity, external_auth_provider};
 
 use super::ExternalAuthLinkInfo;
 
-/// Lists every external identity linked to the given user, oldest first.
-/// Links whose provider row was deleted are skipped.
-pub async fn list_links(
-    state: &impl SharedRuntimeState,
-    user_id: i64,
-) -> Result<Vec<ExternalAuthLinkInfo>> {
-    let identities = external_auth_identity_repo::list_for_user(state.writer_db(), user_id).await?;
-    let providers = external_auth_provider_repo::find_all(state.writer_db()).await?;
-    let provider_lookup = providers
-        .into_iter()
-        .map(|provider| (provider.id, provider))
-        .collect::<std::collections::HashMap<_, _>>();
-    Ok(identities
-        .into_iter()
-        .filter_map(|identity| {
-            let provider = provider_lookup.get(&identity.provider_id)?;
-            Some(link_to_info(identity, provider))
-        })
-        .collect())
-}
-
-/// Cursor-paginated variant of [`list_links`], ordered by `(created_at, id)`.
-/// `limit` is clamped to 1..=100; `cursor` is the previous page's
-/// `next_cursor` value.
+/// The identities linked to `account`, oldest link first, `limit` per page (the handler's; Forge
+/// cuts it to its own maximum), after `cursor` (the previous page's `next_cursor`). `total` counts the account's
+/// identities (at most one per provider), read with the page. An identity whose provider row is
+/// gone is left out of the page.
+///
+/// # Errors
+///
+/// The store's or repository's database error.
 pub async fn list_links_paginated(
     state: &impl SharedRuntimeState,
-    user_id: i64,
-    limit: u64,
+    account: i64,
+    limit: PageLimit,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<CursorPage<ExternalAuthLinkInfo, DateTimeIdCursor>> {
-    let limit = limit.clamp(1, 100);
-    let page = external_auth_identity_repo::list_for_user_cursor(
-        state.writer_db(),
-        user_id,
-        limit,
-        cursor,
-    )
-    .await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|identity| DateTimeIdCursor {
-            value: identity.created_at,
-            id: identity.id,
-        })
-    } else {
-        None
-    };
+    let cursor = cursor.map(|(created_at, id)| IdentityCursor {
+        created_at,
+        id: IdentityId::new(id),
+    });
+    let page = state
+        .accounts()
+        .external_identities()
+        .list_for_account(AccountId::new(account), limit, cursor.as_ref())
+        .await?;
     let provider_ids = page
         .items
         .iter()
-        .map(|identity| identity.provider_id)
-        .collect::<std::collections::BTreeSet<_>>();
-    let provider_ids = provider_ids.into_iter().collect::<Vec<_>>();
+        .map(|identity| identity.provider.get())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
     let providers =
         external_auth_provider_repo::find_by_ids(state.writer_db(), &provider_ids).await?;
     let provider_lookup = providers
         .into_iter()
         .map(|provider| (provider.id, provider))
         .collect::<std::collections::HashMap<_, _>>();
+    let next_cursor = page.next_cursor.map(|next| DateTimeIdCursor {
+        value: next.created_at,
+        id: next.id.get(),
+    });
     let items = page
         .items
         .into_iter()
         .filter_map(|identity| {
-            let provider = provider_lookup.get(&identity.provider_id)?;
+            let provider = provider_lookup.get(&identity.provider.get())?;
             Some(link_to_info(identity, provider))
         })
         .collect::<Vec<_>>();
-    Ok(CursorPage::new(items, page.total, limit, next_cursor))
+    Ok(CursorPage::new(items, page.total, page.limit, next_cursor))
 }
 
 fn link_to_info(
-    identity: external_auth_identity::Model,
+    identity: ExternalIdentity,
     provider: &external_auth_provider::Model,
 ) -> ExternalAuthLinkInfo {
     ExternalAuthLinkInfo {
-        id: identity.id,
-        provider_id: identity.provider_id,
+        id: identity.id.get(),
+        provider_id: identity.provider.get(),
         provider_key: provider.key.clone(),
         provider_kind: provider.provider_kind,
         provider_display_name: provider.display_name.clone(),
         provider_icon_url: provider.icon_url.clone(),
-        issuer: identity.identity_namespace,
-        subject: identity.subject,
+        issuer: identity.namespace.as_str().to_owned(),
+        subject: identity.subject.as_str().to_owned(),
         email_snapshot: identity.email_snapshot,
         display_name_snapshot: identity.display_name_snapshot,
         created_at: identity.created_at,
@@ -101,19 +87,33 @@ fn link_to_info(
     }
 }
 
-/// Deletes the identity link with `id` only when it belongs to `user_id`.
-/// Returns `false` when no matching row exists.
-pub async fn delete_link(state: &impl SharedRuntimeState, user_id: i64, id: i64) -> Result<bool> {
-    external_auth_identity_repo::delete_for_user(state.writer_db(), id, user_id).await
-}
-
-/// Removes expired external auth login flows and email verification flows.
-/// Returns the total number of rows deleted; intended for the cleanup task.
-pub async fn cleanup_expired_flows(state: &impl SharedRuntimeState) -> Result<u64> {
-    let now = Utc::now();
-    let login_flows =
-        external_auth_login_flow_repo::cleanup_expired(state.writer_db(), now).await?;
-    let email_flows =
-        external_auth_email_verification_flow_repo::cleanup_expired(state.writer_db(), now).await?;
-    Ok(login_flows + email_flows)
+/// Unlinks the identity `id` from the account of the session `by`, under the account's lock.
+/// [`Unlink::NotLinked`] when the session ended or the identity is not that account's.
+///
+/// # Errors
+///
+/// The store's database error.
+pub async fn delete_link<S: SharedRuntimeState>(
+    state: &S,
+    by: &SessionProof,
+    id: i64,
+) -> Result<Unlink> {
+    let kernel = state.accounts();
+    with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<Unlink> {
+            let SessionLock::Held(held) = kernel
+                .accounts()
+                .lock_session(auth, by, Recency::Any)
+                .await?
+            else {
+                return Ok(Unlink::NotLinked);
+            };
+            Ok(kernel
+                .external_identities()
+                .unlink_in(held.into_held(), IdentityId::new(id))
+                .await?)
+        },
+    )
+    .await
 }

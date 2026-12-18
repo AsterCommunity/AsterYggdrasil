@@ -8,28 +8,29 @@
 
 use std::sync::Arc;
 
-use aster_forge_config::{
-    ConfigReloadObservation, ConfigSyncConnectionObservation, ConfigSyncRuntime,
-};
+use aster_forge_config::ConfigCoreError;
+use aster_forge_config::system::{ConfigCheck, ConfigReloadObservation, ConfigSyncRuntime};
+use aster_forge_events::EventConnectionObservation;
 use aster_forge_metrics::SharedMetricsRecorder;
 use tokio_util::sync::CancellationToken;
 
 use crate::errors::{AsterError, Result};
-use crate::runtime::{DatabaseRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState};
-
-/// Product namespace used for cross-process config reload notifications.
-pub const CONFIG_RELOAD_NAMESPACE: &str = "aster_yggdrasil";
+use crate::runtime::{AccountRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState};
 
 /// Runs the config reload subscription worker until shutdown.
+///
+/// Every reload, whether a notification, the reconcile after a reconnect or a difference the
+/// periodic check found, loads every stored row into the runtime config's cache from the store
+/// connected to the writer; the derived values follow the cache by themselves.
 pub async fn run_config_reload_subscription<S>(
     state: Arc<S>,
     runtime: ConfigSyncRuntime,
     shutdown: CancellationToken,
 ) -> Result<()>
 where
-    S: DatabaseRuntimeState
-        + RuntimeConfigRuntimeState
+    S: RuntimeConfigRuntimeState
         + MetricsRuntimeState
+        + AccountRuntimeState
         + Send
         + Sync
         + 'static,
@@ -39,56 +40,39 @@ where
         record_config_reload_observation(&reload_metrics, observation);
     };
     let connection_metrics = state.metrics().clone();
-    let connection_observer = move |observation: ConfigSyncConnectionObservation| {
+    let connection_observer = move |observation: EventConnectionObservation| {
         connection_metrics.record_application_event(
             "config_sync",
             observation.state.as_label(),
             "ok",
         );
     };
-    let reconcile_state = state.clone();
+    let store = state.system_config();
+    let runtime_config = state.runtime_config();
+    let cache = runtime_config.values().as_ref();
+    let accounts = state.accounts();
+    let load_all = || async move {
+        let changed = cache.replace(store.list_all().await.map_err(ConfigCoreError::store)?);
+        tracing::debug!(changed = changed.len(), "reloaded runtime config");
+        // The account flows hold their policy: hand them the reloaded one.
+        accounts.refresh_flow_policy(runtime_config);
+        Ok::<(), ConfigCoreError>(())
+    };
 
     runtime
-        .run_reload_subscription_with_reconcile_and_observers(
-            shutdown,
-            move || {
-                let state = reconcile_state.clone();
-                async move {
-                    tracing::debug!(
-                        "reconciling runtime config after config sync subscription connected"
-                    );
-                    reload_runtime_config_from_writer(state.as_ref()).await
-                }
-            },
-            move |message| {
-                let state = state.clone();
-                async move {
-                    tracing::debug!(
-                        keys = ?message.keys,
-                        origin_runtime_id = %message.origin_runtime_id,
-                        "reloading runtime config after remote config sync notification"
-                    );
-                    reload_runtime_config_from_writer(state.as_ref()).await
-                }
-            },
-            Some(&reload_observer),
-            Some(&connection_observer),
-        )
+        .reload_subscription(ConfigCheck { store, cache }, load_all, |message| {
+            tracing::debug!(
+                keys = ?message.keys,
+                origin_runtime_id = %message.origin_runtime_id,
+                "reloading runtime config after a config sync notification"
+            );
+            load_all()
+        })
+        .reload_observer(&reload_observer)
+        .connection_observer(&connection_observer)
+        .run(shutdown)
         .await
         .map_err(map_config_core_error)
-}
-
-async fn reload_runtime_config_from_writer<S>(
-    state: &S,
-) -> std::result::Result<(), aster_forge_config::ConfigCoreError>
-where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
-{
-    state
-        .runtime_config()
-        .reload(state.writer_db())
-        .await
-        .map_err(|error| aster_forge_config::ConfigCoreError::store(error.to_string()))
 }
 
 fn record_config_reload_observation(
@@ -96,9 +80,9 @@ fn record_config_reload_observation(
     observation: ConfigReloadObservation,
 ) {
     metrics.record_config_reload(
-        observation.source,
+        observation.source.as_label(),
         observation.decision.as_label(),
-        observation.status,
+        observation.status.as_label(),
         observation.changed_keys,
         observation.duration_seconds,
     );
@@ -111,116 +95,76 @@ pub(crate) fn map_config_core_error(error: aster_forge_config::ConfigCoreError) 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Duration;
 
-    use aster_forge_config::ConfigSyncConfig;
-    use sea_orm::DatabaseConnection;
+    use aster_forge_config::system::{
+        ConfigSyncConfig, ConfigSyncRuntime, InMemoryConfigNotifier, SharedConfigChangeNotifier,
+        SyncConfigSnapshot, SystemConfigUpsert,
+    };
+    use aster_forge_utils::id::RuntimeId;
+    use tokio_util::sync::CancellationToken;
 
-    use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
-
-    struct ReloadState {
-        writer: DatabaseConnection,
-        reader: DatabaseConnection,
-        runtime_config: Arc<crate::config::RuntimeConfig>,
-    }
-
-    impl DatabaseRuntimeState for ReloadState {
-        fn writer_db(&self) -> &DatabaseConnection {
-            &self.writer
-        }
-
-        fn reader_db(&self) -> &DatabaseConnection {
-            &self.reader
-        }
-    }
-
-    impl RuntimeConfigRuntimeState for ReloadState {
-        fn runtime_config(&self) -> &Arc<crate::config::RuntimeConfig> {
-            &self.runtime_config
-        }
-    }
+    use crate::config::PRODUCT_NAMESPACE;
+    use crate::config::branding::BRANDING_TITLE;
+    use crate::config::definitions::{CONFIG_REGISTRY, Product};
+    use crate::runtime::test_support;
 
     #[test]
     fn config_sync_settings_are_disabled_by_default() {
-        let runtime = aster_forge_config::build_config_sync_runtime(
+        let runtime = aster_forge_config::system::build_config_sync_runtime(
             &ConfigSyncConfig::default(),
-            super::CONFIG_RELOAD_NAMESPACE,
+            PRODUCT_NAMESPACE,
+            RuntimeId::generate(),
         )
         .expect("default config sync should be valid");
 
         assert!(!runtime.enabled());
-        assert_eq!(runtime.namespace(), "aster_yggdrasil");
-        assert!(runtime.runtime_id().starts_with("runtime-"));
+        assert_eq!(runtime.namespace(), &PRODUCT_NAMESPACE);
     }
 
-    #[test]
-    fn redis_config_sync_requires_endpoint() {
-        let result = aster_forge_config::build_config_sync_runtime(
-            &ConfigSyncConfig {
-                backend: aster_forge_config::CONFIG_SYNC_BACKEND_REDIS.to_string(),
-                endpoint: String::new().into(),
-                topic: "aster.test".to_string(),
-            },
-            super::CONFIG_RELOAD_NAMESPACE,
-        );
-        let Err(error) = result else {
-            panic!("redis config sync without endpoint should fail");
-        };
-
-        assert!(
-            error
-                .to_string()
-                .contains("config_sync.endpoint is required")
-        );
-    }
-
+    /// The subscription's reconcile loads the rows stored behind the cache's back from the
+    /// store, so a row another instance wrote reaches this instance's derived values.
     #[tokio::test]
-    async fn reconcile_reloads_authoritative_writer_database() {
-        let writer = sea_orm::Database::connect("sqlite::memory:")
+    async fn reconcile_loads_rows_written_behind_the_cache() {
+        let state = Arc::new(test_support::setup_state().await);
+        let store = state.system_config();
+        let lookup = SyncConfigSnapshot::<Product>::from_configs(store.list_all().await.unwrap());
+        store
+            .upsert(SystemConfigUpsert {
+                value: CONFIG_REGISTRY
+                    .storage_value(&lookup, BRANDING_TITLE.key(), "Writer Title")
+                    .unwrap(),
+                visibility: None,
+                sensitivity: None,
+                updated_by: None,
+            })
             .await
-            .expect("writer database should connect");
-        let reader = sea_orm::Database::connect("sqlite::memory:")
-            .await
-            .expect("reader database should connect");
-        aster_yggdrasil_migration::Migrator::up(&writer, None)
-            .await
-            .expect("writer migrations should succeed");
-        aster_yggdrasil_migration::Migrator::up(&reader, None)
-            .await
-            .expect("reader migrations should succeed");
-        crate::db::repository::system_config_repo::upsert_with_options(
-            &writer,
-            crate::config::definitions::BRANDING_TITLE_KEY,
-            "Writer Title",
-            None,
-            None,
-        )
-        .await
-        .expect("writer config should persist");
-        crate::db::repository::system_config_repo::upsert_with_options(
-            &reader,
-            crate::config::definitions::BRANDING_TITLE_KEY,
-            "Stale Reader Title",
-            None,
-            None,
-        )
-        .await
-        .expect("reader config should persist");
-        let state = ReloadState {
-            writer,
-            reader,
-            runtime_config: Arc::new(crate::config::RuntimeConfig::new()),
-        };
+            .unwrap();
+        assert_ne!(state.runtime_config().branding().title, "Writer Title");
 
-        super::reload_runtime_config_from_writer(&state)
-            .await
-            .expect("writer reconcile should succeed");
-
-        assert_eq!(
-            state
-                .runtime_config
-                .get(crate::config::definitions::BRANDING_TITLE_KEY)
-                .as_deref(),
-            Some("Writer Title")
+        let runtime = ConfigSyncRuntime::new(
+            PRODUCT_NAMESPACE,
+            RuntimeId::generate(),
+            Arc::new(InMemoryConfigNotifier::new(16)) as SharedConfigChangeNotifier,
         );
+        let shutdown = CancellationToken::new();
+        let worker = tokio::spawn(super::run_config_reload_subscription(
+            Arc::clone(&state),
+            runtime,
+            shutdown.clone(),
+        ));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while state.runtime_config().branding().title != "Writer Title" {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the reconcile should load the stored title");
+
+        shutdown.cancel();
+        worker
+            .await
+            .expect("the subscription task should join")
+            .expect("the subscription should stop cleanly");
     }
 }

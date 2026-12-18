@@ -28,10 +28,10 @@ vi.mock("sonner", () => ({
 
 const forcedUser: AuthUserInfo = {
 	email: "alex@example.com",
-	email_verified: true,
+	email_change_pending: false,
+	email_standing: "proven",
 	id: 7,
 	must_change_password: true,
-	pending_email: null,
 	profile: {
 		avatar: { source: "none", url_1024: null, url_512: null, version: 0 },
 		display_name: "Alex",
@@ -129,7 +129,9 @@ describe("ForcePasswordChangePage", () => {
 			target: { value: "short" },
 		});
 		expect(
-			screen.getByText("Password must be 8-128 characters."),
+			screen.getByText(
+				"Password must be 8-128 printable ASCII characters (letters, digits, spaces and symbols).",
+			),
 		).toBeInTheDocument();
 		expect(submit).toBeDisabled();
 
@@ -209,6 +211,28 @@ describe("ForcePasswordChangePage", () => {
 		expect(authServiceMock.me).toHaveBeenCalled();
 		expect(toastMock.success).toHaveBeenCalledWith("Password changed");
 		expect(await screen.findByText("account route")).toBeInTheDocument();
+	});
+
+	it("changes the password with the current password alone, never asking to confirm it's you", async () => {
+		setAuthState(forcedUser);
+		renderPage();
+
+		fireEvent.change(await screen.findByLabelText("Current password"), {
+			target: { value: "old-password" },
+		});
+		fireEvent.change(screen.getByLabelText("New password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.change(screen.getByLabelText("Confirm password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+
+		expect(await screen.findByText("account route")).toBeInTheDocument();
+		expect(authServiceMock.changePassword).toHaveBeenCalledTimes(1);
+		expect(
+			screen.queryByRole("dialog", { name: "Confirm it's you" }),
+		).not.toBeInTheDocument();
 	});
 
 	it("logs out from the forced password change page", async () => {

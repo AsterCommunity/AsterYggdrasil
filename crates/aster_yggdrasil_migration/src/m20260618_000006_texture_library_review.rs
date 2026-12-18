@@ -1,5 +1,10 @@
 //! Public texture library review metadata.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "released in v0.1.0-beta.2, so its DDL is frozen as shipped: ColumnDef::text"
+)]
+
 use sea_orm_migration::prelude::*;
 
 #[derive(DeriveMigrationName)]

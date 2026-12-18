@@ -31,6 +31,9 @@ export function AuthenticatedGate() {
 	const mustChangePassword = useAuthStore(
 		(state) => state.user?.must_change_password ?? false,
 	);
+	const accessReviewRequired = useAuthStore(
+		(state) => state.accessReviewRequired,
+	);
 	const [deferredLocaleState, setDeferredLocaleState] =
 		useState<DeferredLocaleState>("pending");
 	const [localeAttempt, setLocaleAttempt] = useState(0);
@@ -113,6 +116,15 @@ export function AuthenticatedGate() {
 				)}
 				replace
 			/>
+		);
+	}
+	// The review comes first: until it is finished the session takes nothing else, the
+	// password change an administrator required included.
+	if (accessReviewRequired) {
+		return location.pathname === accountPaths.accessReview ? (
+			<Outlet />
+		) : (
+			<Navigate to={accountPaths.accessReview} replace />
 		);
 	}
 	if (

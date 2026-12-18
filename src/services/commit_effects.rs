@@ -1,7 +1,7 @@
 //! Yggdrasil's side effects of a write transaction.
 //!
 //! The transaction boundary itself is Forge's
-//! [`aster_forge_db::transaction::with_effects`]: the mutations run in **one**
+//! [`aster_forge_db::transaction::with_transaction_effects`]: the mutations run in **one**
 //! writer transaction, the [`CommitEffects`] collector lives outside the
 //! transaction closure, and [`TransactionEffects::finish`] runs with the
 //! [`TransactionOutcome`] the boundary observed. Code that participates in a
@@ -10,14 +10,14 @@
 //!
 //! This module owns what the effects are and how each reacts to the outcome:
 //!
-//! - cache invalidation (tokens, profile textures properties, profile name
+//! - cache invalidation (profile textures properties, profile name
 //!   summaries, texture hashes) runs when the commit succeeded **or** its
 //!   outcome is unknown (the server may have committed although the client saw
 //!   an error), so a committed-but-unreported change never leaves stale cache
 //!   entries behind;
-//! - physical cleanup (blob deletion) runs only after a confirmed commit; a
-//!   rolled back or uncertain transaction keeps the objects, and the persistent
-//!   blob lifecycle retries them later.
+//! - physical cleanup (blob deletion, a purged account's uploaded avatar) runs
+//!   only after a confirmed commit; a rolled back or uncertain transaction keeps
+//!   the objects, and the persistent blob lifecycle retries blobs later.
 //!
 //! A transaction that is known to have rolled back skips both: nothing was
 //! changed, and some invalidations (profile touch) are themselves writes.
@@ -25,7 +25,9 @@
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
+use aster_forge_db::clock::Clock;
 use aster_forge_db::transaction::{TransactionEffects, TransactionOutcome};
+use aster_yggdrasil_model::entities::account_profile;
 use sea_orm::DatabaseConnection;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -34,13 +36,13 @@ use std::sync::Arc;
 ///
 /// Every recorded effect is idempotent, so recording the same key twice or
 /// applying an invalidation for a row that did not change is harmless.
-pub(crate) struct CommitEffects {
+pub struct CommitEffects {
     handles: EffectHandles,
-    token_hashes: BTreeSet<String>,
     profile_texture_ids: BTreeSet<i64>,
     profile_names: BTreeSet<String>,
     texture_hashes: BTreeSet<String>,
     blob_cleanups: BTreeMap<i64, &'static str>,
+    avatar_releases: Vec<account_profile::Model>,
 }
 
 /// Owned handles the effects run against once the transaction has ended.
@@ -48,10 +50,13 @@ pub(crate) struct CommitEffects {
 /// The collector owns them instead of borrowing the caller's state, so the
 /// effect future is `'static` and stays `Send` under the higher-ranked
 /// lifetimes of scheduled tasks. Effects run after the transaction, so every
-/// database access goes to the writer.
-struct EffectHandles {
+/// database access goes to the writer. Code that starts collectors without the
+/// application state (Forge's account purge) keeps a copy.
+#[derive(Clone)]
+pub struct EffectHandles {
     cache: Arc<dyn CacheBackend>,
     writer: DatabaseConnection,
+    clock: Clock,
     texture_storage: Arc<dyn TextureStore>,
 }
 
@@ -69,11 +74,33 @@ impl DatabaseRuntimeState for EffectHandles {
     fn reader_db(&self) -> &DatabaseConnection {
         &self.writer
     }
+
+    fn clock(&self) -> &Clock {
+        &self.clock
+    }
 }
 
 impl TextureStorageRuntimeState for EffectHandles {
     fn texture_storage(&self) -> &Arc<dyn TextureStore> {
         &self.texture_storage
+    }
+}
+
+impl EffectHandles {
+    /// The handles of `cache`, the writer database and `texture_storage`.
+    #[must_use]
+    pub fn new(
+        cache: Arc<dyn CacheBackend>,
+        writer: DatabaseConnection,
+        clock: Clock,
+        texture_storage: Arc<dyn TextureStore>,
+    ) -> Self {
+        Self {
+            cache,
+            writer,
+            clock,
+            texture_storage,
+        }
     }
 }
 
@@ -85,25 +112,18 @@ impl CommitEffects {
         S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
     {
         Self {
-            handles: EffectHandles {
-                cache: Arc::clone(state.cache()),
-                writer: state.writer_db().clone(),
-                texture_storage: Arc::clone(state.texture_storage()),
-            },
-            token_hashes: BTreeSet::new(),
+            handles: EffectHandles::new(
+                Arc::clone(state.cache()),
+                state.writer_db().clone(),
+                state.clock().clone(),
+                Arc::clone(state.texture_storage()),
+            ),
             profile_texture_ids: BTreeSet::new(),
             profile_names: BTreeSet::new(),
             texture_hashes: BTreeSet::new(),
             blob_cleanups: BTreeMap::new(),
+            avatar_releases: Vec::new(),
         }
-    }
-
-    /// Evicts cached Yggdrasil access tokens by hash.
-    pub(crate) fn invalidate_tokens<I>(&mut self, hashes: I)
-    where
-        I: IntoIterator<Item = String>,
-    {
-        self.token_hashes.extend(hashes);
     }
 
     /// Evicts a profile's cached textures property and bumps its row version.
@@ -127,6 +147,12 @@ impl CommitEffects {
     pub(crate) fn cleanup_blob_after_commit(&mut self, blob_id: i64, reason: &'static str) {
         self.blob_cleanups.entry(blob_id).or_insert(reason);
     }
+
+    /// Deletes the uploaded avatar objects of `profile` (a purged account's profile row) once
+    /// the commit is confirmed; an uncertain commit keeps them.
+    pub(crate) fn release_avatar_after_commit(&mut self, profile: account_profile::Model) {
+        self.avatar_releases.push(profile);
+    }
 }
 
 impl TransactionEffects for CommitEffects {
@@ -135,11 +161,6 @@ impl TransactionEffects for CommitEffects {
             return;
         }
         let state = &self.handles;
-        if !self.token_hashes.is_empty() {
-            let hashes = self.token_hashes.into_iter().collect::<Vec<_>>();
-            crate::services::yggdrasil::session_flow::invalidate_token_cache_hashes(state, &hashes)
-                .await;
-        }
         for name in &self.profile_names {
             crate::services::yggdrasil::session_flow::invalidate_profile_name_summary_cache(
                 state, name,
@@ -153,10 +174,12 @@ impl TransactionEffects for CommitEffects {
             crate::services::texture::invalidate_texture_hash_caches(state, hash).await;
         }
         if !outcome.is_committed() {
-            if !self.blob_cleanups.is_empty() {
+            if !self.blob_cleanups.is_empty() || !self.avatar_releases.is_empty() {
                 tracing::warn!(
                     blob_count = self.blob_cleanups.len(),
-                    "commit outcome unknown; blob cleanup deferred to the maintenance sweep"
+                    avatar_count = self.avatar_releases.len(),
+                    "commit outcome unknown; blob cleanup deferred to the maintenance sweep, \
+                     avatar objects kept"
                 );
             }
             return;
@@ -164,6 +187,9 @@ impl TransactionEffects for CommitEffects {
         for (blob_id, reason) in self.blob_cleanups {
             crate::services::texture::cleanup_texture_blob_if_unreferenced(state, blob_id, reason)
                 .await;
+        }
+        for profile in &self.avatar_releases {
+            crate::services::user::profile::delete_upload_objects(state, profile).await;
         }
     }
 }

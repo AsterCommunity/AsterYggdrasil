@@ -24,10 +24,15 @@ pub struct Model {
     /// Profile UUID as a 32-character undashed hex string; unique and stable across renames.
     #[sea_orm(unique)]
     pub uuid: String,
-    /// Player-visible profile name (at most 16 characters); unique across profiles and
-    /// changeable only through the controlled rename flow.
+    /// Player-visible profile name (at most 16 characters), as the player spelled it;
+    /// changeable only through the controlled rename flow. Unique ignoring letter case.
     #[sea_orm(unique)]
     pub name: String,
+    /// Case-insensitive key of the profile name, unique across profiles.
+    // Forge's key; written and looked up only through `minecraft_profile_repo`.
+    #[sea_orm(unique)]
+    #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
+    pub name_key: aster_forge_validation::name_key::NameKey,
     /// Arm model skins are rendered with (`default` wide or `slim`).
     pub texture_model: MinecraftTextureModel,
     /// Comma-separated texture types this profile accepts (default `skin,cape`).
@@ -48,28 +53,28 @@ pub struct Model {
 pub enum Relation {
     /// Owning user account.
     #[sea_orm(
-        belongs_to = "super::user::Entity",
+        belongs_to = "super::account_profile::Entity",
         from = "Column::UserId",
-        to = "super::user::Column::Id"
+        to = "super::account_profile::Column::Id"
     )]
     User,
-    /// Launcher tokens that selected this profile at login.
-    #[sea_orm(has_many = "super::yggdrasil_token::Entity")]
-    YggdrasilTokens,
+    /// Launcher sessions that selected this profile.
+    #[sea_orm(has_many = "super::yggdrasil_session_extra::Entity")]
+    YggdrasilSessions,
     /// Current texture bindings of this profile.
     #[sea_orm(has_many = "super::minecraft_profile_texture::Entity")]
     MinecraftProfileTextures,
 }
 
-impl Related<super::user::Entity> for Entity {
+impl Related<super::account_profile::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::User.def()
     }
 }
 
-impl Related<super::yggdrasil_token::Entity> for Entity {
+impl Related<super::yggdrasil_session_extra::Entity> for Entity {
     fn to() -> RelationDef {
-        Relation::YggdrasilTokens.def()
+        Relation::YggdrasilSessions.def()
     }
 }
 

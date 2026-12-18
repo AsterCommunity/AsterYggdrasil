@@ -53,7 +53,7 @@ pub async fn list_config(
     let limit = query.limit_or(50, 100);
     let after_id = parse_id_cursor(cursor.after_id, "config")?;
     tracing::debug!(
-        limit,
+        limit = limit.get(),
         has_cursor = after_id.is_some(),
         "admin listing config entries"
     );

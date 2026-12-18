@@ -4,9 +4,10 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod/v4";
 import type { LoginFormCardProps } from "@/components/auth/LoginFormCard";
-import { useExternalAuthRecovery } from "@/components/auth/useExternalAuthRecovery";
+import { useAuthCallbackToasts } from "@/components/auth/useAuthCallbackToasts";
 import { useCaptchaChallenge } from "@/hooks/useCaptchaChallenge";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { getPasswordScore, passwordStrengthKey } from "@/lib/passwordStrength";
 import {
 	confirmPasswordRequiredSchema,
 	emailSchema,
@@ -143,17 +144,6 @@ function firstZodIssueMessage(result: z.ZodSafeParseResult<unknown>) {
 	return result.success ? null : (result.error.issues[0]?.message ?? "");
 }
 
-function getPasswordScore(password: string) {
-	if (!password) return 0;
-	let score = 0;
-	if (password.length >= 8) score += 1;
-	if (password.length >= 12) score += 1;
-	if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
-	if (/\d/.test(password)) score += 1;
-	if (/[^A-Za-z0-9]/.test(password)) score += 1;
-	return Math.min(score, 4);
-}
-
 export function useRegisterPageController() {
 	const { t } = useTranslation();
 	const [form, dispatch] = useReducer(
@@ -180,15 +170,7 @@ export function useRegisterPageController() {
 	const captchaRequired =
 		captchaConfig.enabled && captchaConfig.register_required;
 	const captcha = useCaptchaChallenge(captchaRequired);
-	const {
-		externalAuthRecovery,
-		submitRecovery,
-		clearRecovery,
-		changeRecoveryEmail,
-		changeRecoveryMode,
-		changeRecoveryPassword,
-		changeRecoveryPasswordIdentifier,
-	} = useExternalAuthRecovery({ email, identifier: "" });
+	useAuthCallbackToasts();
 
 	useEffect(() => {
 		void import("@/lib/pwaWarmup").then(({ warmupLoginSuccessPath }) => {
@@ -260,10 +242,6 @@ export function useRegisterPageController() {
 
 	async function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (externalAuthRecovery) {
-			await submitRecovery();
-			return;
-		}
 
 		const validation = registerFormSchema.safeParse({
 			username,
@@ -311,12 +289,7 @@ export function useRegisterPageController() {
 	}
 
 	const passwordScore = getPasswordScore(password);
-	const passwordStrengthKey =
-		passwordScore <= 1
-			? "login.passwordStrengthWeak"
-			: passwordScore <= 3
-				? "login.passwordStrengthMedium"
-				: "login.passwordStrengthStrong";
+	const passwordStrength = passwordStrengthKey(passwordScore);
 	const canSubmit = registerFormSchema.safeParse({
 		username,
 		email,
@@ -351,11 +324,11 @@ export function useRegisterPageController() {
 		passkeySubmitting: false,
 		passkeySupported: false,
 		showPasskeyLogin: false,
-		externalAuthRecovery,
+		showPasswordReset: false,
 		submitDisabled,
 		submitLabel: t("login.registerNow"),
 		passwordScore,
-		passwordStrengthLabel: t(passwordStrengthKey),
+		passwordStrengthLabel: t(passwordStrength),
 		allowUserRegistration,
 		captchaAnswer: captcha.answer,
 		captchaImageBase64: captcha.imageBase64,
@@ -374,11 +347,6 @@ export function useRegisterPageController() {
 		onAcceptedTermsChange: changeAcceptedTerms,
 		onPasskeyLogin: () => {},
 		onExternalLogin: () => {},
-		onExternalAuthRecoveryBack: clearRecovery,
-		onExternalAuthRecoveryEmailChange: changeRecoveryEmail,
-		onExternalAuthRecoveryIdentifierChange: changeRecoveryPasswordIdentifier,
-		onExternalAuthRecoveryModeChange: changeRecoveryMode,
-		onExternalAuthRecoveryPasswordChange: changeRecoveryPassword,
 		onResetAccountOptions: () => {},
 	};
 

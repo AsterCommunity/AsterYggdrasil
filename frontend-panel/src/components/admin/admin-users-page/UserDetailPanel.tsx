@@ -3,9 +3,11 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { handleApiError } from "@/hooks/useApiError";
+import { canAdminister, canAssignRights } from "@/lib/adminActor";
 import { logger } from "@/lib/logger";
 import { passwordSchema } from "@/lib/validation";
 import { adminMinecraftProfileService } from "@/services/adminService";
+import { useAuthStore } from "@/stores/authStore";
 import type {
 	AdminUserInfo,
 	IdCursor,
@@ -30,12 +32,14 @@ const DEFAULT_MINECRAFT_PROFILE_PAGE_SIZE =
 	MINECRAFT_PROFILE_PAGE_SIZE_OPTIONS[0];
 
 type BusyField =
+	| "activating"
 	| "revokingSessions"
 	| "savingForcePasswordChange"
 	| "savingPassword"
 	| "savingProfile";
 
 type UserDetailDraftState = {
+	activating: boolean;
 	confirmPassword: string;
 	email: string;
 	password: string;
@@ -69,13 +73,14 @@ type UserDetailDraftAction =
 
 type UserDetailPanelProps = {
 	onBack?: () => void;
-	onRevokeSessions: (id: number) => Promise<number>;
+	onRevokeSessions: (id: number) => Promise<void>;
 	onUpdate: (id: number, data: UpdateAdminUserRequest) => Promise<void>;
 	user: AdminUserInfo;
 };
 
 function createUserDraftState(user: AdminUserInfo): UserDetailDraftState {
 	return {
+		activating: false,
 		confirmPassword: "",
 		email: user.email,
 		password: "",
@@ -165,7 +170,7 @@ function userDetailDraftKey(user: AdminUserInfo) {
 		(user.operator_scopes ?? []).join(","),
 		user.role,
 		user.status,
-		user.active_session_count,
+		user.email_standing,
 		user.profile_count,
 		user.session_version,
 		user.must_change_password,
@@ -225,6 +230,7 @@ export function UserDetailPanel({
 	const previousMinecraftProfileUserIdRef = useRef(user.id);
 	const [profilesLoading, setProfilesLoading] = useState(true);
 	const {
+		activating,
 		confirmPassword,
 		confirmPasswordError,
 		email,
@@ -239,17 +245,18 @@ export function UserDetailPanel({
 		status,
 		username,
 	} = state;
-	const roleStatusLocked = user.id === 1;
+	const actor = useAuthStore((authState) => authState.user);
+	const manageable = canAdminister(actor, user);
 	const hasProfileChanges =
 		username.trim() !== user.username ||
 		email.trim() !== user.email ||
-		(!roleStatusLocked && role !== user.role) ||
-		(!roleStatusLocked &&
-			role === "operator" &&
+		role !== user.role ||
+		(role === "operator" &&
 			operatorScopes.join(",") !== (user.operator_scopes ?? []).join(",")) ||
-		(!roleStatusLocked && status !== user.status);
+		status !== user.status;
 	const profileInvalid = !username.trim() || !email.trim();
 	const busy =
+		activating ||
 		savingProfile ||
 		savingPassword ||
 		revokingSessions ||
@@ -328,16 +335,15 @@ export function UserDetailPanel({
 
 		if (nextUsername !== user.username) data.username = nextUsername;
 		if (nextEmail !== user.email) data.email = nextEmail;
-		if (!roleStatusLocked && role !== user.role) data.role = role;
+		if (role !== user.role) data.role = role;
 		if (
-			!roleStatusLocked &&
 			role === "operator" &&
 			(operatorScopes.join(",") !== (user.operator_scopes ?? []).join(",") ||
 				role !== user.role)
 		) {
 			data.operator_scopes = operatorScopes;
 		}
-		if (!roleStatusLocked && status !== user.status) data.status = status;
+		if (status !== user.status) data.status = status;
 
 		await runPanelAction(
 			"savingProfile",
@@ -373,9 +379,17 @@ export function UserDetailPanel({
 
 	const handleSessionRevoke = async () => {
 		await runPanelAction("revokingSessions", async () => {
-			const removed = await onRevokeSessions(user.id);
-			toast.success(t("admin.users.sessionsRevoked", { count: removed }));
+			await onRevokeSessions(user.id);
+			toast.success(t("admin.users.sessionsRevoked"));
 		});
+	};
+
+	const handleActivate = async () => {
+		await runPanelAction(
+			"activating",
+			async () => onUpdate(user.id, { activate: true }),
+			t("admin.users.activated"),
+		);
 	};
 
 	const handleForcePasswordChangeToggle = async (value: boolean) => {
@@ -414,56 +428,68 @@ export function UserDetailPanel({
 					</div>
 					<div className="flex-1 px-5 py-5">
 						<div className="grid gap-5">
-							<UserDetailAccountSection
-								email={email}
-								operatorScopes={operatorScopes}
-								role={role}
-								roleStatusLocked={roleStatusLocked}
-								savingProfile={savingProfile}
-								status={status}
-								username={username}
-								onEmailChange={(value) =>
-									dispatch({ type: "set_email", value })
-								}
-								onPermissionIdsChange={(value) =>
-									dispatch({ type: "set_operator_scopes", value })
-								}
-								onRoleChange={(value) => dispatch({ type: "set_role", value })}
-								onStatusChange={(value) =>
-									dispatch({ type: "set_status", value })
-								}
-								onUsernameChange={(value) =>
-									dispatch({ type: "set_username", value })
-								}
-							/>
-							<UserDetailSecuritySection
-								activeSessionCount={user.active_session_count}
-								confirmPassword={confirmPassword}
-								confirmPasswordError={confirmPasswordError}
-								mustChangePassword={user.must_change_password}
-								password={password}
-								passwordError={passwordError}
-								revokingSessions={revokingSessions}
-								savingForcePasswordChange={savingForcePasswordChange}
-								savingPassword={savingPassword}
-								onConfirmPasswordChange={(value) => {
-									dispatch({ type: "set_confirm_password", value });
-									dispatch({
-										type: "clear_password_error",
-										field: "confirmPassword",
-									});
-								}}
-								onPasswordChange={(value) => {
-									dispatch({ type: "set_password", value });
-									dispatch({ type: "clear_password_error", field: "password" });
-								}}
-								onPasswordReset={() => void handlePasswordReset()}
-								onForcePasswordChangeToggle={(value) =>
-									void handleForcePasswordChangeToggle(value)
-								}
-								onSessionRevoke={() => void handleSessionRevoke()}
-							/>
-							<UserDetailBanSection userId={user.id} />
+							{/* An account the signed-in staff may not administer is shown read-only. */}
+							<fieldset disabled={!manageable} className="grid min-w-0 gap-5">
+								<UserDetailAccountSection
+									rightsLocked={!canAssignRights(actor)}
+									email={email}
+									operatorScopes={operatorScopes}
+									role={role}
+									savingProfile={savingProfile}
+									status={status}
+									username={username}
+									onEmailChange={(value) =>
+										dispatch({ type: "set_email", value })
+									}
+									onPermissionIdsChange={(value) =>
+										dispatch({ type: "set_operator_scopes", value })
+									}
+									onRoleChange={(value) =>
+										dispatch({ type: "set_role", value })
+									}
+									onStatusChange={(value) =>
+										dispatch({ type: "set_status", value })
+									}
+									onUsernameChange={(value) =>
+										dispatch({ type: "set_username", value })
+									}
+								/>
+								<UserDetailSecuritySection
+									activating={activating}
+									awaitingActivation={
+										user.email_standing === "awaiting_activation"
+									}
+									confirmPassword={confirmPassword}
+									confirmPasswordError={confirmPasswordError}
+									mustChangePassword={user.must_change_password}
+									password={password}
+									passwordError={passwordError}
+									revokingSessions={revokingSessions}
+									savingForcePasswordChange={savingForcePasswordChange}
+									savingPassword={savingPassword}
+									onConfirmPasswordChange={(value) => {
+										dispatch({ type: "set_confirm_password", value });
+										dispatch({
+											type: "clear_password_error",
+											field: "confirmPassword",
+										});
+									}}
+									onPasswordChange={(value) => {
+										dispatch({ type: "set_password", value });
+										dispatch({
+											type: "clear_password_error",
+											field: "password",
+										});
+									}}
+									onPasswordReset={() => void handlePasswordReset()}
+									onForcePasswordChangeToggle={(value) =>
+										void handleForcePasswordChangeToggle(value)
+									}
+									onActivate={() => void handleActivate()}
+									onSessionRevoke={() => void handleSessionRevoke()}
+								/>
+								<UserDetailBanSection userId={user.id} />
+							</fieldset>
 							<UserDetailMinecraftSection
 								currentPage={minecraftProfileCursorStack.length + 1}
 								loading={profilesLoading}

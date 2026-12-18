@@ -50,7 +50,7 @@ Yggdrasil token 有有效期和最大活跃数量限制：
 - `yggdrasil_token_ttl_days`
 - `yggdrasil_max_active_tokens`
 
-服务端会在颁发 token 时清理旧 token，也有后台任务 `yggdrasil-token-cleanup` 删除过期或已吊销 token。
+服务端会在颁发 token 时清理旧 token，AsterForge 的维护任务 `com.astercosm.forge.auth.upkeep` 也会删除过期或已吊销的 token。
 
 `invalidate` 吊销单个 token。`signout` 使用账号密码吊销该用户的所有 Yggdrasil token。
 

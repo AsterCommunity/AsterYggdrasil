@@ -10,43 +10,52 @@
 /// from the static configuration file instead.
 pub const TEST_JWT_SECRET: &str = "aster-yggdrasil-test-jwt-secret-0123456789abcdef";
 
+/// The product's reverse-DNS namespace: the config reload channel, the
+/// metrics service namespace and other Forge identities derive from it.
+pub const PRODUCT_NAMESPACE: aster_forge_utils::reverse_dns::ReverseDns =
+    aster_forge_utils::reverse_dns::ReverseDns::new("com.astercosm.yggdrasil");
+
 /// Runtime-editable audit log settings helpers.
 pub mod audit;
 /// Startup-time authentication budgets and derived runtime auth settings.
 pub mod auth_runtime;
-/// Avatar (Gravatar) base URL runtime configuration binding.
-pub mod avatar;
 /// Branding and site appearance runtime configuration helpers.
 pub mod branding;
 /// CORS origin policy runtime configuration helpers.
 pub mod cors;
-/// Central registry of runtime config keys, defaults, and schema entries.
+/// The settings registry: the config groups the domain modules declare, and the categories.
 pub mod definitions;
 /// Deployment profile handling for the static config file.
 pub mod deployment;
 /// Static `[frontend]` section: app/landing serving roots and app URL helpers.
 pub mod frontend;
+/// The switches whose flows only work through mail, and their write checks against the SMTP
+/// settings.
+pub mod link_switches;
 /// Static config file discovery, loading, and default generation.
 pub mod loader;
-/// Local SMTP delivery policy for outbound mail.
+/// The email allowlist and blocklist for local accounts.
 pub mod local_email_policy;
 /// SMTP and mail-sending runtime configuration helpers.
 pub mod mail;
+pub mod mail_only;
 /// Prometheus metrics runtime configuration helpers.
 pub mod metrics;
-/// Operations/maintenance mode runtime configuration helpers.
+/// Background work settings: task dispatch, retries, retention and maintenance.
 pub mod operations;
-/// Static boot configuration handle shared by the whole process.
-pub mod runtime;
-/// Global runtime config store and JWT issuer/audience constants.
+/// The runtime configuration: the settings cache and the values derived from it.
 mod runtime_config;
 /// Typed schema of the static TOML configuration file.
 mod schema;
+/// The master key product secrets are sealed with at rest.
+pub mod secrets;
+/// The refusal of a value of one of the product's own setting types.
+pub mod setting_error;
 /// Site URL derivation and normalization helpers.
 pub mod site_url;
-/// Typed access to the `system_config` table model.
-pub mod system_config;
-/// Texture storage library root directory configuration.
+#[cfg(test)]
+pub(crate) mod test_support;
+/// Public texture library settings.
 pub mod texture_library;
 /// Server-side texture rendering/preview configuration helpers.
 pub mod texture_preview;
@@ -56,11 +65,10 @@ pub mod worker;
 pub mod yggdrasil;
 
 pub use deployment::{DeploymentConfig, DeploymentProfile};
-pub use runtime_config::{JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig};
+pub use runtime_config::{JWT_AUDIENCE, JWT_ISSUER, RuntimeConfig, RuntimeValues};
 pub use schema::{
-    AuthConfig, Config, DEFAULT_AUTH_CSRF_COOKIE_NAME, DEFAULT_AUTH_CSRF_HEADER_NAME,
-    DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, DatabaseConfig, NetworkTrustConfig, RateLimitConfig,
-    RateLimitTier, ServerConfig,
+    AuthConfig, Config, DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, NetworkTrustConfig, RateLimitConfig,
+    ServerConfig,
 };
 pub use worker::WorkerConfig;
 
@@ -69,22 +77,16 @@ use std::sync::OnceLock;
 
 static CONFIG: OnceLock<Arc<Config>> = OnceLock::new();
 
-/// Ensures a default config file exists for the current working directory and
-/// returns its path, without loading it into the global config.
-pub fn ensure_default_config_for_current_dir(
-    default: &Config,
-) -> crate::errors::Result<std::path::PathBuf> {
-    loader::ensure_default_config_for_current_dir(default)
-}
-
 /// Initializes the global configuration from a CLI-resolved location.
 ///
-/// Generated default files, stable-key backfill, and relative-path resolution
+/// Generated default files, generated secrets, and relative-path resolution
 /// behave identically to the implicit current-directory location.
-pub fn init_config_at(location: &loader::ConfigLocation) -> crate::errors::Result<Arc<Config>> {
-    let cfg = loader::load_at(location)?;
-    let cfg = CONFIG.get_or_init(|| Arc::new(cfg)).clone();
-    Ok(cfg)
+pub fn init_config_at(
+    location: &loader::ConfigLocation,
+) -> crate::errors::Result<(Arc<Config>, aster_forge_logging::StartupNotes)> {
+    let loader::LoadedConfig { config, notes } = loader::load_at(location)?;
+    let config = CONFIG.get_or_init(|| Arc::new(config)).clone();
+    Ok((config, notes))
 }
 
 /// Returns the globally initialized [`Config`].

@@ -4,8 +4,9 @@ use crate::errors::{AsterError, Result};
 use crate::runtime::{
     AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, MetricsRuntimeState,
 };
+use aster_forge_cache::CacheHealthComponent;
 use aster_forge_runtime::{
-    HealthCheckScope, HealthStatus, RuntimeComponentBundle, RuntimeComponentBundleRegistration,
+    DatabaseHealthComponent, HealthCheckScope, HealthStatus, RuntimeComponentBundle,
     RuntimeComponentRegistry, SystemHealthReport,
 };
 
@@ -19,7 +20,7 @@ where
     tracing::debug!("running readiness check");
     let mut report = run_health_scope(
         HealthCheckScope::Readiness,
-        aster_forge_db::database_health_component(state.reader_db().clone()),
+        DatabaseHealthComponent::new(state.reader_db().clone()),
     )
     .await;
     if report.has_issues() {
@@ -27,9 +28,7 @@ where
         return Err(AsterError::database_connection(report.issue_details()));
     }
 
-    let cache_report =
-        aster_forge_cache::check_cache_component(&state.config().cache, state.cache().as_ref())
-            .await;
+    let cache_report = aster_forge_cache::check_cache_component(state.cache().as_ref()).await;
     let cache_status = cache_report.status;
     let cache_message = cache_report.message.clone();
     report.components.push(cache_report);
@@ -82,21 +81,16 @@ where
 /// Bundles the core component checks (database, cache) into one registration
 /// for the runtime health registry; callers can compose it with their own
 /// extra components.
-pub fn core_health_component<S>(
-    state: &S,
-) -> RuntimeComponentBundleRegistration<impl RuntimeComponentBundle + use<S>>
+pub fn core_health_component<S>(state: &S) -> impl RuntimeComponentBundle + use<S>
 where
-    S: DatabaseRuntimeState + AppConfigRuntimeState + CacheRuntimeState,
+    S: DatabaseRuntimeState + CacheRuntimeState,
 {
-    let database = aster_forge_db::database_health_component(state.reader_db().clone());
-    let cache = aster_forge_cache::cache_health_component(
-        state.config().cache.clone(),
-        state.cache().clone(),
-    );
+    let database = DatabaseHealthComponent::new(state.reader_db().clone());
+    let cache = CacheHealthComponent::new(state.cache().clone());
 
-    aster_forge_runtime::runtime_component(move |registry: &mut RuntimeComponentRegistry| {
+    move |registry: &mut RuntimeComponentRegistry| {
         registry.register_bundle(database).register_bundle(cache);
-    })
+    }
 }
 
 async fn run_health_scope<B>(scope: HealthCheckScope, bundle: B) -> SystemHealthReport
@@ -150,17 +144,18 @@ pub(crate) fn compile_time() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{HealthStatus, core_health_component};
-    use crate::config::{Config, DatabaseConfig};
+    use crate::config::Config;
     use crate::runtime::{
         AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, MetricsRuntimeState,
     };
     use aster_forge_cache::CacheBackend;
-    use aster_forge_runtime::RuntimeComponentBundle;
+    use aster_forge_db::DatabaseConfig;
     use sea_orm::DatabaseConnection;
     use std::sync::Arc;
 
     struct HealthState {
         db: DatabaseConnection,
+        clock: aster_forge_db::clock::Clock,
         config: Arc<Config>,
         cache: Arc<dyn CacheBackend>,
         metrics: aster_forge_metrics::SharedMetricsRecorder,
@@ -173,6 +168,10 @@ mod tests {
 
         fn reader_db(&self) -> &DatabaseConnection {
             &self.db
+        }
+
+        fn clock(&self) -> &aster_forge_db::clock::Clock {
+            &self.clock
         }
     }
 
@@ -194,29 +193,47 @@ mod tests {
         }
     }
 
+    /// A Redis cache that started while Redis was unreachable: it serves from its local memory
+    /// fallback, so its health check is degraded.
+    async fn redis_on_local_fallback() -> Arc<dyn CacheBackend> {
+        let config = aster_forge_cache::CacheConfig {
+            backend: "redis".to_string(),
+            endpoint: "redis://127.0.0.1:1/0".into(),
+            ..aster_forge_cache::CacheConfig::default()
+        };
+        aster_forge_cache::create_cache(
+            &config,
+            aster_forge_cache::CacheBackendFailurePolicy::FallbackToMemory,
+            aster_forge_cache::CacheMetrics::disabled(),
+        )
+        .await
+        .expect("an unreachable Redis should start on its local fallback")
+    }
+
     #[tokio::test]
     async fn core_health_component_registers_database_and_cache_components() {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .unwrap();
         let config = Arc::new(Config::default());
-        let cache: Arc<dyn CacheBackend> = Arc::new(aster_forge_cache::MemoryCache::new(60));
+        let cache: Arc<dyn CacheBackend> = Arc::new(aster_forge_cache::MemoryCache::new(
+            60,
+            aster_forge_cache::CacheMetrics::disabled(),
+        ));
         let state = HealthState {
             db,
+            clock: crate::runtime::clock::system_clock(),
             config,
             cache,
             metrics: aster_forge_metrics::NoopMetrics::arc(),
         };
         let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
 
-        core_health_component(&state).register(&mut registry);
+        registry.register_bundle(core_health_component(&state));
 
         assert_eq!(registry.len(), 2);
         let report = registry
@@ -233,23 +250,18 @@ mod tests {
 
     #[tokio::test]
     async fn single_readiness_accepts_degraded_memory_fallback() {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .unwrap();
-        let mut config = Config::default();
-        config.cache.backend = "redis".to_string();
-        config.cache.endpoint = "redis://cache:6379/0".into();
         let state = HealthState {
             db,
-            config: Arc::new(config),
-            cache: Arc::new(aster_forge_cache::MemoryCache::new(60)),
+            clock: crate::runtime::clock::system_clock(),
+            config: Arc::new(Config::default()),
+            cache: redis_on_local_fallback().await,
             metrics: aster_forge_metrics::NoopMetrics::arc(),
         };
 
@@ -260,24 +272,20 @@ mod tests {
 
     #[tokio::test]
     async fn cluster_readiness_rejects_degraded_memory_fallback() {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
+        let db = crate::db::connection::open_test_writer(&DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        })
         .await
         .unwrap();
         let mut config = Config::default();
         config.deployment.profile = crate::config::DeploymentProfile::Cluster;
-        config.cache.backend = "redis".to_string();
-        config.cache.endpoint = "redis://cache:6379/0".into();
         let state = HealthState {
             db,
+            clock: crate::runtime::clock::system_clock(),
             config: Arc::new(config),
-            cache: Arc::new(aster_forge_cache::MemoryCache::new(60)),
+            cache: redis_on_local_fallback().await,
             metrics: aster_forge_metrics::NoopMetrics::arc(),
         };
 

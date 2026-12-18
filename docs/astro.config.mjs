@@ -92,6 +92,11 @@ const sidebar = assertUniqueSidebarLinks([
 		items: [
 			{ label: "部署总览", translations: { "en-US": "Deployment Overview" }, link: "/deployment/" },
 			{ label: "Docker", link: "/deployment/docker/" },
+			{
+				label: "升级到 Forge beta.1",
+				translations: { "en-US": "Upgrading to Forge beta.1" },
+				link: "/deployment/upgrade-forge-beta1/",
+			},
 		],
 	},
 	{

@@ -20,16 +20,12 @@ fn temp_cli_dir(label: &'static str) -> aster_forge_utils::raii::TempDirGuard {
 }
 
 fn uuid_for_tests() -> String {
-    // getrandom-backed uuid v4 through the workspace dependency; a plain unique
-    // suffix is enough for temp-dir collisions, so format it directly.
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("clock should advance")
-        .as_nanos();
+    // A random token through the workspace dependency; a plain unique suffix is enough for
+    // temp-dir collisions, so format it directly.
+    let token = aster_forge_utils::id::new_short_token();
     let pid = std::process::id();
     format!(
-        "{nanos}-{}-{pid}",
+        "{token}-{}-{pid}",
         std::thread::current().name().unwrap_or("t")
     )
 }
@@ -409,8 +405,13 @@ fn hash_password_reads_stdin_offline_and_rejects_invalid_input_without_echoing_i
         assert!(stdout.starts_with("$argon2id$"));
         let phc = stdout.trim();
         assert!(
-            aster_forge_crypto::verify_password(&expected_password, phc)
-                .expect("verifier generation should produce a checkable PHC string"),
+            aster_forge_crypto::verify_password(
+                &expected_password,
+                phc,
+                &aster_forge_crypto::PasswordHashPolicy::default()
+            )
+            .expect("verifier generation should produce a checkable PHC string")
+            .is_valid(),
             "printed PHC must verify against the piped password"
         );
         assert!(
@@ -514,7 +515,15 @@ fn hash_password_terminal_feature_masking_cancel_and_redirect_boundaries() {
         assert_eq!(cases.len(), 3);
         assert_eq!(cases[0]["exit"], 0);
         let hash = cases[0]["stdout"].as_str().unwrap().trim();
-        assert!(aster_forge_crypto::verify_password("pty-secret", hash).unwrap());
+        assert!(
+            aster_forge_crypto::verify_password(
+                "pty-secret",
+                hash,
+                &aster_forge_crypto::PasswordHashPolicy::default()
+            )
+            .unwrap()
+            .is_valid()
+        );
         assert!(
             !cases[0]["terminal"]
                 .as_str()

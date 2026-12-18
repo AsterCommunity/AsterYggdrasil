@@ -4,9 +4,7 @@
 mod common;
 
 use actix_web::test;
-use aster_yggdrasil::entities::audit_log;
 use aster_yggdrasil::services::ops::audit;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
 use serde_json::Value;
 
 const ROUTE: &str = "/api/v1/admin/yggdrasil/session-forward-servers";
@@ -16,7 +14,7 @@ async fn admin_yggdrasil_session_forward_requires_authentication() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
 
-    let req = test::TestRequest::get().uri(ROUTE).to_request();
+    let req = crate::common::request::get().uri(ROUTE).to_request();
     assert_service_status!(app, req, 401);
 }
 
@@ -26,7 +24,7 @@ async fn admin_yggdrasil_session_forward_crud_and_local_row_contract() {
     let app = create_test_app!(state.clone());
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(ROUTE)
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -62,7 +60,7 @@ async fn admin_yggdrasil_session_forward_crud_and_local_row_contract() {
     assert_eq!(mojang["enabled"], false);
     assert_eq!(mojang["deletable"], false);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(ROUTE)
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -95,7 +93,7 @@ async fn admin_yggdrasil_session_forward_crud_and_local_row_contract() {
     assert_eq!(body["data"]["local"], false);
     assert_eq!(body["data"]["deletable"], true);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("{ROUTE}/{remote_id}"))
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -104,7 +102,7 @@ async fn admin_yggdrasil_session_forward_crud_and_local_row_contract() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["id"], remote_id);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("{ROUTE}/{remote_id}"))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -133,7 +131,7 @@ async fn admin_yggdrasil_session_forward_crud_and_local_row_contract() {
     assert_eq!(body["data"]["timeout_ms"], 900);
     assert_eq!(body["data"]["texture_forward_enabled"], false);
 
-    let req = test::TestRequest::patch()
+    let req = crate::common::request::patch()
         .uri(&format!("{ROUTE}/{local_id}"))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -153,14 +151,14 @@ async fn admin_yggdrasil_session_forward_crud_and_local_row_contract() {
     assert_eq!(body["data"]["weight"], 2);
     assert_eq!(body["data"]["base_url"], Value::Null);
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("{ROUTE}/{remote_id}"))
         .insert_header(common::bearer_header(&token))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("{ROUTE}/{remote_id}"))
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -219,7 +217,7 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(ROUTE)
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -273,7 +271,7 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
             "base_url": "https://endpoint.example.test/yggdrasil"
         }),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri(ROUTE)
             .insert_header(common::bearer_header(&token))
             .set_json(payload)
@@ -282,7 +280,7 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
         assert_eq!(resp.status(), 400);
     }
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(ROUTE)
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -293,7 +291,7 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 201);
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri(ROUTE)
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -309,7 +307,7 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
         serde_json::json!({ "endpoint_kind": "mojang_session" }),
         serde_json::json!({ "texture_forward_enabled": true }),
     ] {
-        let req = test::TestRequest::patch()
+        let req = crate::common::request::patch()
             .uri(&format!("{ROUTE}/{local_id}"))
             .insert_header(common::bearer_header(&token))
             .set_json(payload)
@@ -318,7 +316,7 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
         assert_eq!(resp.status(), 400);
     }
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("{ROUTE}/{local_id}"))
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -329,7 +327,7 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
         serde_json::json!({ "base_url": "https://session.example.test" }),
         serde_json::json!({ "endpoint_kind": "authlib_injector" }),
     ] {
-        let req = test::TestRequest::patch()
+        let req = crate::common::request::patch()
             .uri(&format!("{ROUTE}/{mojang_id}"))
             .insert_header(common::bearer_header(&token))
             .set_json(payload)
@@ -338,7 +336,7 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
         assert_eq!(resp.status(), 400);
     }
 
-    let req = test::TestRequest::delete()
+    let req = crate::common::request::delete()
         .uri(&format!("{ROUTE}/{mojang_id}"))
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -368,7 +366,7 @@ async fn admin_yggdrasil_session_forward_list_supports_sort_modes() {
             "weight": 1
         }),
     ] {
-        let req = test::TestRequest::post()
+        let req = crate::common::request::post()
             .uri(ROUTE)
             .insert_header(common::bearer_header(&token))
             .set_json(payload)
@@ -377,7 +375,7 @@ async fn admin_yggdrasil_session_forward_list_supports_sort_modes() {
         assert_eq!(resp.status(), 201);
     }
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("{ROUTE}?sort_by=call_order&limit=10"))
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -402,7 +400,7 @@ async fn admin_yggdrasil_session_forward_list_supports_sort_modes() {
     assert!(low_disabled_index > 0);
     assert!(mojang_index > low_disabled_index);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri(&format!("{ROUTE}?sort_by=id&limit=10"))
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -423,13 +421,16 @@ async fn audit_entry_by_name(
     state: &aster_yggdrasil::runtime::AppState,
     action: audit::AuditAction,
     entity_name: &str,
-) -> audit_log::Model {
-    audit_log::Entity::find()
-        .filter(audit_log::Column::Action.eq(action))
-        .filter(audit_log::Column::EntityName.eq(entity_name))
-        .order_by_desc(audit_log::Column::Id)
-        .one(state.writer_db())
+) -> audit::AuditLogEntry {
+    let filters = audit::AuditLogFilters {
+        action: Some(action.as_str().to_string()),
+        ..audit::AuditLogFilters::default()
+    };
+    // Newest first, so the first match is the latest entry under that name.
+    audit::recent(state, filters, 200)
         .await
         .expect("audit query should succeed")
+        .into_iter()
+        .find(|entry| entry.entity_name.as_deref() == Some(entity_name))
         .expect("audit entry should exist")
 }

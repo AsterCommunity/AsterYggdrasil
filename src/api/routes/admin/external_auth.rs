@@ -11,6 +11,7 @@ use crate::services::auth::external::{
     self, AdminExternalAuthProviderInfo, ExternalAuthProviderAuditDetails,
 };
 use crate::services::auth::local::AuthUserInfo;
+use crate::services::auth::request::request_origin;
 use crate::services::ops::audit;
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -48,9 +49,7 @@ fn external_auth_provider_audit_details(
         icon_url: provider.icon_url.as_deref(),
         issuer_url: provider.issuer_url.as_deref(),
         enabled: provider.enabled,
-        auto_provision_enabled: provider.auto_provision_enabled,
-        auto_link_verified_email_enabled: provider.auto_link_verified_email_enabled,
-        require_email_verified: provider.require_email_verified,
+        account_creation: provider.account_creation,
     })
 }
 
@@ -71,6 +70,7 @@ fn external_auth_provider_audit_details(
 /// cursor pagination.
 pub async fn list_external_auth_providers(
     state: web::Data<AppState>,
+    req: HttpRequest,
     page: web::Query<LimitQuery>,
     cursor: web::Query<AdminExternalAuthProviderCursorQuery>,
 ) -> Result<HttpResponse> {
@@ -79,8 +79,13 @@ pub async fn list_external_auth_providers(
         cursor.after_id,
         "external auth provider",
     )?;
-    let providers =
-        external::list_admin_providers(state.get_ref(), page.limit_or(50, 100), after).await?;
+    let providers = external::list_admin_providers(
+        state.get_ref(),
+        &request_origin(&req)?,
+        page.limit_or(50, 100),
+        after,
+    )
+    .await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(providers)))
 }
 
@@ -125,7 +130,8 @@ pub async fn create_external_auth_provider(
 ) -> Result<HttpResponse> {
     let body = body.into_inner();
     validate_request(&body)?;
-    let provider = external::create_provider(state.get_ref(), body.into()).await?;
+    let provider =
+        external::create_provider(state.get_ref(), &request_origin(&req)?, body.into()).await?;
     let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
@@ -157,9 +163,11 @@ pub async fn create_external_auth_provider(
 /// Returns a single external auth provider configuration by ID.
 pub async fn get_external_auth_provider(
     state: web::Data<AppState>,
+    req: HttpRequest,
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
-    let provider = external::get_admin_provider(state.get_ref(), *path).await?;
+    let provider =
+        external::get_admin_provider(state.get_ref(), &request_origin(&req)?, *path).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(provider)))
 }
 
@@ -189,7 +197,9 @@ pub async fn update_external_auth_provider(
 ) -> Result<HttpResponse> {
     let body = body.into_inner();
     validate_request(&body)?;
-    let provider = external::update_provider(state.get_ref(), *path, body.into()).await?;
+    let provider =
+        external::update_provider(state.get_ref(), &request_origin(&req)?, *path, body.into())
+            .await?;
     let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
@@ -225,7 +235,8 @@ pub async fn delete_external_auth_provider(
     req: HttpRequest,
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
-    let provider = external::get_admin_provider(state.get_ref(), *path).await?;
+    let provider =
+        external::get_admin_provider(state.get_ref(), &request_origin(&req)?, *path).await?;
     external::delete_provider(state.get_ref(), *path).await?;
     let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
@@ -308,7 +319,8 @@ pub async fn test_external_auth_provider(
     req: HttpRequest,
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
-    let provider = external::get_admin_provider(state.get_ref(), *path).await?;
+    let provider =
+        external::get_admin_provider(state.get_ref(), &request_origin(&req)?, *path).await?;
     let result = external::test_provider(state.get_ref(), *path).await?;
     let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(

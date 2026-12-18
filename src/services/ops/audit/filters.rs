@@ -3,6 +3,7 @@ use serde::Deserialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::{IntoParams, ToSchema};
 
+use aster_forge_audit::AuditLogFilter;
 use aster_yggdrasil_model::types::audit::AuditEntityType;
 
 #[derive(Debug, Deserialize)]
@@ -10,7 +11,7 @@ use aster_yggdrasil_model::types::audit::AuditEntityType;
     all(debug_assertions, feature = "openapi"),
     derive(IntoParams, ToSchema)
 )]
-/// Query-string filters for the admin audit log listing endpoint.
+/// Query-string filters of the admin audit log listing and its export.
 pub struct AuditLogFilterQuery {
     /// Only records authored by this user ID.
     pub user_id: Option<i64>,
@@ -24,14 +25,10 @@ pub struct AuditLogFilterQuery {
     pub after: Option<String>,
     /// Inclusive upper time bound, RFC 3339.
     pub before: Option<String>,
-    /// Cursor pagination anchor: creation timestamp of the last seen record.
-    pub after_created_at: Option<DateTime<Utc>>,
-    /// Cursor pagination anchor: ID of the last seen record, breaking
-    /// creation-timestamp ties.
-    pub after_id: Option<i64>,
 }
 
-/// Parsed service-layer filters consumed by the audit log repository.
+/// Parsed service-layer filters consumed by the audit log store.
+#[derive(Debug, Clone, Default)]
 pub struct AuditLogFilters {
     /// Only records authored by this user ID.
     pub user_id: Option<i64>,
@@ -68,6 +65,18 @@ impl AuditLogFilters {
                 .map(|datetime| datetime.with_timezone(&Utc)),
         }
     }
+
+    /// The filters as Forge's audit store reads them.
+    pub(super) fn store_filter(&self) -> AuditLogFilter<'_> {
+        AuditLogFilter {
+            user_id: self.user_id,
+            action: self.action.as_deref(),
+            entity_type: self.entity_type.map(AuditEntityType::as_str),
+            entity_id: self.entity_id,
+            after: self.after,
+            before: self.before,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -84,8 +93,6 @@ mod tests {
             entity_id: Some(7),
             after: Some("2026-06-06T01:02:03+08:00".to_string()),
             before: Some("2026-06-07T01:02:03Z".to_string()),
-            after_created_at: None,
-            after_id: None,
         });
 
         assert_eq!(filters.user_id, Some(42));
@@ -111,8 +118,6 @@ mod tests {
             entity_id: None,
             after: Some("not-a-date".to_string()),
             before: Some("2026-99-99T00:00:00Z".to_string()),
-            after_created_at: None,
-            after_id: None,
         });
 
         assert_eq!(filters.user_id, None);

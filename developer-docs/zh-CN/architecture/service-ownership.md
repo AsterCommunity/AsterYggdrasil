@@ -19,7 +19,7 @@ services/
 | 模块 | 域 | 子模块 |
 | --- | --- | --- |
 | `services/auth/local/` | 站点账号：注册、初始化、登录/登出、令牌轮换与验证、会话、联系方式验证、密码修改、token scope 规则 | `shared` `session` `login` `registration` `tokens` `contact_verification` `password_change` `token_scope` |
-| `services/auth/external/` | 外部认证 provider、OAuth/OIDC 流程、身份绑定、密码链接 | `login` `resolution` `providers` `links` `verification` `password_link` `normalize` |
+| `services/auth/external/` | 外部认证 provider、基于 Forge 外部流程的登录(发起、回调、邮件步骤、绑定页)、已绑定身份 | `sign_in` `mail_step` `link_page` `links` `providers` `provider_config` `hooks` `normalize` |
 | `services/auth/passkey.rs` | Passkey/WebAuthn 注册与认证 | 单文件 |
 | `services/auth/captcha.rs` | 图形验证码生成与校验 | 单文件 |
 | `services/user/profile/` | 站点用户资料与头像 | `avatar*` `info` `details` `shared` |

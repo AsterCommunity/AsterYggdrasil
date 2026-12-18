@@ -10,6 +10,10 @@
 			"filteredEmptyDescription": "Adjust the status filter and search again.",
 			"retry": "Retry",
 			"retryQueued": "Task retry has been queued",
+			"cancel": "Cancel",
+			"cancelRequested": "Task cancellation requested",
+			"undecodable": "Unreadable task #{{id}}",
+			"undecodableDetail": "This task's stored record cannot be read by this version.",
 			"filters": {
 				"allStatuses": "All statuses"
 			},
@@ -47,13 +51,12 @@
 				"finishedAt": "Finished",
 				"attempts": "Attempts",
 				"currentState": "Current state",
-				"steps": "Steps",
-				"runtimeHealth": "Runtime Health",
-				"durationMs": "{{value}} ms"
+				"steps": "Steps"
 			},
 			"status": {
 				"pending": "Pending",
 				"processing": "Processing",
+				"canceling": "Canceling",
 				"retry": "Retrying",
 				"succeeded": "Succeeded",
 				"failed": "Failed",
@@ -68,28 +71,13 @@
 				"canceled": "Canceled"
 			},
 			"kind": {
-				"system_runtime": "System runtime task",
 				"texture_preview_generate": "Texture preview generation"
 			},
 			"presentation": {
-				"runtime_task_audit_cleanup": "Audit log cleanup",
-				"runtime_task_auth_session_cleanup": "Auth session cleanup",
-				"runtime_task_background_task_dispatch": "Background task dispatch",
-				"runtime_task_contact_verification_token_cleanup": "Contact verification token cleanup",
-				"runtime_task_external_auth_flow_cleanup": "External auth flow cleanup",
-				"runtime_task_mail_outbox_dispatch": "Mail outbox dispatch",
-				"runtime_task_system_health_check": "System health check",
-				"runtime_task_task_cleanup": "Task record cleanup",
-				"runtime_task_yggdrasil_storage_consistency_check": "Yggdrasil storage consistency check",
-				"runtime_task_yggdrasil_token_cleanup": "Yggdrasil token cleanup",
-				"runtime_task_yggdrasil_texture_cleanup": "Yggdrasil texture cleanup",
 				"texture_preview_generate_hash": "Texture preview generation",
 				"status_text_failed": "Failed: {{error}}",
 				"status_text_quiet": "No changes",
-				"status_text_succeeded": "Succeeded",
-				"status_text_system_healthy": "System healthy",
-				"runtime_system_health_issue_detail": "Health issue: {{components}}",
-				"runtime_health_component_status": "{{component}} {{status}}"
+				"status_text_succeeded": "Succeeded"
 			},
 			"runtimeHealth": {
 				"status": {
@@ -99,6 +87,7 @@
 				},
 				"component": {
 					"database": "Database",
+					"system_health_check": "System health check",
 					"admin_overview": "Overview API",
 					"cache": "Cache",
 					"mail": "Mail",
@@ -109,9 +98,6 @@
 					"yggdrasil_storage": "Yggdrasil storage",
 					"yggdrasil_storage_consistency": "Yggdrasil storage consistency"
 				}
-			},
-			"steps": {
-				"system_runtime": {}
 			}
 		}
 	}

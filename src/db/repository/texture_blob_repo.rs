@@ -51,8 +51,8 @@ pub async fn find_by_id<C: ConnectionTrait>(
 pub async fn create<C: ConnectionTrait>(
     db: &C,
     input: CreateTextureBlob<'_>,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<texture_blob::Model> {
-    let now = Utc::now();
     texture_blob::ActiveModel {
         hash: Set(input.hash.to_owned()),
         active_hash: Set(Some(input.hash.to_owned())),
@@ -76,8 +76,8 @@ pub async fn create<C: ConnectionTrait>(
 pub async fn reserve_upload<C: ConnectionTrait>(
     db: &C,
     input: CreateTextureBlob<'_>,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<texture_blob::Model> {
-    let now = Utc::now();
     texture_blob::ActiveModel {
         hash: Set(input.hash.to_owned()),
         active_hash: Set(None),
@@ -98,8 +98,12 @@ pub async fn reserve_upload<C: ConnectionTrait>(
 
 /// Publishes an uploaded reservation. The caller inserts its first asset in
 /// the same transaction; the unique hash slot arbitrates publication races.
-pub async fn activate_upload<C: ConnectionTrait>(db: &C, id: i64, hash: &str) -> Result<bool> {
-    let now = Utc::now();
+pub async fn activate_upload<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+    hash: &str,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<bool> {
     let result = TextureBlob::update_many()
         .col_expr(
             texture_blob::Column::State,
@@ -128,7 +132,11 @@ pub async fn activate_upload<C: ConnectionTrait>(db: &C, id: i64, hash: &str) ->
 }
 
 /// Atomically adopts one existing active blob reference.
-pub async fn increment_ref_count<C: ConnectionTrait>(db: &C, id: i64) -> Result<bool> {
+pub async fn increment_ref_count<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<bool> {
     let result = TextureBlob::update_many()
         .col_expr(
             texture_blob::Column::CleanupPendingSince,
@@ -140,7 +148,7 @@ pub async fn increment_ref_count<C: ConnectionTrait>(db: &C, id: i64) -> Result<
         )
         .col_expr(
             texture_blob::Column::UpdatedAt,
-            sea_orm::sea_query::Expr::value(Utc::now()),
+            sea_orm::sea_query::Expr::value(now),
         )
         .filter(texture_blob::Column::Id.eq(id))
         .filter(texture_blob::Column::State.eq(MinecraftTextureBlobState::Active))
@@ -153,13 +161,17 @@ pub async fn increment_ref_count<C: ConnectionTrait>(db: &C, id: i64) -> Result<
 }
 
 /// Atomically releases one logical asset reference.
-pub async fn decrement_ref_count<C: ConnectionTrait>(db: &C, id: i64) -> Result<bool> {
+pub async fn decrement_ref_count<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<bool> {
     let result = TextureBlob::update_many()
         .col_expr(
             texture_blob::Column::CleanupPendingSince,
             sea_orm::sea_query::Expr::case(
                 sea_orm::Condition::all().add(texture_blob::Column::RefCount.eq(1)),
-                sea_orm::sea_query::Expr::value(Some(Utc::now())),
+                sea_orm::sea_query::Expr::value(Some(now)),
             )
             .finally(sea_orm::sea_query::Expr::col(
                 texture_blob::Column::CleanupPendingSince,
@@ -177,7 +189,7 @@ pub async fn decrement_ref_count<C: ConnectionTrait>(db: &C, id: i64) -> Result<
         )
         .col_expr(
             texture_blob::Column::UpdatedAt,
-            sea_orm::sea_query::Expr::value(Utc::now()),
+            sea_orm::sea_query::Expr::value(now),
         )
         .filter(texture_blob::Column::Id.eq(id))
         .filter(texture_blob::Column::State.eq(MinecraftTextureBlobState::Active))
@@ -190,7 +202,11 @@ pub async fn decrement_ref_count<C: ConnectionTrait>(db: &C, id: i64) -> Result<
 
 /// Claims an unreferenced blob generation for physical cleanup and releases
 /// the active-hash slot so a new generation can be uploaded concurrently.
-pub async fn claim_cleanup<C: ConnectionTrait>(db: &C, id: i64) -> Result<bool> {
+pub async fn claim_cleanup<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<bool> {
     let result = TextureBlob::update_many()
         .col_expr(
             texture_blob::Column::ActiveHash,
@@ -203,11 +219,11 @@ pub async fn claim_cleanup<C: ConnectionTrait>(db: &C, id: i64) -> Result<bool> 
         .col_expr(
             texture_blob::Column::CleanupPendingSince,
             sea_orm::sea_query::Expr::col(texture_blob::Column::CleanupPendingSince)
-                .if_null(sea_orm::sea_query::Expr::value(Utc::now())),
+                .if_null(sea_orm::sea_query::Expr::value(now)),
         )
         .col_expr(
             texture_blob::Column::UpdatedAt,
-            sea_orm::sea_query::Expr::value(Utc::now()),
+            sea_orm::sea_query::Expr::value(now),
         )
         .filter(texture_blob::Column::Id.eq(id))
         .filter(texture_blob::Column::State.is_in([
@@ -238,6 +254,7 @@ pub async fn claim_stale_upload<C: ConnectionTrait>(
     db: &C,
     id: i64,
     cutoff: chrono::DateTime<Utc>,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool> {
     let result = TextureBlob::update_many()
         .col_expr(
@@ -246,7 +263,7 @@ pub async fn claim_stale_upload<C: ConnectionTrait>(
         )
         .col_expr(
             texture_blob::Column::UpdatedAt,
-            sea_orm::sea_query::Expr::value(Utc::now()),
+            sea_orm::sea_query::Expr::value(now),
         )
         .filter(texture_blob::Column::Id.eq(id))
         .filter(texture_blob::Column::State.eq(MinecraftTextureBlobState::Uploading))

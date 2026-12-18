@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AppFooter } from "@/components/layout/AppFooter";
@@ -35,7 +35,7 @@ import { PublicTextureCopyDialog } from "@/pages/public-texture-library/PublicTe
 import { PublicTextureDetail } from "@/pages/public-texture-library/PublicTextureDetail";
 import { TextureLibraryDisabledPanel } from "@/pages/public-texture-library/TextureLibraryDisabledPanel";
 import { formatTextureKind } from "@/pages/public-texture-library/textureKind";
-import { publicPaths } from "@/router/routePaths";
+import { loginPathWithReturn, publicPaths } from "@/router/routePaths";
 import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
@@ -57,6 +57,7 @@ const TEXTURE_REPORT_REASONS = [
 export default function PublicTextureDetailPage() {
 	const { textureId } = useParams();
 	const navigate = useNavigate();
+	const location = useLocation();
 	const { t } = useTranslation();
 	const branding = useFrontendConfigStore((state) => state.branding);
 	const textureLibraryEnabled = useFrontendConfigStore(
@@ -197,7 +198,11 @@ export default function PublicTextureDetailPage() {
 										variant="outline"
 										onClick={() => {
 											if (!isAuthenticated) {
-												navigate(publicPaths.login);
+												navigate(
+													loginPathWithReturn(
+														`${location.pathname}${location.search}`,
+													),
+												);
 												return;
 											}
 											setReportDialogOpen(true);

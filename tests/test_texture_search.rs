@@ -11,16 +11,22 @@ mod common;
 
 use actix_web::http::StatusCode;
 use actix_web::test;
+use aster_forge_api::PageLimit;
+use aster_forge_auth::sessions::Actor;
+use aster_forge_db::ExecuteSql as _;
 use aster_yggdrasil::db::repository::{
-    minecraft_texture_repo, minecraft_texture_tag_repo, texture_blob_repo,
-    texture_library_round_repo, user_profile_repo, user_repo, wardrobe_item_repo,
+    account_profile_repo, minecraft_texture_repo, minecraft_texture_tag_repo, texture_blob_repo,
+    texture_library_round_repo, wardrobe_item_repo,
 };
-use aster_yggdrasil::entities::{minecraft_texture, user, user_profile};
+use aster_yggdrasil::entities::{account_profile, minecraft_texture};
+use aster_yggdrasil::runtime::AccountRuntimeState as _;
 use aster_yggdrasil::runtime::AppState;
+use aster_yggdrasil::services::ops::audit::AuditRequestInfo;
 use aster_yggdrasil::services::texture::{
     self, AdminTextureLibraryListFilter, TextureListPosition, WardrobeTextureListFilter,
 };
-use aster_yggdrasil::types::user::{AvatarSource, UserRole};
+use aster_yggdrasil::services::user::admin::{self, AdminUpdateUserInput};
+use aster_yggdrasil::types::user::UserRole;
 use aster_yggdrasil::types::yggdrasil::{
     MinecraftTextureLibraryRoundOrigin, MinecraftTextureLibraryRoundStatus, MinecraftTextureModel,
     MinecraftTextureType, MinecraftTextureVisibility,
@@ -53,7 +59,10 @@ impl Fixture {
         Self {
             state: common::setup().await,
             next_hash: 0,
-            base_time: Utc::now() - Duration::days(1),
+            base_time: aster_yggdrasil::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read")
+                - Duration::days(1),
         }
     }
 
@@ -62,52 +71,54 @@ impl Fixture {
     }
 
     async fn user(&self, username: &str) -> i64 {
-        user_repo::create(
-            self.state.writer_db(),
+        common::accounts::create_account(
+            &self.state,
             username,
             &format!("{username}@example.test"),
-            "hash",
             UserRole::User,
         )
         .await
-        .unwrap()
-        .id
+        .id()
     }
 
     async fn set_profile_display_name(&self, user_id: i64, display_name: &str) {
-        let now = Utc::now();
-        match user_profile_repo::find_by_user_id(self.state.writer_db(), user_id)
+        let profile = account_profile_repo::find_by_id(self.state.writer_db(), user_id)
             .await
             .unwrap()
-        {
-            Some(existing) => {
-                let mut active: user_profile::ActiveModel = existing.into();
-                active.display_name = Set(Some(display_name.to_string()));
-                active.updated_at = Set(now);
-                user_profile_repo::update(self.state.writer_db(), active)
-                    .await
-                    .unwrap();
-            }
-            None => {
-                user_profile_repo::create(
-                    self.state.writer_db(),
-                    user_profile::ActiveModel {
-                        user_id: Set(user_id),
-                        display_name: Set(Some(display_name.to_string())),
-                        avatar_source: Set(AvatarSource::None),
-                        avatar_key: Set(None),
-                        avatar_version: Set(0),
-                        created_at: Set(now),
-                        updated_at: Set(now),
-                    },
-                )
-                .await
-                .unwrap();
-            }
-        }
+            .expect("every test account has its profile row");
+        let mut active: account_profile::ActiveModel = profile.into();
+        active.display_name = Set(Some(display_name.to_string()));
+        active.updated_at = Set(aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"));
+        account_profile_repo::update(self.state.writer_db(), active)
+            .await
+            .unwrap();
+    }
+
+    /// Renames account `user_id` as an administrator on the command line would.
+    async fn rename_user(&self, user_id: i64, username: &str) {
+        admin::update_user(
+            &self.state,
+            Actor::Offline,
+            user_id,
+            AdminUpdateUserInput {
+                username: Some(username.to_string()),
+                ..Default::default()
+            },
+            &AuditRequestInfo {
+                ip_address: None,
+                user_agent: None,
+            },
+        )
+        .await
+        .expect("the account should rename");
     }
 
     async fn tag(&self, name: &str) -> i64 {
+        let now = aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         minecraft_texture_tag_repo::create(
             self.state.writer_db(),
             minecraft_texture_tag_repo::CreateMinecraftTextureTag {
@@ -116,6 +127,7 @@ impl Fixture {
                 color: "#336699",
                 sort_order: 0,
             },
+            now,
         )
         .await
         .unwrap()
@@ -133,6 +145,9 @@ impl Fixture {
         tag_ids: &[i64],
         age_minutes: i64,
     ) -> i64 {
+        let now = aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         self.next_hash += 1;
         let hash = format!("{:064x}", self.next_hash);
         let visibility = match listing {
@@ -146,7 +161,7 @@ impl Fixture {
             Listing::Public(status) => Some(status),
             Listing::PublicUnsubmitted => None,
         };
-        let txn = aster_forge_db::transaction::begin(self.state.writer_db())
+        let txn = aster_forge_db::transaction::begin_write(self.state.writer_db())
             .await
             .unwrap();
         let blob = texture_blob_repo::create(
@@ -157,6 +172,7 @@ impl Fixture {
                 mime_type: "image/png",
                 file_size: 1,
             },
+            now,
         )
         .await
         .unwrap();
@@ -171,14 +187,15 @@ impl Fixture {
                 texture_model: MinecraftTextureModel::Default,
                 visibility,
             },
+            now,
         )
         .await
         .unwrap();
-        wardrobe_item_repo::create(&txn, &asset, display_name)
+        wardrobe_item_repo::create(&txn, &asset, display_name, now)
             .await
             .unwrap();
         if !tag_ids.is_empty() {
-            minecraft_texture_tag_repo::replace_texture_tags(&txn, asset.id, tag_ids)
+            minecraft_texture_tag_repo::replace_texture_tags(&txn, asset.id, tag_ids, now)
                 .await
                 .unwrap();
         }
@@ -188,7 +205,9 @@ impl Fixture {
                 asset.id,
                 MinecraftTextureLibraryRoundOrigin::UserSubmission,
                 status,
-                Utc::now(),
+                aster_yggdrasil::runtime::clock::system_clock()
+                    .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                    .expect("the system clock should read"),
                 None,
             )
             .await
@@ -221,7 +240,7 @@ impl Fixture {
     ) -> (Vec<i64>, u64, Option<TextureListPosition>) {
         let page = texture::list_public_texture_library_cursor(
             &self.state,
-            limit,
+            PageLimit::new(limit, 100),
             after,
             WardrobeTextureListFilter {
                 search: Some(q.to_string()),
@@ -245,7 +264,7 @@ impl Fixture {
         texture::list_wardrobe_textures_cursor(
             &self.state,
             owner,
-            100,
+            PageLimit::new(100, 100),
             None,
             WardrobeTextureListFilter {
                 search: Some(q.to_string()),
@@ -263,7 +282,7 @@ impl Fixture {
     async fn admin(&self, q: &str) -> Vec<i64> {
         texture::list_admin_texture_library_textures_cursor(
             &self.state,
-            100,
+            PageLimit::new(100, 100),
             None,
             AdminTextureLibraryListFilter {
                 search: Some(q.to_string()),
@@ -471,11 +490,18 @@ async fn wildcards_quotes_and_sql_are_literal_text() {
         .collect::<Vec<_>>();
         assert_eq!(fx.public(q).await, expected, "{q:?}");
     }
-    let users = user::Entity::find()
-        .all(fx.state.writer_db())
+    let accounts = fx
+        .state
+        .accounts()
+        .accounts()
+        .count_in(
+            fx.state.writer_db(),
+            &aster_forge_auth::accounts::AccountFilter::default(),
+            None,
+        )
         .await
-        .expect("users table must survive SQL-looking queries");
-    assert_eq!(users.len(), 1);
+        .expect("the account table must survive SQL-looking queries");
+    assert_eq!(accounts, 1);
 }
 
 #[actix_web::test]
@@ -548,9 +574,11 @@ async fn search_cursor_without_rank_is_rejected_below_the_api() {
         .await;
     let error = texture::list_public_texture_library_cursor(
         &fx.state,
-        10,
+        PageLimit::new(10, 100),
         Some(TextureListPosition {
-            updated_at: Utc::now(),
+            updated_at: aster_yggdrasil::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read"),
             id,
             rank: None,
         }),
@@ -634,16 +662,20 @@ async fn stale_sqlite_index_entries_cannot_leak_hidden_textures() {
     // "Volcano" and add an entry for a wardrobe row that does not exist.
     fx.state
         .writer_db()
-        .execute_unprepared(&format!(
-            "UPDATE wardrobe_items_search_fts SET display_name = 'Volcano' WHERE rowid = {}",
-            wardrobe.id
-        ))
+        .execute_unprepared_sql(
+            &format!(
+                "UPDATE wardrobe_items_search_fts SET display_name = 'Volcano' WHERE rowid = {}",
+                wardrobe.id
+            ),
+            None,
+        )
         .await
         .unwrap();
     fx.state
         .writer_db()
-        .execute_unprepared(
+        .execute_unprepared_sql(
             "INSERT INTO wardrobe_items_search_fts(rowid, display_name) VALUES (999999, 'Volcano')",
+            None,
         )
         .await
         .unwrap();
@@ -654,6 +686,9 @@ async fn stale_sqlite_index_entries_cannot_leak_hidden_textures() {
 
 #[actix_web::test]
 async fn indexes_follow_inserts_updates_and_deletes() {
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
     let mut fx = Fixture::new().await;
     let owner = fx.user("phoenixowner").await;
     let tag = fx.tag("Emberglow").await;
@@ -687,18 +722,14 @@ async fn indexes_follow_inserts_updates_and_deletes() {
             normalized_name: Some("frostbite".to_string()),
             ..Default::default()
         },
+        now,
     )
     .await
     .unwrap();
     assert!(fx.public("ember").await.is_empty(), "tag renamed away");
     assert_eq!(fx.public("frost").await, vec![texture_id], "tag renamed to");
 
-    let mut account: user::ActiveModel = user_repo::find_by_id(fx.state.writer_db(), owner)
-        .await
-        .unwrap()
-        .into();
-    account.username = Set("glacierowner".to_string());
-    account.update(fx.state.writer_db()).await.unwrap();
+    fx.rename_user(owner, "glacierowner").await;
     assert!(
         fx.public("phoenixowner").await.is_empty(),
         "user renamed away"
@@ -786,10 +817,11 @@ async fn owner_and_admin_listings_rank_the_same_way() {
     assert_eq!(fx.admin("storm").await, vec![named, tagged]);
 }
 
+/// Up-only: the search migration sits below the irreversible account adoption,
+/// so it can no longer be rolled back on its own. The missing-index refusal is
+/// covered by the readiness unit tests in `src/db/texture_search.rs`.
 #[actix_web::test]
-async fn migration_down_removes_and_up_rebuilds_the_indexes() {
-    use aster_yggdrasil_migration::MigratorTrait;
-
+async fn migrated_search_indexes_are_ready_and_survive_a_migration_rerun() {
     let mut fx = Fixture::new().await;
     let owner = fx.user("migrator").await;
     let texture_id = fx
@@ -797,31 +829,23 @@ async fn migration_down_removes_and_up_rebuilds_the_indexes() {
         .await;
     aster_yggdrasil::db::texture_search::ensure_texture_search_ready(fx.state.writer_db())
         .await
-        .unwrap();
+        .expect("a migrated database must have every search index");
 
-    <aster_yggdrasil_migration::Migrator as MigratorTrait>::down(fx.state.writer_db(), Some(1))
-        .await
-        .expect("the search migration must be reversible");
-    let error =
-        aster_yggdrasil::db::texture_search::ensure_texture_search_ready(fx.state.writer_db())
-            .await
-            .expect_err("readiness must fail without the indexes");
-    assert!(
-        error
-            .message()
-            .contains("texture search indexes are missing")
-    );
-
-    // Rows written while the indexes are gone are picked up by the backfill.
+    // Re-running the migrator on an up-to-date database changes nothing, and rows
+    // written on either side of it stay searchable.
+    aster_yggdrasil_migration::Migrator::run(
+        fx.state.writer_db(),
+        aster_yggdrasil::runtime::clock::system_clock(),
+        &common::secret_keys(),
+    )
+    .await
+    .expect("re-running the migrations must be a no-op");
     let later = fx
         .texture(owner, Some("Rebuilt Later"), Listing::Published, &[], 1)
         .await;
-    aster_yggdrasil_migration::Migrator::up(fx.state.writer_db(), None)
-        .await
-        .expect("the search migration must re-apply");
     aster_yggdrasil::db::texture_search::ensure_texture_search_ready(fx.state.writer_db())
         .await
-        .unwrap();
+        .expect("the search indexes must still be complete");
     assert_eq!(fx.public("rebuilt").await, vec![texture_id, later]);
 }
 
@@ -838,7 +862,8 @@ where
         >,
     B: actix_web::body::MessageBody,
 {
-    let response = test::call_service(app, test::TestRequest::get().uri(uri).to_request()).await;
+    let response =
+        test::call_service(app, crate::common::request::get().uri(uri).to_request()).await;
     let status = response.status();
     let body = test::read_body(response).await;
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))

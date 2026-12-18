@@ -16,34 +16,38 @@ use crate::services::texture::{
     MinecraftWardrobeTextureMetadata, PublicTextureLibraryTextureMetadata, TextureListCursor,
 };
 use crate::services::user;
-use aster_forge_api::{CursorPage, NullablePatch};
+use aster_forge_api::{CursorPage, NullablePatch, PageLimit};
 use aster_forge_db::transaction::with_read_snapshot;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility;
 
 /// Cursor page over the published public texture library; requires the
-/// library feature and clamps `limit` to 1-100.
+/// library feature.
 pub async fn list_public_texture_library_cursor<S>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     after: Option<minecraft_texture_repo::TextureListPosition>,
     filter: minecraft_texture_repo::WardrobeTextureListFilter,
 ) -> Result<CursorPage<PublicTextureLibraryTextureMetadata, TextureListCursor>>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
-    let limit = limit.clamp(1, 100);
     // Selection and projection read one snapshot: the published round,
     // visibility, and display name shown are those that passed the filter.
     with_read_snapshot(state.reader_db(), async |snapshot| -> Result<_> {
         let slice =
             minecraft_texture_repo::list_public_wardrobe_cursor(snapshot, limit, after, filter)
                 .await?;
-        let next_cursor = slice.next.map(TextureListCursor::from);
+        let next_cursor = slice.next_cursor.map(TextureListCursor::from);
         let textures =
             public_texture_library_metadata_for_published(state, snapshot, &slice.items).await?;
-        Ok(CursorPage::new(textures, slice.total, limit, next_cursor))
+        Ok(CursorPage::new(
+            textures,
+            slice.total,
+            slice.limit,
+            next_cursor,
+        ))
     })
     .await
 }
@@ -55,7 +59,7 @@ pub async fn get_public_texture_library_texture<S>(
     texture_id: i64,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     if texture_id <= 0 {
@@ -95,7 +99,7 @@ pub async fn copy_public_texture_to_wardrobe<S>(
     display_name: Option<NullablePatch<String>>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
@@ -167,7 +171,14 @@ where
             // and a private source must not yield a wardrobe copy that
             // shares its storage key. Copy from the locked model, not the
             // stale snapshot.
-            crate::db::repository::user_repo::lock_by_id(txn, user_id).await?;
+            // The caller's account was deleted and purged while the request ran: answer as the
+            // session check answers an account without its profile row.
+            if crate::db::repository::account_profile_repo::lock_by_id(txn, user_id)
+                .await?
+                .is_none()
+            {
+                return Err(AsterError::auth_token_invalid("the account has no profile"));
+            }
             let source = minecraft_texture_repo::lock_by_id(txn, source.id)
                 .await?
                 .filter(|locked| locked.visibility == MinecraftTextureVisibility::Public)
@@ -177,6 +188,8 @@ where
                         format!("source texture #{texture_id}"),
                     )
                 })?;
+            let now = state.clock().now(&source)?;
+            let source = source.into_row();
             let published = crate::db::repository::texture_library_round_repo::find_active_by_texture(txn, source.id).await?
                 .is_some_and(|round| round.status == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::Published);
             if !published || !wardrobe_item_repo::exists_for_texture(txn, source.id).await? {
@@ -193,13 +206,13 @@ where
                 user_id, blob_id: source.blob_id, texture_type: source.texture_type,
                 texture_model: source.texture_model, width: source.width, height: source.height,
                 visibility: MinecraftTextureVisibility::Private,
-            })
+            }, now)
             .await?;
-            wardrobe_item_repo::create(txn, &copied, display_name.as_deref()).await?;
+            wardrobe_item_repo::create(txn, &copied, display_name.as_deref(), now).await?;
             let source_tags = minecraft_texture_tag_repo::list_for_texture(txn, source.id).await?;
             let tag_ids = source_tags.iter().map(|tag| tag.id).collect::<Vec<_>>();
             if !tag_ids.is_empty() {
-                minecraft_texture_tag_repo::replace_texture_tags(txn, copied.id, &tag_ids).await?;
+                minecraft_texture_tag_repo::replace_texture_tags(txn, copied.id, &tag_ids, now).await?;
             }
             // The typed binding anchors the closure's inferred error type
             // without a bare `Ok(...)` tail (same shape as AsterDrive).

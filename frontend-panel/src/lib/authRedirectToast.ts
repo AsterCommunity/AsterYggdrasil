@@ -11,7 +11,7 @@ export type AuthRedirectStatus =
 export function authRedirectToastKey(status: string | null | undefined) {
 	switch (status) {
 		case AUTH_REDIRECT_STATUS.externalAuthLinked:
-			return "login.externalAuthPasswordLinked";
+			return "login.externalAuthLinked";
 		case AUTH_REDIRECT_STATUS.loginSuccess:
 			return "login.loginSuccess";
 		default:

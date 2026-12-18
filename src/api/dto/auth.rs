@@ -19,7 +19,6 @@ pub struct SetupReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_auth_email"))]
     pub email: String,
     /// Administrator password; validated by the auth password policy.
-    #[validate(custom(function = "crate::api::dto::validation::validate_auth_password"))]
     pub password: String,
     /// Optional public site URL recorded during setup; the site default is
     /// used when omitted.
@@ -37,7 +36,6 @@ pub struct RegisterReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_auth_email"))]
     pub email: String,
     /// Initial password; validated by the auth password policy.
-    #[validate(custom(function = "crate::api::dto::validation::validate_auth_password"))]
     pub password: String,
     /// Captcha challenge id issued by the captcha endpoint; required when the
     /// register flow enforces captcha.
@@ -87,7 +85,6 @@ pub struct PasswordResetConfirmReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
     pub token: String,
     /// Replacement password; validated by the auth password policy.
-    #[validate(custom(function = "crate::api::dto::validation::validate_auth_password"))]
     pub new_password: String,
 }
 
@@ -99,8 +96,17 @@ pub struct ChangePasswordReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
     pub current_password: String,
     /// Replacement password; validated by the auth password policy.
-    #[validate(custom(function = "crate::api::dto::validation::validate_auth_password"))]
     pub new_password: String,
+}
+
+/// Request body for confirming the signed-in user with the account's password ("confirm it's
+/// you"), before repeating an operation that needs a recent sign-in.
+#[derive(Debug, Deserialize, Validate)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct ReverifyPasswordReq {
+    /// The account's password.
+    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    pub password: String,
 }
 
 /// Request body for accepting a user invitation, claiming the invited email
@@ -113,7 +119,6 @@ pub struct AcceptUserInvitationReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_auth_username"))]
     pub username: String,
     /// Initial password; validated by the auth password policy.
-    #[validate(custom(function = "crate::api::dto::validation::validate_auth_password"))]
     pub password: String,
     /// Captcha challenge id issued by the captcha endpoint; required when the
     /// invitation flow enforces captcha.
@@ -122,15 +127,38 @@ pub struct AcceptUserInvitationReq {
     pub captcha_answer: Option<String>,
 }
 
-/// Query parameters for the email/contact verification confirm link.
+/// Request body for activating a self-registered account: the mailed link's token and the
+/// account's password, which signs it in.
+#[derive(Debug, Deserialize, Validate)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct ActivateAccountReq {
+    /// One-time activation token from the activation email.
+    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    pub token: String,
+    /// The password the account registered with.
+    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    pub password: String,
+}
+
+/// Query of the password reset preview: the mailed link's token.
 #[derive(Debug, Deserialize, Validate)]
 #[cfg_attr(
     all(debug_assertions, feature = "openapi"),
     derive(IntoParams, ToSchema)
 )]
-pub struct ContactVerificationConfirmQuery {
-    /// One-time verification token from the confirmation email.
-    pub token: Option<String>,
+pub struct PasswordResetPreviewQuery {
+    /// One-time reset token from the reset email.
+    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    pub token: String,
+}
+
+/// Request body for confirming an email change in a signed-in session.
+#[derive(Debug, Deserialize, Validate)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct ConfirmEmailChangeReq {
+    /// One-time token from the confirmation email sent to the new address.
+    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    pub token: String,
 }
 
 /// Request body for password login with username or email.
@@ -148,24 +176,6 @@ pub struct LoginReq {
     pub captcha_challenge_id: Option<String>,
     /// Answer for the captcha challenge paired with `captcha_challenge_id`.
     pub captcha_answer: Option<String>,
-}
-
-/// Request body for rotating an access token with a refresh token.
-#[derive(Debug, Deserialize, Validate)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-pub struct RefreshReq {
-    /// Refresh token from login; consumed and replaced by a new token pair.
-    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
-    pub refresh_token: String,
-}
-
-/// Request body for revoking a session by its refresh token.
-#[derive(Debug, Deserialize, Validate)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-pub struct LogoutReq {
-    /// Refresh token of the session to revoke.
-    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
-    pub refresh_token: String,
 }
 
 /// Request body for updating the current user's profile details.
@@ -214,7 +224,7 @@ pub struct PublicCaptchaPolicyResp {
 #[derive(Debug, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct LogoutResp {
-    /// True when the refresh token matched a live session and it was revoked.
+    /// True when the session cookies named a live session, now revoked.
     pub revoked: bool,
 }
 

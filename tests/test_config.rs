@@ -4,10 +4,10 @@
 mod common;
 
 use actix_web::test;
-use aster_yggdrasil::config::definitions::{
-    BRANDING_TITLE_KEY, YGGDRASIL_PUBLIC_BASE_URL_KEY, YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY,
-    YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY, YGGDRASIL_SKIN_DOMAINS_KEY,
-    YGGDRASIL_TEXTURE_PUBLIC_BASE_URL_KEY,
+use aster_yggdrasil::config::branding::BRANDING_TITLE;
+use aster_yggdrasil::config::yggdrasil::{
+    YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY,
+    YGGDRASIL_SKIN_DOMAINS, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
 };
 use serde_json::Value;
 
@@ -16,7 +16,7 @@ async fn admin_config_requires_authentication() {
     let state = common::setup().await;
     let app = create_test_app!(state);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/config")
         .to_request();
     assert_service_status!(app, req, 401);
@@ -29,7 +29,7 @@ async fn admin_config_lists_schema_and_updates_runtime_value() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/config")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -42,7 +42,7 @@ async fn admin_config_lists_schema_and_updates_runtime_value() {
             .is_some_and(|items| !items.is_empty())
     );
 
-    let req = test::TestRequest::get()
+    let req = crate::common::request::get()
         .uri("/api/v1/admin/config/schema")
         .insert_header(common::bearer_header(&token))
         .to_request();
@@ -54,11 +54,11 @@ async fn admin_config_lists_schema_and_updates_runtime_value() {
             .as_array()
             .expect("schema should be an array")
             .iter()
-            .any(|item| item["key"] == BRANDING_TITLE_KEY)
+            .any(|item| item["key"] == BRANDING_TITLE.key())
     );
 
-    let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{BRANDING_TITLE_KEY}"))
+    let req = crate::common::request::put()
+        .uri(&format!("/api/v1/admin/config/{}", BRANDING_TITLE.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": "Template Title"
@@ -67,14 +67,15 @@ async fn admin_config_lists_schema_and_updates_runtime_value() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["config"]["key"], BRANDING_TITLE_KEY);
+    assert_eq!(body["data"]["config"]["key"], BRANDING_TITLE.key());
     assert_eq!(body["data"]["config"]["value"], "Template Title");
     assert_eq!(body["data"]["warnings"].as_array().unwrap().len(), 0);
 
     assert_eq!(
-        state_for_assert
-            .runtime_config
-            .get(BRANDING_TITLE_KEY)
+        BRANDING_TITLE
+            .read(&**state_for_assert.runtime_config.values())
+            .ok()
+            .map(|value| value.to_string())
             .as_deref(),
         Some("Template Title")
     );
@@ -87,9 +88,10 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_PUBLIC_BASE_URL_KEY}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_PUBLIC_BASE_URL.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -105,9 +107,10 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
     );
     assert_eq!(body["data"]["warnings"].as_array().unwrap().len(), 0);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_TEXTURE_PUBLIC_BASE_URL_KEY}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -122,17 +125,19 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
         "https://cdn.example.test/env/production/textures"
     );
     assert_eq!(
-        state_for_assert
-            .runtime_config()
-            .get(YGGDRASIL_TEXTURE_PUBLIC_BASE_URL_KEY)
+        YGGDRASIL_TEXTURE_PUBLIC_BASE_URL
+            .read(&**state_for_assert.runtime_config().values())
+            .ok()
+            .map(|value| value.to_string())
             .as_deref(),
         Some("https://cdn.example.test/env/production/textures")
     );
     assert_eq!(body["data"]["warnings"].as_array().unwrap().len(), 0);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_SKIN_DOMAINS_KEY}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_SKIN_DOMAINS.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -144,9 +149,10 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["warnings"].as_array().unwrap().len(), 0);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_PUBLIC_BASE_URL_KEY}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_PUBLIC_BASE_URL.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -157,20 +163,15 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "bad_request");
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("must use http or https")
-    );
 
     for invalid_value in [
         "ftp://cdn.example.test/textures",
         "https://cdn.example.test/textures?bucket=public",
     ] {
-        let req = test::TestRequest::put()
+        let req = crate::common::request::put()
             .uri(&format!(
-                "/api/v1/admin/config/{YGGDRASIL_TEXTURE_PUBLIC_BASE_URL_KEY}"
+                "/api/v1/admin/config/{}",
+                YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key()
             ))
             .insert_header(common::bearer_header(&token))
             .set_json(serde_json::json!({
@@ -182,18 +183,20 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
         let body: Value = test::read_body_json(resp).await;
         assert_eq!(body["code"], "bad_request");
         assert_eq!(
-            state_for_assert
-                .runtime_config()
-                .get(YGGDRASIL_TEXTURE_PUBLIC_BASE_URL_KEY)
+            YGGDRASIL_TEXTURE_PUBLIC_BASE_URL
+                .read(&**state_for_assert.runtime_config().values())
+                .ok()
+                .map(|value| value.to_string())
                 .as_deref(),
             Some("https://cdn.example.test/env/production/textures"),
             "invalid texture public base URL must not overwrite runtime config"
         );
     }
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_SKIN_DOMAINS_KEY}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_SKIN_DOMAINS.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -204,12 +207,6 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "bad_request");
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("must be a host rule")
-    );
 }
 
 #[actix_web::test]
@@ -219,9 +216,10 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::put()
+    let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/admin/config/{YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY}"
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_SIGNATURE_PRIVATE_KEY.key()
         ))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -232,24 +230,34 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "bad_request");
-    assert!(
-        body["msg"]
-            .as_str()
-            .unwrap()
-            .contains("cannot be updated directly")
-    );
 
-    let before = state_for_assert
-        .runtime_config()
-        .get(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
-        .expect("startup should generate signature key");
-    let before_public = state_for_assert
-        .runtime_config()
-        .get(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
-        .expect("startup should derive signature public key");
+    // The public key follows the private key and is refused as a direct write too.
+    let req = crate::common::request::put()
+        .uri(&format!(
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_SIGNATURE_PUBLIC_KEY.key()
+        ))
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({
+            "value": "-----BEGIN PUBLIC KEY-----\nnot a key\n-----END PUBLIC KEY-----"
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "bad_request");
+
+    let before = YGGDRASIL_SIGNATURE_PRIVATE_KEY
+        .read(&**state_for_assert.runtime_config().values())
+        .expect("startup should generate signature key")
+        .to_string();
+    let before_public = YGGDRASIL_SIGNATURE_PUBLIC_KEY
+        .read(&**state_for_assert.runtime_config().values())
+        .expect("startup should derive signature public key")
+        .to_string();
     assert!(before_public.contains("BEGIN PUBLIC KEY"));
 
-    let req = test::TestRequest::post()
+    let req = crate::common::request::post()
         .uri("/api/v1/admin/config/yggdrasil/action")
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
@@ -265,20 +273,25 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
     );
     assert!(body["data"]["value"].is_null());
 
-    let after = state_for_assert
-        .runtime_config()
-        .get(YGGDRASIL_SIGNATURE_PRIVATE_KEY_KEY)
-        .expect("rotated signature key should be in runtime config");
+    let after = YGGDRASIL_SIGNATURE_PRIVATE_KEY
+        .read(&**state_for_assert.runtime_config().values())
+        .expect("rotated signature key should be in runtime config")
+        .to_string();
     assert_ne!(before, after);
-    assert!(after.contains("BEGIN PRIVATE KEY"));
-    let after_public = state_for_assert
-        .runtime_config()
-        .get(YGGDRASIL_SIGNATURE_PUBLIC_KEY_KEY)
-        .expect("rotated signature public key should be in runtime config");
+    assert!(
+        !after.contains("PRIVATE KEY"),
+        "the rotated key is stored sealed"
+    );
+    let after_public = YGGDRASIL_SIGNATURE_PUBLIC_KEY
+        .read(&**state_for_assert.runtime_config().values())
+        .expect("rotated signature public key should be in runtime config")
+        .to_string();
     assert_ne!(before_public, after_public);
     assert!(after_public.contains("BEGIN PUBLIC KEY"));
 
-    let req = test::TestRequest::get().uri("/api/yggdrasil/").to_request();
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let metadata: Value = test::read_body_json(resp).await;
@@ -291,5 +304,35 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
     assert_eq!(
         metadata["signaturePublickey"].as_str().unwrap(),
         after_public
+    );
+}
+
+/// A from address that breaks the address rule answers 400 with the rule after the key, so the
+/// administrator sees why; the rule's wording is Forge's.
+#[actix_web::test]
+async fn an_invalid_mail_from_address_names_its_rule() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let token = setup_admin!(app);
+
+    let req = crate::common::request::put()
+        .uri(&format!(
+            "/api/v1/admin/config/{}",
+            aster_yggdrasil::config::mail::MAIL_FROM_ADDRESS.key()
+        ))
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({ "value": "ygg@localhost" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    let message = body["msg"].as_str().expect("the error has a message");
+    let rule = message
+        .strip_prefix("config mail_from_address is not a valid value of its setting type: ")
+        .unwrap_or_else(|| panic!("the message names the key and then the rule: {message}"));
+    assert!(!rule.is_empty(), "the rule follows the key: {message}");
+    assert!(
+        !message.contains("ygg@localhost"),
+        "the value stays out: {message}"
     );
 }

@@ -1,14 +1,14 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
-use aster_forge_config::ConfigVisibility;
+use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
+use aster_forge_config::system::ConfigVisibility;
 use aster_yggdrasil_model::types::permission::PermissionId;
 use aster_yggdrasil_model::types::user::{UserBanStatus, UserRole, UserStatus};
 use aster_yggdrasil_model::types::yggdrasil::{
     MinecraftTextureLibraryStatus, MinecraftTextureModel, MinecraftTextureReportReason,
     MinecraftTextureReportStatus, MinecraftTextureType,
 };
-use aster_yggdrasil_model::types::{task::BackgroundTaskKind, task::BackgroundTaskStatus};
 
 /// Audit payload for a runtime config value update. `value` is the
 /// audit-safe rendering of the stored value: sensitive configs are redacted
@@ -57,6 +57,11 @@ pub struct MailAuditDetails<'a> {
     /// Delivery failure reason, when the send failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<&'a str>,
+    /// The outbox row's idempotency key, derived from the request-side audit entry that queued
+    /// the mail: entries sharing it belong to one request. Absent on direct sends (SMTP test)
+    /// and on entries written before the outbox carried it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub correlation_id: Option<&'a str>,
 }
 
 /// Audit payload for the admin background-task cleanup run.
@@ -80,7 +85,7 @@ pub struct TaskRetryAuditDetails {
     /// Wire name of the retried task kind.
     pub kind: String,
     /// Attempt count accumulated before the retry reset the schedule.
-    pub previous_attempt_count: i32,
+    pub previous_attempt_count: u32,
 }
 
 /// Audit payload for a successful credential login.
@@ -100,6 +105,9 @@ pub struct AuthSessionAuditDetails<'a> {
     /// Number of sessions removed by a bulk revocation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub removed: Option<u64>,
+    /// Number of launcher (Yggdrasil) sessions a bulk revocation ended with them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launcher_removed: Option<u64>,
     /// Whether the calling session itself was revoked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revoked_current: Option<bool>,
@@ -153,8 +161,6 @@ pub struct UserAuditDetails<'a> {
     pub temporary_password_generated: Option<bool>,
     /// Minecraft profiles bound to the account at audit time.
     pub profile_count: u64,
-    /// Live auth sessions of the account at audit time.
-    pub active_session_count: u64,
 }
 
 /// Audit payload for a bulk revocation of a user's auth sessions.
@@ -391,17 +397,14 @@ pub fn details<T: Serialize>(value: T) -> Option<serde_json::Value> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
-
     use super::{
         AdminTaskCleanupAuditDetails, ConfigActionDetails, ConfigUpdateDetails, LoginAuditDetails,
         MailAuditDetails, TaskRetryAuditDetails, UserAuditDetails, UserSessionRevokeAuditDetails,
         details,
     };
-    use aster_forge_config::ConfigVisibility;
-    use aster_yggdrasil_model::types::{
-        task::BackgroundTaskKind, task::BackgroundTaskStatus, user::UserRole, user::UserStatus,
-    };
+    use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
+    use aster_forge_config::system::ConfigVisibility;
+    use aster_yggdrasil_model::types::{user::UserRole, user::UserStatus};
     #[test]
     fn details_serializes_config_update_and_omits_missing_prior_visibility() {
         assert_eq!(
@@ -460,31 +463,33 @@ mod tests {
 
     #[test]
     fn details_serializes_task_cleanup_and_retry_shapes() {
-        let finished_before = Utc::now();
+        let finished_before = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         assert_eq!(
             details(AdminTaskCleanupAuditDetails {
                 removed: 3,
                 finished_before,
-                kind: Some(BackgroundTaskKind::SystemRuntime),
+                kind: Some(BackgroundTaskKind::TexturePreviewGenerate),
                 status: Some(BackgroundTaskStatus::Failed),
             })
             .unwrap(),
             serde_json::json!({
                 "removed": 3,
                 "finished_before": finished_before,
-                "kind": "system_runtime",
+                "kind": "texture_preview_generate",
                 "status": "failed",
             })
         );
 
         assert_eq!(
             details(TaskRetryAuditDetails {
-                kind: "system_runtime".to_string(),
+                kind: "texture_preview_generate".to_string(),
                 previous_attempt_count: 2,
             })
             .unwrap(),
             serde_json::json!({
-                "kind": "system_runtime",
+                "kind": "texture_preview_generate",
                 "previous_attempt_count": 2,
             })
         );
@@ -501,6 +506,7 @@ mod tests {
                 outbox_id: Some(42),
                 attempt_count: Some(2),
                 error: Some("smtp timeout"),
+                correlation_id: Some("aster-forge-auth:password_reset:0123"),
             })
             .unwrap(),
             serde_json::json!({
@@ -511,6 +517,7 @@ mod tests {
                 "outbox_id": 42,
                 "attempt_count": 2,
                 "error": "smtp timeout",
+                "correlation_id": "aster-forge-auth:password_reset:0123",
             })
         );
     }
@@ -537,7 +544,6 @@ mod tests {
                 must_change_password: true,
                 temporary_password_generated: Some(false),
                 profile_count: 2,
-                active_session_count: 3,
             })
             .unwrap(),
             serde_json::json!({
@@ -548,7 +554,6 @@ mod tests {
                 "must_change_password": true,
                 "temporary_password_generated": false,
                 "profile_count": 2,
-                "active_session_count": 3,
             })
         );
 

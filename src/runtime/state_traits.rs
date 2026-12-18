@@ -5,8 +5,9 @@ use std::sync::Arc;
 use crate::config::{Config, RuntimeConfig};
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
-use aster_forge_config::ConfigSyncRuntime;
-use aster_forge_mail::MailSender;
+use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
+use aster_forge_db::clock::Clock;
+use aster_forge_mail::{MailOutboxStore, MailSender};
 use aster_forge_metrics::SharedMetricsRecorder;
 use sea_orm::DatabaseConnection;
 
@@ -24,6 +25,10 @@ pub trait DatabaseRuntimeState {
     /// replica: every committed write is visible to the next read. Reads that
     /// decide a write belong inside that write's transaction instead.
     fn reader_db(&self) -> &DatabaseConnection;
+    /// The process clock: read after a transaction's locks (`clock.now(&locked)`), or with the
+    /// [`WaitBound`](aster_forge_db::clock::WaitBound) of what the statements after the reading
+    /// may wait for.
+    fn clock(&self) -> &Clock;
 }
 
 /// Exposes the static, file/CLI-loaded configuration.
@@ -36,6 +41,9 @@ pub trait AppConfigRuntimeState {
 pub trait RuntimeConfigRuntimeState {
     /// Hot-reloaded runtime configuration shared across processes.
     fn runtime_config(&self) -> &Arc<RuntimeConfig>;
+    /// The store of the system settings the runtime configuration caches: every settings read
+    /// and write goes through it.
+    fn system_config(&self) -> &SystemConfigStore;
 }
 
 /// Exposes the cross-process runtime configuration change propagation runtime.
@@ -66,6 +74,14 @@ pub trait MetricsRuntimeState {
 pub trait AuditRuntimeState {
     /// Audit writer all audit admissions go through.
     fn audit_writer(&self) -> &Arc<aster_forge_audit::AuditWriter>;
+    /// Audit log store the admin queries read through.
+    fn audit_store(&self) -> &aster_forge_audit::AuditLogStore;
+}
+
+/// Exposes Forge's account kernel: accounts, sessions, the password verifier.
+pub trait AccountRuntimeState {
+    /// The kernel connected at startup.
+    fn accounts(&self) -> &crate::runtime::accounts::AccountKernel;
 }
 
 /// Capability for driving Yggdrasil session-forward upstream calls.
@@ -77,7 +93,7 @@ pub trait YggdrasilSessionForwardRuntimeState: SharedRuntimeState {
 }
 
 /// Composite capability bound covering the core runtime components. Any type
-/// implementing all seven member traits implements this automatically, so
+/// implementing all nine member traits implements this automatically, so
 /// services can demand "the standard runtime state" with one bound.
 pub trait SharedRuntimeState:
     DatabaseRuntimeState
@@ -87,6 +103,8 @@ pub trait SharedRuntimeState:
     + TextureStorageRuntimeState
     + MetricsRuntimeState
     + AuditRuntimeState
+    + AccountRuntimeState
+    + PermissionRegistryRuntimeState
 {
 }
 
@@ -98,6 +116,8 @@ impl<T> SharedRuntimeState for T where
         + TextureStorageRuntimeState
         + MetricsRuntimeState
         + AuditRuntimeState
+        + AccountRuntimeState
+        + PermissionRegistryRuntimeState
 {
 }
 
@@ -105,13 +125,18 @@ impl<T> SharedRuntimeState for T where
 pub trait MailRuntimeState: SharedRuntimeState {
     /// Outbound mail client built from runtime SMTP configuration.
     fn mail_sender(&self) -> &Arc<dyn MailSender>;
+
+    /// Forge's mail outbox store: queue mail with `create_in` in the business transaction.
+    fn mail_outbox_store(&self) -> &MailOutboxStore;
+
+    /// The outbox consumer's wakeup: notify it after a transaction that queued mail commits.
+    fn mail_outbox_wakeup(&self) -> &aster_forge_tasks::TaskWakeup;
 }
 
-/// Capability for participating in background task dispatch.
-pub trait TaskRuntimeState: SharedRuntimeState {
-    /// Wakes the dispatcher loop so freshly enqueued tasks run without
-    /// waiting for the next polling tick.
-    fn wake_background_task_dispatcher(&self);
+/// Capability for queuing background tasks on the product's task queue.
+pub trait TaskQueueRuntimeState {
+    /// The product's task queue: enqueue in the business transaction, wake it after the commit.
+    fn task_queue(&self) -> &aster_forge_tasks::TaskQueue;
 }
 
 /// Exposes the process-wide permission registry that validates permission
@@ -130,6 +155,10 @@ impl DatabaseRuntimeState for AppState {
     fn reader_db(&self) -> &DatabaseConnection {
         self.reader_db()
     }
+
+    fn clock(&self) -> &Clock {
+        self.clock()
+    }
 }
 
 impl AppConfigRuntimeState for AppState {
@@ -141,6 +170,10 @@ impl AppConfigRuntimeState for AppState {
 impl RuntimeConfigRuntimeState for AppState {
     fn runtime_config(&self) -> &Arc<RuntimeConfig> {
         self.runtime_config()
+    }
+
+    fn system_config(&self) -> &SystemConfigStore {
+        self.system_config()
     }
 }
 
@@ -172,6 +205,16 @@ impl AuditRuntimeState for AppState {
     fn audit_writer(&self) -> &Arc<aster_forge_audit::AuditWriter> {
         self.audit_writer()
     }
+
+    fn audit_store(&self) -> &aster_forge_audit::AuditLogStore {
+        self.audit_store()
+    }
+}
+
+impl AccountRuntimeState for AppState {
+    fn accounts(&self) -> &crate::runtime::accounts::AccountKernel {
+        &self.accounts
+    }
 }
 
 impl YggdrasilSessionForwardRuntimeState for AppState {
@@ -184,11 +227,19 @@ impl MailRuntimeState for AppState {
     fn mail_sender(&self) -> &Arc<dyn MailSender> {
         self.mail_sender()
     }
+
+    fn mail_outbox_store(&self) -> &MailOutboxStore {
+        self.mail_outbox_store()
+    }
+
+    fn mail_outbox_wakeup(&self) -> &aster_forge_tasks::TaskWakeup {
+        self.mail_outbox_wakeup()
+    }
 }
 
-impl TaskRuntimeState for AppState {
-    fn wake_background_task_dispatcher(&self) {
-        self.background_task_dispatch_wakeup.notify();
+impl TaskQueueRuntimeState for AppState {
+    fn task_queue(&self) -> &aster_forge_tasks::TaskQueue {
+        self.task_queue()
     }
 }
 

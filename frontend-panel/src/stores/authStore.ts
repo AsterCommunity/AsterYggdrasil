@@ -12,6 +12,7 @@ import {
 	writeStorageItem,
 } from "@/lib/storage";
 import { authService } from "@/services/authService";
+import { externalAuthService } from "@/services/externalAuthService";
 import {
 	type ApiClientErrorCode,
 	ApiError,
@@ -23,21 +24,30 @@ import type {
 	AdminUserInfo,
 	AuthTokenResponse,
 	AuthUserInfo,
+	ExternalAuthMailStepConfirmResponse,
 	PermissionId,
 	RegisterResponse,
 	UpdateAvatarSourceRequest,
 	UpdateProfileRequest,
+	UserEmailStanding,
 	UserProfileInfo,
 } from "@/types/api";
+
+const EMAIL_STANDINGS: readonly UserEmailStanding[] = [
+	"awaiting_activation",
+	"unchecked",
+	"assumed",
+	"proven",
+];
 
 type CachedAuthUser = Pick<
 	AuthUserInfo,
 	| "email"
-	| "email_verified"
+	| "email_change_pending"
+	| "email_standing"
 	| "id"
 	| "must_change_password"
 	| "operator_scopes"
-	| "pending_email"
 	| "profile"
 	| "role"
 	| "status"
@@ -56,6 +66,12 @@ type AuthState = {
 	// unreachable-server state instead of the misleading stale-session one.
 	bootOffline: boolean;
 	isAuthenticated: boolean;
+	/**
+	 * The session is restricted to reviewing the account's access (after a password reset)
+	 * until the review is finished; the token responses say so, and the flag lives as long as
+	 * the browser session.
+	 */
+	accessReviewRequired: boolean;
 	isAdmin: boolean;
 	isOperator: boolean;
 	operatorScopes: PermissionId[];
@@ -84,10 +100,22 @@ type AuthState = {
 		password: string,
 		captcha?: CaptchaSubmission,
 	) => Promise<void>;
+	/** Activates a self-registered account with its mailed link and signs it in. */
+	activateAccount: (token: string, password: string) => Promise<void>;
 	changePassword: (
 		currentPassword: string,
 		newPassword: string,
 	) => Promise<void>;
+	/**
+	 * Sets the new password with a reset link. Resolves `true` when the reset signed the
+	 * account in (restricted to the access review), `false` when it may sign in later.
+	 */
+	confirmPasswordReset: (
+		token: string,
+		newPassword: string,
+	) => Promise<boolean>;
+	/** Finishes the access review: every other session ends, this one goes on in full. */
+	finishAccessReview: () => Promise<void>;
 	acceptInvitation: (
 		token: string,
 		username: string,
@@ -95,6 +123,15 @@ type AuthState = {
 		captcha?: CaptchaSubmission,
 	) => Promise<AuthUserInfo>;
 	loginWithPasskey: (flowId: string, credential: unknown) => Promise<void>;
+	/**
+	 * Confirms an external sign-in's mail step with its mailed link. When the
+	 * answer is a sign-in (its response set the session cookies), the store
+	 * takes the session.
+	 */
+	confirmExternalMailStep: (
+		pending: string,
+		token: string,
+	) => Promise<ExternalAuthMailStepConfirmResponse>;
 	refreshUser: () => Promise<void>;
 	updateProfile: (data: UpdateProfileRequest) => Promise<UserProfileInfo>;
 	setAvatarSource: (
@@ -139,17 +176,18 @@ function sanitizeCachedUser(value: unknown): CachedAuthUser | null {
 	}
 	return {
 		email: typeof source.email === "string" ? source.email : "",
-		email_verified:
-			typeof source.email_verified === "boolean"
-				? source.email_verified
-				: false,
+		email_change_pending: source.email_change_pending === true,
+		// A user cached before the standing existed reads as unchecked until `/auth/me` answers.
+		email_standing: EMAIL_STANDINGS.includes(
+			source.email_standing as UserEmailStanding,
+		)
+			? (source.email_standing as UserEmailStanding)
+			: "unchecked",
 		id: source.id,
 		must_change_password:
 			typeof source.must_change_password === "boolean"
 				? source.must_change_password
 				: false,
-		pending_email:
-			typeof source.pending_email === "string" ? source.pending_email : null,
 		operator_scopes: Array.isArray(source.operator_scopes)
 			? (source.operator_scopes
 					.map((value) =>
@@ -243,6 +281,27 @@ function persistExpiresAt(expiresAt: number | null) {
 	}
 }
 
+function readStoredAccessReview(): boolean {
+	try {
+		return readStorageItem("session", STORAGE_KEYS.authAccessReview) === "1";
+	} catch {
+		return false;
+	}
+}
+
+function persistAccessReview(required: boolean) {
+	try {
+		if (required) {
+			writeStorageItem("session", STORAGE_KEYS.authAccessReview, "1");
+		} else {
+			removeStorageItem("session", STORAGE_KEYS.authAccessReview);
+		}
+	} catch {
+		// Storage failures should not break cookie-backed auth; the server still refuses
+		// every other route with `auth.access_review_required`.
+	}
+}
+
 function expiresAtFromToken(
 	response: Pick<AuthTokenResponse, "expires_in">,
 ): number | null {
@@ -253,11 +312,17 @@ function expiresAtFromToken(
 	return Date.now() + expiresIn * 1000;
 }
 
-function persistSession(
-	response: Pick<AuthTokenResponse, "expires_in">,
-): number | null {
+/**
+ * A token response: the access lifetime and, where the route answers one, the
+ * session's restriction (a registration's response has none: its session is full).
+ */
+type TokenResponse = Pick<AuthTokenResponse, "expires_in"> &
+	Partial<Pick<AuthTokenResponse, "status">>;
+
+function persistSession(response: TokenResponse): number | null {
 	const expiresAt = expiresAtFromToken(response);
 	persistExpiresAt(expiresAt);
+	persistAccessReview(response.status === "access_review_required");
 	return expiresAt;
 }
 
@@ -265,12 +330,14 @@ function clearPersistedAuth() {
 	clearLegacyTokenStorage();
 	persistUser(null);
 	persistExpiresAt(null);
+	persistAccessReview(false);
 }
 
 function authStateFromUser(user: AuthUserInfo | null) {
 	return {
 		user,
 		...deriveAuthFlags(user),
+		accessReviewRequired: user !== null && readStoredAccessReview(),
 	};
 }
 
@@ -297,7 +364,7 @@ function setAuthenticatedState(
 
 async function syncUserAfterTokenResponse(
 	set: (state: Partial<AuthState>) => void,
-	response: Pick<AuthTokenResponse, "expires_in">,
+	response: TokenResponse,
 ) {
 	const expiresAt = persistSession(response);
 	const user = await authService.me();
@@ -330,8 +397,7 @@ function syncAdminUser(
 		{
 			...currentUser,
 			email: adminUser.email,
-			email_verified: Boolean(adminUser.email_verified_at),
-			pending_email: adminUser.pending_email,
+			email_standing: adminUser.email_standing,
 			profile: adminUser.profile,
 			must_change_password: adminUser.must_change_password,
 			operator_scopes: adminUser.operator_scopes,
@@ -432,6 +498,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 	isAuthStale: Boolean(initialUser),
 	bootOffline: false,
 	isAuthenticated: initialFlags.isAuthenticated,
+	accessReviewRequired: initialUser !== null && readStoredAccessReview(),
 	isAdmin: initialFlags.isAdmin,
 	isOperator: initialFlags.isOperator,
 	operatorScopes: initialFlags.operatorScopes,
@@ -528,6 +595,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		await syncUserAfterTokenResponse(set, response);
 		return response;
 	},
+	async activateAccount(token, password) {
+		const response = await authService.activateAccount({ token, password });
+		await syncUserAfterTokenResponse(set, response);
+	},
 	async login(identifier, password, captcha) {
 		const response = await authService.login({
 			identifier,
@@ -544,6 +615,33 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		});
 		await syncUserAfterTokenResponse(set, response);
 	},
+	async confirmPasswordReset(token, newPassword) {
+		const response = await authService.confirmPasswordReset({
+			token,
+			new_password: newPassword,
+		});
+		if (!response.session) return false;
+		await syncUserAfterTokenResponse(set, response.session);
+		return true;
+	},
+	async finishAccessReview() {
+		let response: AuthTokenResponse;
+		try {
+			response = await authService.finishAccessReview();
+		} catch (error) {
+			// No review is due (finished in another tab, say): the session goes on as it is.
+			if (
+				error instanceof ApiError &&
+				error.code === "auth.access_review_not_due"
+			) {
+				persistAccessReview(false);
+				set({ accessReviewRequired: false });
+				return;
+			}
+			throw error;
+		}
+		await syncUserAfterTokenResponse(set, response);
+	},
 	async acceptInvitation(token, username, password, captcha) {
 		return await authService.acceptInvitation(token, {
 			username,
@@ -556,8 +654,31 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		const response = await authService.finishPasskeyLogin(flowId, credential);
 		await syncUserAfterTokenResponse(set, response);
 	},
+	async confirmExternalMailStep(pending, token) {
+		const answer = await externalAuthService.confirmMailStep({
+			pending,
+			token,
+		});
+		if (
+			answer.status === "authenticated" ||
+			answer.status === "password_change_required" ||
+			answer.status === "access_review_required"
+		) {
+			await syncUserAfterTokenResponse(set, {
+				expires_in: answer.expires_in ?? 0,
+				status: answer.status,
+			});
+		}
+		return answer;
+	},
 	async refreshUser() {
+		// A sign-in or refresh can switch the session while this read is in
+		// flight; a late answer belongs to the old session and must not
+		// overwrite the newer one (same generation guard as the re-check
+		// after a refresh).
+		const generation = sessionGeneration;
 		const user = await authService.me();
+		if (generation !== sessionGeneration) return;
 		setAuthenticatedState(set, user, get().expiresAt ?? readStoredExpiresAt());
 	},
 	async updateProfile(data) {

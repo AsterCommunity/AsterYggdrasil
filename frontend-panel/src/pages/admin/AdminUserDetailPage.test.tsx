@@ -45,7 +45,7 @@ vi.mock("@/services/permissionService", () => ({
 const user = createAdminUser({
 	id: 1,
 	username: "esap",
-	email: "esaps@esaps.net",
+	email: "esap@example.com",
 	email_verified_at: null,
 	role: "admin",
 	profile_count: 1,
@@ -72,7 +72,9 @@ describe("AdminUserDetailPage", () => {
 		await i18next.changeLanguage("zh-CN");
 		adminUserServiceMock.get.mockResolvedValue(user);
 		adminUserServiceMock.listBans.mockResolvedValue(createUserBanPage([]));
-		adminUserServiceMock.revokeSessions.mockResolvedValue({ removed: 0 });
+		adminUserServiceMock.revokeSessions.mockResolvedValue({
+			message: "Every session of the user ended",
+		});
 		adminUserServiceMock.update.mockResolvedValue(user);
 		adminMinecraftProfileServiceMock.listByUserPage.mockResolvedValue({
 			items: [],
@@ -88,6 +90,6 @@ describe("AdminUserDetailPage", () => {
 			await screen.findByRole("heading", { name: "用户 esap" }),
 		).toBeInTheDocument();
 		expect(screen.getByText("AptS:1547")).toBeInTheDocument();
-		expect(screen.getByText("@esap · esaps@esaps.net")).toBeInTheDocument();
+		expect(screen.getByText("@esap · esap@example.com")).toBeInTheDocument();
 	});
 });

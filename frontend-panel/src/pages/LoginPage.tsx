@@ -6,7 +6,7 @@ import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { useLoginPageController } from "@/pages/auth/login-page/useLoginPageController";
 
 /**
- * Login page shell. The login + external-auth recovery state machine lives
+ * Login page shell. The login state machine lives
  * in `auth/login-page/useLoginPageController.ts`; registration is a
  * separate page (`auth/register-page/RegisterPage.tsx`).
  */

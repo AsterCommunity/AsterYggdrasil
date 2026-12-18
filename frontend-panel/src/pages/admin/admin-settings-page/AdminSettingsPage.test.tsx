@@ -609,8 +609,16 @@ describe("AdminSettingsPage", () => {
 			after_id: config.id,
 			limit: 100,
 		});
+		// The nav link above only renders once both pages are in, so this
+		// wait is on the paginated rows themselves. Querying by text is
+		// cheaper than the heading role lookup, whose whole-tree name
+		// computation can outlast the default findBy* timeout on a busy
+		// machine.
+		await waitFor(() => {
+			expect(screen.getByText("Texture Library Enabled")).toBeInTheDocument();
+		});
 		expect(
-			await screen.findByRole("heading", { name: "Texture Library" }),
+			screen.getByRole("heading", { name: "Texture Library" }),
 		).toBeInTheDocument();
 		expect(screen.getByText("Texture Library Enabled")).toBeInTheDocument();
 		expect(
@@ -643,6 +651,93 @@ describe("AdminSettingsPage", () => {
 		expect(adminConfigService.set).toHaveBeenCalledWith("auth_session_secret", {
 			value: "new-secret",
 		});
+	});
+
+	it("shows a sealed setting as set or not set and clears it on request", async () => {
+		const sealedConfig = {
+			...sensitiveStringConfig,
+			sealed: "set",
+			value: "***REDACTED***",
+		} satisfies SystemConfig;
+		mockSettingsLoad({ items: [sealedConfig] });
+		vi.mocked(adminConfigService.set).mockResolvedValue({
+			config: { ...sealedConfig, sealed: "not_set" },
+			warnings: [],
+		});
+
+		renderPage();
+
+		fireEvent.click(await screen.findByRole("link", { name: /Account Auth/i }));
+		expect(screen.getByText("settings_status_sealed_set")).toBeInTheDocument();
+		expect(
+			screen.queryByDisplayValue("***REDACTED***"),
+		).not.toBeInTheDocument();
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "settings_sealed_clear" }),
+		);
+		expect(
+			screen.getByPlaceholderText("settings_sealed_clear_pending"),
+		).toBeDisabled();
+		fireEvent.click(screen.getAllByRole("button", { name: /save/i })[0]);
+
+		await waitFor(() =>
+			expect(adminConfigService.set).toHaveBeenCalledWith(
+				"auth_session_secret",
+				{
+					value: "",
+				},
+			),
+		);
+	});
+
+	it("replaces a sealed setting with a typed value", async () => {
+		const sealedConfig = {
+			...sensitiveStringConfig,
+			sealed: "not_set",
+			value: "***REDACTED***",
+		} satisfies SystemConfig;
+		mockSettingsLoad({ items: [sealedConfig] });
+		vi.mocked(adminConfigService.set).mockResolvedValue({
+			config: { ...sealedConfig, sealed: "set" },
+			warnings: [],
+		});
+
+		renderPage();
+
+		fireEvent.click(await screen.findByRole("link", { name: /Account Auth/i }));
+		expect(
+			screen.getByText("settings_status_sealed_not_set"),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole("button", { name: "settings_sealed_clear" }),
+		).not.toBeInTheDocument();
+		fireEvent.change(
+			screen.getByPlaceholderText("settings_sealed_replace_placeholder"),
+			{ target: { value: "smtp-secret" } },
+		);
+		fireEvent.click(screen.getAllByRole("button", { name: /save/i })[0]);
+
+		await waitFor(() =>
+			expect(adminConfigService.set).toHaveBeenCalledWith(
+				"auth_session_secret",
+				{
+					value: "smtp-secret",
+				},
+			),
+		);
+	});
+
+	it("shows the sealed signing key without an editor", async () => {
+		mockSettingsLoad({ items: [{ ...yggdrasilConfig, sealed: "set" }] });
+
+		renderPage();
+
+		await screen.findByRole("button", { name: /Rotate signing key/i });
+		expect(
+			screen.getByText("settings_signing_key_rotate_hint"),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
 	});
 
 	it("saves a cleared number draft as an empty value", async () => {

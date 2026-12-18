@@ -1,13 +1,14 @@
 //! Repository helpers for passkey credentials.
 
 use crate::errors::{AsterError, Result};
-use aster_forge_api::CursorSlice;
+
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_yggdrasil_model::entities::passkey::{self, Entity as Passkey};
 use aster_yggdrasil_model::types::passkey::StoredPasskeyCredential;
 use chrono::Utc;
 use sea_orm::{
-    ColumnTrait, Condition, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter,
-    QueryOrder, QuerySelect, sea_query::Expr,
+    ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
 };
 
 /// Lists all passkeys registered by a user, most recently used first, then newest created.
@@ -23,16 +24,15 @@ pub async fn list_for_user(db: &DatabaseConnection, user_id: i64) -> Result<Vec<
 
 /// Paginates a user's passkeys using a keyset cursor over `(created_at, id)`, newest first.
 ///
-/// `limit` is clamped to 1..=100; `after` is the cursor of the last item of the previous page.
-/// The returned [`CursorSlice`] carries the user's total passkey count and a next cursor, which
-/// is absent on the last page.
+/// `limit` is the page size; `after` is the cursor of the last item of the previous page.
+/// The returned [`CursorPage`] carries the user's total passkey count and the next page's cursor,
+/// which is absent on the last page.
 pub async fn list_for_user_cursor(
     db: &DatabaseConnection,
     user_id: i64,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(chrono::DateTime<Utc>, i64)>,
-) -> Result<CursorSlice<passkey::Model>> {
-    let limit = limit.clamp(1, 100);
+) -> Result<CursorPage<passkey::Model, DateTimeIdCursor>> {
     let mut query = Passkey::find().filter(passkey::Column::UserId.eq(user_id));
     let total = query.clone().count(db).await.map_err(AsterError::from)?;
     if let Some((created_at, id)) = after {
@@ -49,18 +49,31 @@ pub async fn list_for_user_cursor(
     let items = query
         .order_by_desc(passkey::Column::CreatedAt)
         .order_by_desc(passkey::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.overfetch())
         .all(db)
         .await
         .map_err(AsterError::from)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorPage::from_overfetch(items, total, limit, |last| {
+        DateTimeIdCursor {
+            value: last.created_at,
+            id: last.id,
+        }
+    }))
+}
+
+/// Loads a passkey by id; `None` once it was removed.
+pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<passkey::Model>> {
+    Passkey::find_by_id(id)
+        .one(db)
+        .await
+        .map_err(AsterError::from)
 }
 
 /// Loads a passkey by id, scoped to its owner.
 ///
 /// Returns `None` when the passkey does not exist or belongs to a different user.
-pub async fn find_by_id_for_user(
-    db: &DatabaseConnection,
+pub async fn find_by_id_for_user<C: ConnectionTrait>(
+    db: &C,
     id: i64,
     user_id: i64,
 ) -> Result<Option<passkey::Model>> {
@@ -75,8 +88,8 @@ pub async fn find_by_id_for_user(
 /// Loads a passkey by its WebAuthn credential id during authentication.
 ///
 /// Returns `None` when no credential with that id is registered.
-pub async fn find_by_credential_id(
-    db: &DatabaseConnection,
+pub async fn find_by_credential_id<C: ConnectionTrait>(
+    db: &C,
     credential_id: &str,
 ) -> Result<Option<passkey::Model>> {
     Passkey::find()
@@ -124,10 +137,11 @@ pub async fn update_name_for_user(
     id: i64,
     user_id: i64,
     name: &str,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool> {
     let result = Passkey::update_many()
         .col_expr(passkey::Column::Name, Expr::value(name.to_string()))
-        .col_expr(passkey::Column::UpdatedAt, Expr::value(Utc::now()))
+        .col_expr(passkey::Column::UpdatedAt, Expr::value(now))
         .filter(passkey::Column::Id.eq(id))
         .filter(passkey::Column::UserId.eq(user_id))
         .exec(db)
@@ -202,4 +216,19 @@ pub async fn delete_for_user(db: &DatabaseConnection, id: i64, user_id: i64) -> 
         .await
         .map_err(AsterError::from)?;
     Ok(result.rows_affected == 1)
+}
+
+/// Deletes every passkey of `user_id`, in the account's transaction (after Forge's lock of the
+/// account): a reset of an unproven account removes what signs in without a password. Returns
+/// how many were deleted.
+pub async fn delete_all_for_user_in<T: aster_forge_db::transaction::InTransaction>(
+    txn: &T,
+    user_id: i64,
+) -> Result<u64> {
+    let result = Passkey::delete_many()
+        .filter(passkey::Column::UserId.eq(user_id))
+        .exec(txn)
+        .await
+        .map_err(AsterError::from)?;
+    Ok(result.rows_affected)
 }

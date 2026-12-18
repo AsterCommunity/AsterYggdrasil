@@ -6,7 +6,7 @@ import { ShellSidebar } from "@/components/shell/ShellSidebar";
 import { ShellTopbar } from "@/components/shell/ShellTopbar";
 import type { ShellScope } from "@/components/shell/shellNavigation";
 import { useAuthRedirectToast } from "@/hooks/useAuthRedirectToast";
-import { goToLanding } from "@/lib/landing";
+import { goToLandingPage } from "@/lib/landing";
 import { readStorageItem, STORAGE_KEYS, writeStorageItem } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { AdminRouteFallback, AppRouteFallback } from "@/router/RouteFallback";
@@ -109,7 +109,7 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 			return;
 		}
 		toast.success(t("shell.logoutSuccess"));
-		goToLanding();
+		goToLandingPage(publicPaths.home);
 	}, [logout, navigate, t]);
 
 	useEffect(() => {

@@ -123,7 +123,7 @@ function inviteReducer(state: InviteState, action: InviteAction): InviteState {
 			return {
 				...state,
 				createdInvitation: action.value,
-				form: { email: action.value.email },
+				form: { email: action.value.email ?? "" },
 			};
 	}
 }
@@ -267,10 +267,8 @@ function useAdminUsersPageController() {
 	const revokeDialog = useConfirmDialog<AdminUserInfo>((target) => {
 		void runRevocation(target.id, async () => {
 			try {
-				const result = await adminUserService.revokeSessions(target.id);
-				toast.success(
-					t("admin.users.sessionsRevoked", { count: result.removed }),
-				);
+				await adminUserService.revokeSessions(target.id);
+				toast.success(t("admin.users.sessionsRevoked"));
 			} catch (error) {
 				handleApiError(error);
 			}
@@ -412,15 +410,6 @@ function useAdminUsersPageController() {
 		dispatchInvite({ type: "close" });
 	}
 
-	async function copyInvitationLink(value: string) {
-		if (!value) return;
-		if (await copy(value)) {
-			toast.success(t("common.copied"));
-		} else {
-			toast.error(t("errors.unexpected_error"));
-		}
-	}
-
 	async function copyGeneratedPassword() {
 		if (!generatedPassword?.password) return;
 		if (await copy(generatedPassword.password)) {
@@ -477,7 +466,6 @@ function useAdminUsersPageController() {
 		toolbar,
 		actions: {
 			closeInviteDialog,
-			copyInvitationLink,
 			copyGeneratedPassword,
 			createInvitation,
 			createUser,
@@ -645,7 +633,6 @@ function AdminUsersDialogs({
 				inviting={inviting}
 				createdInvitation={inviteState.createdInvitation}
 				onFieldChange={(value) => dispatchInvite({ type: "field", value })}
-				onCopyLink={(value) => void actions.copyInvitationLink(value)}
 				onSubmit={(event) => void actions.createInvitation(event)}
 				onOpenChange={(open) => {
 					if (open) {

@@ -42,9 +42,24 @@ The first account becomes administrator. Administrators can manage users, runtim
 - `audit`
 - `tasks`
 - `settings`
-- `external_auth`
+
+External sign-in providers are managed by administrators only; no operator scope covers them.
 
 When creating or updating users, administrators can set role and operator scopes. Operators without the required scope cannot access the related admin API and will not see the corresponding frontend navigation entry.
+
+## External Sign-in Providers
+
+Administrators configure the providers (OIDC, OAuth 2.0, GitHub, Google, Microsoft, QQ) under Admin → External auth. The client secret is stored encrypted with `secrets.master_key` and never shown again; leave the field untouched to keep it.
+
+Add only identity providers you trust: they take part in the sign-in flow.
+
+Every provider comes back to the same callback URL, `/api/v1/auth/external-auth/callback` under the public site URL (for example `https://ygg.example.com/api/v1/auth/external-auth/callback`). Register it as the redirect URI of the client at the identity provider; the provider list and the provider's page show it, with a copy button. It needs the public site URL: until that is set, no callback URL is shown and sign-in through a provider is refused. With several public site URLs, register the callback URL of each origin users sign in on.
+
+- **Account creation:** off by default, a first sign-in creates an account only after the user confirms the email address by mail. On, the first sign-in creates the account at once when the provider vouches for the address.
+- **No automatic linking:** a provider address that already belongs to an account is never linked to it. The user signs in to that account and links the provider from the account settings.
+- **Allowed domains** restrict which email domains may sign in through the provider.
+- **Authoritative domains** are the email domains the provider is authoritative for: a verified address in them counts as proven.
+- **Trusted tenant** (Microsoft only): the Microsoft Entra tenant ID (a UUID) the provider is configured with, trusted for the authoritative domains. Enable the `xms_edov` optional claim in the app registration (Token configuration → Add optional claim → ID token), or no address counts as proven through the tenant.
 
 ## Capability Bans
 
@@ -179,7 +194,7 @@ POST /api/v1/admin/tasks/{id}/retry
 
 Watch especially:
 
-- `yggdrasil-token-cleanup`
+- `com.astercosm.forge.auth.upkeep`
 - `yggdrasil-texture-cleanup`
 - `yggdrasil-storage-consistency-check`
 

@@ -52,10 +52,13 @@ mod tests {
     #[cfg(feature = "metrics")]
     fn scrape_auth_data(
         config: &aster_forge_metrics::MetricsBasicAuthConfig,
-    ) -> web::Data<crate::api::middleware::metrics_auth::MetricsAuth> {
-        web::Data::new(crate::api::middleware::metrics_auth::MetricsAuth::new(
-            config.clone(),
-        ))
+    ) -> web::Data<aster_forge_middleware::metrics_auth::actix::MetricsBasicAuth> {
+        web::Data::new(
+            aster_forge_middleware::metrics_auth::actix::MetricsBasicAuth::new(
+                config.clone(),
+                crate::api::routes::health::METRICS_REALM,
+            ),
+        )
     }
 
     fn test_frontend() -> actix_web::web::Data<crate::api::routes::frontend::FrontendSite> {
@@ -72,13 +75,9 @@ mod tests {
                 .is_none()
         );
 
+        let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
         let app = actix_test::init_service(App::new().configure(|cfg| {
-            crate::api::configure(
-                cfg,
-                &config,
-                &test_frontend(),
-                &crate::runtime::test_support::default_ip_rate_limits(),
-            );
+            crate::api::configure(cfg, &config, &test_frontend(), &rate_limits);
         }))
         .await;
         for (uri, expected) in [
@@ -117,17 +116,13 @@ mod tests {
         config.prometheus.enabled = true;
         let recorder = create_metrics_recorder(&config, "test-instance").unwrap();
         recorder.record_http_request("GET", "http", "/health", 200, 0.01);
+        let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
         let app = actix_test::init_service(
             App::new()
                 .app_data(web::Data::new(recorder.provider().unwrap()))
                 .app_data(scrape_auth_data(&Default::default()))
                 .configure(|cfg| {
-                    crate::api::configure(
-                        cfg,
-                        &config,
-                        &test_frontend(),
-                        &crate::runtime::test_support::default_ip_rate_limits(),
-                    )
+                    crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
                 }),
         )
         .await;
@@ -243,13 +238,9 @@ mod tests {
             let app = App::new().app_data(web::Data::new(provider.clone()));
             #[cfg(feature = "metrics")]
             let app = app.app_data(scrape_auth_data(&Default::default()));
+            let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
             let app = actix_test::init_service(app.configure(|cfg| {
-                crate::api::configure(
-                    cfg,
-                    &config,
-                    &test_frontend(),
-                    &crate::runtime::test_support::default_ip_rate_limits(),
-                )
+                crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
             }))
             .await;
             let request = actix_test::TestRequest::get()
@@ -293,12 +284,17 @@ mod tests {
                 basic_auth: Some(aster_forge_metrics::MetricsBasicAuthConfig {
                     enabled: true,
                     username: "prometheus".to_owned(),
-                    password_hash: aster_forge_crypto::hash_password("scrape-pass").unwrap(),
+                    password_hash: aster_forge_crypto::hash_password(
+                        "scrape-pass",
+                        &aster_forge_crypto::PasswordHashPolicy::default(),
+                    )
+                    .unwrap(),
                 }),
             },
             ..ObservabilityConfig::default()
         };
         let recorder = create_metrics_recorder(&config, "test-instance").unwrap();
+        let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
         let app = actix_test::init_service(
             App::new()
                 .app_data(web::Data::new(state))
@@ -307,12 +303,7 @@ mod tests {
                     config.prometheus.basic_auth.as_ref().unwrap(),
                 ))
                 .configure(|cfg| {
-                    crate::api::configure(
-                        cfg,
-                        &config,
-                        &test_frontend(),
-                        &crate::runtime::test_support::default_ip_rate_limits(),
-                    )
+                    crate::api::configure(cfg, &config, &test_frontend(), &rate_limits)
                 }),
         )
         .await;
@@ -341,7 +332,7 @@ mod tests {
             assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
             assert_eq!(
                 response.headers().get(header::WWW_AUTHENTICATE).unwrap(),
-                "Basic realm=\"AsterYggdrasil metrics\""
+                "Basic realm=\"AsterYggdrasil metrics\", charset=\"UTF-8\""
             );
             assert_eq!(
                 response.headers().get(header::CACHE_CONTROL).unwrap(),

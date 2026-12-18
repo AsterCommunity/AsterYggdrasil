@@ -1,274 +1,107 @@
-//! Generic runtime operation settings.
+//! Background work settings: the task queue's consumers and retention, the mail outbox dispatch and
+//! the maintenance sweep.
 
-use crate::config::RuntimeConfig;
-use crate::errors::Result;
+use aster_forge_config::system::{ConfigReadError, SyncConfigSnapshot};
+use aster_forge_tasks::{RetentionDays, UpkeepInterval};
+use aster_forge_utils::setting::{Bounded, Positive};
 
-pub use crate::config::definitions::{
-    BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS_KEY,
-    BACKGROUND_TASK_DISPATCH_INTERVAL_SECS_KEY, BACKGROUND_TASK_MAX_ATTEMPTS_KEY,
-    BACKGROUND_TASK_MAX_CONCURRENCY_KEY, MAIL_OUTBOX_DISPATCH_INTERVAL_SECS_KEY,
-    MAINTENANCE_CLEANUP_INTERVAL_SECS_KEY, TASK_LIST_MAX_LIMIT_KEY, TASK_RETENTION_HOURS_KEY,
+use crate::config::definitions::{
+    CONFIG_CATEGORY_RUNTIME_MAIL, CONFIG_CATEGORY_RUNTIME_MAINTENANCE,
+    CONFIG_CATEGORY_RUNTIME_TASKS, Product,
 };
 
-/// Default background task poll interval, in seconds; short enough that queued
-/// tasks start promptly while keeping poll traffic negligible.
-pub const DEFAULT_BACKGROUND_TASK_DISPATCH_INTERVAL_SECS: u64 = 5;
-/// Default upper bound, in seconds, for the dispatcher's idle backoff between
-/// polls; trades a slower idle poll rate for prompt pickup once work appears.
-pub const DEFAULT_BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS: u64 = 60;
-/// Default number of background tasks executed concurrently; sized modestly so
-/// a single instance stays responsive under default deployments.
-pub const DEFAULT_BACKGROUND_TASK_MAX_CONCURRENCY: usize = 4;
-/// Default number of attempts before a background task is marked failed;
-/// low enough to bound retry noise, high enough to survive transient faults.
-pub const DEFAULT_BACKGROUND_TASK_MAX_ATTEMPTS: i32 = 3;
-/// Default page-size cap for admin task list queries, in records per request.
-pub const DEFAULT_TASK_LIST_MAX_LIMIT: u64 = 100;
-/// Default interval, in seconds, between maintenance cleanup sweeps of expired
-/// task records and similar residue.
-pub const DEFAULT_MAINTENANCE_CLEANUP_INTERVAL_SECS: u64 = 3600;
-/// Default interval, in seconds, between attempts to dispatch queued mail from
-/// the persistent outbox.
-pub const DEFAULT_MAIL_OUTBOX_DISPATCH_INTERVAL_SECS: u64 = 5;
-
-/// Validates a stored interval value as a positive integer number of seconds,
-/// rejecting zero, negatives, and non-numeric input.
-pub fn normalize_interval_config_value(key: &str, value: &str) -> Result<String> {
-    aster_forge_config::normalize_positive_u64_config_value(key, value).map_err(Into::into)
+aster_forge_config::define_config_group! {
+    /// The background work settings.
+    pub group Operations: ConfigGroup<Product>;
+    /// Seconds between mail outbox dispatch polls.
+    pub const MAIL_OUTBOX_DISPATCH_INTERVAL_SECS: Bounded<Positive> = ("mail_outbox_dispatch_interval_secs", Bounded::new::<5>)
+        .i18n("settings_item_mail_outbox_dispatch_interval_secs_label", "settings_item_mail_outbox_dispatch_interval_secs_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_MAIL)
+        .described("Seconds between mail outbox dispatch polls");
+    /// Days a delivered, failed or superseded mail outbox row is kept; 0 keeps them forever.
+    /// Forge's mail outbox upkeep reads it on every run.
+    pub const MAIL_OUTBOX_RETENTION_DAYS: RetentionDays = ("mail_outbox_retention_days", RetentionDays::new::<30>)
+        .i18n("settings_item_mail_outbox_retention_days_label", "settings_item_mail_outbox_retention_days_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_MAIL)
+        .described("Days a delivered, failed or superseded mail outbox row is kept; 0 keeps them forever");
+    /// Default interval for project background task dispatch loops.
+    pub const BACKGROUND_TASK_DISPATCH_INTERVAL_SECS: Bounded<Positive> = ("background_task_dispatch_interval_secs", Bounded::new::<5>)
+        .i18n("settings_item_background_task_dispatch_interval_secs_label", "settings_item_background_task_dispatch_interval_secs_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
+        .described("Default interval for project background task dispatch loops");
+    /// Maximum idle backoff interval for background task dispatch loops.
+    pub const BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS: Bounded<Positive> = ("background_task_dispatch_idle_max_interval_secs", Bounded::new::<60>)
+        .i18n("settings_item_background_task_dispatch_idle_max_interval_secs_label", "settings_item_background_task_dispatch_idle_max_interval_secs_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
+        .described("Maximum idle backoff interval for background task dispatch loops");
+    /// How many background tasks of a lane run at once: at most this many in each process, and
+    /// at most this many across the cluster (the lane's claim counts the running tasks under its
+    /// lock), as earlier releases ran them.
+    pub const BACKGROUND_TASK_MAX_CONCURRENCY: Bounded<Positive> = ("background_task_max_concurrency", Bounded::new::<4>)
+        .i18n("settings_item_background_task_max_concurrency_label", "settings_item_background_task_max_concurrency_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
+        .described("Maximum number of background tasks run at once, in each process and across the cluster");
+    /// Days a finished background task is kept; 0 keeps them forever. Forge's task queue
+    /// upkeep reads it on every run.
+    pub const TASK_RETENTION_DAYS: RetentionDays = ("task_retention_days", RetentionDays::new::<1>)
+        .i18n("settings_item_task_retention_days_label", "settings_item_task_retention_days_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
+        .described("Days a finished background task is kept; 0 keeps them forever");
+    /// Maximum page size accepted by background task list APIs.
+    pub const TASK_LIST_MAX_LIMIT: Bounded<Positive> = ("task_list_max_limit", Bounded::new::<100>)
+        .i18n("settings_item_task_list_max_limit_label", "settings_item_task_list_max_limit_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
+        .described("Maximum page size accepted by background task list APIs");
+    /// Default interval for project maintenance cleanup loops, and the interval of every Forge
+    /// domain's upkeep (60 seconds to one day).
+    pub const MAINTENANCE_CLEANUP_INTERVAL_SECS: UpkeepInterval = ("maintenance_cleanup_interval_secs", UpkeepInterval::secs::<3600>)
+        .i18n("settings_item_maintenance_cleanup_interval_secs_label", "settings_item_maintenance_cleanup_interval_secs_desc")
+        .in_category(CONFIG_CATEGORY_RUNTIME_MAINTENANCE)
+        .described("Seconds between maintenance runs, 60 to 86400; also the interval of every Forge upkeep task");
 }
 
-/// Returns the background task poll interval in seconds, falling back to
-/// [`DEFAULT_BACKGROUND_TASK_DISPATCH_INTERVAL_SECS`] for missing or
-/// non-positive values.
-pub fn background_task_dispatch_interval_secs(runtime_config: &RuntimeConfig) -> u64 {
-    aster_forge_config::read_positive_u64(
-        runtime_config,
-        BACKGROUND_TASK_DISPATCH_INTERVAL_SECS_KEY,
-        DEFAULT_BACKGROUND_TASK_DISPATCH_INTERVAL_SECS,
-    )
+/// The background work settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuntimeOperationsPolicy {
+    /// Seconds between task dispatch passes while work is queued.
+    pub background_task_dispatch_interval_secs: u64,
+    /// The longest wait between dispatch passes while idle, in seconds.
+    pub background_task_dispatch_idle_max_interval_secs: u64,
+    /// Tasks of a lane run at once, in each process and across the cluster.
+    pub background_task_max_concurrency: usize,
+    /// The largest page of the admin task list.
+    pub task_list_max_limit: u64,
+    /// Seconds between maintenance sweeps.
+    pub maintenance_cleanup_interval_secs: u64,
+    /// Seconds between mail outbox dispatch passes.
+    pub mail_outbox_dispatch_interval_secs: u64,
 }
 
-/// Returns the dispatcher's maximum idle backoff interval in seconds, falling
-/// back to [`DEFAULT_BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS`] for
-/// missing or non-positive values.
-pub fn background_task_dispatch_idle_max_interval_secs(runtime_config: &RuntimeConfig) -> u64 {
-    aster_forge_config::read_positive_u64(
-        runtime_config,
-        BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS_KEY,
-        DEFAULT_BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS,
-    )
-}
-
-/// Returns how many background tasks may run concurrently, falling back to
-/// [`DEFAULT_BACKGROUND_TASK_MAX_CONCURRENCY`] for missing or non-positive
-/// values.
-pub fn background_task_max_concurrency(runtime_config: &RuntimeConfig) -> usize {
-    aster_forge_config::read_positive_usize(
-        runtime_config,
-        BACKGROUND_TASK_MAX_CONCURRENCY_KEY,
-        DEFAULT_BACKGROUND_TASK_MAX_CONCURRENCY,
-    )
-}
-
-/// Returns the maximum attempts per background task before it is marked
-/// failed, falling back to [`DEFAULT_BACKGROUND_TASK_MAX_ATTEMPTS`] for
-/// missing, non-positive, or out-of-range values.
-pub fn background_task_max_attempts(runtime_config: &RuntimeConfig) -> i32 {
-    aster_forge_config::read_positive_i32(
-        runtime_config,
-        BACKGROUND_TASK_MAX_ATTEMPTS_KEY,
-        DEFAULT_BACKGROUND_TASK_MAX_ATTEMPTS,
-    )
-}
-
-/// Returns the page-size cap for admin task list queries, falling back to
-/// [`DEFAULT_TASK_LIST_MAX_LIMIT`] for missing or non-positive values.
-pub fn task_list_max_limit(runtime_config: &RuntimeConfig) -> u64 {
-    aster_forge_config::read_positive_u64(
-        runtime_config,
-        TASK_LIST_MAX_LIMIT_KEY,
-        DEFAULT_TASK_LIST_MAX_LIMIT,
-    )
-}
-
-/// Returns the maintenance cleanup sweep interval in seconds, falling back to
-/// [`DEFAULT_MAINTENANCE_CLEANUP_INTERVAL_SECS`] for missing or non-positive
-/// values.
-pub fn maintenance_cleanup_interval_secs(runtime_config: &RuntimeConfig) -> u64 {
-    aster_forge_config::read_positive_u64(
-        runtime_config,
-        MAINTENANCE_CLEANUP_INTERVAL_SECS_KEY,
-        DEFAULT_MAINTENANCE_CLEANUP_INTERVAL_SECS,
-    )
-}
-
-/// Returns the mail outbox dispatch poll interval in seconds, falling back to
-/// [`DEFAULT_MAIL_OUTBOX_DISPATCH_INTERVAL_SECS`] for missing or non-positive
-/// values.
-pub fn mail_outbox_dispatch_interval_secs(runtime_config: &RuntimeConfig) -> u64 {
-    aster_forge_config::read_positive_u64(
-        runtime_config,
-        MAIL_OUTBOX_DISPATCH_INTERVAL_SECS_KEY,
-        DEFAULT_MAIL_OUTBOX_DISPATCH_INTERVAL_SECS,
-    )
+impl RuntimeOperationsPolicy {
+    /// The settings the stored values give.
+    ///
+    /// # Errors
+    /// Returns the [`ConfigReadError`] of a stored value that does not parse.
+    pub fn build(values: &SyncConfigSnapshot<Product>) -> Result<Self, ConfigReadError> {
+        Ok(Self {
+            background_task_dispatch_interval_secs: BACKGROUND_TASK_DISPATCH_INTERVAL_SECS
+                .read(values)?
+                .into(),
+            background_task_dispatch_idle_max_interval_secs:
+                BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS
+                    .read(values)?
+                    .into(),
+            background_task_max_concurrency: BACKGROUND_TASK_MAX_CONCURRENCY.read(values)?.get(),
+            task_list_max_limit: TASK_LIST_MAX_LIMIT.read(values)?.into(),
+            maintenance_cleanup_interval_secs: MAINTENANCE_CLEANUP_INTERVAL_SECS
+                .read(values)?
+                .into(),
+            mail_outbox_dispatch_interval_secs: MAIL_OUTBOX_DISPATCH_INTERVAL_SECS
+                .read(values)?
+                .into(),
+        })
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use chrono::Utc;
-
-    use super::{
-        BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS_KEY,
-        BACKGROUND_TASK_DISPATCH_INTERVAL_SECS_KEY, BACKGROUND_TASK_MAX_ATTEMPTS_KEY,
-        BACKGROUND_TASK_MAX_CONCURRENCY_KEY,
-        DEFAULT_BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS,
-        DEFAULT_BACKGROUND_TASK_DISPATCH_INTERVAL_SECS, DEFAULT_BACKGROUND_TASK_MAX_ATTEMPTS,
-        DEFAULT_BACKGROUND_TASK_MAX_CONCURRENCY, DEFAULT_MAINTENANCE_CLEANUP_INTERVAL_SECS,
-        DEFAULT_TASK_LIST_MAX_LIMIT, MAINTENANCE_CLEANUP_INTERVAL_SECS_KEY,
-        TASK_LIST_MAX_LIMIT_KEY, background_task_dispatch_idle_max_interval_secs,
-        background_task_dispatch_interval_secs, background_task_max_attempts,
-        background_task_max_concurrency, maintenance_cleanup_interval_secs,
-        normalize_interval_config_value, task_list_max_limit,
-    };
-    use crate::config::{RuntimeConfig, definitions::CONFIG_CATEGORY_RUNTIME_TASKS};
-    use aster_forge_config::{ConfigSource, ConfigValueType, ConfigVisibility};
-    use aster_forge_db::system_config;
-    fn model(key: &str, value: &str) -> system_config::Model {
-        system_config::Model {
-            id: 1,
-            key: key.to_string(),
-            value: value.to_string(),
-            value_type: ConfigValueType::String,
-            requires_restart: false,
-            is_sensitive: false,
-            source: ConfigSource::System,
-            visibility: ConfigVisibility::Private,
-            namespace: String::new(),
-            category: CONFIG_CATEGORY_RUNTIME_TASKS.to_string(),
-            description: "test runtime operation config".to_string(),
-            updated_at: Utc::now(),
-            updated_by: None,
-        }
-    }
-
-    fn runtime_config(values: &[(&str, &str)]) -> RuntimeConfig {
-        let runtime_config = RuntimeConfig::new();
-        for (key, value) in values {
-            runtime_config.apply(model(key, value));
-        }
-        runtime_config
-    }
-
-    #[test]
-    fn normalize_interval_accepts_positive_integer() {
-        assert_eq!(
-            normalize_interval_config_value("test_interval", " 60 ").unwrap(),
-            "60"
-        );
-    }
-
-    #[test]
-    fn normalize_interval_rejects_zero_and_non_numbers() {
-        assert!(normalize_interval_config_value("test_interval", "0").is_err());
-        assert!(normalize_interval_config_value("test_interval", "abc").is_err());
-    }
-
-    #[test]
-    fn runtime_operation_readers_use_defaults_when_values_are_missing() {
-        let runtime_config = RuntimeConfig::new();
-
-        assert_eq!(
-            background_task_dispatch_interval_secs(&runtime_config),
-            DEFAULT_BACKGROUND_TASK_DISPATCH_INTERVAL_SECS
-        );
-        assert_eq!(
-            background_task_dispatch_idle_max_interval_secs(&runtime_config),
-            DEFAULT_BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS
-        );
-        assert_eq!(
-            background_task_max_concurrency(&runtime_config),
-            DEFAULT_BACKGROUND_TASK_MAX_CONCURRENCY
-        );
-        assert_eq!(
-            background_task_max_attempts(&runtime_config),
-            DEFAULT_BACKGROUND_TASK_MAX_ATTEMPTS
-        );
-        assert_eq!(
-            task_list_max_limit(&runtime_config),
-            DEFAULT_TASK_LIST_MAX_LIMIT
-        );
-        assert_eq!(
-            maintenance_cleanup_interval_secs(&runtime_config),
-            DEFAULT_MAINTENANCE_CLEANUP_INTERVAL_SECS
-        );
-    }
-
-    #[test]
-    fn runtime_operation_readers_accept_positive_values() {
-        let runtime_config = runtime_config(&[
-            (BACKGROUND_TASK_DISPATCH_INTERVAL_SECS_KEY, "7"),
-            (BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS_KEY, "90"),
-            (BACKGROUND_TASK_MAX_CONCURRENCY_KEY, "8"),
-            (BACKGROUND_TASK_MAX_ATTEMPTS_KEY, "5"),
-            (TASK_LIST_MAX_LIMIT_KEY, "250"),
-            (MAINTENANCE_CLEANUP_INTERVAL_SECS_KEY, "7200"),
-        ]);
-
-        assert_eq!(background_task_dispatch_interval_secs(&runtime_config), 7);
-        assert_eq!(
-            background_task_dispatch_idle_max_interval_secs(&runtime_config),
-            90
-        );
-        assert_eq!(background_task_max_concurrency(&runtime_config), 8);
-        assert_eq!(background_task_max_attempts(&runtime_config), 5);
-        assert_eq!(task_list_max_limit(&runtime_config), 250);
-        assert_eq!(maintenance_cleanup_interval_secs(&runtime_config), 7200);
-    }
-
-    #[test]
-    fn runtime_operation_readers_fall_back_for_invalid_or_non_positive_values() {
-        let runtime_config = runtime_config(&[
-            (BACKGROUND_TASK_DISPATCH_INTERVAL_SECS_KEY, "0"),
-            (BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS_KEY, "-1"),
-            (BACKGROUND_TASK_MAX_CONCURRENCY_KEY, "not-a-number"),
-            (BACKGROUND_TASK_MAX_ATTEMPTS_KEY, "0"),
-            (TASK_LIST_MAX_LIMIT_KEY, ""),
-            (MAINTENANCE_CLEANUP_INTERVAL_SECS_KEY, "1.5"),
-        ]);
-
-        assert_eq!(
-            background_task_dispatch_interval_secs(&runtime_config),
-            DEFAULT_BACKGROUND_TASK_DISPATCH_INTERVAL_SECS
-        );
-        assert_eq!(
-            background_task_dispatch_idle_max_interval_secs(&runtime_config),
-            DEFAULT_BACKGROUND_TASK_DISPATCH_IDLE_MAX_INTERVAL_SECS
-        );
-        assert_eq!(
-            background_task_max_concurrency(&runtime_config),
-            DEFAULT_BACKGROUND_TASK_MAX_CONCURRENCY
-        );
-        assert_eq!(
-            background_task_max_attempts(&runtime_config),
-            DEFAULT_BACKGROUND_TASK_MAX_ATTEMPTS
-        );
-        assert_eq!(
-            task_list_max_limit(&runtime_config),
-            DEFAULT_TASK_LIST_MAX_LIMIT
-        );
-        assert_eq!(
-            maintenance_cleanup_interval_secs(&runtime_config),
-            DEFAULT_MAINTENANCE_CLEANUP_INTERVAL_SECS
-        );
-    }
-
-    #[test]
-    fn background_task_max_attempts_falls_back_when_value_exceeds_i32() {
-        let runtime_config = runtime_config(&[(BACKGROUND_TASK_MAX_ATTEMPTS_KEY, "2147483648")]);
-
-        assert_eq!(
-            background_task_max_attempts(&runtime_config),
-            DEFAULT_BACKGROUND_TASK_MAX_ATTEMPTS
-        );
-    }
-}
+mod tests;

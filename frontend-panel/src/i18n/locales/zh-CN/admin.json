@@ -107,8 +107,7 @@
 				"issueSummary": "受影响检查：{{components}}。",
 				"issueSeparator": "、",
 				"issueComponent": "{{component}}：{{status}}",
-				"noSummary": "最近一次健康检查报告了异常，但没有组件详情。",
-				"viewHistory": "查看任务历史"
+				"noSummary": "最近一次健康检查报告了异常，但没有组件详情。"
 			}
 		},
 		"showFilters": "筛选",
@@ -393,6 +392,7 @@
 		"auditPage": {
 			"title": "审计",
 			"description": "查询账号、认证、材质和管理操作产生的审计事件。",
+			"exportCsv": "导出 CSV",
 			"action": "动作",
 			"after": "开始时间",
 			"before": "结束时间",

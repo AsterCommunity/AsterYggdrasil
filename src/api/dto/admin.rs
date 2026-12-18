@@ -13,17 +13,18 @@ use crate::services::auth::external::{
     UpdateExternalAuthProviderInput,
 };
 use crate::services::ops::config::ConfigActionType;
+use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
 use crate::services::yggdrasil::session_forward::{
     CreateYggdrasilSessionForwardServerInput, UpdateYggdrasilSessionForwardServerInput,
 };
-use aster_forge_api::NullablePatch;
-use aster_forge_config::ConfigValue;
-use aster_forge_config::ConfigVisibility;
+use aster_forge_api::{NullablePatch, PageLimit};
+use aster_forge_config::system::ConfigValue;
+use aster_forge_config::system::ConfigVisibility;
 use aster_yggdrasil_model::types::{
-    external_auth::ExternalAuthProviderKind, external_auth::ExternalAuthProviderOptions,
-    permission::PermissionId, task::BackgroundTaskKind, task::BackgroundTaskStatus,
-    user::UserBanStatus, user::UserRole, user::UserStatus,
-    yggdrasil::YggdrasilSessionForwardEndpointKind, yggdrasil::YggdrasilSessionForwardServerSortBy,
+    external_auth::ExternalAuthAccountCreation, external_auth::ExternalAuthProviderKind,
+    external_auth::ExternalAuthProviderOptions, permission::PermissionId, user::UserBanStatus,
+    user::UserRole, user::UserStatus, yggdrasil::YggdrasilSessionForwardEndpointKind,
+    yggdrasil::YggdrasilSessionForwardServerSortBy,
 };
 
 /// Admin request body for setting a runtime config value.
@@ -70,8 +71,7 @@ pub struct RemovedCountResponse {
     pub removed: u64,
 }
 
-/// Cursor query for the admin background task list, ordered by update time
-/// with id as tie breaker.
+/// Cursor query for the admin background task list, newest first.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(
     all(debug_assertions, feature = "openapi"),
@@ -82,9 +82,7 @@ pub struct AdminTaskListQuery {
     pub kind: Option<BackgroundTaskKind>,
     /// Optional task status filter.
     pub status: Option<BackgroundTaskStatus>,
-    /// Cursor: update timestamp of the last item on the previous page.
-    pub after_updated_at: Option<DateTime<Utc>>,
-    /// Cursor: id of the last item, used as a stable tie breaker.
+    /// Cursor: id of the last item on the previous page.
     pub after_id: Option<i64>,
 }
 
@@ -270,7 +268,6 @@ pub struct UpdateAdminUserReq {
     pub email: Option<String>,
     /// Replacement password; changing it invalidates the user's existing
     /// sessions.
-    #[validate(custom(function = "crate::api::dto::validation::validate_optional_auth_password"))]
     pub password: Option<String>,
     /// New role when provided.
     pub role: Option<UserRole>,
@@ -278,8 +275,13 @@ pub struct UpdateAdminUserReq {
     pub operator_scopes: Option<Vec<PermissionId>>,
     /// New account status when provided.
     pub status: Option<UserStatus>,
-    /// Force a password change at next login when provided.
+    /// `true` requires a password change at the next sign-in; `false` clears a required one
+    /// (with a new password, that password signs in without the change). Either ends every
+    /// session when it changes something.
     pub must_change_password: Option<bool>,
+    /// `true` activates an account awaiting activation without its mail (the address becomes
+    /// assumed); any other account is left as it is.
+    pub activate: Option<bool>,
 }
 
 /// Cursor query for the admin Minecraft profile list, ordered by id.
@@ -291,7 +293,8 @@ pub struct UpdateAdminUserReq {
 pub struct AdminMinecraftProfileListQuery {
     /// Optional filter restricting results to profiles owned by this user.
     pub user_id: Option<i64>,
-    /// Optional exact profile name filter; must be a valid profile name.
+    /// Optional profile name filter, ignoring letter case (as player names compare); must be a
+    /// valid profile name.
     #[validate(custom(
         function = "crate::api::dto::validation::validate_optional_minecraft_profile_name"
     ))]
@@ -330,8 +333,6 @@ pub struct CreateExternalAuthProviderReq {
     /// Manual authorization endpoint; only honored by kinds supporting manual
     /// endpoint configuration.
     pub authorization_url: Option<String>,
-    /// Legacy alias for `authorization_url`; ignored when both are provided.
-    pub authorize_url: Option<String>,
     /// Manual token endpoint; only honored by kinds supporting manual endpoint
     /// configuration.
     pub token_url: Option<String>,
@@ -349,14 +350,9 @@ pub struct CreateExternalAuthProviderReq {
     pub scopes: Option<String>,
     /// Whether logins through this provider are accepted; defaults to enabled.
     pub enabled: Option<bool>,
-    /// Whether unknown external identities create local users automatically.
-    pub auto_provision_enabled: Option<bool>,
-    /// Whether a verified provider email may auto-link an existing local
-    /// account with the same email.
-    pub auto_link_verified_email_enabled: Option<bool>,
-    /// Whether logins are rejected unless the provider asserts a verified
-    /// email; defaults per kind.
-    pub require_email_verified: Option<bool>,
+    /// When a first sign-in creates an account; defaults to after a mail
+    /// confirmation.
+    pub account_creation: Option<ExternalAuthAccountCreation>,
     /// Claim name override for the subject; driver default when omitted.
     pub subject_claim: Option<String>,
     /// Claim name override for the preferred username; driver default when
@@ -375,6 +371,12 @@ pub struct CreateExternalAuthProviderReq {
     pub avatar_url_claim: Option<String>,
     /// Restrict logins to these email domains; absent or empty allows all.
     pub allowed_domains: Option<Vec<String>>,
+    /// Email domains the provider is authoritative for; absent or empty for
+    /// none.
+    pub authoritative_domains: Option<Vec<String>>,
+    /// Microsoft Entra tenant ID trusted for the authoritative domains; only
+    /// for a Microsoft provider configured with that single tenant.
+    pub trusted_tenant: Option<String>,
 }
 
 impl From<CreateExternalAuthProviderReq> for CreateExternalAuthProviderInput {
@@ -385,16 +387,14 @@ impl From<CreateExternalAuthProviderReq> for CreateExternalAuthProviderInput {
             icon_url: value.icon_url,
             options: value.options,
             issuer_url: value.issuer_url,
-            authorization_url: value.authorization_url.or(value.authorize_url),
+            authorization_url: value.authorization_url,
             token_url: value.token_url,
             userinfo_url: value.userinfo_url,
             client_id: value.client_id,
             client_secret: value.client_secret,
             scopes: value.scopes,
             enabled: value.enabled,
-            auto_provision_enabled: value.auto_provision_enabled,
-            auto_link_verified_email_enabled: value.auto_link_verified_email_enabled,
-            require_email_verified: value.require_email_verified,
+            account_creation: value.account_creation,
             subject_claim: value.subject_claim,
             username_claim: value.username_claim,
             display_name_claim: value.display_name_claim,
@@ -403,6 +403,8 @@ impl From<CreateExternalAuthProviderReq> for CreateExternalAuthProviderInput {
             groups_claim: value.groups_claim,
             avatar_url_claim: value.avatar_url_claim,
             allowed_domains: value.allowed_domains,
+            authoritative_domains: value.authoritative_domains,
+            trusted_tenant: value.trusted_tenant,
         }
     }
 }
@@ -426,8 +428,6 @@ pub struct UpdateExternalAuthProviderReq {
     /// New manual authorization endpoint, `null` to clear, or omit to keep.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub authorization_url: Option<NullablePatch<String>>,
-    /// Legacy alias for `authorization_url`; ignored when both are provided.
-    pub authorize_url: Option<String>,
     /// New manual token endpoint, `null` to clear, or omit to keep.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub token_url: Option<NullablePatch<String>>,
@@ -446,12 +446,8 @@ pub struct UpdateExternalAuthProviderReq {
     pub scopes: Option<String>,
     /// New login acceptance flag when provided.
     pub enabled: Option<bool>,
-    /// New auto-provision flag when provided.
-    pub auto_provision_enabled: Option<bool>,
-    /// New verified-email auto-link flag when provided.
-    pub auto_link_verified_email_enabled: Option<bool>,
-    /// New verified-email requirement when provided.
-    pub require_email_verified: Option<bool>,
+    /// New account creation mode when provided.
+    pub account_creation: Option<ExternalAuthAccountCreation>,
     /// New claim name override, `null` to fall back to the driver default, or
     /// omit to keep.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
@@ -483,6 +479,13 @@ pub struct UpdateExternalAuthProviderReq {
     /// New domain allowlist, `null` to allow all domains, or omit to keep.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<Vec<String>>))]
     pub allowed_domains: Option<NullablePatch<Vec<String>>>,
+    /// New authoritative domains, `null` to clear, or omit to keep.
+    #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<Vec<String>>))]
+    pub authoritative_domains: Option<NullablePatch<Vec<String>>>,
+    /// New trusted Microsoft Entra tenant ID, `null` to clear, or omit to
+    /// keep.
+    #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
+    pub trusted_tenant: Option<NullablePatch<String>>,
 }
 
 impl From<UpdateExternalAuthProviderReq> for UpdateExternalAuthProviderInput {
@@ -491,9 +494,7 @@ impl From<UpdateExternalAuthProviderReq> for UpdateExternalAuthProviderInput {
             display_name: value.display_name,
             icon_url: value.icon_url,
             issuer_url: value.issuer_url,
-            authorization_url: value
-                .authorization_url
-                .or_else(|| value.authorize_url.map(NullablePatch::Value)),
+            authorization_url: value.authorization_url,
             token_url: value.token_url,
             userinfo_url: value.userinfo_url,
             options: value.options,
@@ -501,9 +502,7 @@ impl From<UpdateExternalAuthProviderReq> for UpdateExternalAuthProviderInput {
             client_secret: value.client_secret,
             scopes: value.scopes,
             enabled: value.enabled,
-            auto_provision_enabled: value.auto_provision_enabled,
-            auto_link_verified_email_enabled: value.auto_link_verified_email_enabled,
-            require_email_verified: value.require_email_verified,
+            account_creation: value.account_creation,
             subject_claim: value.subject_claim,
             username_claim: value.username_claim,
             display_name_claim: value.display_name_claim,
@@ -512,6 +511,8 @@ impl From<UpdateExternalAuthProviderReq> for UpdateExternalAuthProviderInput {
             groups_claim: value.groups_claim,
             avatar_url_claim: value.avatar_url_claim,
             allowed_domains: value.allowed_domains,
+            authoritative_domains: value.authoritative_domains,
+            trusted_tenant: value.trusted_tenant,
         }
     }
 }
@@ -521,10 +522,8 @@ impl From<UpdateExternalAuthProviderReq> for UpdateExternalAuthProviderInput {
 #[derive(Debug, Deserialize, Validate)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct ExternalAuthProviderTestParamsReq {
-    /// Provider kind; `provider_kind` wins, `kind` is a legacy alias, and OIDC
-    /// is assumed when both are absent.
-    pub kind: Option<ExternalAuthProviderKind>,
-    /// Provider kind selecting the protocol and endpoint defaults.
+    /// Provider kind selecting the protocol and endpoint defaults; OIDC is
+    /// assumed when absent.
     pub provider_kind: Option<ExternalAuthProviderKind>,
     /// Kind-specific options (e.g. the Microsoft tenant).
     pub options: Option<ExternalAuthProviderOptions>,
@@ -532,8 +531,6 @@ pub struct ExternalAuthProviderTestParamsReq {
     pub issuer_url: Option<String>,
     /// Manual authorization endpoint for kinds that support it.
     pub authorization_url: Option<String>,
-    /// Legacy alias for `authorization_url`; ignored when both are provided.
-    pub authorize_url: Option<String>,
     /// Manual token endpoint for kinds that support it.
     pub token_url: Option<String>,
     /// Manual userinfo endpoint for kinds that support it.
@@ -554,11 +551,10 @@ impl From<ExternalAuthProviderTestParamsReq> for ExternalAuthProviderTestParamsI
         Self {
             provider_kind: value
                 .provider_kind
-                .or(value.kind)
                 .unwrap_or(ExternalAuthProviderKind::Oidc),
             options: value.options,
             issuer_url: value.issuer_url,
-            authorization_url: value.authorization_url.or(value.authorize_url),
+            authorization_url: value.authorization_url,
             token_url: value.token_url,
             userinfo_url: value.userinfo_url,
             client_id: value.client_id,
@@ -590,11 +586,9 @@ pub struct AdminYggdrasilSessionForwardServerListQuery {
 }
 
 impl AdminYggdrasilSessionForwardServerListQuery {
-    /// Returns the page size clamped to `1..=max`, or `default` when unset.
-    pub fn limit_or(&self, default: u64, max: u64) -> u64 {
-        self.limit
-            .map(|value| value.clamp(1, max))
-            .unwrap_or(default)
+    /// Returns the page size, `default` when unset, clamped to `1..=max`.
+    pub fn limit_or(&self, default: u64, max: u64) -> PageLimit {
+        PageLimit::new(self.limit.unwrap_or(default), max)
     }
 
     /// Returns the requested sort order or the default call order.

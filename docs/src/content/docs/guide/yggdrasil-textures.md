@@ -147,6 +147,6 @@ authlib-injector 会校验材质 URL 的域名是否在 metadata 的 `skinDomain
 
 - `yggdrasil-texture-cleanup`: 删除没有数据库引用的材质对象。
 - `yggdrasil-storage-consistency-check`: 检查数据库记录指向的对象是否缺失，以及 object storage key 是否和数据库 hash 一致。
-- `yggdrasil-token-cleanup`: 清理过期或已吊销的 Yggdrasil token。
+- `com.astercosm.forge.auth.upkeep`(AsterForge):清理过期或已吊销的 Yggdrasil token。
 
 删除材质会先删除数据库引用，再按引用计数清理对象。多个 profile 引用同一 hash 时，不会误删仍被引用的对象。

@@ -12,6 +12,7 @@ import {
 	STORAGE_KEYS,
 	writeJsonStorageItem,
 } from "@/lib/storage";
+import { setCsrfCookieName } from "@/services/csrf";
 import { frontendConfigService } from "@/services/frontendConfigService";
 import type {
 	PublicBranding,
@@ -41,6 +42,8 @@ interface CachedFrontendConfigPayload {
 
 interface FrontendConfigState {
 	allowUserRegistration: boolean;
+	/** Whether mail-only entry points (reset by mail, email change) are offered. */
+	mailLinksAvailable: boolean;
 	passkeyLoginEnabled: boolean;
 	branding: AppliedBranding;
 	captcha: PublicCaptchaConfig;
@@ -70,12 +73,20 @@ function publicPasskeyLoginEnabled(branding: PublicBranding | null): boolean {
 	return branding.passkey_login_enabled !== false;
 }
 
+/** Unknown (an older cached payload) offers the mail entry points, as before. */
+function publicMailLinksAvailable(branding: PublicBranding | null): boolean {
+	if (!branding || !isRecord(branding)) return true;
+	return branding.mail_links_available !== false;
+}
+
 function isPublicBranding(value: unknown): value is PublicBranding {
 	return (
 		isRecord(value) &&
 		typeof value.allow_user_registration === "boolean" &&
 		(value.passkey_login_enabled === undefined ||
 			typeof value.passkey_login_enabled === "boolean") &&
+		(value.mail_links_available === undefined ||
+			typeof value.mail_links_available === "boolean") &&
 		typeof value.description === "string" &&
 		typeof value.favicon_url === "string" &&
 		isStringArray(value.site_urls) &&
@@ -131,6 +142,7 @@ function isFrontendConfig(value: unknown): value is PublicFrontendConfig {
 		isRecord(value) &&
 		typeof value.version === "number" &&
 		Number.isFinite(value.version) &&
+		typeof value.csrf_cookie_name === "string" &&
 		isPublicBranding(value.branding) &&
 		(value.captcha === undefined || isPublicCaptchaConfig(value.captcha)) &&
 		(value.texture_library === undefined ||
@@ -190,10 +202,12 @@ function clearCachedFrontendConfig() {
 
 function applyFrontendConfig(config: PublicFrontendConfig) {
 	const normalizedConfig = normalizeFrontendConfig(config);
+	setCsrfCookieName(normalizedConfig.csrf_cookie_name);
 	const branding = resolveBranding(normalizedConfig.branding);
 	applyBranding(branding);
 	return {
 		allowUserRegistration: normalizedConfig.branding.allow_user_registration,
+		mailLinksAvailable: publicMailLinksAvailable(normalizedConfig.branding),
 		passkeyLoginEnabled: publicPasskeyLoginEnabled(normalizedConfig.branding),
 		branding,
 		captcha: normalizedConfig.captcha,
@@ -208,6 +222,7 @@ function fallbackState() {
 	applyBranding(DEFAULT_BRANDING);
 	return {
 		allowUserRegistration: true,
+		mailLinksAvailable: true,
 		passkeyLoginEnabled: true,
 		branding: DEFAULT_BRANDING,
 		captcha: DEFAULT_CAPTCHA_CONFIG,
@@ -228,12 +243,16 @@ function shouldSkipRevalidation(force: boolean, isLoaded: boolean) {
 
 const initialCachedPayload = readCachedFrontendConfig();
 const initialCachedConfig = initialCachedPayload?.config ?? null;
+setCsrfCookieName(initialCachedConfig?.csrf_cookie_name ?? null);
 const initialBranding = resolveBranding(initialCachedConfig?.branding ?? null);
 
 export const useFrontendConfigStore = create<FrontendConfigState>(
 	(set, get) => ({
 		allowUserRegistration:
 			initialCachedConfig?.branding.allow_user_registration ?? true,
+		mailLinksAvailable: publicMailLinksAvailable(
+			initialCachedConfig?.branding ?? null,
+		),
 		passkeyLoginEnabled: publicPasskeyLoginEnabled(
 			initialCachedConfig?.branding ?? null,
 		),
@@ -250,6 +269,7 @@ export const useFrontendConfigStore = create<FrontendConfigState>(
 			lastRevalidationAttemptAt = 0;
 			set({
 				allowUserRegistration: true,
+				mailLinksAvailable: true,
 				passkeyLoginEnabled: true,
 				branding: DEFAULT_BRANDING,
 				captcha: DEFAULT_CAPTCHA_CONFIG,

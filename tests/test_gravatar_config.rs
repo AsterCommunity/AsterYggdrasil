@@ -4,30 +4,27 @@
 mod common;
 
 use actix_web::test;
-use aster_yggdrasil::config::definitions::GRAVATAR_BASE_URL_KEY;
-use aster_yggdrasil::db::repository::{system_config_repo, user_repo};
-use aster_yggdrasil::entities::user;
+use aster_yggdrasil::config::site_url::GRAVATAR_BASE_URL;
 use aster_yggdrasil::runtime::AppState;
+use aster_yggdrasil::services::user::account::AccountUser;
 use aster_yggdrasil::services::user::profile::{self, AvatarAudience};
 use aster_yggdrasil::types::user::AvatarSource;
 use serde_json::Value;
 
-async fn load_admin_user(state: &AppState) -> user::Model {
-    user_repo::find_by_id(state.writer_db(), 1)
+async fn load_admin_user(state: &AppState) -> AccountUser {
+    common::accounts::account_by_id(state, 1)
         .await
         .expect("admin user should exist")
 }
 
 async fn set_gravatar_and_load_url(state: &AppState) -> String {
     let user = load_admin_user(state).await;
-    profile::set_avatar_source(state, user.id, AvatarSource::Gravatar)
+    profile::set_avatar_source(state, &user, AvatarSource::Gravatar)
         .await
         .expect("avatar source should update");
 
     let user = load_admin_user(state).await;
-    let info = profile::get_profile_info(state, &user, AvatarAudience::SelfUser)
-        .await
-        .expect("profile info should load");
+    let info = profile::get_profile_info(state, &user, AvatarAudience::SelfUser);
 
     assert_eq!(info.avatar.source, AvatarSource::Gravatar);
     info.avatar
@@ -51,8 +48,8 @@ async fn gravatar_config_default_and_custom_base_url_drive_avatar_urls() {
     assert!(default_url.contains("s=512"));
     assert!(default_url.contains("r=g"));
 
-    let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL_KEY}"))
+    let req = crate::common::request::put()
+        .uri(&format!("/api/v1/admin/config/{}", GRAVATAR_BASE_URL.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": "https://cravatar.cn/avatar"
@@ -66,9 +63,10 @@ async fn gravatar_config_default_and_custom_base_url_drive_avatar_urls() {
         "https://cravatar.cn/avatar"
     );
     assert_eq!(
-        state_for_assert
-            .runtime_config()
-            .get(GRAVATAR_BASE_URL_KEY)
+        GRAVATAR_BASE_URL
+            .read(&**state_for_assert.runtime_config().values())
+            .ok()
+            .map(|value| value.to_string())
             .as_deref(),
         Some("https://cravatar.cn/avatar")
     );
@@ -88,8 +86,8 @@ async fn gravatar_config_normalizes_empty_values_and_trailing_slashes() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL_KEY}"))
+    let req = crate::common::request::put()
+        .uri(&format!("/api/v1/admin/config/{}", GRAVATAR_BASE_URL.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": " https://mirror.example.com/avatar/ "
@@ -116,8 +114,8 @@ async fn gravatar_config_normalizes_empty_values_and_trailing_slashes() {
         "URL path should not contain double slashes: {mirror_url}"
     );
 
-    let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL_KEY}"))
+    let req = crate::common::request::put()
+        .uri(&format!("/api/v1/admin/config/{}", GRAVATAR_BASE_URL.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": "   "
@@ -145,8 +143,8 @@ async fn gravatar_config_rejects_invalid_base_urls_without_overwriting_runtime()
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let req = test::TestRequest::put()
-        .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL_KEY}"))
+    let req = crate::common::request::put()
+        .uri(&format!("/api/v1/admin/config/{}", GRAVATAR_BASE_URL.key()))
         .insert_header(common::bearer_header(&token))
         .set_json(serde_json::json!({
             "value": "https://mirror.example.com/avatar"
@@ -161,8 +159,8 @@ async fn gravatar_config_rejects_invalid_base_urls_without_overwriting_runtime()
         "https://mirror.example.com/avatar#section",
         "not a url",
     ] {
-        let req = test::TestRequest::put()
-            .uri(&format!("/api/v1/admin/config/{GRAVATAR_BASE_URL_KEY}"))
+        let req = crate::common::request::put()
+            .uri(&format!("/api/v1/admin/config/{}", GRAVATAR_BASE_URL.key()))
             .insert_header(common::bearer_header(&token))
             .set_json(serde_json::json!({
                 "value": invalid_value
@@ -177,9 +175,10 @@ async fn gravatar_config_rejects_invalid_base_urls_without_overwriting_runtime()
         let body: Value = test::read_body_json(resp).await;
         assert_eq!(body["code"], "bad_request");
         assert_eq!(
-            state_for_assert
-                .runtime_config()
-                .get(GRAVATAR_BASE_URL_KEY)
+            GRAVATAR_BASE_URL
+                .read(&**state_for_assert.runtime_config().values())
+                .ok()
+                .map(|value| value.to_string())
                 .as_deref(),
             Some("https://mirror.example.com/avatar"),
             "invalid Gravatar base URL must not overwrite runtime config"
@@ -194,15 +193,8 @@ async fn gravatar_config_runtime_blank_value_falls_back_to_default() {
     let app = create_test_app!(state);
     let _token = setup_admin!(app);
 
-    let config = system_config_repo::upsert(
-        state_for_assert.writer_db(),
-        GRAVATAR_BASE_URL_KEY,
-        "   ",
-        1,
-    )
-    .await
-    .expect("blank gravatar config should save for legacy-data simulation");
-    state_for_assert.runtime_config().apply(config);
+    // A blank stored value, as legacy data may hold, applied without the write path's checks.
+    crate::common::apply_setting(&state_for_assert, GRAVATAR_BASE_URL.key(), "   ");
 
     let url = set_gravatar_and_load_url(&state_for_assert).await;
     assert!(

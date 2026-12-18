@@ -20,8 +20,8 @@ pub use public::{
 };
 pub use schema::{ConfigSchemaItem, ConfigSchemaOption, get_schema};
 pub use system::{
-    SystemConfig, SystemConfigUpdateResult, SystemConfigWarning, bootstrap_insecure_cookies,
-    ensure_defaults,
+    SystemConfig, SystemConfigUpdateResult, SystemConfigWarning, ensure_defaults,
+    rewrite_template_branding_description,
 };
 pub(crate) use system::{
     delete_with_audit, get_by_key, list_cursor, set_with_audit_and_visibility_result,

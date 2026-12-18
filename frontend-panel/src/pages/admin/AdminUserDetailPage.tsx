@@ -70,9 +70,8 @@ export default function AdminUserDetailPage() {
 	}
 
 	async function revokeUserSessions(id: number) {
-		const result = await adminUserService.revokeSessions(id);
+		await adminUserService.revokeSessions(id);
 		await loadUser();
-		return result.removed;
 	}
 
 	return (

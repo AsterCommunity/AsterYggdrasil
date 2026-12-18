@@ -1,7 +1,7 @@
 //! Repository helpers for public texture library reports.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::CursorSlice;
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_yggdrasil_model::entities::minecraft_texture_report::{
     self, Entity as MinecraftTextureReport,
 };
@@ -57,8 +57,8 @@ pub struct HandleTextureReport {
 pub async fn create<C: ConnectionTrait>(
     db: &C,
     input: CreateTextureReport,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<minecraft_texture_report::Model> {
-    let now = Utc::now();
     minecraft_texture_report::ActiveModel {
         texture_id: Set(input.texture_id),
         round_id: Set(Some(input.round_id)),
@@ -109,16 +109,14 @@ pub async fn find_pending_for_reporter_and_texture<C: ConnectionTrait>(
 /// Paginates reports using a keyset cursor over `(created_at, id)`, newest first, with the
 /// given filters.
 ///
-/// `limit` is clamped to 1..=100; `after` is the cursor of the last item of the previous page.
-/// The returned [`CursorSlice`] carries the filtered total and a next cursor, which is absent
-/// on the last page.
+/// `limit` is the page size; `after` is the cursor of the last item of the previous page.
+/// The page carries the filtered total and a next cursor, which is absent on the last page.
 pub async fn list_cursor<C: ConnectionTrait>(
     db: &C,
-    limit: u64,
+    limit: PageLimit,
     filter: AdminTextureReportListFilter,
     after: Option<(DateTime<Utc>, i64)>,
-) -> Result<CursorSlice<minecraft_texture_report::Model>> {
-    let limit = limit.clamp(1, 100);
+) -> Result<CursorPage<minecraft_texture_report::Model, DateTimeIdCursor>> {
     let mut query = filtered_query(filter);
     let total = query
         .clone()
@@ -141,11 +139,16 @@ pub async fn list_cursor<C: ConnectionTrait>(
     let items = query
         .order_by_desc(minecraft_texture_report::Column::CreatedAt)
         .order_by_desc(minecraft_texture_report::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.overfetch())
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorPage::from_overfetch(items, total, limit, |report| {
+        DateTimeIdCursor {
+            value: report.created_at,
+            id: report.id,
+        }
+    }))
 }
 
 /// Applies an admin resolution to a single report row and returns the updated model.
@@ -180,7 +183,7 @@ pub async fn handle<C: ConnectionTrait>(
         )
         .col_expr(
             minecraft_texture_report::Column::UpdatedAt,
-            Expr::value(Some(Utc::now())),
+            Expr::value(Some(input.handled_at)),
         )
         .filter(minecraft_texture_report::Column::Id.eq(report.id))
         .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
@@ -213,7 +216,6 @@ pub async fn handle_pending_for_round<C: ConnectionTrait>(
     input: HandleTextureReport,
 ) -> Result<u64> {
     use sea_orm::sea_query::Expr;
-    let now = Utc::now();
     let outcome = MinecraftTextureReport::update_many()
         .col_expr(
             minecraft_texture_report::Column::Status,
@@ -233,7 +235,7 @@ pub async fn handle_pending_for_round<C: ConnectionTrait>(
         )
         .col_expr(
             minecraft_texture_report::Column::UpdatedAt,
-            Expr::value(Some(now)),
+            Expr::value(Some(input.handled_at)),
         )
         .filter(minecraft_texture_report::Column::RoundId.eq(round_id))
         .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))

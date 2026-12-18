@@ -12,7 +12,7 @@ import { buttonVariants } from "@/components/ui/buttonVariants";
 import type { IconName } from "@/components/ui/icon";
 import { Icon, REFRESH_ICON_NAME } from "@/components/ui/icon";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { goToLanding } from "@/lib/landing";
+import { goToLandingPage } from "@/lib/landing";
 import { cn } from "@/lib/utils";
 import { publicPaths } from "@/router/routePaths";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
@@ -83,7 +83,7 @@ export default function ErrorPage() {
 			navigate(-1);
 			return;
 		}
-		goToLanding();
+		goToLandingPage(publicPaths.home);
 	}
 
 	return (

@@ -37,14 +37,18 @@ pub fn create_provider(
     instance_id: &str,
 ) -> Result<aster_forge_metrics::MetricsProvider> {
     effective_config(config.clone())
-        .create_provider(aster_forge_metrics::MetricsIdentity {
-            service_name: "asteryggdrasil".into(),
-            service_version: env!("CARGO_PKG_VERSION").into(),
-            profile_namespace: "com.astercosm.yggdrasil".into(),
-            role: "server".into(),
-            node_mode: None,
-            instance_id: instance_id.to_owned(),
-        })
+        .create_provider(
+            &aster_forge_metrics::MetricsIdentity {
+                service_name: "asteryggdrasil".into(),
+                service_version: env!("CARGO_PKG_VERSION").into(),
+                profile_namespace: crate::config::PRODUCT_NAMESPACE,
+                role: "server".into(),
+                node_mode: None,
+                instance_id: instance_id.to_owned(),
+            },
+            // The OTLP exporter connects directly; no product outbound policy applies to it.
+            None,
+        )
         .map_err(|error| AsterError::config_error(error.to_string()))
 }
 
@@ -151,8 +155,14 @@ mod tests {
             };
             let error = config.validate().unwrap_err();
             assert!(
-                error.to_string().contains("environment is invalid"),
-                "{environment:?} should be rejected: {error}"
+                matches!(
+                    error,
+                    aster_forge_config::ConfigCoreError::InvalidSetting {
+                        field: "observability.environment",
+                        problem: aster_forge_config::ConfigSettingProblem::InvalidText { .. },
+                    }
+                ),
+                "{environment:?} should be rejected: {error:?}"
             );
         }
 
@@ -180,7 +190,23 @@ mod tests {
             ..ObservabilityConfig::default()
         };
         let error = config.validate().unwrap_err();
-        assert!(error.to_string().contains("timeout must be"), "{error}");
+        let aster_forge_config::ConfigCoreError::InvalidSection {
+            section: "observability.otlp_metrics",
+            source,
+        } = &error
+        else {
+            panic!("the OTLP section should refuse itself: {error:?}");
+        };
+        assert!(
+            matches!(
+                source.downcast_ref::<aster_forge_metrics::MetricError>(),
+                Some(aster_forge_metrics::MetricError::InvalidConfiguration {
+                    field: "observability.otlp_metrics.timeout",
+                    problem: aster_forge_metrics::MetricConfigProblem::InvalidTimeout,
+                })
+            ),
+            "{source:?}"
+        );
 
         // Inactive OTLP settings stay unvalidated.
         let config = ObservabilityConfig {
@@ -229,17 +255,36 @@ mod tests {
                 false,
                 true,
                 "scrape",
-                &aster_forge_crypto::hash_password("secret").unwrap(),
+                &aster_forge_crypto::hash_password(
+                    "secret",
+                    &aster_forge_crypto::PasswordHashPolicy::default(),
+                )
+                .unwrap(),
             );
             let error = config.validate().unwrap_err();
-            assert!(error.to_string().contains("basic_auth requires"), "{error}");
+            assert!(
+                matches!(
+                    error,
+                    aster_forge_config::ConfigCoreError::InvalidSetting {
+                        field: "observability.prometheus.basic_auth",
+                        problem: aster_forge_config::ConfigSettingProblem::Requires {
+                            setting: "observability.prometheus.enabled",
+                        },
+                    }
+                ),
+                "{error:?}"
+            );
         }
 
         /// Username rules: non-empty, no ':' (it would split the Basic payload
         /// differently) and no control characters.
         #[test]
         fn basic_auth_rejects_invalid_usernames() {
-            let valid_hash = aster_forge_crypto::hash_password("secret").unwrap();
+            let valid_hash = aster_forge_crypto::hash_password(
+                "secret",
+                &aster_forge_crypto::PasswordHashPolicy::default(),
+            )
+            .unwrap();
             for username in ["", " ", "scrape\n", "us:er", "bad\nuser"] {
                 let config = config_with_auth(true, true, username, &valid_hash);
                 let error = config.validate().unwrap_err();
@@ -271,7 +316,11 @@ mod tests {
 
         #[test]
         fn basic_auth_accepts_a_valid_verifier_and_redacts_debug() {
-            let hash = aster_forge_crypto::hash_password("secret").unwrap();
+            let hash = aster_forge_crypto::hash_password(
+                "secret",
+                &aster_forge_crypto::PasswordHashPolicy::default(),
+            )
+            .unwrap();
             let config = config_with_auth(true, true, "scrape", &hash);
             config.validate().unwrap();
             let debug = format!("{config:?}");

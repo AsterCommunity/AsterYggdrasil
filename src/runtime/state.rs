@@ -1,14 +1,16 @@
 //! Shared product runtime state.
 
-use crate::api::middleware::rate_limit::IpRateLimits;
-use crate::api::middleware::yggdrasil_rate_limit::YggdrasilRateLimiter;
+use crate::api::middleware::rate_limit::{IpRateLimits, rate_limit_metrics};
 use crate::config::{Config, RuntimeConfig};
 use crate::errors::{AsterError, Result};
+use crate::runtime::accounts::AccountKernel;
+use crate::services::mail::outbox::MailOutbox;
 use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
-use aster_forge_config::ConfigSyncRuntime;
+use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
 use aster_forge_db::DbHandles;
-use aster_forge_mail::MailSender;
+use aster_forge_db::clock::Clock;
+use aster_forge_mail::{MailOutboxStore, MailSender};
 use aster_forge_metrics::SharedMetricsRecorder;
 use sea_orm::DatabaseConnection;
 use std::sync::Arc;
@@ -44,21 +46,37 @@ pub struct AppState {
     /// Buffered asynchronous audit log writer; admission is best-effort and
     /// overflow records fall back to direct writes.
     pub audit_writer: Arc<aster_forge_audit::AuditWriter>,
+    /// Forge's audit log store, connected to the writer.
+    pub audit_store: aster_forge_audit::AuditLogStore,
+    /// Forge's system config store, connected to the writer.
+    pub system_config: SystemConfigStore,
+    /// Forge's mail outbox store: business transactions queue mail through it.
+    pub mail_outbox_store: MailOutboxStore,
+    /// The process clock the Forge stores read; product code dating rows after its locks reads
+    /// it too.
+    pub clock: Clock,
+    /// Forge's runtime lease store: the leased scheduled maintenance group's lease.
+    pub runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore,
+    /// Forge's scheduled task store: the maintenance tasks' due runs.
+    pub scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore,
+    /// The product's task queue on Forge's task table: enqueue in the business transaction,
+    /// wake it after the commit.
+    pub task_queue: aster_forge_tasks::TaskQueue,
+    /// The mail outbox dispatcher; its wakeup is notified after a transaction that queued mail
+    /// commits.
+    pub mail_outbox: MailOutbox,
     /// Monotonic instant the process state was assembled, used for uptime.
     pub started_at: Instant,
-    /// Rate limiter for Yggdrasil protocol endpoints, seeded from static config.
-    pub yggdrasil_rate_limiter: YggdrasilRateLimiter,
     /// Per-IP rate limit tiers installed by route registration; built once so
     /// every HTTP worker shares one quota state.
     pub ip_rate_limits: IpRateLimits,
     /// Outbound HTTP client dedicated to Yggdrasil session forwarding.
     pub yggdrasil_session_forward_http_client: aster_forge_http::HttpClient,
-    /// Coalescing broadcast signal woken when a task is enqueued or task
-    /// configuration changes; every queue consumer subscribes independently.
-    pub background_task_dispatch_wakeup: aster_forge_tasks::TaskWakeup,
     /// Registry of valid permission identifiers used at authorization
     /// boundaries; built-in table plus any injected extras.
     pub permission_registry: Arc<aster_yggdrasil_model::types::permission::PermissionRegistry>,
+    /// Forge's account kernel: accounts, sessions, the password verifier.
+    pub accounts: AccountKernel,
 }
 
 /// Injectable subset of [`AppState`]: the components built during startup
@@ -83,21 +101,43 @@ pub struct AppStateParts {
     pub metrics: SharedMetricsRecorder,
     /// Buffered asynchronous audit log writer.
     pub audit_writer: Arc<aster_forge_audit::AuditWriter>,
+    /// Forge's audit log store, connected to the writer: the admin queries read through it.
+    pub audit_store: aster_forge_audit::AuditLogStore,
+    /// Forge's system config store, connected to the writer: every settings read and write.
+    pub system_config: SystemConfigStore,
+    /// Forge's mail outbox store, connected with the process's runtime id.
+    pub mail_outbox_store: MailOutboxStore,
+    /// The process clock the Forge stores were connected with.
+    pub clock: Clock,
+    /// Forge's runtime lease store.
+    pub runtime_lease_store: aster_forge_runtime::RuntimeLeaseDbStore,
+    /// Forge's scheduled task store.
+    pub scheduled_task_store: aster_forge_tasks::ScheduledTaskDbStore,
+    /// The mail outbox dispatcher, built before the account kernel, whose flows notify its
+    /// wakeup.
+    pub mail_outbox: MailOutbox,
+    /// The product's task queue, over Forge's task store.
+    pub task_queue: aster_forge_tasks::TaskQueue,
+    /// The process's one GCRA limiter on `cache`, already past its startup
+    /// checks; every rate-limit tier is built on it.
+    pub rate_limiter: aster_forge_cache::GcraLimiter,
+    /// Forge's account kernel, connected from the migrated database.
+    pub accounts: AccountKernel,
 }
 
 impl AppState {
     /// Assembles [`AppState`] from injectable parts, constructing the
-    /// process-derived members (uptime instant, rate limiter, session
+    /// process-derived members (uptime instant, rate-limit tiers, session
     /// forward HTTP client, dispatch wakeup) that cannot be injected.
     pub fn from_parts(parts: AppStateParts) -> Result<Self> {
-        let yggdrasil_rate_limiter = Self::new_yggdrasil_rate_limiter(&parts.config);
-        let ip_rate_limits = IpRateLimits::from_config(
+        let rate_limit_metrics = rate_limit_metrics(&parts.metrics)?;
+        let ip_rate_limits = IpRateLimits::new(
+            &parts.rate_limiter,
             &parts.config.rate_limit,
-            &parts.config.network_trust.trusted_proxies,
+            &rate_limit_metrics,
         );
         let yggdrasil_session_forward_http_client =
             Self::new_yggdrasil_session_forward_http_client()?;
-
         Ok(Self {
             db_handles: parts.db_handles,
             config: parts.config,
@@ -108,11 +148,18 @@ impl AppState {
             config_sync: parts.config_sync,
             metrics: parts.metrics,
             audit_writer: parts.audit_writer,
+            accounts: parts.accounts,
+            audit_store: parts.audit_store,
+            system_config: parts.system_config,
+            mail_outbox_store: parts.mail_outbox_store,
+            mail_outbox: parts.mail_outbox,
+            clock: parts.clock,
+            runtime_lease_store: parts.runtime_lease_store,
+            scheduled_task_store: parts.scheduled_task_store,
+            task_queue: parts.task_queue,
             started_at: Self::new_started_at(),
-            yggdrasil_rate_limiter,
             ip_rate_limits,
             yggdrasil_session_forward_http_client,
-            background_task_dispatch_wakeup: Self::new_background_task_dispatch_wakeup(),
             permission_registry: Arc::new(
                 aster_yggdrasil_model::types::permission::PermissionRegistry::builtin().map_err(
                     |error| {
@@ -126,17 +173,6 @@ impl AppState {
     /// Captures the monotonic instant used as the process start time.
     pub fn new_started_at() -> Instant {
         Instant::now()
-    }
-
-    /// Creates a fresh dispatcher wakeup handle; tests use this to build
-    /// isolated states without sharing wake signals.
-    pub fn new_background_task_dispatch_wakeup() -> aster_forge_tasks::TaskWakeup {
-        aster_forge_tasks::TaskWakeup::default()
-    }
-
-    /// Builds the Yggdrasil rate limiter from the static rate-limit config.
-    pub fn new_yggdrasil_rate_limiter(config: &Config) -> YggdrasilRateLimiter {
-        YggdrasilRateLimiter::from_config(&config.rate_limit)
     }
 
     /// Builds the outbound HTTP client used for Yggdrasil session forwarding,
@@ -196,6 +232,16 @@ impl AppState {
         &self.config_sync
     }
 
+    /// Forge's system config store: every settings read and write.
+    pub fn system_config(&self) -> &SystemConfigStore {
+        &self.system_config
+    }
+
+    /// Forge's audit log store: the admin audit queries.
+    pub fn audit_store(&self) -> &aster_forge_audit::AuditLogStore {
+        &self.audit_store
+    }
+
     /// Shared metrics recorder.
     pub fn metrics(&self) -> &SharedMetricsRecorder {
         &self.metrics
@@ -206,14 +252,40 @@ impl AppState {
         &self.audit_writer
     }
 
+    /// The process clock: read after a transaction's locks (`clock.now(&locked)`).
+    pub fn clock(&self) -> &Clock {
+        &self.clock
+    }
+
+    /// Forge's runtime lease store.
+    pub fn runtime_lease_store(&self) -> &aster_forge_runtime::RuntimeLeaseDbStore {
+        &self.runtime_lease_store
+    }
+
+    /// Forge's scheduled task store.
+    pub fn scheduled_task_store(&self) -> &aster_forge_tasks::ScheduledTaskDbStore {
+        &self.scheduled_task_store
+    }
+
+    /// Forge's mail outbox store: queue mail with `create_in` in the business transaction.
+    pub fn mail_outbox_store(&self) -> &MailOutboxStore {
+        &self.mail_outbox_store
+    }
+
+    /// The mail outbox dispatcher, registered as a runtime component by task-consuming roles.
+    pub fn mail_outbox(&self) -> &MailOutbox {
+        &self.mail_outbox
+    }
+
+    /// The dispatcher's wakeup: notify it after a transaction that queued mail commits. The
+    /// account flows take a clone of this handle.
+    pub fn mail_outbox_wakeup(&self) -> &aster_forge_tasks::TaskWakeup {
+        self.mail_outbox.wakeup()
+    }
+
     /// Time elapsed since the process state was assembled.
     pub fn uptime(&self) -> Duration {
         self.started_at.elapsed()
-    }
-
-    /// Rate limiter shared by Yggdrasil protocol endpoints.
-    pub fn yggdrasil_rate_limiter(&self) -> &YggdrasilRateLimiter {
-        &self.yggdrasil_rate_limiter
     }
 
     /// Per-IP rate limit tiers for route registration.
@@ -226,9 +298,9 @@ impl AppState {
         &self.yggdrasil_session_forward_http_client
     }
 
-    /// Wake signal broadcast to all background task queue consumers.
-    pub fn background_task_dispatch_wakeup(&self) -> &aster_forge_tasks::TaskWakeup {
-        &self.background_task_dispatch_wakeup
+    /// The product's task queue.
+    pub fn task_queue(&self) -> &aster_forge_tasks::TaskQueue {
+        &self.task_queue
     }
 
     /// Registry of valid permission identifiers used at authorization

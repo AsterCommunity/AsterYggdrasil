@@ -226,7 +226,7 @@ describe("PublicTextureLibraryPage", () => {
 		).not.toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /Shared Slim/ })).toHaveAttribute(
 			"href",
-			"/app/textures/21",
+			"/textures/21",
 		);
 		expect(
 			document.querySelector('img[src="/textures/shared-slim.png"]'),
@@ -390,7 +390,7 @@ describe("PublicTextureLibraryPage", () => {
 
 		expect(screen.getByRole("link", { name: /Fallback Cape/ })).toHaveAttribute(
 			"href",
-			"/app/textures/22",
+			"/textures/22",
 		);
 		expect(
 			screen.getAllByText("library.unknownUploader").length,

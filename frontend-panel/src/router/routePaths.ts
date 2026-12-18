@@ -1,30 +1,50 @@
 /**
  * The site is split by the first path segment: everything under `/app` is
  * this app, every other path belongs to the landing side. The built-in
- * landing is the app's own public home page at `/` (`publicPaths.home`).
+ * landing is the app's own public pages: the home page at `/`
+ * (`publicPaths.home`) and the texture library at `/textures`
+ * (`TEXTURE_LIBRARY_BASE_PATH`). In the other landing modes those paths
+ * belong to the deployment's own landing, so the app links to them with a
+ * full document navigation.
  */
 export const APP_BASE_PATH = "/app";
+
+/** The public texture library, on the landing side. */
+export const TEXTURE_LIBRARY_BASE_PATH = "/textures";
 
 export const publicPaths = {
 	home: "/",
 	login: "/app/login",
 	register: "/app/register",
+	activate: "/app/activate",
 	resetPassword: "/app/reset-password",
-	textureLibrary: "/app/textures",
-	textureLibraryDetail: "/app/textures/:textureId",
-	invite: "/app/invite/:token",
+	textureLibrary: TEXTURE_LIBRARY_BASE_PATH,
+	textureLibraryDetail: `${TEXTURE_LIBRARY_BASE_PATH}/:textureId`,
+	invite: "/app/invite",
 	init: "/app/init",
 	tos: "/app/tos",
 	privacy: "/app/privacy",
+	externalAuthConfirmEmail: "/app/external-auth/confirm-email",
+	externalAuthLink: "/app/external-auth/link",
 } as const;
 
+/** The query parameter naming an external sign-in's pending state. */
+export const EXTERNAL_AUTH_PENDING_PARAM = "pending";
+
+/** The link page of the pending external sign-in `pending`. */
+export function externalAuthLinkPath(pending: string) {
+	return `${publicPaths.externalAuthLink}?${EXTERNAL_AUTH_PENDING_PARAM}=${encodeURIComponent(pending)}`;
+}
+
 export function publicTexturePath(textureId: number | string) {
-	return `/app/textures/${encodeURIComponent(String(textureId))}`;
+	return `${TEXTURE_LIBRARY_BASE_PATH}/${encodeURIComponent(String(textureId))}`;
 }
 
 export const accountPaths = {
 	home: "/app/account",
 	forcePasswordChange: "/app/force-password-change",
+	accessReview: "/app/access-review",
+	emailChangeConfirm: "/app/confirm-email",
 	profiles: "/app/account/profiles",
 	wardrobe: "/app/account/wardrobe",
 	audit: "/app/account/audit",
@@ -88,8 +108,14 @@ function normalizedPathname(value: string) {
 /** Query parameter carrying the app route to return to after signing in. */
 export const RETURN_TO_PARAM = "next";
 
+/** Whether `pathname` is `base` itself or a path below it. */
+function isWithin(pathname: string, base: string) {
+	return pathname === base || pathname.startsWith(`${base}/`);
+}
+
 /**
- * Accepts only paths inside the app (`/app` or `/app/...`) as post-login
+ * Accepts only paths inside the app (`/app` or `/app/...`) or the public
+ * texture library (`/textures` or `/textures/...`) as post-login
  * destinations; anything else (other sites, protocol-relative URLs, dot
  * segments in any encoding, backslash tricks, the login page itself with or
  * without a query or fragment) falls back to the account home.
@@ -101,7 +127,10 @@ export function safeReturnTo(value: string | null | undefined) {
 	const pathname = normalizedPathname(value);
 	if (
 		!pathname ||
-		!(pathname === APP_BASE_PATH || pathname.startsWith(`${APP_BASE_PATH}/`)) ||
+		!(
+			isWithin(pathname, APP_BASE_PATH) ||
+			isWithin(pathname, TEXTURE_LIBRARY_BASE_PATH)
+		) ||
 		// Route matching is case-insensitive, so compare the same way.
 		pathname.replace(/\/+$/, "").toLowerCase() === publicPaths.login
 	) {
@@ -110,7 +139,12 @@ export function safeReturnTo(value: string | null | undefined) {
 	return value;
 }
 
-/** Login route that returns to `target` (an app path) after signing in. */
+/** Whether `path`, a checked return target, is a texture library page (landing side). */
+export function isTextureLibraryPath(path: string) {
+	return isWithin(normalizedPathname(path) ?? "", TEXTURE_LIBRARY_BASE_PATH);
+}
+
+/** Login route that returns to `target` (an app or library path) after signing in. */
 export function loginPathWithReturn(target: string) {
 	const returnTo = safeReturnTo(target);
 	if (returnTo === accountPaths.home) return publicPaths.login;
@@ -134,6 +168,15 @@ export const authApiPaths = {
 	externalAuthProviders: "/auth/external-auth/providers",
 } as const;
 
-/** Auth API endpoints that must not trigger the token-refresh retry. */
-export const skipTokenRefreshApiPaths: readonly string[] =
-	Object.values(authApiPaths);
+/** The anonymous frontend config: it names the CSRF cookie. */
+export const frontendConfigApiPath = "/public/frontend-config";
+
+/**
+ * API endpoints that must not trigger the token-refresh retry: the auth
+ * endpoints, and the frontend config, which a refresh waits for (it names the
+ * CSRF cookie the refresh sends).
+ */
+export const skipTokenRefreshApiPaths: readonly string[] = [
+	...Object.values(authApiPaths),
+	frontendConfigApiPath,
+];

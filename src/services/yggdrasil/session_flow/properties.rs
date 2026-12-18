@@ -1,14 +1,17 @@
 use super::YggdrasilError;
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::minecraft_profile_texture_repo;
-use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};
+use crate::errors::AsterError;
+use crate::runtime::{
+    AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
+};
 use crate::services::{texture, yggdrasil::signature};
+use aster_forge_db::clock::WaitBound;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_protocol::{
     TexturesPropertyValue, TexturesPropertyValueItem, TexturesPropertyValueMetadata,
     YggdrasilProfile, YggdrasilProfileProperty, encode_textures_property_value,
 };
-use chrono::Utc;
 use std::collections::BTreeMap;
 
 pub(super) async fn profile_with_properties<S>(
@@ -17,9 +20,10 @@ pub(super) async fn profile_with_properties<S>(
     signed: bool,
 ) -> std::result::Result<YggdrasilProfile, YggdrasilError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: AppConfigRuntimeState + CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    if let Some(properties) = super::cache::get_profile_properties(state, profile, signed).await {
+    let cached = super::cache::lookup_profile_properties(state, profile, signed).await;
+    if let Some(properties) = cached.value {
         tracing::debug!(
             profile_id = profile.id,
             profile_uuid = %profile.uuid,
@@ -45,10 +49,16 @@ where
         uploadable_textures_present = !profile.uploadable_textures.trim().is_empty(),
         "building yggdrasil profile properties"
     );
-    let policy = RuntimeYggdrasilPolicy::from_runtime_config(state.runtime_config());
-    let value = texture_property_value(&policy, profile, &textures)?;
+    let policy = state.runtime_config().yggdrasil();
+    // No lock: the time leaves the database.
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::NoLock)
+        .map_err(AsterError::from)?;
+    let value = texture_property_value(&policy, profile, &textures, now)?;
     let signature = if signed {
-        signature::sign_texture_property(&policy, &value).map_err(YggdrasilError::from)?
+        signature::sign_texture_property(&policy, &state.config().secrets.keys(), &value)
+            .map_err(YggdrasilError::from)?
     } else {
         None
     };
@@ -64,8 +74,12 @@ where
     );
     if !profile.uploadable_textures.trim().is_empty() {
         let signature = if signed {
-            signature::sign_texture_property(&policy, &profile.uploadable_textures)
-                .map_err(YggdrasilError::from)?
+            signature::sign_texture_property(
+                &policy,
+                &state.config().secrets.keys(),
+                &profile.uploadable_textures,
+            )
+            .map_err(YggdrasilError::from)?
         } else {
             None
         };
@@ -82,12 +96,13 @@ where
         );
     }
 
-    super::cache::set_profile_properties(state, profile, signed, &properties).await;
+    let outcome = super::cache::fill_profile_properties(state, cached.fill, &properties).await;
     tracing::debug!(
         profile_id = profile.id,
         profile_uuid = %profile.uuid,
         signed,
-        "cached yggdrasil profile properties"
+        ?outcome,
+        "filled yggdrasil profile properties cache"
     );
 
     Ok(YggdrasilProfile {
@@ -97,17 +112,11 @@ where
     })
 }
 
-pub(crate) async fn invalidate_profile_properties_cache<S>(state: &S, profile_id: i64)
-where
-    S: CacheRuntimeState,
-{
-    super::cache::invalidate_profile_properties(state, profile_id).await;
-}
-
 fn texture_property_value(
     policy: &RuntimeYggdrasilPolicy,
     profile: &minecraft_profile::Model,
     textures: &[minecraft_profile_texture_repo::ProfileTexture],
+    now: chrono::DateTime<chrono::Utc>,
 ) -> std::result::Result<String, YggdrasilError> {
     let mut entries = BTreeMap::new();
     for texture in textures {
@@ -164,7 +173,7 @@ fn texture_property_value(
     );
 
     encode_textures_property_value(&TexturesPropertyValue {
-        timestamp: Utc::now().timestamp_millis(),
+        timestamp: now.timestamp_millis(),
         profile_id: &profile.uuid,
         profile_name: &profile.name,
         textures: entries,

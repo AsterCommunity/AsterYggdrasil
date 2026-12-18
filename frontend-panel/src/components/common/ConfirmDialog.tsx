@@ -11,6 +11,7 @@ import { Icon } from "@/components/ui/icon";
 
 export function ConfirmDialog({
 	cancelLabel,
+	confirmDisabled = false,
 	confirmLabel,
 	description,
 	loading = false,
@@ -21,6 +22,7 @@ export function ConfirmDialog({
 	variant = "default",
 }: {
 	cancelLabel: string;
+	confirmDisabled?: boolean;
 	confirmLabel: string;
 	description?: string;
 	loading?: boolean;
@@ -51,7 +53,7 @@ export function ConfirmDialog({
 					<Button
 						type="button"
 						variant={variant}
-						disabled={loading}
+						disabled={loading || confirmDisabled}
 						onClick={onConfirm}
 					>
 						{loading ? (

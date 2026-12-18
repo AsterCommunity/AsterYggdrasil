@@ -13,57 +13,51 @@ use std::num::{NonZeroU32, NonZeroU64};
 use actix_web::http::{Method, StatusCode};
 use actix_web::test;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
-use aster_yggdrasil::config::{RateLimitConfig, RateLimitTier};
-use aster_yggdrasil::runtime::{AppState, AppStateParts};
+use aster_yggdrasil::config::RateLimitConfig;
+use aster_yggdrasil::runtime::AppState;
 use serde_json::{Value, json};
 
 const TRUSTED_PROXY: &str = "10.0.0.5:40000";
 
-/// An `auth` tier of one request per minute, so the second request from an
-/// IP is always over the limit; the backoff needs the memory cache.
+/// A tier of `burst` requests per minute: no token refills while a test runs.
+fn per_minute(burst: u32) -> aster_forge_cache::GcraLimitConfig {
+    aster_forge_cache::GcraLimitConfig::new(
+        NonZeroU64::new(60).unwrap(),
+        NonZeroU32::new(burst).unwrap(),
+    )
+    .unwrap()
+}
+
+/// `auth` and `yggdrasil_auth` tiers of one request per minute, so the second
+/// request from an IP is always over the limit; the backoff needs the memory
+/// cache.
 async fn setup_with_ip_limit(enabled: bool, trusted_proxies: &[&str]) -> AppState {
-    let base = common::setup().await;
-    let mut config = (*base.config).clone();
-    config.rate_limit = RateLimitConfig {
-        enabled,
-        auth: RateLimitTier {
-            seconds_per_request: NonZeroU64::new(60).unwrap(),
-            burst_size: NonZeroU32::new(1).unwrap(),
-        },
-        ..Default::default()
-    };
-    config.network_trust.trusted_proxies = trusted_proxies
-        .iter()
-        .map(|entry| (*entry).to_string())
-        .collect();
-    let cache = aster_forge_cache::create_cache(&aster_forge_cache::CacheConfig {
-        backend: "memory".to_string(),
-        default_ttl: 60,
-        ..Default::default()
+    setup_with_tiers(enabled, trusted_proxies, per_minute(1), per_minute(1)).await
+}
+
+async fn setup_with_tiers(
+    enabled: bool,
+    trusted_proxies: &[&str],
+    auth: aster_forge_cache::GcraLimitConfig,
+    yggdrasil_auth: aster_forge_cache::GcraLimitConfig,
+) -> AppState {
+    let trusted_proxies = aster_forge_utils::net::TrustedProxies::parse(trusted_proxies).unwrap();
+    let state = common::setup_with_config(|config| {
+        config.rate_limit = RateLimitConfig {
+            enabled,
+            auth,
+            yggdrasil_auth,
+            ..Default::default()
+        };
+        config.network_trust.trusted_proxies = trusted_proxies;
+        config.cache = common::memory_cache_config();
     })
     .await;
-    let state = AppState::from_parts(AppStateParts {
-        db_handles: base.db_handles,
-        config: std::sync::Arc::new(config),
-        runtime_config: base.runtime_config,
-        cache,
-        texture_storage: base.texture_storage,
-        mail_sender: aster_forge_mail::memory_sender(),
-        config_sync: aster_forge_config::ConfigSyncRuntime::disabled_for_test("aster_yggdrasil"),
-        metrics: aster_forge_metrics::NoopMetrics::arc(),
-        audit_writer: base.audit_writer.clone(),
-    })
-    .expect("rate limit test AppState should build");
-    let saved = aster_yggdrasil::db::repository::system_config_repo::upsert_with_options(
-        state.writer_db(),
-        aster_yggdrasil::config::definitions::PUBLIC_SITE_URL_KEY,
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::site_url::PUBLIC_SITE_URL.key(),
         r#"["http://localhost"]"#,
-        None,
-        None,
-    )
-    .await
-    .expect("public_site_url config should update");
-    state.runtime_config().apply(saved);
+    );
     state
 }
 
@@ -108,11 +102,15 @@ const WEB_LIMITED: &[Endpoint] = &[
         r#"{"username":"newbie","email":"newbie@example.com","password":"password1234"}"#,
     ),
     post("/api/v1/auth/register/resend", r#"{"identifier":"newbie"}"#),
-    get("/api/v1/auth/contact-verification/confirm?token=missing"),
+    post(
+        "/api/v1/auth/register/activate",
+        r#"{"token":"missing","password":"password1234"}"#,
+    ),
     post(
         "/api/v1/auth/password/reset/request",
         r#"{"email":"nobody@example.com"}"#,
     ),
+    get("/api/v1/auth/password/reset/preview?token=missing"),
     post(
         "/api/v1/auth/password/reset/confirm",
         r#"{"token":"missing","new_password":"password1234"}"#,
@@ -122,6 +120,7 @@ const WEB_LIMITED: &[Endpoint] = &[
         uri: "/api/v1/auth/password",
         body: Some(r#"{"current_password":"wrong","new_password":"password1234"}"#),
     },
+    post("/api/v1/auth/access-review/finish", "{}"),
     get("/api/v1/auth/invitations/missing"),
     post(
         "/api/v1/auth/invitations/missing/accept",
@@ -132,19 +131,27 @@ const WEB_LIMITED: &[Endpoint] = &[
         r#"{"new_email":"next@example.com"}"#,
     ),
     post("/api/v1/auth/email/change/resend", "{}"),
+    Endpoint {
+        method: "DELETE",
+        uri: "/api/v1/auth/email/change",
+        body: None,
+    },
+    post(
+        "/api/v1/auth/email/change/confirm",
+        r#"{"token":"missing"}"#,
+    ),
     post("/api/v1/auth/passkeys/login/start", "{}"),
     post("/api/v1/auth/passkeys/login/finish", "{}"),
     post(
         "/api/v1/auth/external-auth/email-verification/start",
-        r#"{"email":"nobody@example.com"}"#,
+        r#"{"pending":"00000000-0000-0000-0000-000000000000","email":"nobody@example.com"}"#,
     ),
-    get("/api/v1/auth/external-auth/email-verification/confirm?token=missing"),
     post(
-        "/api/v1/auth/external-auth/password-link",
-        r#"{"identifier":"nobody","password":"wrong-password"}"#,
+        "/api/v1/auth/external-auth/email-verification/confirm",
+        r#"{"pending":"00000000-0000-0000-0000-000000000000","token":"missing"}"#,
     ),
     post("/api/v1/auth/external-auth/oidc/missing/start", "{}"),
-    get("/api/v1/auth/external-auth/oidc/missing/callback?code=c&state=s"),
+    get("/api/v1/auth/external-auth/callback?code=c&state=s"),
 ];
 
 /// Yggdrasil endpoints behind the `auth` tier (protocol body on rejection).
@@ -165,7 +172,7 @@ fn ygg_password_request(path: &str, username: &str, peer: &str) -> test::TestReq
     } else {
         json!({ "username": username, "password": "wrong-password" })
     };
-    test::TestRequest::post()
+    crate::common::request::post()
         .uri(path)
         .peer_addr(peer.parse().unwrap())
         .set_json(body)
@@ -194,8 +201,16 @@ const EXEMPT: &[Endpoint] = &[
     get("/api/v1/auth/captcha/policy"),
 ];
 
+/// A wrong-password site login of `identifier` from `peer`.
+fn login_as(identifier: &str, peer: &str) -> test::TestRequest {
+    crate::common::request::post()
+        .uri(LOGIN.uri)
+        .peer_addr(peer.parse().unwrap())
+        .set_json(json!({ "identifier": identifier, "password": "wrong-password" }))
+}
+
 fn request(endpoint: Endpoint, peer: &str) -> test::TestRequest {
-    let mut req = test::TestRequest::default()
+    let mut req = crate::common::request::default()
         .method(Method::from_bytes(endpoint.method.as_bytes()).unwrap())
         .uri(endpoint.uri)
         .peer_addr(peer.parse().unwrap());
@@ -309,11 +324,48 @@ async fn yggdrasil_password_endpoints_are_ip_limited_with_the_protocol_body() {
 
     for (index, path) in YGGDRASIL_LIMITED.iter().enumerate() {
         let peer = format!("198.51.100.{}:12345", index + 101);
-        let (first, ..) = send(&app, ygg_password_request(path, "one@example.com", &peer)).await;
+        let (one, two) = (
+            format!("one-{index}@example.com"),
+            format!("two-{index}@example.com"),
+        );
+        let (first, ..) = send(&app, ygg_password_request(path, &one, &peer)).await;
         assert_eq!(first, StatusCode::FORBIDDEN, "{path}");
-        let limited = send(&app, ygg_password_request(path, "two@example.com", &peer)).await;
+        let limited = send(&app, ygg_password_request(path, &two, &peer)).await;
         assert_yggdrasil_limited(path, &limited);
     }
+}
+
+/// The launcher's password endpoints take their own `yggdrasil_auth`
+/// thresholds and the site sign-in keeps `auth`'s: from one IP, 20 launcher
+/// sign-ins pass and the 21st is refused with the protocol body, while the
+/// site refuses the 6th. Every attempt names another account, so only the
+/// per-IP tiers can refuse.
+#[actix_web::test]
+async fn the_launcher_and_the_site_sign_in_have_their_own_thresholds() {
+    let state = setup_with_tiers(true, &[], per_minute(5), per_minute(20)).await;
+    let app = create_test_app!(state);
+    let peer = "198.51.100.160:12345";
+
+    for attempt in 1..=20 {
+        let username = format!("launcher-{attempt}@example.com");
+        let (status, retry_after, body) =
+            send(&app, ygg_password_request(AUTHENTICATE, &username, peer)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "attempt {attempt}: {body}");
+        assert!(retry_after.is_none(), "attempt {attempt}");
+    }
+    let limited = send(
+        &app,
+        ygg_password_request(AUTHENTICATE, "launcher-21@example.com", peer),
+    )
+    .await;
+    assert_yggdrasil_limited(AUTHENTICATE, &limited);
+
+    for attempt in 1..=5 {
+        let (status, _, body) = send(&app, login_as(&format!("site-{attempt}"), peer)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "login {attempt}: {body}");
+    }
+    let limited = send(&app, login_as("site-6", peer)).await;
+    assert_web_limited(LOGIN, &limited);
 }
 
 /// The site and Yggdrasil tiers share one bucket per IP each: switching
@@ -423,7 +475,7 @@ async fn only_trusted_proxies_choose_the_bucket() {
     let mut login_or_authenticate = |surface: &str, peer: &str| {
         sequence += 1;
         if surface == "web" {
-            test::TestRequest::post()
+            crate::common::request::post()
                 .uri(LOGIN.uri)
                 .peer_addr(peer.parse().unwrap())
                 .set_json(json!({ "identifier": format!("user{sequence}"), "password": "wrong" }))
@@ -493,10 +545,11 @@ async fn only_trusted_proxies_choose_the_bucket() {
 async fn web_login_ip_limit_runs_before_the_captcha() {
     let state = setup_with_ip_limit(true, &[]).await;
     let app = create_test_app!(state.clone());
-    state.runtime_config.apply(common::system_config_model(
-        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED_KEY,
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
         "true",
-    ));
+    );
     let login = LOGIN;
     let peer = "198.51.100.190:12345";
 
@@ -507,42 +560,33 @@ async fn web_login_ip_limit_runs_before_the_captcha() {
     assert_web_limited(login, &limited);
 }
 
-/// IP limit before the login backoff: requests rejected by the IP limit are
-/// not recorded as failures. One client fails once and then floods; the
-/// backoff still needs two more real failures (from other clients) before it
-/// engages, exactly as if the flood had never happened.
+/// IP limit before the identifier's attempt bucket and the login backoff: a request the IP limit
+/// rejects consumes neither. One client fails once, then floods another identifier; an address
+/// of the same /64 (one backoff source with an IP limit of its own) then gets that identifier's
+/// plain refusal. The tier admits one attempt per identifier a minute, so neither the bucket nor
+/// the backoff could have taken a flooded request unnoticed.
 #[actix_web::test]
 async fn web_login_ip_rejections_do_not_feed_the_backoff() {
     let state = setup_with_ip_limit(true, &[]).await;
     let app = create_test_app!(state);
-    let login = LOGIN;
 
-    let flooder = "198.51.100.200:12345";
-    let (status, ..) = send(&app, request(login, flooder)).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "failure 1");
+    let flooder = "[2001:db8:0:1::1]:12345";
+    let (status, ..) = send(&app, login_as("first", flooder)).await;
+    assert_eq!(
+        status,
+        StatusCode::UNAUTHORIZED,
+        "the flooder's admitted request"
+    );
     for _ in 0..5 {
-        let limited = send(&app, request(login, flooder)).await;
-        assert_web_limited(login, &limited);
+        let limited = send(&app, login_as("target", flooder)).await;
+        assert_web_limited(LOGIN, &limited);
     }
 
-    let (status, ..) = send(&app, request(login, "198.51.100.201:12345")).await;
+    let (status, _, body) = send(&app, login_as("target", "[2001:db8:0:1::2]:12345")).await;
     assert_eq!(
         status,
         StatusCode::UNAUTHORIZED,
-        "failure 2: the IP-limited flood must not have counted"
-    );
-    let (status, ..) = send(&app, request(login, "198.51.100.202:12345")).await;
-    assert_eq!(
-        status,
-        StatusCode::UNAUTHORIZED,
-        "failure 3 starts the backoff"
-    );
-    let backoff = send(&app, request(login, "198.51.100.203:12345")).await;
-    assert_web_limited(login, &backoff);
-    assert!(
-        matches!(backoff.1, Some(1..=2)),
-        "a fresh client sees the 2s backoff, not an IP limit: {:?}",
-        backoff.1
+        "the identifier's bucket and the source's backoff are untouched: {body}"
     );
 }
 

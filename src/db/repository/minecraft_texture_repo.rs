@@ -1,8 +1,9 @@
 //! Minecraft texture asset repository.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::CursorSlice;
-use aster_forge_db::lock::LockingSelect;
+use aster_forge_api::{CursorPage, PageLimit};
+use aster_forge_db::lock::{Locked, LockingSelect};
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
 use aster_yggdrasil_model::entities::texture_blob;
 use aster_yggdrasil_model::entities::texture_library_round;
@@ -241,17 +242,6 @@ pub struct TextureListPosition {
     pub rank: Option<i64>,
 }
 
-/// One page of a texture listing plus the position to continue from.
-#[derive(Debug, Clone)]
-pub struct TextureListSlice {
-    /// Items of this page, in listing order.
-    pub items: Vec<TextureAsset>,
-    /// Number of items matching the filters (all pages).
-    pub total: u64,
-    /// Position of the last item when another page follows.
-    pub next: Option<TextureListPosition>,
-}
-
 /// Partial wardrobe metadata update; `None` fields are left unchanged.
 ///
 /// Double-`Option` fields distinguish clearing a value (`Some(None)`) from leaving it alone
@@ -273,9 +263,11 @@ pub struct UpdateWardrobeTextureMetadata {
 pub async fn create(
     db: &DatabaseTransaction,
     input: CreateMinecraftTexture,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<TextureAsset> {
-    let now = chrono::Utc::now();
-    if !crate::db::repository::texture_blob_repo::increment_ref_count(db, input.blob_id).await? {
+    if !crate::db::repository::texture_blob_repo::increment_ref_count(db, input.blob_id, now)
+        .await?
+    {
         return Err(blob_reference_refused(db, input.blob_id).await?);
     }
     insert_texture_for_blob(db, input, now).await
@@ -337,8 +329,11 @@ async fn insert_texture_for_blob<C: ConnectionTrait>(
 
 /// Stamps `updated_at` on a texture row (used by review flows so library
 /// listings ordered by `updated_at` reflect the change).
-pub async fn touch_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<()> {
-    let now = chrono::Utc::now();
+pub async fn touch_by_id<C: ConnectionTrait>(
+    db: &C,
+    id: i64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<()> {
     let mut active: minecraft_texture::ActiveModel = minecraft_texture::Entity::find_by_id(id)
         .one(db)
         .await
@@ -505,10 +500,10 @@ pub async fn list_ids_by_owner<C: ConnectionTrait>(db: &C, user_id: i64) -> Resu
 pub async fn list_by_user_cursor<C: ConnectionTrait>(
     db: &C,
     user_id: i64,
-    limit: u64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
     filter: WardrobeTextureListFilter,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     let search = filter.search.clone();
     let base = current_user_wardrobe_query(user_id, filter);
     fetch_texture_list_slice(db, base, search.as_deref(), limit, after).await
@@ -518,10 +513,10 @@ pub async fn list_by_user_cursor<C: ConnectionTrait>(
 /// status) with the same cursor semantics as [`list_by_user_cursor`].
 pub async fn list_public_wardrobe_cursor<C: ConnectionTrait>(
     db: &C,
-    limit: u64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
     filter: WardrobeTextureListFilter,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     let search = filter.search.clone();
     let base = public_wardrobe_query(filter);
     fetch_texture_list_slice(db, base, search.as_deref(), limit, after).await
@@ -531,10 +526,10 @@ pub async fn list_public_wardrobe_cursor<C: ConnectionTrait>(
 /// cursor semantics as [`list_by_user_cursor`].
 pub async fn list_admin_library_textures_cursor<C: ConnectionTrait>(
     db: &C,
-    limit: u64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
     filter: AdminTextureLibraryListFilter,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     let search = filter.search.clone();
     let base = admin_library_query(filter);
     fetch_texture_list_slice(db, base, search.as_deref(), limit, after).await
@@ -646,14 +641,14 @@ fn apply_wardrobe_filter(
 }
 
 /// Fetches one page: newest first without a search, relevance first (then
-/// newest) with one. Both fetch `limit + 1` rows to detect a following page.
+/// newest) with one. Both fetch one row more than `limit` to detect a following page.
 async fn fetch_texture_list_slice<C: ConnectionTrait>(
     db: &C,
     base: Select<MinecraftTexture>,
     search: Option<&str>,
-    limit: u64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     match search {
         Some(search) => fetch_search_slice(db, base, search, limit, after).await,
         None => fetch_updated_at_slice(db, base, limit, after).await,
@@ -663,22 +658,14 @@ async fn fetch_texture_list_slice<C: ConnectionTrait>(
 async fn fetch_updated_at_slice<C: ConnectionTrait>(
     db: &C,
     base: Select<MinecraftTexture>,
-    limit: u64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     let total = base
         .clone()
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-
-    if total == 0 || limit == 0 {
-        return Ok(TextureListSlice {
-            items: Vec::new(),
-            total,
-            next: None,
-        });
-    }
 
     let mut query = base;
     if let Some(after) = after {
@@ -698,24 +685,16 @@ async fn fetch_updated_at_slice<C: ConnectionTrait>(
         query
             .order_by_desc(minecraft_texture::Column::UpdatedAt)
             .order_by_desc(minecraft_texture::Column::Id)
-            .limit(limit.saturating_add(1)),
+            .limit(limit.overfetch()),
     )
     .await?;
-    let slice = CursorSlice::from_overfetch(items, total, limit)?;
-    let next = slice
-        .has_more
-        .then(|| slice.items.last())
-        .flatten()
-        .map(|last| TextureListPosition {
+    Ok(CursorPage::from_overfetch(items, total, limit, |last| {
+        TextureListPosition {
             updated_at: last.updated_at,
             id: last.id,
             rank: None,
-        });
-    Ok(TextureListSlice {
-        items: slice.items,
-        total: slice.total,
-        next,
-    })
+        }
+    }))
 }
 
 /// Loads the assets of `ids` in that order through the listing's own filtered
@@ -747,17 +726,13 @@ async fn fetch_search_slice<C: ConnectionTrait>(
     db: &C,
     base: Select<MinecraftTexture>,
     search: &str,
-    limit: u64,
+    limit: PageLimit,
     after: Option<TextureListPosition>,
-) -> Result<TextureListSlice> {
+) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
     // No stored name can contain NUL (PostgreSQL text rejects it outright),
     // so such a query matches nothing and is not sent to the database.
     if search.contains('\0') {
-        return Ok(TextureListSlice {
-            items: Vec::new(),
-            total: 0,
-            next: None,
-        });
+        return Ok(CursorPage::new(Vec::new(), 0, limit.get(), None));
     }
     let exprs = super::texture_search::texture_search_exprs(db.get_database_backend(), search);
     // The reload below keeps the listing filters (visibility, ownership,
@@ -771,13 +746,6 @@ async fn fetch_search_slice<C: ConnectionTrait>(
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    if total == 0 || limit == 0 {
-        return Ok(TextureListSlice {
-            items: Vec::new(),
-            total,
-            next: None,
-        });
-    }
 
     let mut query = base.clone();
     if let Some(after) = after {
@@ -808,30 +776,27 @@ async fn fetch_search_slice<C: ConnectionTrait>(
         .order_by(exprs.rank, Order::Desc)
         .order_by_desc(minecraft_texture::Column::UpdatedAt)
         .order_by_desc(minecraft_texture::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.overfetch())
         .into_tuple::<(i64, DateTime<Utc>, i64)>()
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    let ranked = CursorSlice::from_overfetch(ranked, total, limit)?;
+    let ranked = CursorPage::from_overfetch(ranked, total, limit, |(id, updated_at, rank)| {
+        TextureListPosition {
+            updated_at: *updated_at,
+            id: *id,
+            rank: Some(*rank),
+        }
+    });
 
     let ids = ranked.items.iter().map(|(id, ..)| *id).collect::<Vec<_>>();
     let items = load_ranked_assets(db, listing, &ids).await?;
-    let next =
-        ranked
-            .has_more
-            .then(|| ranked.items.last())
-            .flatten()
-            .map(|(id, updated_at, rank)| TextureListPosition {
-                updated_at: *updated_at,
-                id: *id,
-                rank: Some(*rank),
-            });
-    Ok(TextureListSlice {
+    Ok(CursorPage::new(
         items,
-        total: ranked.total,
-        next,
-    })
+        ranked.total,
+        ranked.limit,
+        ranked.next_cursor,
+    ))
 }
 
 fn apply_tag_filter(
@@ -998,16 +963,33 @@ pub async fn hash_resolves_to_storage_key<C: ConnectionTrait>(
 /// Returns `None` without modifying anything when the texture belongs to another user or is
 /// not a wardrobe item. Switching visibility to `Private` also resets the library review
 /// state (status back to `Private`, timestamps, reviewer, and note cleared).
-pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
+///
+/// Takes the owner's profile row lock first, like every other owner-level wardrobe write
+/// (collection, library copy): the model change below rewrites the entry's fingerprint, the
+/// `(user_id, fingerprint)` tuple a concurrent collection of another asset of the same owner
+/// inserts. Without this lock the two transactions meet at the unique index instead of
+/// serializing on the owner row. The lock also reports a purged owner: its assets are gone
+/// with it, so the update reports the asset as absent.
+pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     db: &C,
     texture: TextureAsset,
     user_id: i64,
     input: UpdateWardrobeTextureMetadata,
+    clock: &aster_forge_db::clock::TxnClock,
 ) -> Result<Option<TextureAsset>> {
     if texture.user_id != user_id {
         return Ok(None);
     }
-    let now = chrono::Utc::now();
+    // The owner lock precedes the asset row lock, the order every owner-level
+    // wardrobe write uses (uploads, bound-asset collection, library copies),
+    // so this update cannot interleave with one of them at the wardrobe's
+    // `(user_id, fingerprint)` index while its rewrite below is in flight.
+    if crate::db::repository::account_profile_repo::lock_by_id(db, user_id)
+        .await?
+        .is_none()
+    {
+        return Ok(None);
+    }
     // Lock the asset row before touching referencing rows: under PostgreSQL
     // READ COMMITTED a concurrent submission that inserted an uncommitted
     // published round is invisible to the DELETE below until this lock
@@ -1017,7 +999,8 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
     let Some(texture) = lock_by_id(db, texture.id).await? else {
         return Ok(None);
     };
-    let mut active: minecraft_texture::ActiveModel = texture.texture.into();
+    let now = clock.now(&texture)?;
+    let mut active: minecraft_texture::ActiveModel = texture.into_row().texture.into();
     if let Some(texture_model) = input.texture_model {
         active.texture_model = Set(texture_model);
     }
@@ -1062,16 +1045,21 @@ pub async fn update_wardrobe_metadata_for_user<C: ConnectionTrait>(
 /// concurrent rows referencing this asset via foreign-key checks (e.g. a
 /// wardrobe entry insert) until the transaction commits. Returns `None`
 /// when the id is unknown.
-pub async fn lock_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<TextureAsset>> {
-    let texture = MinecraftTexture::find()
+pub async fn lock_by_id<C: InTransaction>(
+    db: &C,
+    id: i64,
+) -> Result<Option<Locked<'_, TextureAsset>>> {
+    let Some(texture) = MinecraftTexture::find()
         .filter(minecraft_texture::Column::Id.eq(id))
         .one_for_update(db)
         .await
-        .map_aster_err(AsterError::database_operation)?;
-    match texture {
-        Some(row) => Ok(Some(attach_blob(db, row).await?)),
-        None => Ok(None),
-    }
+        .map_aster_err(AsterError::database_operation)?
+        .into_option()
+    else {
+        return Ok(None);
+    };
+    let asset = attach_blob(db, (*texture).clone()).await?;
+    Ok(Some(texture.map(|_| asset)))
 }
 
 /// Deletes any texture asset row by id for administrative cleanup, returning
@@ -1085,8 +1073,9 @@ pub async fn lock_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<Te
 /// invalidation side effects. Deleting the row and releasing its blob
 /// reference are two statements, so it takes a transaction.
 pub(crate) async fn delete_by_id_admin(
-    db: &DatabaseTransaction,
+    db: &impl aster_forge_db::transaction::InTransaction,
     id: i64,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<TextureAsset>> {
     let Some(texture) = find_by_id(db, id).await? else {
         return Ok(None);
@@ -1097,7 +1086,7 @@ pub(crate) async fn delete_by_id_admin(
         .delete(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    if !super::texture_blob_repo::decrement_ref_count(db, texture.blob_id).await? {
+    if !super::texture_blob_repo::decrement_ref_count(db, texture.blob_id, now).await? {
         return Err(AsterError::internal_error(
             "texture blob reference underflow",
         ));
@@ -1154,8 +1143,7 @@ fn texture_keyword_condition(keyword: &str) -> Condition {
 #[cfg(test)]
 mod tests {
     use super::{CreateMinecraftTexture, create, list_all, list_by_hash};
-    use crate::config::DatabaseConfig;
-    use crate::db::repository::{texture_blob_repo, user_repo};
+    use crate::db::repository::texture_blob_repo;
     use aster_yggdrasil_model::entities::minecraft_texture;
     use aster_yggdrasil_model::types::{
         user::UserRole,
@@ -1163,37 +1151,23 @@ mod tests {
     };
     use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
 
-    async fn build_test_db() -> sea_orm::DatabaseConnection {
-        let db = crate::db::connect_with_metrics(
-            &DatabaseConfig {
-                url: "sqlite::memory:".into(),
-                pool_size: 1,
-                retry_count: 0,
-            },
-            aster_forge_metrics::NoopMetrics::arc(),
-        )
-        .await
-        .expect("texture repo test DB should connect");
-        aster_yggdrasil_migration::Migrator::up(&db, None)
-            .await
-            .expect("texture repo test migrations should succeed");
-        db
-    }
-
-    async fn owner(db: &sea_orm::DatabaseConnection) -> i64 {
-        user_repo::create(
-            db,
-            "texture-repo-owner",
+    /// A migrated test state and the account that owns the textures.
+    async fn state_and_owner() -> (crate::runtime::AppState, i64) {
+        let state = crate::runtime::test_support::setup_state().await;
+        let owner = crate::runtime::test_support::create_account(
+            &state,
+            "texture-owner",
             "texture-repo-owner@example.test",
-            "hash",
             UserRole::User,
         )
-        .await
-        .unwrap()
-        .id
+        .await;
+        (state, owner.id())
     }
 
     async fn blob(db: &sea_orm::DatabaseConnection, hash: &str) -> i64 {
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         texture_blob_repo::create(
             db,
             texture_blob_repo::CreateTextureBlob {
@@ -1202,6 +1176,7 @@ mod tests {
                 mime_type: "image/png",
                 file_size: 4,
             },
+            now,
         )
         .await
         .unwrap()
@@ -1222,8 +1197,11 @@ mod tests {
 
     #[tokio::test]
     async fn ranked_reload_keeps_the_listing_filters_and_rank_order() {
-        let db = build_test_db().await;
-        let user_id = owner(&db).await;
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
+        let (state, user_id) = state_and_owner().await;
+        let db = state.writer_db().clone();
         let shared = blob(&db, "ee55").await;
         let mut ids = Vec::new();
         for visibility in [
@@ -1238,6 +1216,7 @@ mod tests {
                         visibility,
                         ..texture_input(user_id, shared)
                     },
+                    now,
                 )
                 .await
             })
@@ -1271,14 +1250,17 @@ mod tests {
 
     #[tokio::test]
     async fn listings_join_each_asset_with_its_blob() {
-        let db = build_test_db().await;
-        let user_id = owner(&db).await;
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
+        let (state, user_id) = state_and_owner().await;
+        let db = state.writer_db().clone();
         let shared = blob(&db, "aa11").await;
         let other = blob(&db, "bb22").await;
         let mut expected = Vec::new();
         for blob_id in [shared, other, shared, shared] {
             let asset = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-                create(txn, texture_input(user_id, blob_id)).await
+                create(txn, texture_input(user_id, blob_id), now).await
             })
             .await
             .unwrap();
@@ -1304,17 +1286,20 @@ mod tests {
 
     #[tokio::test]
     async fn create_on_retired_blob_is_a_retryable_conflict() {
-        let db = build_test_db().await;
-        let user_id = owner(&db).await;
+        let now = crate::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
+        let (state, user_id) = state_and_owner().await;
+        let db = state.writer_db().clone();
 
         let claimed = blob(&db, "cc33").await;
         assert!(
-            texture_blob_repo::claim_cleanup(&db, claimed)
+            texture_blob_repo::claim_cleanup(&db, claimed, now)
                 .await
                 .unwrap()
         );
         let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-            create(txn, texture_input(user_id, claimed)).await
+            create(txn, texture_input(user_id, claimed), now).await
         })
         .await
         .unwrap_err();
@@ -1329,7 +1314,7 @@ mod tests {
                 .unwrap()
         );
         let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-            create(txn, texture_input(user_id, claimed)).await
+            create(txn, texture_input(user_id, claimed), now).await
         })
         .await
         .unwrap_err();
@@ -1347,11 +1332,12 @@ mod tests {
                 mime_type: "image/png",
                 file_size: 4,
             },
+            now,
         )
         .await
         .unwrap();
         let error = aster_forge_db::transaction::with_transaction(&db, async |txn| {
-            create(txn, texture_input(user_id, reserved.id)).await
+            create(txn, texture_input(user_id, reserved.id), now).await
         })
         .await
         .unwrap_err();

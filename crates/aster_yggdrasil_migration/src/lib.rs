@@ -14,7 +14,12 @@
 
 pub use sea_orm_migration::prelude::*;
 
+#[cfg(test)]
+mod account_adoption_tests;
 mod coordination;
+#[cfg(test)]
+mod infra_adoption_tests;
+mod legacy_users;
 mod m20260606_000001_foundation_schema;
 mod m20260615_000001_yggdrasil_profiles;
 mod m20260615_000002_minecraft_textures;
@@ -38,10 +43,38 @@ mod m20261126_000001_namespace_permission_ids;
 mod m20261129_000001_texture_assets_and_blobs;
 mod m20261130_000001_wardrobe_item_fingerprints;
 mod m20261201_000001_texture_search_indexes;
+mod m20261209_000001_byte_exact_identifiers;
+mod m20261210_000001_import_system_config;
+mod m20261210_000002_discard_runtime_leases;
+mod m20261210_000003_import_scheduled_tasks;
+mod m20261210_000004_import_mail_outbox;
+mod m20261210_000005_import_audit_logs;
+mod m20261210_000006_legacy_maintenance_settings;
+mod m20261210_000007_import_background_tasks;
+mod m20261211_000001_lowercase_usernames;
+mod m20261211_000002_import_accounts;
+mod m20261211_000003_discard_short_lived_auth_state;
+mod m20261211_000004_reshape_users;
+mod m20261211_000005_session_extras;
+mod m20261211_000006_import_external_identities;
+mod m20261211_000007_external_auth_provider_policy;
+mod m20261211_000008_drop_external_auth_operator_scope;
+mod m20261212_000001_mail_only_switches;
+mod m20261212_000002_stage_sealed_settings;
+mod m20261212_000003_player_name_keys;
+mod player_names;
+pub mod secrets;
+#[cfg(test)]
+mod test_support;
 pub mod texture_search;
 mod time;
+mod upgrade_preflight;
 
-/// Entry point for running the Yggdrasil schema migrations.
+pub use coordination::{
+    MIGRATION_LOCK_NAMESPACE, MigrateError, database_migration_lock_options, forge_migrations,
+};
+
+/// Entry point for running the Yggdrasil schema migrations: [`Migrator::run`] at startup.
 pub struct Migrator;
 
 #[async_trait::async_trait]
@@ -71,6 +104,25 @@ impl MigratorTrait for Migrator {
             Box::new(m20261129_000001_texture_assets_and_blobs::Migration),
             Box::new(m20261130_000001_wardrobe_item_fingerprints::Migration),
             Box::new(m20261201_000001_texture_search_indexes::Migration),
+            Box::new(m20261209_000001_byte_exact_identifiers::Migration),
+            Box::new(m20261210_000001_import_system_config::Migration),
+            Box::new(m20261210_000002_discard_runtime_leases::Migration),
+            Box::new(m20261210_000003_import_scheduled_tasks::Migration),
+            Box::new(m20261210_000004_import_mail_outbox::Migration),
+            Box::new(m20261210_000005_import_audit_logs::Migration),
+            Box::new(m20261210_000006_legacy_maintenance_settings::Migration),
+            Box::new(m20261210_000007_import_background_tasks::Migration),
+            Box::new(m20261211_000001_lowercase_usernames::Migration),
+            Box::new(m20261211_000002_import_accounts::Migration),
+            Box::new(m20261211_000003_discard_short_lived_auth_state::Migration),
+            Box::new(m20261211_000004_reshape_users::Migration),
+            Box::new(m20261211_000005_session_extras::Migration),
+            Box::new(m20261211_000006_import_external_identities::Migration),
+            Box::new(m20261211_000007_external_auth_provider_policy::Migration),
+            Box::new(m20261211_000008_drop_external_auth_operator_scope::Migration),
+            Box::new(m20261212_000001_mail_only_switches::Migration),
+            Box::new(m20261212_000002_stage_sealed_settings::Migration),
+            Box::new(m20261212_000003_player_name_keys::Migration),
         ]
     }
 }

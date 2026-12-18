@@ -1,5 +1,6 @@
 //! Passkey / WebAuthn service logic.
 
+use aster_forge_db::clock::WaitBound;
 use base64::Engine as _;
 use chrono::Utc;
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, DatabaseConnection, DbErr};
@@ -12,18 +13,28 @@ use webauthn_rs::prelude::{
 use webauthn_rs_proto::{ResidentKeyRequirement, UserVerificationPolicy};
 
 use crate::api::error_code::AsterErrorCode;
-use crate::config::{auth_runtime::RuntimeAuthPolicy, branding, site_url};
-use crate::db::repository::{passkey_repo, user_repo};
+use crate::config::site_url;
+use crate::db::repository::passkey_repo;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::SharedRuntimeState;
-use crate::services::auth::local::{self, is_email_verified};
+use crate::services::auth::local::{self, FactorRecheck, RequestClient, SignedInUser};
+use crate::services::user::account::AccountUser;
 use actix_web::HttpRequest;
+use aster_forge_auth::accounts::Account;
+use aster_forge_auth::browser::SourceChecked;
+use aster_forge_auth::sessions::{Recency, SessionLock};
+use aster_forge_auth::sign_in::{FirstFactor, PasskeyVerification};
+use aster_forge_auth::{AccountId, AuthConnection};
 use aster_forge_cache::CacheExt;
+use aster_forge_db::transaction::with_transaction;
 use aster_forge_utils::net::is_loopback_host;
 use aster_forge_utils::numbers::{u32_to_i64, u64_to_i64};
-use aster_forge_utils::text::char_count;
-use aster_yggdrasil_model::entities::{passkey, user};
+use aster_yggdrasil_model::entities::passkey;
 use aster_yggdrasil_model::types::passkey::StoredPasskeyCredential;
+
+mod reverify;
+
+pub use reverify::{finish_reverify, start_reverify};
 
 const PASSKEY_CHALLENGE_TTL_SECS: u64 = 300;
 const PASSKEY_NAME_MAX_LEN: usize = 128;
@@ -84,7 +95,7 @@ pub struct PasskeyLoginStartResp {
 /// for audit and UI feedback.
 pub struct PasskeyLoginResult {
     /// Fresh token pair for the authenticated user.
-    pub session: local::AuthTokenBundle,
+    pub session: local::PanelSession,
     /// Passkey row that authenticated the user.
     pub passkey_id: i64,
     /// Label of the passkey that authenticated the user.
@@ -151,7 +162,7 @@ async fn user_handle_for_registration(
 fn normalize_passkey_name(name: Option<&str>) -> Result<String> {
     let trimmed = name.map(str::trim).filter(|value| !value.is_empty());
     let normalized = trimmed.unwrap_or("Passkey");
-    if char_count(normalized) > PASSKEY_NAME_MAX_LEN {
+    if normalized.chars().count() > PASSKEY_NAME_MAX_LEN {
         return Err(AsterError::validation_error_code(
             AsterErrorCode::PasskeyNameTooLong,
             format!("passkey name exceeds {PASSKEY_NAME_MAX_LEN} characters"),
@@ -300,7 +311,7 @@ fn build_webauthn(state: &impl SharedRuntimeState) -> Result<Webauthn> {
     let primary_origin = primary_public_origin(state)?;
     let primary = url::Url::parse(&primary_origin).map_aster_err(webauthn_config_error)?;
     let rp_id = rp_id_from_origin(&primary)?;
-    let rp_name = branding::title_or_default(state.runtime_config());
+    let rp_name = state.runtime_config().branding().title.clone();
     let mut builder = WebauthnBuilder::new(&rp_id, &primary)
         .map_err(webauthn_config_error)?
         .rp_name(&rp_name);
@@ -317,7 +328,7 @@ fn build_webauthn(state: &impl SharedRuntimeState) -> Result<Webauthn> {
 }
 
 fn ensure_passkey_login_enabled(state: &impl SharedRuntimeState) -> Result<()> {
-    if RuntimeAuthPolicy::from_runtime_config(state.runtime_config()).passkey_login_enabled {
+    if state.runtime_config().auth().passkey_login_enabled {
         tracing::debug!("passkey login policy allows login");
         return Ok(());
     }
@@ -465,18 +476,6 @@ fn parse_login_credential(value: serde_json::Value) -> Result<PublicKeyCredentia
     )
 }
 
-fn ensure_login_user(user: &user::Model) -> Result<()> {
-    if !user.status.is_active() {
-        return Err(AsterError::auth_forbidden("account is disabled"));
-    }
-    if !is_email_verified(user) {
-        return Err(AsterError::auth_pending_activation(
-            "account pending activation",
-        ));
-    }
-    Ok(())
-}
-
 fn normalize_login_identifier(identifier: Option<&str>) -> Option<String> {
     identifier
         .map(str::trim)
@@ -484,11 +483,13 @@ fn normalize_login_identifier(identifier: Option<&str>) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-fn ensure_login_identifier_matches(user: &user::Model, identifier: &str) -> Result<()> {
+/// Whether the passkey's account is the one the sign-in named. Usernames are canonical
+/// lowercase ASCII, so a name matches whatever its case.
+fn ensure_login_identifier_matches(account: &Account, identifier: &str) -> Result<()> {
     let matches = if identifier.contains('@') {
-        user.email == identifier
+        account.email() == identifier
     } else {
-        user.username == identifier
+        account.username().eq_ignore_ascii_case(identifier)
     };
     if matches {
         Ok(())
@@ -523,27 +524,16 @@ pub async fn list_passkeys(
 }
 
 /// Cursor-paginated variant of [`list_passkeys`], ordered by
-/// `(created_at, id)`; `limit` is clamped to 1..=100.
+/// `(created_at, id)`.
 pub async fn list_passkeys_cursor(
     state: &impl SharedRuntimeState,
     user_id: i64,
-    limit: u64,
+    limit: aster_forge_api::PageLimit,
     cursor: Option<(chrono::DateTime<chrono::Utc>, i64)>,
 ) -> Result<aster_forge_api::CursorPage<PasskeyInfo, aster_forge_api::DateTimeIdCursor>> {
-    let limit = limit.clamp(1, 100);
-    tracing::debug!(user_id, limit, "listing passkeys page");
+    tracing::debug!(user_id, limit = limit.get(), "listing passkeys page");
     let page =
         passkey_repo::list_for_user_cursor(state.writer_db(), user_id, limit, cursor).await?;
-    let next_cursor = if page.has_more {
-        page.items
-            .last()
-            .map(|passkey| aster_forge_api::DateTimeIdCursor {
-                value: passkey.created_at,
-                id: passkey.id,
-            })
-    } else {
-        None
-    };
     let items = page
         .items
         .into_iter()
@@ -553,14 +543,14 @@ pub async fn list_passkeys_cursor(
         user_id,
         returned = items.len(),
         total = page.total,
-        limit,
+        limit = page.limit,
         "listed passkeys page"
     );
     Ok(aster_forge_api::CursorPage::new(
         items,
         page.total,
-        limit,
-        next_cursor,
+        page.limit,
+        page.next_cursor,
     ))
 }
 
@@ -570,25 +560,17 @@ pub async fn list_passkeys_cursor(
 /// under a fresh flow id.
 pub async fn start_registration(
     state: &impl SharedRuntimeState,
-    user_id: i64,
+    user: &AccountUser,
     name: Option<&str>,
 ) -> Result<PasskeyRegisterStartResp> {
+    let user_id = user.id();
     tracing::debug!(
         user_id,
         has_name = name.is_some_and(|value| !value.trim().is_empty()),
         "starting passkey registration"
     );
     let webauthn = build_webauthn(state)?;
-    let user = user_repo::find_by_id(state.writer_db(), user_id).await?;
-    if !user.status.is_active() {
-        tracing::debug!(
-            user_id,
-            status = ?user.status,
-            "passkey registration rejected inactive user"
-        );
-        return Err(AsterError::auth_forbidden("account is disabled"));
-    }
-    let existing = passkey_repo::list_for_user(state.writer_db(), user.id).await?;
+    let existing = passkey_repo::list_for_user(state.writer_db(), user_id).await?;
     let user_handle = user_handle_for_registration(state.writer_db(), &existing).await?;
     let exclude_credentials = existing
         .iter()
@@ -597,16 +579,16 @@ pub async fn start_registration(
     let exclude_credentials = (!exclude_credentials.is_empty()).then_some(exclude_credentials);
     let has_exclude_credentials = exclude_credentials.is_some();
     let display_name = user
-        .email
+        .email()
         .split('@')
         .next()
         .filter(|value| !value.is_empty())
-        .unwrap_or(&user.username);
+        .unwrap_or(user.username());
 
     let (mut options, registration) = webauthn
         .start_passkey_registration(
             user_handle,
-            &user.username,
+            user.username(),
             display_name,
             exclude_credentials,
         )
@@ -614,7 +596,7 @@ pub async fn start_registration(
     require_discoverable_registration(&mut options);
     let flow_id = new_flow_id();
     let challenge = PasskeyRegistrationChallenge {
-        user_id: user.id,
+        user_id,
         user_handle,
         default_name: normalize_passkey_name(name)?,
         state: registration,
@@ -637,14 +619,21 @@ pub async fn start_registration(
 /// Completes registration by verifying the browser credential against the
 /// cached challenge, rejecting duplicates and non-discoverable credentials,
 /// and storing the credential with its transports, backup flags, and sign
-/// counter. `name` overrides the default name captured at start.
+/// counter. `name` overrides the default name captured at start. The passkey is stored under
+/// the account's lock taken for the request's session, which must have signed in recently.
+///
+/// # Errors
+///
+/// [`AsterErrorCode::AuthRecentSignInRequired`] when the session signed in too long ago (or
+/// ended), the verification's and the database's errors.
 pub async fn finish_registration(
     state: &impl SharedRuntimeState,
-    user_id: i64,
+    signed_in: &SignedInUser,
     flow_id: &str,
     credential: serde_json::Value,
     name: Option<&str>,
 ) -> Result<PasskeyInfo> {
+    let user_id = signed_in.user().id();
     tracing::debug!(
         user_id,
         flow_id,
@@ -664,15 +653,7 @@ pub async fn finish_registration(
             "passkey registration challenge does not belong to user",
         ));
     }
-    let user = user_repo::find_by_id(state.writer_db(), user_id).await?;
-    if !user.status.is_active() {
-        tracing::debug!(
-            user_id,
-            status = ?user.status,
-            "passkey registration rejected inactive user"
-        );
-        return Err(AsterError::auth_forbidden("account is disabled"));
-    }
+    let proof = signed_in.proof()?;
 
     let credential = parse_registration_credential(credential)?;
     ensure_discoverable_registration_result(&credential)?;
@@ -680,30 +661,17 @@ pub async fn finish_registration(
         .finish_passkey_registration(&credential, &challenge.state)
         .map_err(webauthn_error)?;
     let credential_id = credential_id_to_storage(passkey.cred_id());
-    if passkey_repo::find_by_credential_id(state.writer_db(), &credential_id)
-        .await?
-        .is_some()
-    {
-        tracing::debug!(
-            user_id,
-            flow_id,
-            "passkey registration rejected duplicate credential"
-        );
-        return Err(AsterError::validation_error(
-            "passkey credential already exists",
-        ));
-    }
-
     let final_name = match name {
         Some(name) => normalize_passkey_name(Some(name))?,
         None => challenge.default_name,
     };
     let (credential, transports, backup_eligible, backed_up, sign_count) =
         passkey_metadata(&passkey)?;
-    let now = Utc::now();
+    // No lock: it stamps a new row no other transaction holds.
+    let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     let model = passkey::ActiveModel {
-        user_id: Set(user.id),
-        credential_id: Set(credential_id),
+        user_id: Set(user_id),
+        credential_id: Set(credential_id.clone()),
         user_handle: Set(user_handle_to_storage(challenge.user_handle)),
         credential: Set(credential),
         name: Set(final_name),
@@ -716,10 +684,42 @@ pub async fn finish_registration(
         last_used_at: Set(None),
         ..Default::default()
     };
-    let created = model
-        .insert(state.writer_db())
-        .await
-        .map_err(map_unique_passkey_err)?;
+    let kernel = state.accounts();
+    let created = with_transaction(
+        &AuthConnection::new(state.writer_db()),
+        async |auth| -> Result<passkey::Model> {
+            let SessionLock::Held(held) = kernel
+                .accounts()
+                .lock_session(auth, &proof, Recency::Recent)
+                .await?
+            else {
+                return Err(AsterError::auth_forbidden_code(
+                    AsterErrorCode::AuthRecentSignInRequired,
+                    "confirm it's you to add a passkey",
+                ));
+            };
+            let txn = held.held().auth().transaction();
+            if passkey_repo::find_by_credential_id(&txn, &credential_id)
+                .await?
+                .is_some()
+            {
+                tracing::debug!(
+                    user_id,
+                    flow_id,
+                    "passkey registration rejected duplicate credential"
+                );
+                return Err(AsterError::validation_error(
+                    "passkey credential already exists",
+                ));
+            }
+            model
+                .clone()
+                .insert(&txn)
+                .await
+                .map_err(map_unique_passkey_err)
+        },
+    )
+    .await?;
     tracing::debug!(
         user_id,
         passkey_id = created.id,
@@ -753,7 +753,11 @@ pub async fn rename_passkey(
 ) -> Result<PasskeyInfo> {
     tracing::debug!(user_id, passkey_id = id, "renaming passkey");
     let name = normalize_passkey_name(Some(name))?;
-    if !passkey_repo::update_name_for_user(state.writer_db(), id, user_id, &name).await? {
+    // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("a passkey transaction"))?;
+    if !passkey_repo::update_name_for_user(state.writer_db(), id, user_id, &name, now).await? {
         tracing::debug!(
             user_id,
             passkey_id = id,
@@ -822,17 +826,22 @@ pub async fn start_login(
     })
 }
 
-/// Completes a passkey login: resolves the credential to a stored passkey,
-/// enforces the pinned identifier, account status/activation, and user
-/// verification, updates the credential's counter/backup state, and issues a
-/// fresh session.
-pub async fn finish_login(
+/// A passkey assertion verified against its challenge: the passkey's account, as read before the
+/// assertion was verified, and the passkey.
+struct AssertedPasskey {
+    account: Account,
+    passkey_id: i64,
+    passkey_name: String,
+}
+
+/// Verifies the assertion `credential` for the login challenge `flow_id`: resolves the credential
+/// to a stored passkey, enforces the pinned identifier and user verification, and updates the
+/// credential's counter/backup state. Requires passkey login to be enabled by policy.
+async fn verify_assertion(
     state: &impl SharedRuntimeState,
     flow_id: &str,
     credential: serde_json::Value,
-    req: &HttpRequest,
-) -> Result<PasskeyLoginResult> {
-    tracing::debug!(flow_id, "finishing passkey login");
+) -> Result<AssertedPasskey> {
     ensure_passkey_login_enabled(state)?;
     let webauthn = build_webauthn(state)?;
     let challenge = take_login_challenge(state, flow_id).await?;
@@ -863,11 +872,17 @@ pub async fn finish_login(
         "passkey login credential matched stored passkey"
     );
 
-    let user = user_repo::find_by_id(state.writer_db(), passkey.user_id).await?;
+    // The account as read before the assertion is verified: sessions it ends meanwhile are
+    // noticed under the lock.
+    let account = state
+        .accounts()
+        .accounts()
+        .find_in(state.writer_db(), AccountId::new(passkey.user_id))
+        .await?
+        .ok_or_else(|| AsterError::auth_invalid_credentials("passkey not found"))?;
     if let Some(identifier) = challenge.identifier.as_deref() {
-        ensure_login_identifier_matches(&user, identifier)?;
+        ensure_login_identifier_matches(&account, identifier)?;
     }
-    ensure_login_user(&user)?;
     let mut stored = passkey_from_json(&passkey.credential)?;
     let result = webauthn
         .finish_discoverable_authentication_v2(&credential, challenge.state, &stored)
@@ -883,7 +898,10 @@ pub async fn finish_login(
         ));
     }
 
-    let now = Utc::now();
+    // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("a passkey transaction"))?;
     let changed = stored.update_credential(&result).ok_or_else(|| {
         AsterError::auth_invalid_credentials("passkey credential update mismatch")
     })?;
@@ -916,12 +934,45 @@ pub async fn finish_login(
             "touched passkey last-used timestamp"
         );
     }
-
-    let session = local::issue_tokens_for_authenticated_user(state, user, req).await?;
-    tracing::debug!(flow_id, passkey_id = passkey.id, "finished passkey login");
-    Ok(PasskeyLoginResult {
-        session,
+    Ok(AssertedPasskey {
+        account,
         passkey_id: passkey.id,
         passkey_name: passkey.name,
+    })
+}
+
+/// Completes a passkey login: verifies the assertion (the pinned identifier, the account's
+/// status and activation, user verification, the credential's counter and backup state) and
+/// issues a fresh session.
+pub async fn finish_login(
+    state: &impl SharedRuntimeState,
+    flow_id: &str,
+    credential: serde_json::Value,
+    checked: SourceChecked,
+    req: &HttpRequest,
+) -> Result<PasskeyLoginResult> {
+    tracing::debug!(flow_id, "finishing passkey login");
+    let asserted = verify_assertion(state, flow_id, credential).await?;
+
+    let session = local::issue_panel_session(
+        state,
+        checked,
+        &FirstFactor::passkey(&asserted.account, PasskeyVerification::UserVerified),
+        FactorRecheck::Passkey {
+            passkey_id: asserted.passkey_id,
+        },
+        &RequestClient::of(req)?,
+    )
+    .await?
+    .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"))?;
+    tracing::debug!(
+        flow_id,
+        passkey_id = asserted.passkey_id,
+        "finished passkey login"
+    );
+    Ok(PasskeyLoginResult {
+        session,
+        passkey_id: asserted.passkey_id,
+        passkey_name: asserted.passkey_name,
     })
 }

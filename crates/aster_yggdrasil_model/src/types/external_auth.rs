@@ -92,7 +92,9 @@ impl std::fmt::Display for ExternalAuthProviderKind {
     }
 }
 
-impl From<ExternalAuthProviderKind> for aster_forge_external_auth::ExternalAuthProviderKind {
+impl From<ExternalAuthProviderKind>
+    for aster_forge_external_auth::provider::ExternalAuthProviderKind
+{
     fn from(value: ExternalAuthProviderKind) -> Self {
         match value {
             ExternalAuthProviderKind::Oidc => Self::Oidc,
@@ -105,17 +107,21 @@ impl From<ExternalAuthProviderKind> for aster_forge_external_auth::ExternalAuthP
     }
 }
 
-impl From<aster_forge_external_auth::ExternalAuthProviderKind> for ExternalAuthProviderKind {
-    fn from(value: aster_forge_external_auth::ExternalAuthProviderKind) -> Self {
+impl From<aster_forge_external_auth::provider::ExternalAuthProviderKind>
+    for ExternalAuthProviderKind
+{
+    fn from(value: aster_forge_external_auth::provider::ExternalAuthProviderKind) -> Self {
         match value {
-            aster_forge_external_auth::ExternalAuthProviderKind::Oidc => Self::Oidc,
-            aster_forge_external_auth::ExternalAuthProviderKind::GenericOAuth2 => {
+            aster_forge_external_auth::provider::ExternalAuthProviderKind::Oidc => Self::Oidc,
+            aster_forge_external_auth::provider::ExternalAuthProviderKind::GenericOAuth2 => {
                 Self::GenericOAuth2
             }
-            aster_forge_external_auth::ExternalAuthProviderKind::GitHub => Self::GitHub,
-            aster_forge_external_auth::ExternalAuthProviderKind::Google => Self::Google,
-            aster_forge_external_auth::ExternalAuthProviderKind::Microsoft => Self::Microsoft,
-            aster_forge_external_auth::ExternalAuthProviderKind::Qq => Self::Qq,
+            aster_forge_external_auth::provider::ExternalAuthProviderKind::GitHub => Self::GitHub,
+            aster_forge_external_auth::provider::ExternalAuthProviderKind::Google => Self::Google,
+            aster_forge_external_auth::provider::ExternalAuthProviderKind::Microsoft => {
+                Self::Microsoft
+            }
+            aster_forge_external_auth::provider::ExternalAuthProviderKind::Qq => Self::Qq,
         }
     }
 }
@@ -145,7 +151,7 @@ impl ExternalAuthProtocol {
     }
 }
 
-impl From<ExternalAuthProtocol> for aster_forge_external_auth::ExternalAuthProtocol {
+impl From<ExternalAuthProtocol> for aster_forge_external_auth::provider::ExternalAuthProtocol {
     fn from(value: ExternalAuthProtocol) -> Self {
         match value {
             ExternalAuthProtocol::Oidc => Self::Oidc,
@@ -154,13 +160,27 @@ impl From<ExternalAuthProtocol> for aster_forge_external_auth::ExternalAuthProto
     }
 }
 
-impl From<aster_forge_external_auth::ExternalAuthProtocol> for ExternalAuthProtocol {
-    fn from(value: aster_forge_external_auth::ExternalAuthProtocol) -> Self {
+impl From<aster_forge_external_auth::provider::ExternalAuthProtocol> for ExternalAuthProtocol {
+    fn from(value: aster_forge_external_auth::provider::ExternalAuthProtocol) -> Self {
         match value {
-            aster_forge_external_auth::ExternalAuthProtocol::Oidc => Self::Oidc,
-            aster_forge_external_auth::ExternalAuthProtocol::OAuth2 => Self::OAuth2,
+            aster_forge_external_auth::provider::ExternalAuthProtocol::Oidc => Self::Oidc,
+            aster_forge_external_auth::provider::ExternalAuthProtocol::OAuth2 => Self::OAuth2,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(32))")]
+/// When a first sign-in through a provider creates an account (Forge's `AccountCreation`).
+#[serde(rename_all = "snake_case")]
+pub enum ExternalAuthAccountCreation {
+    /// At the first sign-in, when the provider vouches for the address.
+    #[sea_orm(string_value = "immediate")]
+    Immediate,
+    /// After the address is confirmed by mail.
+    #[sea_orm(string_value = "after_mail_confirmation")]
+    AfterMailConfirmation,
 }
 
 /// DB wrapper storing a provider's option JSON payload (`TEXT` column).
@@ -237,22 +257,26 @@ impl MicrosoftExternalAuthProviderOptions {
 }
 
 impl From<MicrosoftExternalAuthProviderOptions>
-    for aster_forge_external_auth::MicrosoftExternalAuthProviderOptions
+    for aster_forge_external_auth::provider::MicrosoftExternalAuthProviderOptions
 {
     fn from(value: MicrosoftExternalAuthProviderOptions) -> Self {
         Self::new(value.tenant)
     }
 }
 
-impl From<aster_forge_external_auth::MicrosoftExternalAuthProviderOptions>
+impl From<aster_forge_external_auth::provider::MicrosoftExternalAuthProviderOptions>
     for MicrosoftExternalAuthProviderOptions
 {
-    fn from(value: aster_forge_external_auth::MicrosoftExternalAuthProviderOptions) -> Self {
+    fn from(
+        value: aster_forge_external_auth::provider::MicrosoftExternalAuthProviderOptions,
+    ) -> Self {
         Self::new(value.tenant)
     }
 }
 
-impl From<ExternalAuthProviderOptions> for aster_forge_external_auth::ExternalAuthProviderOptions {
+impl From<ExternalAuthProviderOptions>
+    for aster_forge_external_auth::provider::ExternalAuthProviderOptions
+{
     fn from(value: ExternalAuthProviderOptions) -> Self {
         Self {
             microsoft: value.microsoft.map(Into::into),
@@ -260,25 +284,14 @@ impl From<ExternalAuthProviderOptions> for aster_forge_external_auth::ExternalAu
     }
 }
 
-impl From<aster_forge_external_auth::ExternalAuthProviderOptions> for ExternalAuthProviderOptions {
-    fn from(value: aster_forge_external_auth::ExternalAuthProviderOptions) -> Self {
+impl From<aster_forge_external_auth::provider::ExternalAuthProviderOptions>
+    for ExternalAuthProviderOptions
+{
+    fn from(value: aster_forge_external_auth::provider::ExternalAuthProviderOptions) -> Self {
         Self {
             microsoft: value.microsoft.map(Into::into),
         }
     }
-}
-
-/// Parses stored provider option JSON into normalized options; malformed or
-/// empty payloads log a warning and fall back to defaults instead of failing.
-pub fn parse_external_auth_provider_options(options: &str) -> ExternalAuthProviderOptions {
-    serde_json::from_str::<ExternalAuthProviderOptions>(options)
-        .unwrap_or_else(|error| {
-            if !options.is_empty() && options != StoredExternalAuthProviderOptions::EMPTY_JSON {
-                tracing::warn!("invalid external auth provider options JSON '{options}': {error}");
-            }
-            ExternalAuthProviderOptions::default()
-        })
-        .normalized()
 }
 
 /// Serializes normalized options into the stored JSON payload wrapper.

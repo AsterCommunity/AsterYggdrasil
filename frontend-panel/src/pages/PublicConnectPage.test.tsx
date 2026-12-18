@@ -45,6 +45,7 @@ describe("PublicConnectPage", () => {
 			},
 			config: {
 				version: 1,
+				csrf_cookie_name: "ygg-csrf",
 				branding: {
 					title: "AsterYggdrasil",
 					description: "AsterYggdrasil public config",

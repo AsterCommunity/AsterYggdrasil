@@ -8,7 +8,7 @@ import axios, { AxiosHeaders } from "axios";
 import { config } from "@/config/app";
 import { skipTokenRefreshApiPaths } from "@/router/routePaths";
 import type { ApiResponse, AsterErrorCode } from "@/types/api";
-import { CSRF_HEADER_NAME, getCsrfToken } from "./csrf";
+import { CSRF_HEADER_NAME, getCsrfToken, hasCsrfCookieName } from "./csrf";
 
 type FrontendTransportErrorCode = "network_error" | "request_timeout";
 export type ApiClientErrorCode = AsterErrorCode | FrontendTransportErrorCode;
@@ -39,15 +39,18 @@ type RetriableRequestConfig = InternalAxiosRequestConfig & {
 export class ApiError extends Error {
 	code: ApiClientErrorCode;
 	retryable?: boolean;
+	/** Seconds the server asked to wait (`Retry-After`), when it named any. */
+	retryAfterSeconds?: number;
 
 	constructor(
 		code: ApiClientErrorCode,
 		message: string,
-		details: { retryable?: boolean } = {},
+		details: { retryable?: boolean; retryAfterSeconds?: number } = {},
 	) {
 		super(message);
 		this.code = code;
 		this.retryable = details.retryable ?? undefined;
+		this.retryAfterSeconds = details.retryAfterSeconds ?? undefined;
 	}
 }
 
@@ -92,8 +95,23 @@ function extractApiError(error: unknown): ApiError | null {
 	return new ApiError(
 		data.code as AsterErrorCode,
 		data.msg || "API request failed",
-		normalizeApiErrorInfo(data.error),
+		{
+			...normalizeApiErrorInfo(data.error),
+			retryAfterSeconds: retryAfterSeconds(response),
+		},
 	);
+}
+
+/** The whole seconds of a response's `Retry-After`; an HTTP date is not read. */
+function retryAfterSeconds(response: object | null): number | undefined {
+	const headers = response && "headers" in response ? response.headers : null;
+	if (typeof headers !== "object" || headers === null) return undefined;
+	const value = (headers as Record<string, unknown>)["retry-after"];
+	if (typeof value !== "string" || !/^\d+$/.test(value.trim())) {
+		return undefined;
+	}
+	const seconds = Number.parseInt(value, 10);
+	return seconds > 0 ? seconds : undefined;
 }
 
 export function isApiConnectionError(error: unknown): boolean {
@@ -319,9 +337,19 @@ function createApi(axiosClient: AxiosInstance) {
 	};
 }
 
-function attachCsrfHeader(request: InternalAxiosRequestConfig) {
+async function attachCsrfHeader(request: InternalAxiosRequestConfig) {
+	if (!isUnsafeMethod(request.method)) return request;
+	// The CSRF cookie's name comes only from the frontend config, which loads
+	// next to the session bootstrap: an unsafe request (a refresh included)
+	// waits for it instead of going out without the header and being refused.
+	if (!hasCsrfCookieName()) {
+		const { useFrontendConfigStore } = await import(
+			"@/stores/frontendConfigStore"
+		);
+		await useFrontendConfigStore.getState().load();
+	}
 	const csrfToken = getCsrfToken();
-	if (!csrfToken || !isUnsafeMethod(request.method)) return request;
+	if (!csrfToken) return request;
 	const csrfHeaderName = CSRF_HEADER_NAME;
 	if (!hasHeader(request.headers, csrfHeaderName)) {
 		setHeader(request, csrfHeaderName, csrfToken);
@@ -391,6 +419,53 @@ client.interceptors.response.use(
 );
 
 const versionedApi = createApi(client);
+
+/** The file name a `Content-Disposition` header gives, if it gives one. */
+function filenameFromContentDisposition(value: unknown): string | undefined {
+	if (typeof value !== "string") return undefined;
+	const encoded = value.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+	if (encoded) {
+		try {
+			return decodeURIComponent(encoded.replace(/^"|"$/g, ""));
+		} catch {
+			return undefined;
+		}
+	}
+	return (
+		value.match(/filename="([^"]+)"/i)?.[1] ??
+		value.match(/filename=([^;]+)/i)?.[1]?.trim()
+	);
+}
+
+/**
+ * Downloads `url` (under the API base) and saves it as a file, named as the
+ * response's `Content-Disposition` names it, else `fallbackFilename`. No
+ * timeout: a streamed export takes as long as it takes.
+ */
+export async function downloadFile(
+	url: string,
+	fallbackFilename: string,
+): Promise<void> {
+	const response = await client.get<Blob>(url, {
+		responseType: "blob",
+		timeout: 0,
+	});
+	const filename =
+		filenameFromContentDisposition(response.headers["content-disposition"]) ??
+		fallbackFilename;
+	const objectUrl = URL.createObjectURL(response.data);
+	try {
+		const link = document.createElement("a");
+		link.href = objectUrl;
+		link.download = filename;
+		link.rel = "noopener";
+		document.body.appendChild(link);
+		link.click();
+		link.remove();
+	} finally {
+		URL.revokeObjectURL(objectUrl);
+	}
+}
 
 export const api = {
 	...versionedApi,

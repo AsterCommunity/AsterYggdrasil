@@ -8,6 +8,7 @@ mod tests;
 use crate::db::repository::wardrobe_item_repo;
 use crate::services::texture::asset::deletion;
 use crate::services::texture::shared::{object_storage_key, temporary_processed_path};
+use aster_forge_db::clock::WaitBound;
 
 use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
@@ -21,8 +22,9 @@ use crate::services::texture::shared::{
     PNG_CONTENT_TYPE, invalidate_profile_texture_caches, invalidate_texture_hash_caches,
 };
 use crate::services::user as user_services;
-use aster_forge_db::transaction::with_effects;
-use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_token};
+use aster_forge_db::lock::Locked;
+use aster_forge_db::transaction::with_transaction_effects;
+use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
@@ -110,19 +112,26 @@ pub async fn authenticate_texture_access<S>(
     state: &S,
     access_token: &str,
     profile_uuid: &str,
-) -> std::result::Result<(yggdrasil_token::Model, minecraft_profile::Model), TextureError>
+) -> std::result::Result<
+    (
+        crate::services::yggdrasil::session_flow::LauncherSession,
+        minecraft_profile::Model,
+    ),
+    TextureError,
+>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: crate::runtime::SharedRuntimeState,
 {
     tracing::debug!(profile_uuid, "authenticating texture upload access");
-    let token =
-        crate::services::yggdrasil::session_flow::active_token_for_protocol(state, access_token)
-            .await
-            .map_err(|_| TextureError::new(TextureErrorKind::InvalidToken))?;
-    let Some(selected_profile_id) = token.selected_profile_id else {
+    let token = crate::services::yggdrasil::session_flow::launcher_session_for_protocol(
+        state,
+        access_token,
+    )
+    .await
+    .map_err(|_| TextureError::new(TextureErrorKind::InvalidToken))?;
+    let Some(selected_profile_id) = token.selected_profile_id() else {
         tracing::debug!(
-            token_id = token.id,
-            user_id = token.user_id,
+            user_id = token.user_id(),
             "texture access rejected because token has no selected profile"
         );
         return Err(TextureError::new(TextureErrorKind::InvalidToken));
@@ -132,7 +141,6 @@ where
         .map_err(TextureError::from)?;
     if profile.uuid != profile_uuid {
         tracing::debug!(
-            token_id = token.id,
             profile_id = profile.id,
             expected_profile_uuid = %profile.uuid,
             requested_profile_uuid = profile_uuid,
@@ -141,8 +149,7 @@ where
         return Err(TextureError::new(TextureErrorKind::ForbiddenProfile));
     }
     tracing::debug!(
-        token_id = token.id,
-        user_id = token.user_id,
+        user_id = token.user_id(),
         profile_id = profile.id,
         profile_uuid = %profile.uuid,
         "texture upload access authenticated"
@@ -209,6 +216,11 @@ where
             texture_id: wardrobe_texture.id,
             texture_type,
         },
+        // No lock: one upsert statement; waiting for the slot's writers only ages the stamp.
+        state
+            .clock()
+            .now_unlocked(TEXTURE_TRANSACTIONS)
+            .map_err(AsterError::from)?,
     )
     .await;
     let texture = match texture {
@@ -322,6 +334,9 @@ where
 /// Migrates legacy texture rows that predate the wardrobe model: converts
 /// still-bound rows into wardrobe assets, re-points duplicates onto the
 /// surviving asset, and removes duplicate rows. Returns per-outcome counts.
+// TODO(1.0): remove the pre-wardrobe binding conversion; remove when v0.1.0-beta.4 ships
+// (the sweep ships in v0.1.0-beta.3, and a scheduled cleanup run on an upgraded instance
+// converts that deployment's remaining pre-wardrobe rows).
 pub async fn register_bound_textures_in_wardrobe<S>(
     state: &S,
 ) -> std::result::Result<WardrobeRegistrationResult, TextureError>
@@ -441,11 +456,17 @@ where
     let texture_type = binding.binding.texture_type;
     let scanned_texture_id = binding.texture.id;
     let owner_id = binding.texture.user_id;
-    let decision = with_effects(
+    let decision = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
         async move |txn, effects| -> crate::errors::Result<Option<BoundTextureCollection>> {
-            crate::db::repository::user_repo::lock_by_id(txn, owner_id).await?;
+            // The scanned owner was purged since the scan, with its assets: nothing to collect.
+            if crate::db::repository::account_profile_repo::lock_by_id(txn, owner_id)
+                .await?
+                .is_none()
+            {
+                return Ok(None);
+            }
             // The scan snapshot may be stale (model changed, asset deleted);
             // the fingerprint is derived from the locked row.
             let Some(texture) = minecraft_texture_repo::lock_by_id(txn, scanned_texture_id).await?
@@ -458,7 +479,9 @@ where
             if minecraft_profile_texture_repo::count_by_texture_id(txn, texture.id).await? == 0 {
                 return Ok(None);
             }
-            match wardrobe_item_repo::collect_or_find_duplicate(txn, &texture, None).await? {
+            match wardrobe_item_repo::collect_or_find_duplicate(txn, &texture, None, state.clock())
+                .await?
+            {
                 wardrobe_item_repo::CollectOutcome::Collected { inserted: true, .. } => {
                     effects.invalidate_profile_textures(profile_id);
                     Ok(Some(BoundTextureCollection::Converted))
@@ -475,6 +498,7 @@ where
                         texture_type,
                         texture.id,
                         existing.texture_id,
+                        state.clock().now(&texture)?,
                     )
                     .await?
                     {
@@ -525,9 +549,7 @@ where
         cleanup_reason,
         ..
     } = input;
-    let policy = crate::config::yggdrasil::RuntimeYggdrasilPolicy::from_runtime_config(
-        state.runtime_config(),
-    );
+    let policy = state.runtime_config().yggdrasil();
     let processed_path = temporary_processed_path(&source_path);
     tracing::debug!(
         user_id,
@@ -563,6 +585,11 @@ where
             .map_err(AsterError::from)
             .map_err(TextureError::from)?;
         let storage_key = object_storage_key(&processing.hash);
+        // No lock: it stamps a new row no other transaction holds.
+        let now = state
+            .clock()
+            .now_unlocked(WaitBound::NoLock)
+            .map_err(AsterError::from)?;
         let reserved = crate::db::repository::texture_blob_repo::reserve_upload(
             state.writer_db(),
             crate::db::repository::texture_blob_repo::CreateTextureBlob {
@@ -571,6 +598,7 @@ where
                 mime_type: PNG_CONTENT_TYPE,
                 file_size,
             },
+            now,
         )
         .await
         .map_err(TextureError::from)?;
@@ -596,8 +624,16 @@ where
     for attempt in 0..8 {
         outcome = aster_forge_db::transaction::with_transaction(
             state.writer_db(),
-            async |txn| -> crate::errors::Result<minecraft_texture_repo::TextureAsset> {
-                crate::db::repository::user_repo::lock_by_id(txn, user_id).await?;
+            async |txn| -> crate::errors::Result<Option<minecraft_texture_repo::TextureAsset>> {
+                // No profile row: the uploader's account was deleted and purged while the
+                // upload ran. `None` is answered below with `InvalidToken`, as
+                // `authenticate_texture_access` answers a token that is no longer live.
+                let Some(owner) =
+                    crate::db::repository::account_profile_repo::lock_by_id(txn, user_id).await?
+                else {
+                    return Ok(None);
+                };
+                let now = state.clock().now(&owner)?;
                 if let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(
                     txn,
                     user_id,
@@ -609,6 +645,7 @@ where
                 {
                     let existing = minecraft_texture_repo::lock_by_id(txn, existing.id)
                         .await?
+                        .map(Locked::into_row)
                         .ok_or_else(|| {
                             AsterError::record_not_found("reused texture disappeared")
                         })?;
@@ -618,7 +655,7 @@ where
                     {
                         return Err(AsterError::record_not_found("wardrobe entry disappeared"));
                     }
-                    return Ok(existing);
+                    return Ok(Some(existing));
                 }
                 let blob = match crate::db::repository::texture_blob_repo::find_active_by_hash(
                     txn,
@@ -632,6 +669,7 @@ where
                             txn,
                             reserved.id,
                             &processing.hash,
+                            now,
                         )
                         .await?
                         {
@@ -651,10 +689,11 @@ where
                         texture_model,
                         visibility,
                     },
+                    now,
                 )
                 .await?;
-                wardrobe_item_repo::create(txn, &texture, input.display_name).await?;
-                Ok(texture)
+                wardrobe_item_repo::create(txn, &texture, input.display_name, now).await?;
+                Ok(Some(texture))
             },
         )
         .await;
@@ -682,5 +721,7 @@ where
     // Re-read/claim only this immutable generation, even after an ambiguous
     // commit. A committed asset holds a ref and therefore prevents cleanup.
     cleanup_texture_blob_if_unreferenced(state, reserved.id, cleanup_reason).await;
-    outcome.map_err(TextureError::from)
+    outcome
+        .map_err(TextureError::from)?
+        .ok_or_else(|| TextureError::new(TextureErrorKind::InvalidToken))
 }

@@ -1,8 +1,9 @@
 //! Repository helpers for user capability bans.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::CursorSlice;
-use aster_forge_db::lock::LockingSelect;
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
+use aster_forge_db::lock::{Locked, LockedOne, LockingSelect};
+use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::user_ban::{self, Entity as UserBan};
 use aster_yggdrasil_model::entities::user_ban_event::{self, Entity as UserBanEvent};
 use aster_yggdrasil_model::types::{
@@ -92,8 +93,11 @@ pub struct UserBanListFilter {
 }
 
 /// Inserts a new ban in `Active` status.
-pub async fn create<C: ConnectionTrait>(db: &C, input: CreateUserBan) -> Result<user_ban::Model> {
-    let now = Utc::now();
+pub async fn create<C: ConnectionTrait>(
+    db: &C,
+    input: CreateUserBan,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<user_ban::Model> {
     user_ban::ActiveModel {
         user_id: Set(input.user_id),
         scopes: Set(input.scopes),
@@ -127,13 +131,14 @@ pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<us
 }
 
 /// Reads the current ban row under an exclusive lock for mutation decisions.
-pub async fn find_by_id_locked<C: ConnectionTrait>(
+pub async fn find_by_id_locked<C: InTransaction>(
     db: &C,
     id: i64,
-) -> Result<Option<user_ban::Model>> {
+) -> Result<Option<Locked<'_, user_ban::Model>>> {
     UserBan::find_by_id(id)
         .one_for_update(db)
         .await
+        .map(LockedOne::into_option)
         .map_err(AsterError::from)
 }
 
@@ -175,17 +180,16 @@ pub async fn list_effective_for_user<C: ConnectionTrait>(
 /// Paginates bans using a keyset cursor over `(created_at, id)`, newest first, with the given
 /// filters.
 ///
-/// `limit` is clamped to 1..=100; `after` is the cursor of the last item of the previous page.
-/// The returned [`CursorSlice`] carries the filtered total and a next cursor, which is absent
-/// on the last page.
+/// `limit` is the page size; `after` is the cursor of the last item of the previous page.
+/// The page carries the filtered total and a next cursor, which is absent on the last page.
 pub async fn list_cursor<C: ConnectionTrait>(
     db: &C,
-    limit: u64,
+    limit: PageLimit,
     filter: UserBanListFilter,
     after: Option<(DateTime<Utc>, i64)>,
-) -> Result<CursorSlice<user_ban::Model>> {
-    let limit = limit.clamp(1, 100);
-    let mut query = filtered_query(filter);
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<CursorPage<user_ban::Model, DateTimeIdCursor>> {
+    let mut query = filtered_query(filter, now);
     let total = query
         .clone()
         .count(db)
@@ -207,11 +211,16 @@ pub async fn list_cursor<C: ConnectionTrait>(
     let items = query
         .order_by_desc(user_ban::Column::CreatedAt)
         .order_by_desc(user_ban::Column::Id)
-        .limit(limit.saturating_add(1))
+        .limit(limit.overfetch())
         .all(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-    Ok(CursorSlice::from_overfetch(items, total, limit)?)
+    Ok(CursorPage::from_overfetch(items, total, limit, |ban| {
+        DateTimeIdCursor {
+            value: ban.created_at,
+            id: ban.id,
+        }
+    }))
 }
 
 /// Applies the set fields of the update to a ban row, stamping `updated_at`.
@@ -224,6 +233,7 @@ pub async fn update<C: ConnectionTrait>(
     db: &C,
     ban: user_ban::Model,
     input: UpdateUserBan,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<user_ban::Model>> {
     use sea_orm::sea_query::Expr;
     let ban_id = ban.id;
@@ -246,7 +256,7 @@ pub async fn update<C: ConnectionTrait>(
     if let Some(expires_at) = input.expires_at {
         active.expires_at = Set(expires_at);
     }
-    active.updated_at = Set(Utc::now());
+    active.updated_at = Set(now);
     let outcome = UserBan::update_many()
         .col_expr(
             user_ban::Column::Scopes,
@@ -314,11 +324,8 @@ pub async fn revoke<C: ConnectionTrait>(
             Expr::value(revoked_by_user_id),
         )
         .col_expr(user_ban::Column::RevokeNote, Expr::value(revoke_note))
-        // `updated_at` is stamped with the write time, not the caller's
-        // `revoked_at` (captured before the locks): stamping it with the
-        // older value would make the admin view show a regressed
-        // last-modified time when a concurrent note edit lands in between.
-        .col_expr(user_ban::Column::UpdatedAt, Expr::value(Some(Utc::now())))
+        // The caller reads `revoked_at` under the ban's lock, so it is also the write time.
+        .col_expr(user_ban::Column::UpdatedAt, Expr::value(Some(revoked_at)))
         .filter(user_ban::Column::Id.eq(ban.id))
         .filter(user_ban::Column::Status.eq(UserBanStatus::Active))
         .filter(user_ban::Column::RevokedAt.is_null())
@@ -338,6 +345,7 @@ pub async fn revoke<C: ConnectionTrait>(
 pub async fn create_event<C: ConnectionTrait>(
     db: &C,
     input: CreateUserBanEvent,
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<user_ban_event::Model> {
     user_ban_event::ActiveModel {
         ban_id: Set(input.ban_id),
@@ -350,7 +358,7 @@ pub async fn create_event<C: ConnectionTrait>(
         previous_expires_at: Set(input.previous_expires_at),
         next_expires_at: Set(input.next_expires_at),
         note: Set(input.note),
-        created_at: Set(Utc::now()),
+        created_at: Set(now),
         ..Default::default()
     }
     .insert(db)
@@ -372,7 +380,10 @@ pub async fn list_events<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
-fn filtered_query(filter: UserBanListFilter) -> sea_orm::Select<UserBan> {
+fn filtered_query(
+    filter: UserBanListFilter,
+    now: chrono::DateTime<chrono::Utc>,
+) -> sea_orm::Select<UserBan> {
     let mut query = UserBan::find();
     if let Some(user_id) = filter.user_id {
         query = query.filter(user_ban::Column::UserId.eq(user_id));
@@ -381,7 +392,7 @@ fn filtered_query(filter: UserBanListFilter) -> sea_orm::Select<UserBan> {
         query = query.filter(user_ban::Column::Status.eq(status));
     }
     if filter.effective_only {
-        query = query.filter(effective_condition(Utc::now()));
+        query = query.filter(effective_condition(now));
     }
     query
 }

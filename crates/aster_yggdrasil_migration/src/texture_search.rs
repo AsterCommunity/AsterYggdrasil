@@ -2,9 +2,10 @@
 //!
 //! The search indexes are pure derivatives the database maintains: SQLite FTS5
 //! trigram tables kept in sync by triggers, PostgreSQL `pg_trgm` GIN indexes
-//! and MySQL ngram `FULLTEXT` indexes. The migration that creates them and the
-//! application (query layer and startup readiness check) share these names so
-//! neither can drift from the other.
+//! and MySQL ngram `FULLTEXT` indexes. These are the objects the application
+//! reads today (the query layer and the startup readiness check); the
+//! adoption tests compare every migrated database with them. Each migration
+//! keeps its own frozen list of what it created.
 
 use aster_forge_db_migration::SqliteFtsConfig;
 
@@ -70,27 +71,12 @@ pub const SQLITE_TEXTURE_TAG_NAME: SqliteSearchTable = SqliteSearchTable {
     update_trigger: "trg_minecraft_texture_tags_search_fts_au",
 };
 
-/// Account usernames (the uploader's login name).
-pub const SQLITE_USER_USERNAME: SqliteSearchTable = SqliteSearchTable {
-    virtual_table: "users_search_fts",
-    source_table: "users",
-    columns: &["username"],
-    insert_trigger: "trg_users_search_fts_ai",
-    delete_trigger: "trg_users_search_fts_ad",
-    update_trigger: "trg_users_search_fts_au",
-};
-
 /// Every SQLite FTS table texture search reads.
 ///
-/// `user_profiles.display_name` has none: the Forge FTS builder keys the
-/// virtual table by an `id` column and `user_profiles` is keyed by `user_id`,
-/// so that one column is matched with `LIKE` on SQLite (one row per account)
-/// until AsterCommunity/AsterForge#146 adds a rowid column option.
-pub const SQLITE_SEARCH_TABLES: [SqliteSearchTable; 3] = [
-    SQLITE_WARDROBE_DISPLAY_NAME,
-    SQLITE_TEXTURE_TAG_NAME,
-    SQLITE_USER_USERNAME,
-];
+/// The account display name (`account_profiles.display_name`) has none: it is matched with
+/// `LIKE` on SQLite (one row per account), as before the account adoption.
+pub const SQLITE_SEARCH_TABLES: [SqliteSearchTable; 2] =
+    [SQLITE_WARDROBE_DISPLAY_NAME, SQLITE_TEXTURE_TAG_NAME];
 
 /// Shadow tables SQLite creates next to every FTS5 virtual table.
 pub const SQLITE_FTS_SHADOW_TABLE_SUFFIXES: [&str; 5] =
@@ -121,8 +107,8 @@ pub struct SearchIndex {
 /// PostgreSQL extension providing the trigram operator classes.
 pub const POSTGRES_TRIGRAM_EXTENSION: &str = "pg_trgm";
 
-/// PostgreSQL `pg_trgm` GIN indexes; they accelerate `ILIKE '%q%'`.
-pub const POSTGRES_TRIGRAM_INDEXES: [SearchIndex; 4] = [
+/// PostgreSQL `pg_trgm` GIN indexes texture search reads; they accelerate `ILIKE '%q%'`.
+pub const POSTGRES_TRIGRAM_INDEXES: [SearchIndex; 3] = [
     SearchIndex {
         name: "idx_wardrobe_items_display_name_trgm",
         table: "wardrobe_items",
@@ -134,20 +120,15 @@ pub const POSTGRES_TRIGRAM_INDEXES: [SearchIndex; 4] = [
         column: "name",
     },
     SearchIndex {
-        name: "idx_users_username_trgm",
-        table: "users",
-        column: "username",
-    },
-    SearchIndex {
-        name: "idx_user_profiles_display_name_trgm",
-        table: "user_profiles",
+        name: crate::m20261211_000004_reshape_users::POSTGRES_DISPLAY_NAME_SEARCH,
+        table: aster_forge_auth::ACCOUNT_PROFILES_TABLE,
         column: "display_name",
     },
 ];
 
-/// MySQL ngram `FULLTEXT` indexes; `MATCH(column)` must name exactly one of
+/// MySQL ngram `FULLTEXT` indexes texture search reads; `MATCH(column)` must name exactly one of
 /// them.
-pub const MYSQL_FULLTEXT_INDEXES: [SearchIndex; 4] = [
+pub const MYSQL_FULLTEXT_INDEXES: [SearchIndex; 3] = [
     SearchIndex {
         name: "ftx_wardrobe_items_display_name",
         table: "wardrobe_items",
@@ -159,13 +140,8 @@ pub const MYSQL_FULLTEXT_INDEXES: [SearchIndex; 4] = [
         column: "name",
     },
     SearchIndex {
-        name: "ftx_users_username",
-        table: "users",
-        column: "username",
-    },
-    SearchIndex {
-        name: "ftx_user_profiles_display_name",
-        table: "user_profiles",
+        name: crate::m20261211_000004_reshape_users::MYSQL_DISPLAY_NAME_SEARCH,
+        table: aster_forge_auth::ACCOUNT_PROFILES_TABLE,
         column: "display_name",
     },
 ];
@@ -191,14 +167,14 @@ mod tests {
             )));
         }
         assert!(!is_sqlite_search_table("users_search"));
+        // The username search the account adoption dropped is not texture search any more.
+        assert!(!is_sqlite_search_table("users_search_fts"));
     }
 
+    /// `create_sqlite_fts` validates the SQLite names before it runs anything, and the
+    /// migration's own run covers them; the MySQL statement builder is checked here.
     #[test]
-    fn search_builders_accept_every_configured_name() {
-        for table in SQLITE_SEARCH_TABLES {
-            aster_forge_db_migration::sqlite_fts_up_statements(&table.fts_config())
-                .expect("configured SQLite FTS names must be valid identifiers");
-        }
+    fn mysql_builders_accept_every_configured_name() {
         for index in MYSQL_FULLTEXT_INDEXES {
             aster_forge_db_migration::mysql_fulltext_index_sql(
                 index.name,

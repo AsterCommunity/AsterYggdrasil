@@ -8,7 +8,6 @@ import { StatusIndicator } from "@/components/common/StatusIndicator";
 import { AdminPageShell } from "@/components/layout/AdminPageShell";
 import { AdminSurface } from "@/components/layout/AdminSurface";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import {
@@ -159,7 +158,6 @@ function SystemHealthBanner({
 				],
 				status: "unhealthy",
 				summary: t("admin.overview.loadErrorTitle"),
-				task_id: null,
 			} satisfies AdminOverviewSystemHealthSummary)
 		: (health ??
 			({
@@ -167,7 +165,6 @@ function SystemHealthBanner({
 				components: [],
 				status: "unknown",
 				summary: null,
-				task_id: null,
 			} satisfies AdminOverviewSystemHealthSummary));
 	const presentation = systemHealthPresentation(currentHealth.status);
 	const isIssue =
@@ -249,16 +246,6 @@ function SystemHealthBanner({
 					>
 						{t("admin.overview.retry")}
 					</RefreshButton>
-				) : currentHealth.task_id ? (
-					<Button
-						variant="outline"
-						size="sm"
-						className="shrink-0 border-current/25 bg-background/45 hover:bg-background/70"
-						render={<Link to={adminPaths.tasks} />}
-					>
-						<Icon name="ArrowSquareOut" className="size-4" />
-						{t("admin.overview.systemHealth.viewHistory")}
-					</Button>
 				) : null}
 			</div>
 		</AdminSurface>

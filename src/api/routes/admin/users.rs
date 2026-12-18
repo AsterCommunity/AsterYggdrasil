@@ -1,19 +1,21 @@
 //! Administrator user management API routes.
 
 use crate::api::dto::{
-    AdminUserListQuery, CreateAdminUserReq, CreateUserInvitationReq, UpdateAdminUserReq,
-    validate_request,
+    ActionMessageResp, AdminUserListQuery, CreateAdminUserReq, CreateUserInvitationReq,
+    UpdateAdminUserReq, validate_request,
 };
 use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
-use crate::services::auth::local::AuthUserInfo;
+use crate::services::auth::local::{self, AuthUserInfo};
+use crate::services::auth::request::request_origin;
 use crate::services::ops::audit;
 use crate::services::user;
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
 use aster_forge_api::{CreatedAtCursorQuery, LimitQuery, parse_datetime_id_cursor};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
+use aster_forge_auth::sessions::{Actor, SessionProof};
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 
 fn current_admin_user_id(req: &HttpRequest) -> Result<i64> {
@@ -32,8 +34,17 @@ fn user_audit_details(user: &user::admin::AdminUserInfo) -> Option<serde_json::V
         must_change_password: user.must_change_password,
         temporary_password_generated: None,
         profile_count: user.profile_count,
-        active_session_count: user.active_session_count,
     })
+}
+
+/// The signed-in administrator's session proof, for Forge's administrator lock, and the
+/// request's audit information.
+async fn acting_admin(
+    state: &AppState,
+    req: &HttpRequest,
+) -> Result<(SessionProof, audit::AuditRequestInfo)> {
+    let admin = local::current_user(state, req).await?;
+    Ok((admin.proof()?, audit::AuditRequestInfo::from_request(req)))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -60,7 +71,7 @@ pub async fn list_users(
     let limit = page.limit_or(20, 100);
     let cursor = parse_datetime_id_cursor(query.after_created_at, query.after_id, "admin user")?;
     tracing::debug!(
-        limit,
+        limit = limit.get(),
         has_keyword = query.keyword.is_some(),
         role = ?query.role,
         status = ?query.status,
@@ -113,8 +124,10 @@ pub async fn create_user(
         status = ?body.status.unwrap_or(UserStatus::Active),
         "admin creating user"
     );
+    let (proof, info) = acting_admin(state.get_ref(), &req).await?;
     let output = user::admin::create_user(
         state.get_ref(),
+        Actor::Session(&proof),
         user::admin::AdminCreateUserInput {
             username: body.username.clone(),
             email: body.email.clone(),
@@ -124,6 +137,7 @@ pub async fn create_user(
             status: body.status.unwrap_or(UserStatus::Active),
             must_change_password: body.must_change_password,
         },
+        &info,
     )
     .await?;
     let user = &output.user;
@@ -163,15 +177,17 @@ pub async fn create_user(
     operation_id = "admin_create_user_invitation",
     request_body = CreateUserInvitationReq,
     responses(
-        (status = 201, description = "User invitation created", body = inline(ApiResponse<crate::services::user::invitation::AdminUserInvitationInfo>)),
-        (status = 400, description = "Validation error"),
-        (status = 401, description = "Unauthorized"),
+        (status = 201, description = "Invitation issued; its link is mailed to the address only", body = inline(ApiResponse<crate::services::user::invitation::AdminUserInvitationInfo>)),
+        (status = 400, description = "Invalid or refused address, or an address with an account"),
+        (status = 401, description = "Unauthorized, or sign in again"),
         (status = 403, description = "Forbidden"),
+        (status = 429, description = "The address received its invitation mails for now"),
+        (status = 503, description = "`mail.not_configured` or `config.public_site_url_required`: the server cannot mail the link yet"),
     ),
     security(("bearer" = [])),
 )]
-/// Creates a registration invitation for the given email, queues an
-/// invitation mail, and records the action in the audit log.
+/// Invites an address: Forge mails the invitation's link to it (and nowhere else), revoking any
+/// pending invitation to the same address; the issue is recorded in the audit log.
 pub async fn create_user_invitation(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -180,17 +196,23 @@ pub async fn create_user_invitation(
     let mut body = body.into_inner();
     body.email = body.email.trim().to_string();
     validate_request(&body)?;
-    let admin_user_id = current_admin_user_id(&req)?;
-    let invitation =
-        user::invitation::create_invitation(state.get_ref(), &body.email, admin_user_id).await?;
-    let ctx = audit::AuditContext::from_request(&req, admin_user_id);
+    let (proof, info) = acting_admin(state.get_ref(), &req).await?;
+    let invitation = user::invitation::issue_invitation(
+        state.get_ref(),
+        Actor::Session(&proof),
+        &body.email,
+        &request_origin(&req)?,
+        &info,
+    )
+    .await?;
+    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
         audit::AuditAction::AdminCreateInvitation,
         audit::AuditEntityType::Invitation,
         Some(invitation.id),
-        Some(&invitation.email),
+        invitation.email.as_deref(),
         || invitation_audit_details(&invitation),
     )
     .await;
@@ -235,21 +257,23 @@ pub async fn list_user_invitations(
     params(("id" = i64, Path, description = "Invitation ID")),
     responses(
         (status = 200, description = "User invitation revoked", body = inline(ApiResponse<crate::services::user::invitation::AdminUserInvitationInfo>)),
-        (status = 400, description = "Invitation cannot be revoked"),
-        (status = 401, description = "Unauthorized"),
+        (status = 400, description = "The invitation is not pending"),
+        (status = 401, description = "Unauthorized, or sign in again"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "Invitation not found"),
     ),
     security(("bearer" = [])),
 )]
-/// Revokes a pending registration invitation so it can no longer be accepted,
-/// and records the revocation in the audit log.
+/// Revokes a pending invitation so its link stops working, and records the revocation in the
+/// audit log.
 pub async fn revoke_user_invitation(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
-    let invitation = user::invitation::revoke_invitation(state.get_ref(), *path).await?;
+    let (proof, _info) = acting_admin(state.get_ref(), &req).await?;
+    let invitation =
+        user::invitation::revoke_invitation(state.get_ref(), Actor::Session(&proof), *path).await?;
     let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     audit::log_with_details(
         state.get_ref(),
@@ -257,7 +281,7 @@ pub async fn revoke_user_invitation(
         audit::AuditAction::AdminRevokeInvitation,
         audit::AuditEntityType::Invitation,
         Some(invitation.id),
-        Some(&invitation.email),
+        invitation.email.as_deref(),
         || invitation_audit_details(&invitation),
     )
     .await;
@@ -273,7 +297,6 @@ fn invitation_audit_details(
         "invited_by": invitation.invited_by,
         "accepted_user_id": invitation.accepted_user_id,
         "expires_at": invitation.expires_at,
-        "mail_queued": invitation.mail_queued,
     }))
 }
 
@@ -340,10 +363,14 @@ pub async fn update_user(
         role_changed = body.role.is_some(),
         status_changed = body.status.is_some(),
         must_change_password_changed = body.must_change_password.is_some(),
+        activate = body.activate == Some(true),
         "admin updating user"
     );
+    let (proof, info) = acting_admin(state.get_ref(), &req).await?;
+    // Forge audits every change it makes (with the administrator as actor) in its transaction.
     let user = user::admin::update_user(
         state.get_ref(),
+        Actor::Session(&proof),
         user_id,
         user::admin::AdminUpdateUserInput {
             username: body.username.clone(),
@@ -353,25 +380,11 @@ pub async fn update_user(
             operator_scopes: body.operator_scopes.clone(),
             status: body.status,
             must_change_password: body.must_change_password,
+            activate: body.activate,
         },
+        &info,
     )
     .await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
-    let action = if body.status == Some(UserStatus::Disabled) {
-        audit::AuditAction::AdminDisableUser
-    } else {
-        audit::AuditAction::AdminUpdateUser
-    };
-    audit::log_with_details(
-        state.get_ref(),
-        &ctx,
-        action,
-        audit::AuditEntityType::User,
-        Some(user.id),
-        Some(&user.username),
-        || user_audit_details(&user),
-    )
-    .await;
     tracing::debug!(
         user_id = user.id,
         role = ?user.role,
@@ -388,7 +401,7 @@ pub async fn update_user(
     operation_id = "admin_revoke_user_sessions",
     params(("id" = i64, Path, description = "User ID")),
     responses(
-        (status = 200, description = "User sessions revoked", body = inline(ApiResponse<crate::api::dto::RemovedCountResponse>)),
+        (status = 200, description = "Every session of the user ended", body = inline(ApiResponse<ActionMessageResp>)),
         (status = 401, description = "Unauthorized"),
         (status = 403, description = "Forbidden"),
         (status = 404, description = "User not found"),
@@ -404,24 +417,13 @@ pub async fn revoke_user_sessions(
 ) -> Result<HttpResponse> {
     let user_id = *path;
     tracing::debug!(user_id, "admin revoking user sessions");
-    let removed = user::admin::revoke_user_sessions(state.get_ref(), user_id).await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
-    audit::log_with_details(
-        state.get_ref(),
-        &ctx,
-        audit::AuditAction::AdminRevokeUserSessions,
-        audit::AuditEntityType::User,
-        Some(user_id),
-        Some(&format!("user #{user_id}")),
-        || audit::details(audit::UserSessionRevokeAuditDetails { removed }),
-    )
-    .await;
-    tracing::debug!(user_id, removed, "admin revoked user sessions");
-    Ok(
-        HttpResponse::Ok().json(ApiResponse::ok(crate::api::dto::RemovedCountResponse {
-            removed,
-        })),
-    )
+    let (proof, info) = acting_admin(state.get_ref(), &req).await?;
+    // Forge audits the change with the administrator as actor.
+    user::admin::revoke_user_sessions(state.get_ref(), Actor::Session(&proof), user_id, &info)
+        .await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(ActionMessageResp {
+        message: "Every session of the user ended".to_string(),
+    })))
 }
 
 #[aster_forge_api_docs_macros::path(
@@ -438,8 +440,8 @@ pub async fn revoke_user_sessions(
     ),
     security(("bearer" = [])),
 )]
-/// Deletes a user along with their Minecraft profiles, textures, sessions,
-/// and Yggdrasil tokens, reporting per-category removal counts.
+/// Deletes a user: their sessions, launcher sessions, passkeys and linked sign-ins end at once,
+/// and a purge task removes their Minecraft profiles, textures and avatar.
 pub async fn delete_user(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -447,26 +449,10 @@ pub async fn delete_user(
 ) -> Result<HttpResponse> {
     let user_id = *path;
     tracing::debug!(user_id, "admin deleting user");
-    let output = user::admin::delete_user(state.get_ref(), user_id).await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
-    audit::log_with_details(
-        state.get_ref(),
-        &ctx,
-        audit::AuditAction::AdminDeleteUser,
-        audit::AuditEntityType::User,
-        Some(output.user.id),
-        Some(&output.user.username),
-        || user_audit_details(&output.user),
-    )
-    .await;
-    tracing::debug!(
-        user_id = output.user.id,
-        deleted_profile_count = output.deleted_profile_count,
-        deleted_profile_texture_count = output.deleted_profile_texture_count,
-        deleted_wardrobe_texture_count = output.deleted_wardrobe_texture_count,
-        revoked_session_count = output.revoked_session_count,
-        revoked_yggdrasil_token_count = output.revoked_yggdrasil_token_count,
-        "admin deleted user"
-    );
+    let (proof, info) = acting_admin(state.get_ref(), &req).await?;
+    // Forge audits the deletion with the administrator as actor; the purge task removes the
+    // user's profiles, textures and avatar afterwards.
+    let output =
+        user::admin::delete_user(state.get_ref(), Actor::Session(&proof), user_id, &info).await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(output)))
 }

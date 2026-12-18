@@ -44,11 +44,11 @@ const invitation: PublicUserInvitationInfo = {
 	expires_at: "2026-07-01T12:00:00Z",
 };
 
-function renderInvitePage(initialEntry = "/app/invite/test-token") {
+function renderInvitePage(initialEntry = "/app/invite#token=test-token") {
 	return render(
 		<MemoryRouter initialEntries={[initialEntry]}>
 			<Routes>
-				<Route path="/app/invite/:token" element={<InvitePage />} />
+				<Route path="/app/invite" element={<InvitePage />} />
 				<Route path="/app/login" element={<div>login route</div>} />
 			</Routes>
 		</MemoryRouter>,
@@ -229,8 +229,8 @@ describe("InvitePage", () => {
 		).not.toBeDisabled();
 	});
 
-	it("shows an error panel when the invitation token is blank", async () => {
-		renderInvitePage("/app/invite/%20");
+	it("shows an error panel when the link carries no token", async () => {
+		renderInvitePage("/app/invite");
 
 		expect(await screen.findByText("invite.invalid")).toBeInTheDocument();
 		expect(authServiceMock.verifyInvitation).not.toHaveBeenCalled();

@@ -6,7 +6,8 @@ use crate::runtime::DatabaseRuntimeState;
 use crate::services::texture::validation::{
     normalize_texture_tag_color, normalize_texture_tag_name,
 };
-use aster_forge_api::{CursorPage, SortOrderNameIdCursor};
+use aster_forge_api::{CursorPage, PageLimit, SortOrderNameIdCursor};
+use aster_forge_db::clock::WaitBound;
 
 use crate::services::texture::*;
 
@@ -19,14 +20,13 @@ pub async fn list_texture_library_tags<S: DatabaseRuntimeState>(
 }
 
 /// Lists texture-library tags as a cursor page ordered by sort order, name,
-/// and id; `limit` is clamped to 1-100 and `keyword` filters by name.
+/// and id; `keyword` filters by name.
 pub async fn list_texture_library_tags_paginated<S: DatabaseRuntimeState>(
     state: &S,
-    limit: u64,
+    limit: PageLimit,
     after: Option<(i32, String, i64)>,
     keyword: Option<String>,
 ) -> Result<CursorPage<MinecraftTextureTagInfo, SortOrderNameIdCursor>> {
-    let limit = limit.clamp(1, 100);
     let page = minecraft_texture_tag_repo::list_cursor(
         state.reader_db(),
         limit,
@@ -34,20 +34,11 @@ pub async fn list_texture_library_tags_paginated<S: DatabaseRuntimeState>(
         minecraft_texture_tag_repo::MinecraftTextureTagListFilter { keyword },
     )
     .await?;
-    let next_cursor = if page.has_more {
-        page.items.last().map(|tag| SortOrderNameIdCursor {
-            sort_order: tag.sort_order,
-            name: tag.name.clone(),
-            id: tag.id,
-        })
-    } else {
-        None
-    };
     Ok(CursorPage::new(
         page.items.into_iter().map(texture_tag_info).collect(),
         page.total,
-        limit,
-        next_cursor,
+        page.limit,
+        page.next_cursor,
     ))
 }
 
@@ -70,6 +61,8 @@ pub async fn create_texture_library_tag<S: DatabaseRuntimeState>(
             "texture library tag name already exists",
         ));
     }
+    // No lock: it stamps a new row no other transaction holds.
+    let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     let tag = minecraft_texture_tag_repo::create(
         state.writer_db(),
         minecraft_texture_tag_repo::CreateMinecraftTextureTag {
@@ -78,6 +71,7 @@ pub async fn create_texture_library_tag<S: DatabaseRuntimeState>(
             color: &color,
             sort_order: sort_order.unwrap_or(0),
         },
+        now,
     )
     .await?;
     Ok(texture_tag_info(tag))
@@ -120,6 +114,10 @@ pub async fn update_texture_library_tag<S: DatabaseRuntimeState>(
         None => (None, None),
     };
     let color = color.map(normalize_texture_tag_color).transpose()?;
+    // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::RowLocksOf("a texture library tag transaction"))?;
     let tag = minecraft_texture_tag_repo::update(
         state.writer_db(),
         tag,
@@ -129,6 +127,7 @@ pub async fn update_texture_library_tag<S: DatabaseRuntimeState>(
             color,
             sort_order,
         },
+        now,
     )
     .await?;
     Ok(texture_tag_info(tag))

@@ -2,6 +2,7 @@
 
 use crate::db::repository::minecraft_profile_repo;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState};
+use aster_forge_db::clock::WaitBound;
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
@@ -40,11 +41,17 @@ pub(crate) async fn invalidate_profile_texture_caches<S>(state: &S, profile_id: 
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
-    crate::services::yggdrasil::session_flow::invalidate_profile_properties_cache(
-        state, profile_id,
-    )
+    crate::services::yggdrasil::session_flow::invalidate_profile_properties(state, profile_id)
+        .await;
+    let touched: crate::errors::Result<_> = async {
+        // No lock: one fenced statement; waiting for the row's writers only ages the stamp.
+        let now = state
+            .clock()
+            .now_unlocked(WaitBound::RowLocksOf("a Minecraft profile transaction"))?;
+        minecraft_profile_repo::touch_by_id(state.writer_db(), profile_id, now).await
+    }
     .await;
-    if let Err(error) = minecraft_profile_repo::touch_by_id(state.writer_db(), profile_id).await {
+    if let Err(error) = touched {
         tracing::warn!(
             error = %error,
             profile_id,

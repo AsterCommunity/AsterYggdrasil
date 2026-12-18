@@ -1,6 +1,6 @@
 use actix_web::{App, HttpResponse, HttpServer, Responder, web};
 use base64::Engine as _;
-use chrono::{Duration, Utc};
+use chrono::Duration;
 use jsonwebtoken::{
     Algorithm, EncodingKey, Header,
     jwk::{
@@ -30,6 +30,7 @@ pub struct MockOidcProvider {
     pub issuer: String,
     key: Arc<StaticRsaKey>,
     authorization_requests: Arc<Mutex<Vec<AuthorizeRequest>>>,
+    token_redirect_uris: Arc<Mutex<Vec<String>>>,
     token_subject: Arc<Mutex<String>>,
     token_email: Arc<Mutex<Option<String>>>,
     token_email_verified: Arc<Mutex<Option<serde_json::Value>>>,
@@ -68,6 +69,7 @@ impl MockOidcProvider {
             issuer: String::new(),
             key: Arc::new(key),
             authorization_requests: Arc::new(Mutex::new(Vec::new())),
+            token_redirect_uris: Arc::new(Mutex::new(Vec::new())),
             token_subject: Arc::new(Mutex::new("oidc-subject-1".to_string())),
             token_email: Arc::new(Mutex::new(Some("oidc-user@example.com".to_string()))),
             token_email_verified: Arc::new(Mutex::new(Some(serde_json::json!(true)))),
@@ -89,6 +91,16 @@ impl MockOidcProvider {
             .expect("authorize requests lock should not be poisoned")
             .last()
             .expect("authorization request should be recorded")
+            .clone()
+    }
+
+    /// The redirect URI the last token request sent.
+    pub fn last_token_redirect_uri(&self) -> String {
+        self.token_redirect_uris
+            .lock()
+            .expect("token redirect URIs lock should not be poisoned")
+            .last()
+            .expect("a token request should be recorded")
             .clone()
     }
 
@@ -212,7 +224,9 @@ impl MockOidcProvider {
             .expect("nonce override lock should not be poisoned")
             .clone();
         let nonce = nonce_override.as_deref().unwrap_or(nonce);
-        let now = Utc::now();
+        let now = aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read");
         let mut claims = serde_json::json!({
             "iss": issuer,
             "sub": subject,
@@ -373,6 +387,11 @@ async fn mock_token(
         assert_eq!(client_secret, "super-secret");
     }
     assert!(!request.redirect_uri.is_empty());
+    provider
+        .token_redirect_uris
+        .lock()
+        .expect("token redirect URIs lock should not be poisoned")
+        .push(request.redirect_uri.clone());
     assert!(
         request
             .code_verifier

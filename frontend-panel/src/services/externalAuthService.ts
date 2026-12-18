@@ -1,9 +1,14 @@
 import { withQuery } from "@/lib/query";
 import type {
-	ExternalAuthFinishLoginResponse,
+	ExternalAuthLinkDescription,
 	ExternalAuthLinkInfo,
 	ExternalAuthLinkPage,
 	ExternalAuthLinkQuery,
+	ExternalAuthLinkResponse,
+	ExternalAuthMailStepConfirmRequest,
+	ExternalAuthMailStepConfirmResponse,
+	ExternalAuthMailStepRequest,
+	ExternalAuthPendingSignInRequest,
 	ExternalAuthPublicProvider,
 	ExternalAuthPublicProviderByKindPage,
 	ExternalAuthPublicProviderByKindQuery,
@@ -12,13 +17,11 @@ import type {
 	ExternalAuthStartLoginRequest,
 	ExternalAuthStartLoginResponse,
 	OperationPath,
-	OperationQuery,
 	OperationRequestBody,
 } from "@/types/api";
+import { invalidateAuthServiceCaches } from "./authService";
 import { api } from "./http";
 
-type AuthExternalAuthFinishLoginQuery =
-	OperationQuery<"auth_external_auth_finish_login">;
 type AuthExternalAuthProviderPath =
 	OperationPath<"auth_external_auth_start_login">;
 type AuthExternalAuthKindPath =
@@ -221,19 +224,43 @@ export const externalAuthService = {
 			)}/start`,
 			data,
 		),
-	finishAuthAlias: (
-		kind: AuthExternalAuthProviderPath["kind"],
-		provider: AuthExternalAuthProviderPath["provider"],
-		state: AuthExternalAuthFinishLoginQuery["state"],
-		code: AuthExternalAuthFinishLoginQuery["code"],
-	) =>
-		api.get<ExternalAuthFinishLoginResponse>(
-			withQuery(
-				`/auth/external-auth/${encodeURIComponent(kind)}/${encodeURIComponent(
-					provider,
-				)}/callback`,
-				{ state, code },
-			),
+	/** Mails a link confirming `email` for the pending sign-in `pending`. */
+	requestMailStep: (data: ExternalAuthMailStepRequest) =>
+		api.post<void, ExternalAuthMailStepRequest>(
+			"/auth/external-auth/email-verification/start",
+			data,
+		),
+	/**
+	 * Confirms the mail step with its mailed link; signs in when the address
+	 * may sign in (the response sets the session cookies).
+	 */
+	confirmMailStep: (data: ExternalAuthMailStepConfirmRequest) => {
+		invalidateAuthServiceCaches();
+		return api.post<
+			ExternalAuthMailStepConfirmResponse,
+			ExternalAuthMailStepConfirmRequest
+		>("/auth/external-auth/email-verification/confirm", data);
+	},
+	/** What the link page shows for `pending`, to the signed-in account. */
+	describeLink: (pending: string, signal?: AbortSignal) =>
+		api.get<ExternalAuthLinkDescription>(
+			withQuery("/auth/external-auth/link", { pending }),
+			{ signal },
+		),
+	/** Links the pending sign-in `pending` to the signed-in account. */
+	completeLink: async (pending: string) => {
+		const answer = await api.post<
+			ExternalAuthLinkResponse,
+			ExternalAuthPendingSignInRequest
+		>("/auth/external-auth/link", { pending });
+		invalidateExternalAuthLinksCache();
+		return answer;
+	},
+	/** Declines the pending sign-in `pending`: nothing links it later. */
+	declineLink: (pending: string) =>
+		api.post<void, ExternalAuthPendingSignInRequest>(
+			"/auth/external-auth/link/decline",
+			{ pending },
 		),
 	listLinks,
 	listLinksPage,

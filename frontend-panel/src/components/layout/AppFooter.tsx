@@ -11,6 +11,8 @@ const footerLinks = [
 		id: "texture-library",
 		to: publicPaths.textureLibrary,
 		label: "nav.textureLibrary",
+		// A landing-side page: the server decides what it is.
+		reloadDocument: true,
 	},
 	{ id: "tos", to: publicPaths.tos, label: "nav.tos" },
 	{ id: "privacy", to: publicPaths.privacy, label: "nav.privacy" },
@@ -71,6 +73,7 @@ export function AppFooter() {
 							<Link
 								key={link.id}
 								to={link.to}
+								reloadDocument={"reloadDocument" in link}
 								onClick={scrollToPageTop}
 								className="inline-flex items-center gap-2 text-sm text-slate-700 transition-colors hover:text-emerald-700 dark:text-slate-300 dark:hover:text-emerald-300"
 							>

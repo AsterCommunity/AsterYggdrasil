@@ -45,7 +45,7 @@ pub use upload::processing::{TextureProcessingResult, process_texture_file, sani
 pub use validation::normalize_texture_display_name;
 
 pub(crate) use asset::deletion::{
-    delete_all_assets_for_user_on, delete_all_textures_for_profile_on,
+    TEXTURE_TRANSACTIONS, delete_all_assets_for_user_on, delete_all_textures_for_profile_on,
 };
 pub(crate) use asset::maintenance::cleanup_texture_blob_if_unreferenced;
 pub(crate) use shared::{

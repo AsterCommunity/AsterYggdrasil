@@ -16,6 +16,7 @@ This page follows what users see, not source-code modules. Before editing the da
 | Skins or capes do not show | Whether the texture URL is publicly reachable and covered by `skinDomains` |
 | Server signature verification fails | Whether the server cached old metadata, or signing keys were recently rotated |
 | Texture returns 404 | Whether the hash exists, storage file exists, and public URL path is correct |
+| Many players get `429` at launcher sign-in at once | Behind a reverse proxy or CDN, whether [trusted proxies](/en/deployment/docker/#trusted-proxies) lists every hop |
 | Consistency check fails | Whether database and textures were restored as a set, or storage files were deleted directly |
 
 ## Launcher Cannot Find the Auth Server

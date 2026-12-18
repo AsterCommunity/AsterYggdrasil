@@ -5,6 +5,8 @@ export type DraftValue = {
 	array: string[];
 	arrayRows: DraftArrayRow[];
 	text: string;
+	/** A sealed setting the admin chose to clear: saved as the empty value. */
+	clear?: boolean;
 };
 
 export type DraftArrayRow = {
@@ -38,6 +40,9 @@ export function configToDraft(config: SystemConfig): DraftValue {
 }
 
 export function draftEqualsConfig(config: SystemConfig, draft: DraftValue) {
+	if (draft.clear) {
+		return config.sealed !== "set";
+	}
 	if (config.is_sensitive && draft.text === "" && draft.array.length === 0) {
 		return true;
 	}

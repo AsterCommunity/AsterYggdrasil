@@ -1,7 +1,10 @@
 //! Generic administrator API route registration.
 
 use crate::api::middleware::rate_limit::IpRateLimits;
-use crate::api::middleware::{admin::RequireAdminOrScope, auth::JwtAuth};
+use crate::api::middleware::{
+    admin::{RequireAdmin, RequireAdminOrScope},
+    auth::JwtAuth,
+};
 use actix_web::web;
 use aster_yggdrasil_model::types::permission::permission;
 
@@ -18,7 +21,7 @@ pub mod user_bans;
 pub mod users;
 pub mod yggdrasil;
 
-pub use audit_logs::list_audit_logs;
+pub use audit_logs::{export_audit_logs, list_audit_logs};
 pub use avatars::get_user_avatar;
 pub use config::{
     config_schema, config_template_variables, delete_config, execute_config_action, get_config,
@@ -36,7 +39,7 @@ pub use profiles::{
     list_user_minecraft_profiles, rename_minecraft_profile,
 };
 pub use system_info::get_system_info;
-pub use tasks::{cleanup_tasks, list_tasks, retry_task};
+pub use tasks::{cancel_task, cleanup_tasks, list_tasks, retry_task};
 pub use texture_library::{
     accept_texture_library_report, approve_texture_library_texture, create_texture_library_tag,
     delete_texture_library_tag, delete_texture_library_texture, get_texture_library_report,
@@ -61,7 +64,7 @@ pub use yggdrasil::{
 /// grouped per operator scope (overview, config, audit logs, tasks, texture
 /// library, users and bans, Minecraft profiles, external auth, session forward).
 pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFactory + use<> {
-    web::scope("/admin").wrap(rate_limits.write()).service(
+    web::scope("/admin").wrap(rate_limits.api()).service(
         web::scope("")
             .wrap(JwtAuth)
             .service(
@@ -75,8 +78,9 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
                     .route("", web::get().to(get_system_info)),
             )
             .service(
+                // Administrators only.
                 web::scope("/config")
-                    .wrap(RequireAdminOrScope::new(permission::admin::SETTINGS))
+                    .wrap(RequireAdmin)
                     .route("", web::get().to(list_config))
                     .route("/schema", web::get().to(config_schema))
                     .route(
@@ -91,14 +95,16 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
             .service(
                 web::scope("/audit-logs")
                     .wrap(RequireAdminOrScope::new(permission::admin::AUDIT))
-                    .route("", web::get().to(list_audit_logs)),
+                    .route("", web::get().to(list_audit_logs))
+                    .route("/export", web::get().to(export_audit_logs)),
             )
             .service(
                 web::scope("/tasks")
                     .wrap(RequireAdminOrScope::new(permission::admin::TASKS))
                     .route("", web::get().to(list_tasks))
                     .route("/cleanup", web::post().to(cleanup_tasks))
-                    .route("/{id}/retry", web::post().to(retry_task)),
+                    .route("/{id}/retry", web::post().to(retry_task))
+                    .route("/{id}/cancel", web::post().to(cancel_task)),
             )
             .service(
                 web::scope("/texture-library")
@@ -211,8 +217,10 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
                     ),
             )
             .service(
+                // Administrators only: providers hold client secrets and decide account
+                // creation, so no operator scope covers them.
                 web::scope("/external-auth")
-                    .wrap(RequireAdminOrScope::new(permission::admin::EXTERNAL_AUTH))
+                    .wrap(RequireAdmin)
                     .route(
                         "/provider-kinds",
                         web::get().to(list_external_auth_provider_kinds),
@@ -238,8 +246,9 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
                     ),
             )
             .service(
+                // Administrators only, as the settings.
                 web::scope("/yggdrasil")
-                    .wrap(RequireAdminOrScope::new(permission::admin::SETTINGS))
+                    .wrap(RequireAdmin)
                     .route(
                         "/session-forward-servers",
                         web::get().to(list_session_forward_servers),
@@ -267,7 +276,6 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::RateLimitConfig;
     use actix_web::{App, HttpRequest, test};
 
     const PROBE_PATH: &str = "/__resource-map-probe";
@@ -291,13 +299,7 @@ mod tests {
     }
 
     async fn resolved_patterns(paths: &[&str]) -> Vec<Option<String>> {
-        let rate_limits = IpRateLimits::from_config(
-            &RateLimitConfig {
-                enabled: false,
-                ..Default::default()
-            },
-            &[],
-        );
+        let rate_limits = crate::runtime::test_support::default_ip_rate_limits().await;
         let app = test::init_service(
             App::new()
                 .service(routes(&rate_limits))
@@ -319,6 +321,7 @@ mod tests {
             ("/admin/config/schema", "/admin/config/schema"),
             ("/admin/tasks", "/admin/tasks"),
             ("/admin/tasks/1/retry", "/admin/tasks/{id}/retry"),
+            ("/admin/tasks/1/cancel", "/admin/tasks/{id}/cancel"),
             ("/admin/texture-library/tags", "/admin/texture-library/tags"),
             (
                 "/admin/texture-library/textures",

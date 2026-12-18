@@ -14,6 +14,7 @@ import {
 import { InitHero } from "@/components/auth/InitHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { getPasswordScore, passwordStrengthKey } from "@/lib/passwordStrength";
 import {
 	confirmPasswordRequiredSchema,
 	emailSchema,
@@ -58,17 +59,6 @@ function validatePublicSiteUrl(value: string): PublicUrlStatus {
 	} catch {
 		return { valid: false, messageKey: "init.publicSiteUrlInvalid" };
 	}
-}
-
-function getPasswordScore(password: string) {
-	if (!password) return 0;
-	let score = 0;
-	if (password.length >= 8) score += 1;
-	if (password.length >= 12) score += 1;
-	if (/[a-z]/.test(password) && /[A-Z]/.test(password)) score += 1;
-	if (/\d/.test(password)) score += 1;
-	if (/[^A-Za-z0-9]/.test(password)) score += 1;
-	return Math.min(score, 4);
 }
 
 type InitFormState = {
@@ -197,12 +187,7 @@ export default function InitPage() {
 		[form.publicSiteUrl],
 	);
 	const passwordScore = getPasswordScore(form.password);
-	const passwordStrengthKey =
-		passwordScore <= 1
-			? "login.passwordStrengthWeak"
-			: passwordScore <= 3
-				? "login.passwordStrengthMedium"
-				: "login.passwordStrengthStrong";
+	const passwordStrength = passwordStrengthKey(passwordScore);
 	const canSubmit =
 		publicUrlStatus.valid &&
 		setupFormSchema.safeParse({
@@ -330,7 +315,7 @@ export default function InitPage() {
 					loading={form.loading}
 					submitDisabled={submitDisabled}
 					passwordScore={passwordScore}
-					passwordStrengthLabel={t(passwordStrengthKey)}
+					passwordStrengthLabel={t(passwordStrength)}
 					publicUrlStatus={publicUrlStatus}
 					onSubmit={submit}
 					onUsernameChange={changeUsername}

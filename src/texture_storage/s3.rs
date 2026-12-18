@@ -347,7 +347,7 @@ fn map_s3_config_error(error: S3ConfigError) -> AsterError {
         S3ConfigError::MissingBucket => {
             AsterError::config_error("object_storage.s3.bucket cannot be empty")
         }
-        S3ConfigError::InvalidEndpoint(message) => AsterError::config_error(message),
+        S3ConfigError::InvalidEndpoint(_) => AsterError::config_error(error.to_string()),
     }
 }
 
