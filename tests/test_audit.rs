@@ -53,14 +53,15 @@ impl MailSender for FailingMailSender {
 /// Queues an activation mail to `audit-mail@example.com` in its own transaction; returns the
 /// row id.
 async fn queue_activation_mail(state: &AppState, key: &str, token: &str) -> i64 {
-    let request = MailTemplatePayload::register_activation("alice", token, "AsterYggdrasil")
-        .outbox_create(
-            IdempotencyKey::parse(key).expect("the test key should parse"),
-            "audit-mail@example.com",
-            Some("Audit Mail"),
-            MailSupersede::Never,
-        )
-        .expect("the outbox request should build");
+    let request =
+        MailTemplatePayload::register_activation("alice", "alice", token, "AsterYggdrasil")
+            .outbox_create(
+                IdempotencyKey::parse(key).expect("the test key should parse"),
+                "audit-mail@example.com",
+                Some("Audit Mail"),
+                MailSupersede::Never,
+            )
+            .expect("the outbox request should build");
     let txn = aster_forge_db::transaction::begin_write(state.writer_db())
         .await
         .expect("the test transaction should begin");

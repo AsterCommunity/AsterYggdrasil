@@ -2,6 +2,7 @@
 
 use std::sync::OnceLock;
 
+use aster_yggdrasil_model::entities::account_profile;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::config::mail::MailTemplate;
@@ -18,7 +19,10 @@ use aster_forge_utils::html::escape_html;
 /// Variables for the `register_activation` template, stored as JSON on the
 /// outbox row until dispatch.
 pub struct RegisterActivationPayload {
-    /// Account username shown in the greeting.
+    /// Name the greeting uses: the profile's display name, else `username`.
+    #[serde(default)]
+    pub display_name: String,
+    /// Account username, named in the "your username is" line.
     pub username: String,
     /// The activation link (`verification_url`): Forge's URL of the activation page, its secret
     /// in the fragment.
@@ -32,6 +36,9 @@ pub struct RegisterActivationPayload {
 /// Variables for the `contact_change_confirmation` template sent to the new
 /// address of an in-flight email change.
 pub struct ContactChangeConfirmationPayload {
+    /// Name the greeting uses: the profile's display name, else `username`.
+    #[serde(default)]
+    pub display_name: String,
     /// Account username shown in the greeting.
     pub username: String,
     /// The confirmation link (`verification_url`): Forge's URL of the confirmation page, its
@@ -45,6 +52,9 @@ pub struct ContactChangeConfirmationPayload {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 /// Variables for the `password_reset` template carrying the reset link.
 pub struct PasswordResetPayload {
+    /// Name the greeting uses: the profile's display name, else `username`.
+    #[serde(default)]
+    pub display_name: String,
     /// Account username shown in the greeting.
     pub username: String,
     /// The reset link (`reset_url`): Forge's URL of the reset page, its secret in the fragment.
@@ -58,6 +68,9 @@ pub struct PasswordResetPayload {
 /// Variables for the `password_reset_notice` template sent to the old
 /// address after a reset succeeds; carries no link or token.
 pub struct PasswordResetNoticePayload {
+    /// Name the greeting uses: the profile's display name, else `username`.
+    #[serde(default)]
+    pub display_name: String,
     /// Account username shown in the greeting.
     pub username: String,
     /// Branding title; falls back to the default title when absent.
@@ -69,6 +82,9 @@ pub struct PasswordResetNoticePayload {
 /// Variables for the `contact_change_notice` template sent to the previous
 /// address after an email change is confirmed.
 pub struct ContactChangeNoticePayload {
+    /// Name the greeting uses: the profile's display name, else `username`.
+    #[serde(default)]
+    pub display_name: String,
     /// Account username shown in the greeting.
     pub username: String,
     /// Email address the change was made from.
@@ -107,6 +123,9 @@ pub struct ExternalAuthEmailVerificationPayload {
 /// Variables for the `login_email_code` template carrying a one-time login
 /// code.
 pub struct LoginEmailCodePayload {
+    /// Name the greeting uses: the profile's display name, else `username`.
+    #[serde(default)]
+    pub display_name: String,
     /// Account username shown in the greeting.
     pub username: String,
     /// One-time login code the user types back into the app.
@@ -152,6 +171,9 @@ pub struct EmailAddressInUsePayload {
 /// Variables for the `sign_in_method_added` template: an external provider's account was linked
 /// to the account, a new way to sign in. It carries no link.
 pub struct SignInMethodAddedPayload {
+    /// Name the greeting uses: the profile's display name, else `username`.
+    #[serde(default)]
+    pub display_name: String,
     /// Account username shown in the greeting.
     pub username: String,
     /// The provider's name, as the administrator labelled it.
@@ -191,8 +213,14 @@ pub enum MailTemplatePayload {
 
 impl MailTemplatePayload {
     /// Builds the register activation payload for the outbox.
-    pub fn register_activation(username: &str, url: &str, site_name: &str) -> Self {
+    pub fn register_activation(
+        display_name: &str,
+        username: &str,
+        url: &str,
+        site_name: &str,
+    ) -> Self {
         Self::RegisterActivation(RegisterActivationPayload {
+            display_name: display_name.to_string(),
             username: username.to_string(),
             url: url.to_string(),
             site_name: site_name.to_string(),
@@ -200,8 +228,14 @@ impl MailTemplatePayload {
     }
 
     /// Builds the email-change confirmation payload for the outbox.
-    pub fn contact_change_confirmation(username: &str, url: &str, site_name: &str) -> Self {
+    pub fn contact_change_confirmation(
+        display_name: &str,
+        username: &str,
+        url: &str,
+        site_name: &str,
+    ) -> Self {
         Self::ContactChangeConfirmation(ContactChangeConfirmationPayload {
+            display_name: display_name.to_string(),
             username: username.to_string(),
             url: url.to_string(),
             site_name: site_name.to_string(),
@@ -209,8 +243,9 @@ impl MailTemplatePayload {
     }
 
     /// Builds the password reset payload for the outbox.
-    pub fn password_reset(username: &str, url: &str, site_name: &str) -> Self {
+    pub fn password_reset(display_name: &str, username: &str, url: &str, site_name: &str) -> Self {
         Self::PasswordReset(PasswordResetPayload {
+            display_name: display_name.to_string(),
             username: username.to_string(),
             url: url.to_string(),
             site_name: site_name.to_string(),
@@ -218,8 +253,9 @@ impl MailTemplatePayload {
     }
 
     /// Builds the post-reset notice payload for the outbox.
-    pub fn password_reset_notice(username: &str, site_name: &str) -> Self {
+    pub fn password_reset_notice(display_name: &str, username: &str, site_name: &str) -> Self {
         Self::PasswordResetNotice(PasswordResetNoticePayload {
+            display_name: display_name.to_string(),
             username: username.to_string(),
             site_name: site_name.to_string(),
         })
@@ -227,12 +263,14 @@ impl MailTemplatePayload {
 
     /// Builds the post-change notice payload for the outbox.
     pub fn contact_change_notice(
+        display_name: &str,
         username: &str,
         previous_email: &str,
         new_email: &str,
         site_name: &str,
     ) -> Self {
         Self::ContactChangeNotice(ContactChangeNoticePayload {
+            display_name: display_name.to_string(),
             username: username.to_string(),
             previous_email: previous_email.to_string(),
             new_email: new_email.to_string(),
@@ -260,8 +298,15 @@ impl MailTemplatePayload {
     }
 
     /// Builds the one-time login code payload for the outbox.
-    pub fn login_email_code(username: &str, code: &str, site_name: &str, expires_in: &str) -> Self {
+    pub fn login_email_code(
+        display_name: &str,
+        username: &str,
+        code: &str,
+        site_name: &str,
+        expires_in: &str,
+    ) -> Self {
         Self::LoginEmailCode(LoginEmailCodePayload {
+            display_name: display_name.to_string(),
             username: username.to_string(),
             code: code.to_string(),
             site_name: site_name.to_string(),
@@ -289,12 +334,14 @@ impl MailTemplatePayload {
 
     /// Builds the notice of a new way to sign in for the outbox.
     pub fn sign_in_method_added(
+        display_name: &str,
         username: &str,
         provider_name: &str,
         external_account: &str,
         site_name: &str,
     ) -> Self {
         Self::SignInMethodAdded(SignInMethodAddedPayload {
+            display_name: display_name.to_string(),
             username: username.to_string(),
             provider_name: provider_name.to_string(),
             external_account: external_account.to_string(),
@@ -382,10 +429,40 @@ impl MailTemplatePayload {
     }
 }
 
+/// The name a mail greets its recipient by: the profile's display name when it is set and not
+/// blank, the account's username otherwise. A flow whose profile row does not exist yet (a
+/// registration's mail before the row is written, an invitation) reads none and greets by the
+/// username too.
+pub(crate) fn recipient_display_name(
+    profile: Option<&account_profile::Model>,
+    username: &str,
+) -> String {
+    greeting_name(
+        profile.and_then(|profile| profile.display_name.as_deref()),
+        username,
+    )
+}
+
+/// `recipient_display_name` for a display name already read: a stored payload's `display_name`
+/// (rows stored before the field existed decode to an empty string) falls back to `username`
+/// the same way. The envelope's `To` header takes the same name; lettre renders CR/LF in it as
+/// spaces, and the greeting keeps it as escaped body text.
+fn greeting_name(display_name: Option<&str>, username: &str) -> String {
+    display_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map_or_else(|| username.to_owned(), str::to_owned)
+}
+
 const USERNAME_VARIABLE: TemplateVariableSpec = TemplateVariableSpec::new(
     "username",
     "settings_template_variable_username_label",
     "settings_template_variable_username_desc",
+);
+const DISPLAY_NAME_VARIABLE: TemplateVariableSpec = TemplateVariableSpec::new(
+    "display_name",
+    "settings_template_variable_display_name_label",
+    "settings_template_variable_display_name_desc",
 );
 const EMAIL_VARIABLE: TemplateVariableSpec = TemplateVariableSpec::new(
     "email",
@@ -450,20 +527,27 @@ const INVITATION_URL_VARIABLE: TemplateVariableSpec = TemplateVariableSpec::new(
 
 const REGISTER_ACTIVATION_VARIABLES: &[TemplateVariableSpec] = &[
     USERNAME_VARIABLE,
+    DISPLAY_NAME_VARIABLE,
     VERIFICATION_URL_VARIABLE,
     SITE_NAME_VARIABLE,
 ];
 const CONTACT_CHANGE_CONFIRMATION_VARIABLES: &[TemplateVariableSpec] = &[
     USERNAME_VARIABLE,
+    DISPLAY_NAME_VARIABLE,
     VERIFICATION_URL_VARIABLE,
     SITE_NAME_VARIABLE,
 ];
-const PASSWORD_RESET_VARIABLES: &[TemplateVariableSpec] =
-    &[USERNAME_VARIABLE, RESET_URL_VARIABLE, SITE_NAME_VARIABLE];
+const PASSWORD_RESET_VARIABLES: &[TemplateVariableSpec] = &[
+    USERNAME_VARIABLE,
+    DISPLAY_NAME_VARIABLE,
+    RESET_URL_VARIABLE,
+    SITE_NAME_VARIABLE,
+];
 const PASSWORD_RESET_NOTICE_VARIABLES: &[TemplateVariableSpec] =
-    &[USERNAME_VARIABLE, SITE_NAME_VARIABLE];
+    &[USERNAME_VARIABLE, DISPLAY_NAME_VARIABLE, SITE_NAME_VARIABLE];
 const CONTACT_CHANGE_NOTICE_VARIABLES: &[TemplateVariableSpec] = &[
     USERNAME_VARIABLE,
+    DISPLAY_NAME_VARIABLE,
     PREVIOUS_EMAIL_VARIABLE,
     NEW_EMAIL_VARIABLE,
     SITE_NAME_VARIABLE,
@@ -478,6 +562,7 @@ const EXTERNAL_AUTH_EMAIL_VERIFICATION_VARIABLES: &[TemplateVariableSpec] = &[
 ];
 const LOGIN_EMAIL_CODE_VARIABLES: &[TemplateVariableSpec] = &[
     USERNAME_VARIABLE,
+    DISPLAY_NAME_VARIABLE,
     CODE_VARIABLE,
     SITE_NAME_VARIABLE,
     EXPIRES_IN_VARIABLE,
@@ -492,6 +577,7 @@ const USER_INVITATION_VARIABLES: &[TemplateVariableSpec] = &[
 ];
 const SIGN_IN_METHOD_ADDED_VARIABLES: &[TemplateVariableSpec] = &[
     USERNAME_VARIABLE,
+    DISPLAY_NAME_VARIABLE,
     PROVIDER_NAME_VARIABLE,
     EXTERNAL_ACCOUNT_VARIABLE,
     SITE_NAME_VARIABLE,
@@ -600,14 +686,17 @@ pub fn render(
     let placeholders = match MailTemplatePayload::from_stored(template, payload)? {
         MailTemplatePayload::RegisterActivation(payload) => {
             let verification_url = payload.url.clone();
+            let display_name = greeting_name(Some(&payload.display_name), &payload.username);
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
+                    ("display_name", display_name.clone()),
                     ("verification_url", verification_url.clone()),
                     ("site_name", payload.site_name.clone()),
                 ],
                 vec![
                     ("username", escape_html(&payload.username)),
+                    ("display_name", escape_html(&display_name)),
                     ("verification_url", escape_html(&verification_url)),
                     ("site_name", escape_html(&payload.site_name)),
                 ],
@@ -615,14 +704,17 @@ pub fn render(
         }
         MailTemplatePayload::ContactChangeConfirmation(payload) => {
             let verification_url = payload.url.clone();
+            let display_name = greeting_name(Some(&payload.display_name), &payload.username);
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
+                    ("display_name", display_name.clone()),
                     ("verification_url", verification_url.clone()),
                     ("site_name", payload.site_name.clone()),
                 ],
                 vec![
                     ("username", escape_html(&payload.username)),
+                    ("display_name", escape_html(&display_name)),
                     ("verification_url", escape_html(&verification_url)),
                     ("site_name", escape_html(&payload.site_name)),
                 ],
@@ -630,14 +722,17 @@ pub fn render(
         }
         MailTemplatePayload::PasswordReset(payload) => {
             let reset_url = payload.url.clone();
+            let display_name = greeting_name(Some(&payload.display_name), &payload.username);
             placeholder_set(
                 vec![
                     ("username", payload.username.clone()),
+                    ("display_name", display_name.clone()),
                     ("reset_url", reset_url.clone()),
                     ("site_name", payload.site_name.clone()),
                 ],
                 vec![
                     ("username", escape_html(&payload.username)),
+                    ("display_name", escape_html(&display_name)),
                     ("reset_url", escape_html(&reset_url)),
                     ("site_name", escape_html(&payload.site_name)),
                 ],
@@ -647,30 +742,40 @@ pub fn render(
             vec![("site_name", payload.site_name.clone())],
             vec![("site_name", escape_html(&payload.site_name))],
         ),
-        MailTemplatePayload::PasswordResetNotice(payload) => placeholder_set(
-            vec![
-                ("username", payload.username.clone()),
-                ("site_name", payload.site_name.clone()),
-            ],
-            vec![
-                ("username", escape_html(&payload.username)),
-                ("site_name", escape_html(&payload.site_name)),
-            ],
-        ),
-        MailTemplatePayload::ContactChangeNotice(payload) => placeholder_set(
-            vec![
-                ("username", payload.username.clone()),
-                ("previous_email", payload.previous_email.clone()),
-                ("new_email", payload.new_email.clone()),
-                ("site_name", payload.site_name.clone()),
-            ],
-            vec![
-                ("username", escape_html(&payload.username)),
-                ("previous_email", escape_html(&payload.previous_email)),
-                ("new_email", escape_html(&payload.new_email)),
-                ("site_name", escape_html(&payload.site_name)),
-            ],
-        ),
+        MailTemplatePayload::PasswordResetNotice(payload) => {
+            let display_name = greeting_name(Some(&payload.display_name), &payload.username);
+            placeholder_set(
+                vec![
+                    ("username", payload.username.clone()),
+                    ("display_name", display_name.clone()),
+                    ("site_name", payload.site_name.clone()),
+                ],
+                vec![
+                    ("username", escape_html(&payload.username)),
+                    ("display_name", escape_html(&display_name)),
+                    ("site_name", escape_html(&payload.site_name)),
+                ],
+            )
+        }
+        MailTemplatePayload::ContactChangeNotice(payload) => {
+            let display_name = greeting_name(Some(&payload.display_name), &payload.username);
+            placeholder_set(
+                vec![
+                    ("username", payload.username.clone()),
+                    ("display_name", display_name.clone()),
+                    ("previous_email", payload.previous_email.clone()),
+                    ("new_email", payload.new_email.clone()),
+                    ("site_name", payload.site_name.clone()),
+                ],
+                vec![
+                    ("username", escape_html(&payload.username)),
+                    ("display_name", escape_html(&display_name)),
+                    ("previous_email", escape_html(&payload.previous_email)),
+                    ("new_email", escape_html(&payload.new_email)),
+                    ("site_name", escape_html(&payload.site_name)),
+                ],
+            )
+        }
         MailTemplatePayload::ExternalAuthEmailVerification(payload) => {
             let verification_url = payload.verification_url.clone();
             placeholder_set(
@@ -692,39 +797,49 @@ pub fn render(
                 ],
             )
         }
-        MailTemplatePayload::LoginEmailCode(payload) => placeholder_set(
-            vec![
-                ("username", payload.username.clone()),
-                ("code", payload.code.clone()),
-                ("site_name", payload.site_name.clone()),
-                ("expires_in", payload.expires_in.clone()),
-                ("lang", normalize_mail_template_lang(&payload.lang)),
-            ],
-            vec![
-                ("username", escape_html(&payload.username)),
-                ("code", escape_html(&payload.code)),
-                ("site_name", escape_html(&payload.site_name)),
-                ("expires_in", escape_html(&payload.expires_in)),
-                (
-                    "lang",
-                    escape_html(normalize_mail_template_lang(&payload.lang)),
-                ),
-            ],
-        ),
-        MailTemplatePayload::SignInMethodAdded(payload) => placeholder_set(
-            vec![
-                ("username", payload.username.clone()),
-                ("provider_name", payload.provider_name.clone()),
-                ("external_account", payload.external_account.clone()),
-                ("site_name", payload.site_name.clone()),
-            ],
-            vec![
-                ("username", escape_html(&payload.username)),
-                ("provider_name", escape_html(&payload.provider_name)),
-                ("external_account", escape_html(&payload.external_account)),
-                ("site_name", escape_html(&payload.site_name)),
-            ],
-        ),
+        MailTemplatePayload::LoginEmailCode(payload) => {
+            let display_name = greeting_name(Some(&payload.display_name), &payload.username);
+            placeholder_set(
+                vec![
+                    ("username", payload.username.clone()),
+                    ("display_name", display_name.clone()),
+                    ("code", payload.code.clone()),
+                    ("site_name", payload.site_name.clone()),
+                    ("expires_in", payload.expires_in.clone()),
+                    ("lang", normalize_mail_template_lang(&payload.lang)),
+                ],
+                vec![
+                    ("username", escape_html(&payload.username)),
+                    ("display_name", escape_html(&display_name)),
+                    ("code", escape_html(&payload.code)),
+                    ("site_name", escape_html(&payload.site_name)),
+                    ("expires_in", escape_html(&payload.expires_in)),
+                    (
+                        "lang",
+                        escape_html(normalize_mail_template_lang(&payload.lang)),
+                    ),
+                ],
+            )
+        }
+        MailTemplatePayload::SignInMethodAdded(payload) => {
+            let display_name = greeting_name(Some(&payload.display_name), &payload.username);
+            placeholder_set(
+                vec![
+                    ("username", payload.username.clone()),
+                    ("display_name", display_name.clone()),
+                    ("provider_name", payload.provider_name.clone()),
+                    ("external_account", payload.external_account.clone()),
+                    ("site_name", payload.site_name.clone()),
+                ],
+                vec![
+                    ("username", escape_html(&payload.username)),
+                    ("display_name", escape_html(&display_name)),
+                    ("provider_name", escape_html(&payload.provider_name)),
+                    ("external_account", escape_html(&payload.external_account)),
+                    ("site_name", escape_html(&payload.site_name)),
+                ],
+            )
+        }
         MailTemplatePayload::UserInvitation(payload) => placeholder_set(
             vec![
                 ("email", payload.email.clone()),

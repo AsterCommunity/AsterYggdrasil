@@ -37,15 +37,20 @@ fn configure_smtp(state: &AppState) {
 
 /// Queues one sign-in code mail in its own transaction and returns the row id.
 async fn queue_mail(state: &AppState, key: &str) -> i64 {
-    let request =
-        MailTemplatePayload::login_email_code("operator", "123456", "AsterYggdrasil", "10 minutes")
-            .outbox_create(
-                IdempotencyKey::parse(key).expect("the test key should parse"),
-                "operator@example.com",
-                Some("Operator"),
-                MailSupersede::Never,
-            )
-            .expect("the outbox request should build");
+    let request = MailTemplatePayload::login_email_code(
+        "operator",
+        "operator",
+        "123456",
+        "AsterYggdrasil",
+        "10 minutes",
+    )
+    .outbox_create(
+        IdempotencyKey::parse(key).expect("the test key should parse"),
+        "operator@example.com",
+        Some("Operator"),
+        MailSupersede::Never,
+    )
+    .expect("the outbox request should build");
     let txn = aster_forge_db::transaction::begin_write(state.writer_db())
         .await
         .expect("the test transaction should begin");

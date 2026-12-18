@@ -39,7 +39,9 @@ use crate::db::repository::{minecraft_profile_repo, passkey_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::DatabaseRuntimeState as _;
 use crate::services::commit_effects::{CommitEffects, EffectHandles};
-use crate::services::mail::template::{MailTemplatePayload, format_mail_duration};
+use crate::services::mail::template::{
+    MailTemplatePayload, format_mail_duration, recipient_display_name,
+};
 use crate::services::ops::audit::AuditRequestInfo;
 use crate::services::{texture, yggdrasil::session_flow};
 
@@ -116,14 +118,19 @@ impl YggdrasilAccountHooks {
     }
 
     /// The payload of a link mail: Forge's URL of the flow's page, the link's secret in its
-    /// fragment, goes into the payload whole.
-    fn link_payload(&self, mail: &LinkMail<'_>) -> Result<(MailTemplate, MailTemplatePayload)> {
+    /// fragment, goes into the payload whole. `display_name` greets the recipient.
+    fn link_payload(
+        &self,
+        mail: &LinkMail<'_>,
+        display_name: &str,
+    ) -> Result<(MailTemplate, MailTemplatePayload)> {
         let username = mail.account().username();
         let site = self.site_name();
         Ok(match mail.flow() {
             MailFlow::Activation => (
                 MailTemplate::RegisterActivation,
                 MailTemplatePayload::register_activation(
+                    display_name,
                     username,
                     &mail.url(ACTIVATION_PAGE),
                     &site,
@@ -131,11 +138,17 @@ impl YggdrasilAccountHooks {
             ),
             MailFlow::PasswordReset => (
                 MailTemplate::PasswordReset,
-                MailTemplatePayload::password_reset(username, &mail.url(RESET_PAGE), &site),
+                MailTemplatePayload::password_reset(
+                    display_name,
+                    username,
+                    &mail.url(RESET_PAGE),
+                    &site,
+                ),
             ),
             MailFlow::EmailChange => (
                 MailTemplate::ContactChangeConfirmation,
                 MailTemplatePayload::contact_change_confirmation(
+                    display_name,
                     username,
                     &mail.url(EMAIL_CHANGE_PAGE),
                     &site,
@@ -285,27 +298,35 @@ impl AccountHooks for YggdrasilAccountHooks {
     fn flow_mail(
         &self,
         mail: &FlowMail<'_>,
+        profile: Option<&account_profile::Model>,
         _context: &AuditRequestInfo,
     ) -> Result<MailOutboxCreate> {
         match mail {
             FlowMail::Link(link) => {
-                let (template, payload) = self.link_payload(link)?;
-                Self::outbox_row(mail, template, &payload, Some(link.account().username()))
+                let display_name = recipient_display_name(profile, link.account().username());
+                let (template, payload) = self.link_payload(link, &display_name)?;
+                Self::outbox_row(mail, template, &payload, Some(&display_name))
             }
             FlowMail::PasswordChanged(notice) => {
                 let username = notice.account().username();
-                let payload =
-                    MailTemplatePayload::password_reset_notice(username, &self.site_name());
+                let display_name = recipient_display_name(profile, username);
+                let payload = MailTemplatePayload::password_reset_notice(
+                    &display_name,
+                    username,
+                    &self.site_name(),
+                );
                 Self::outbox_row(
                     mail,
                     MailTemplate::PasswordResetNotice,
                     &payload,
-                    Some(username),
+                    Some(&display_name),
                 )
             }
             FlowMail::EmailChanged(notice) => {
                 let username = notice.account().username();
+                let display_name = recipient_display_name(profile, username);
                 let payload = MailTemplatePayload::contact_change_notice(
+                    &display_name,
                     username,
                     notice.to(),
                     notice.account().email(),
@@ -315,7 +336,7 @@ impl AccountHooks for YggdrasilAccountHooks {
                     mail,
                     MailTemplate::ContactChangeNotice,
                     &payload,
-                    Some(username),
+                    Some(&display_name),
                 )
             }
             // The notice to the owner of the address an email change asked for: it names neither
@@ -335,7 +356,9 @@ impl AccountHooks for YggdrasilAccountHooks {
             // An external provider's account was linked on the link page: a new way to sign in.
             FlowMail::SignInMethodAdded(notice) => {
                 let username = notice.account().username();
+                let display_name = recipient_display_name(profile, username);
                 let payload = MailTemplatePayload::sign_in_method_added(
+                    &display_name,
                     username,
                     notice.provider(),
                     notice.external_account(),
@@ -345,7 +368,7 @@ impl AccountHooks for YggdrasilAccountHooks {
                     mail,
                     MailTemplate::SignInMethodAdded,
                     &payload,
-                    Some(username),
+                    Some(&display_name),
                 )
             }
             // The external sign-in's mail step: no account yet, so the mail names none. Forge
