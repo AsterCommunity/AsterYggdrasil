@@ -2,7 +2,7 @@
 //! without driving the registration routes.
 
 use aster_forge_auth::AuthConnection;
-use aster_forge_auth::accounts::{Created, NewAccount};
+use aster_forge_auth::accounts::{AccountStatus, Created, NewAccount};
 use aster_forge_auth::sessions::{Actor, Recency};
 use aster_forge_validation::email::NormalizedEmail;
 use aster_forge_validation::identity::login::LoginIdentifier;
@@ -49,6 +49,7 @@ pub async fn create_account(
                 email: &email,
                 password: &password,
                 must_change_password: false,
+                status: AccountStatus::Active,
             };
             let Created::Held(created) = flows
                 .create_account_in(auth, &Actor::Offline, new, Recency::Any, &context)
