@@ -125,7 +125,7 @@ mod tests {
             .expect("audit action scope config should be in schema");
 
         assert_eq!(item.value_type, ConfigValueType::StringEnumSet);
-        assert_eq!(item.options.len(), AuditAction::COUNT);
+        assert_eq!(item.options.len(), AuditAction::ALL.len());
 
         for (option, action) in item.options.iter().zip(AuditAction::ALL) {
             assert_eq!(option.value, action.as_str());

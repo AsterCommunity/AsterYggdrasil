@@ -1,175 +1,189 @@
 //! Audit trail domain types: actions and audited entity kinds.
 
-use sea_orm::entity::prelude::*;
-use serde::{Deserialize, Serialize};
-use std::fmt;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-/// Defines one audit wire enum whose variant names double as stable
-/// snake_case database values. The literal listed per variant is the single
-/// source of truth for SeaORM storage, serde serialization, and the
-/// `as_str`/`from_str_name` pair.
-macro_rules! define_audit_wire_enum {
-    (
-        $(#[$enum_meta:meta])*
-        $enum_name:ident, $kind:literal {
-            $($variant:ident => $wire_value:literal),+ $(,)?
-        }
-    ) => {
-        $(#[$enum_meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
-        #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-        #[sea_orm(rs_type = "String", db_type = "String(StringLen::N(64))")]
-        #[serde(rename_all = "snake_case")]
-        pub enum $enum_name {
-            $(
-                #[doc = concat!("Audit ", $kind, " stored and serialized as `", $wire_value, "`.")]
-                #[sea_orm(string_value = $wire_value)]
-                #[serde(rename = $wire_value)]
-                $variant,
-            )+
-        }
-
-        impl $enum_name {
-            /// Number of distinct audit values; grows with the enum.
-            pub const COUNT: usize = <[()]>::len(&[$(define_audit_wire_enum!(@unit $variant)),+]);
-            /// Every value in declaration order, the canonical iteration order.
-            pub const ALL: [Self; Self::COUNT] = [$(Self::$variant,)+];
-
-            /// Stable snake_case storage and serialization name.
-            pub const fn as_str(self) -> &'static str {
-                match self {
-                    $(Self::$variant => $wire_value,)+
-                }
-            }
-
-            /// Parses back a name produced by [`$enum_name::as_str`].
-            pub fn from_str_name(value: &str) -> Option<Self> {
-                match value {
-                    $($wire_value => Some(Self::$variant),)+
-                    _ => None,
-                }
-            }
-
-            /// Zero-based position in [`$enum_name::ALL`], used as a dense
-            /// index for per-value aggregation.
-            pub fn index(self) -> usize {
-                Self::ALL
-                    .iter()
-                    .position(|value| *value == self)
-                    .expect(concat!(
-                        "audit ",
-                        $kind,
-                        " should be present in ",
-                        stringify!($enum_name),
-                        "::ALL"
-                    ))
-            }
-        }
-    };
-    (@unit $variant:ident) => { () };
-}
-
-define_audit_wire_enum! {
+aster_forge_macros::str_enum! {
     /// One auditable operation, persisted with its stable snake_case name.
     ///
     /// The name doubles as the database value and the wire value served to
     /// the admin audit view; never rename an existing entry.
-    AuditAction, "action" {
-    SystemSetup => "system_setup",
-    ServerStart => "server_start",
-    ServerShutdown => "server_shutdown",
-    ConfigUpdate => "config_update",
-    ConfigDelete => "config_delete",
-    ConfigActionExecute => "config_action_execute",
-    UserRegister => "user_register",
-    UserLogin => "user_login",
-    UserLogout => "user_logout",
-    UserRefreshToken => "user_refresh_token",
-    UserRevokeSession => "user_revoke_session",
-    UserRevokeOtherSessions => "user_revoke_other_sessions",
-    UserChangePassword => "user_change_password",
-    UserConfirmRegistration => "user_confirm_registration",
-    UserRequestEmailChange => "user_request_email_change",
-    UserResendEmailChange => "user_resend_email_change",
-    UserConfirmEmailChange => "user_confirm_email_change",
-    UserRequestPasswordReset => "user_request_password_reset",
-    UserConfirmPasswordReset => "user_confirm_password_reset",
-    UserActivationMailed => "user_activation_mailed",
-    UserActivationFailed => "user_activation_failed",
-    UserActivationRefused => "user_activation_refused",
-    UserAddressTakenNoticed => "user_address_taken_noticed",
-    UserPasswordResetRefused => "user_password_reset_refused",
-    UserCredentialsRemoved => "user_credentials_removed",
-    UserCancelEmailChange => "user_cancel_email_change",
-    UserEmailChangeRefused => "user_email_change_refused",
-    UserFinishAccessReview => "user_finish_access_review",
-    UserUpdateProfile => "user_update_profile",
-    UserPasskeyRegister => "user_passkey_register",
-    UserPasskeyRename => "user_passkey_rename",
-    UserPasskeyDelete => "user_passkey_delete",
-    UserPasskeyLogin => "user_passkey_login",
-    AdminCreateUser => "admin_create_user",
-    AdminUpdateUser => "admin_update_user",
-    AdminDisableUser => "admin_disable_user",
-    AdminDeleteUser => "admin_delete_user",
-    AdminCreateInvitation => "admin_create_invitation",
-    AdminRevokeInvitation => "admin_revoke_invitation",
-    AdminRevokeUserSessions => "admin_revoke_user_sessions",
-    AdminCreateUserBan => "admin_create_user_ban",
-    AdminUpdateUserBan => "admin_update_user_ban",
-    AdminRevokeUserBan => "admin_revoke_user_ban",
-    AdminChangeRefused => "admin_change_refused",
-    AdminDeleteConfig => "admin_delete_config",
-    AdminCleanupTasks => "admin_cleanup_tasks",
-    TaskRetry => "task_retry",
-    TaskCancel => "task_cancel",
-    AdminCreateExternalAuthProvider => "admin_create_external_auth_provider",
-    AdminUpdateExternalAuthProvider => "admin_update_external_auth_provider",
-    AdminDeleteExternalAuthProvider => "admin_delete_external_auth_provider",
-    AdminTestExternalAuthProvider => "admin_test_external_auth_provider",
-    AdminCreateYggdrasilSessionForwardServer => "admin_create_yggdrasil_session_forward_server",
-    AdminUpdateYggdrasilSessionForwardServer => "admin_update_yggdrasil_session_forward_server",
-    AdminDeleteYggdrasilSessionForwardServer => "admin_delete_yggdrasil_session_forward_server",
-    MailSend => "mail_send",
-    MailDeliveryFailed => "mail_delivery_failed",
-    ExternalAuthProviderCreate => "external_auth_provider_create",
-    ExternalAuthProviderUpdate => "external_auth_provider_update",
-    ExternalAuthProviderDelete => "external_auth_provider_delete",
-    UserExternalAuthLogin => "user_external_auth_login",
-    UserExternalAuthLink => "user_external_auth_link",
-    UserExternalAuthUnlink => "user_external_auth_unlink",
-    UserExternalAuthCreate => "user_external_auth_create",
-    UserExternalAuthEmailProven => "user_external_auth_email_proven",
-    MinecraftProfileCreate => "minecraft_profile_create",
-    MinecraftProfileRename => "minecraft_profile_rename",
-    MinecraftProfileDelete => "minecraft_profile_delete",
-    MinecraftTextureUpload => "minecraft_texture_upload",
-    MinecraftTextureBind => "minecraft_texture_bind",
-    MinecraftTextureDelete => "minecraft_texture_delete",
-    MinecraftTextureLibrarySubmit => "minecraft_texture_library_submit",
-    MinecraftTextureLibraryWithdraw => "minecraft_texture_library_withdraw",
-    MinecraftTextureLibraryApprove => "minecraft_texture_library_approve",
-    MinecraftTextureLibraryReject => "minecraft_texture_library_reject",
-    MinecraftTextureLibraryUnpublish => "minecraft_texture_library_unpublish",
-    MinecraftTextureReportCreate => "minecraft_texture_report_create",
-    MinecraftTextureReportAccept => "minecraft_texture_report_accept",
-    MinecraftTextureReportReject => "minecraft_texture_report_reject",
-    YggdrasilAuthenticate => "yggdrasil_authenticate",
-    YggdrasilRefreshToken => "yggdrasil_refresh_token",
-    YggdrasilInvalidateToken => "yggdrasil_invalidate_token",
-    YggdrasilSignout => "yggdrasil_signout",
-    YggdrasilJoinServer => "yggdrasil_join_server",
-    YggdrasilSessionForwardCheck => "yggdrasil_session_forward_check",
-    UserReverify => "user_reverify",
-    UserEmailProven => "user_email_proven",
-    }
-}
-
-impl AsRef<str> for AuditAction {
-    fn as_ref(&self) -> &str {
-        self.as_str()
+    #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+    pub enum AuditAction {
+        /// Audit action stored and serialized as `system_setup`.
+        SystemSetup => "system_setup",
+        /// Audit action stored and serialized as `server_start`.
+        ServerStart => "server_start",
+        /// Audit action stored and serialized as `server_shutdown`.
+        ServerShutdown => "server_shutdown",
+        /// Audit action stored and serialized as `config_update`.
+        ConfigUpdate => "config_update",
+        /// Audit action stored and serialized as `config_delete`.
+        ConfigDelete => "config_delete",
+        /// Audit action stored and serialized as `config_action_execute`.
+        ConfigActionExecute => "config_action_execute",
+        /// Audit action stored and serialized as `user_register`.
+        UserRegister => "user_register",
+        /// Audit action stored and serialized as `user_login`.
+        UserLogin => "user_login",
+        /// Audit action stored and serialized as `user_logout`.
+        UserLogout => "user_logout",
+        /// Audit action stored and serialized as `user_refresh_token`.
+        UserRefreshToken => "user_refresh_token",
+        /// Audit action stored and serialized as `user_revoke_session`.
+        UserRevokeSession => "user_revoke_session",
+        /// Audit action stored and serialized as `user_revoke_other_sessions`.
+        UserRevokeOtherSessions => "user_revoke_other_sessions",
+        /// Audit action stored and serialized as `user_change_password`.
+        UserChangePassword => "user_change_password",
+        /// Audit action stored and serialized as `user_confirm_registration`.
+        UserConfirmRegistration => "user_confirm_registration",
+        /// Audit action stored and serialized as `user_request_email_change`.
+        UserRequestEmailChange => "user_request_email_change",
+        /// Audit action stored and serialized as `user_resend_email_change`.
+        UserResendEmailChange => "user_resend_email_change",
+        /// Audit action stored and serialized as `user_confirm_email_change`.
+        UserConfirmEmailChange => "user_confirm_email_change",
+        /// Audit action stored and serialized as `user_request_password_reset`.
+        UserRequestPasswordReset => "user_request_password_reset",
+        /// Audit action stored and serialized as `user_confirm_password_reset`.
+        UserConfirmPasswordReset => "user_confirm_password_reset",
+        /// Audit action stored and serialized as `user_activation_mailed`.
+        UserActivationMailed => "user_activation_mailed",
+        /// Audit action stored and serialized as `user_activation_failed`.
+        UserActivationFailed => "user_activation_failed",
+        /// Audit action stored and serialized as `user_activation_refused`.
+        UserActivationRefused => "user_activation_refused",
+        /// Audit action stored and serialized as `user_address_taken_noticed`.
+        UserAddressTakenNoticed => "user_address_taken_noticed",
+        /// Audit action stored and serialized as `user_password_reset_refused`.
+        UserPasswordResetRefused => "user_password_reset_refused",
+        /// Audit action stored and serialized as `user_credentials_removed`.
+        UserCredentialsRemoved => "user_credentials_removed",
+        /// Audit action stored and serialized as `user_cancel_email_change`.
+        UserCancelEmailChange => "user_cancel_email_change",
+        /// Audit action stored and serialized as `user_email_change_refused`.
+        UserEmailChangeRefused => "user_email_change_refused",
+        /// Audit action stored and serialized as `user_finish_access_review`.
+        UserFinishAccessReview => "user_finish_access_review",
+        /// Audit action stored and serialized as `user_update_profile`.
+        UserUpdateProfile => "user_update_profile",
+        /// Audit action stored and serialized as `user_passkey_register`.
+        UserPasskeyRegister => "user_passkey_register",
+        /// Audit action stored and serialized as `user_passkey_rename`.
+        UserPasskeyRename => "user_passkey_rename",
+        /// Audit action stored and serialized as `user_passkey_delete`.
+        UserPasskeyDelete => "user_passkey_delete",
+        /// Audit action stored and serialized as `user_passkey_login`.
+        UserPasskeyLogin => "user_passkey_login",
+        /// Audit action stored and serialized as `admin_create_user`.
+        AdminCreateUser => "admin_create_user",
+        /// Audit action stored and serialized as `admin_update_user`.
+        AdminUpdateUser => "admin_update_user",
+        /// Audit action stored and serialized as `admin_disable_user`.
+        AdminDisableUser => "admin_disable_user",
+        /// Audit action stored and serialized as `admin_delete_user`.
+        AdminDeleteUser => "admin_delete_user",
+        /// Audit action stored and serialized as `admin_create_invitation`.
+        AdminCreateInvitation => "admin_create_invitation",
+        /// Audit action stored and serialized as `admin_revoke_invitation`.
+        AdminRevokeInvitation => "admin_revoke_invitation",
+        /// Audit action stored and serialized as `admin_revoke_user_sessions`.
+        AdminRevokeUserSessions => "admin_revoke_user_sessions",
+        /// Audit action stored and serialized as `admin_create_user_ban`.
+        AdminCreateUserBan => "admin_create_user_ban",
+        /// Audit action stored and serialized as `admin_update_user_ban`.
+        AdminUpdateUserBan => "admin_update_user_ban",
+        /// Audit action stored and serialized as `admin_revoke_user_ban`.
+        AdminRevokeUserBan => "admin_revoke_user_ban",
+        /// Audit action stored and serialized as `admin_change_refused`.
+        AdminChangeRefused => "admin_change_refused",
+        /// Audit action stored and serialized as `admin_delete_config`.
+        AdminDeleteConfig => "admin_delete_config",
+        /// Audit action stored and serialized as `admin_cleanup_tasks`.
+        AdminCleanupTasks => "admin_cleanup_tasks",
+        /// Audit action stored and serialized as `task_retry`.
+        TaskRetry => "task_retry",
+        /// Audit action stored and serialized as `task_cancel`.
+        TaskCancel => "task_cancel",
+        /// Audit action stored and serialized as `admin_create_external_auth_provider`.
+        AdminCreateExternalAuthProvider => "admin_create_external_auth_provider",
+        /// Audit action stored and serialized as `admin_update_external_auth_provider`.
+        AdminUpdateExternalAuthProvider => "admin_update_external_auth_provider",
+        /// Audit action stored and serialized as `admin_delete_external_auth_provider`.
+        AdminDeleteExternalAuthProvider => "admin_delete_external_auth_provider",
+        /// Audit action stored and serialized as `admin_test_external_auth_provider`.
+        AdminTestExternalAuthProvider => "admin_test_external_auth_provider",
+        /// Audit action stored and serialized as `admin_create_yggdrasil_session_forward_server`.
+        AdminCreateYggdrasilSessionForwardServer => "admin_create_yggdrasil_session_forward_server",
+        /// Audit action stored and serialized as `admin_update_yggdrasil_session_forward_server`.
+        AdminUpdateYggdrasilSessionForwardServer => "admin_update_yggdrasil_session_forward_server",
+        /// Audit action stored and serialized as `admin_delete_yggdrasil_session_forward_server`.
+        AdminDeleteYggdrasilSessionForwardServer => "admin_delete_yggdrasil_session_forward_server",
+        /// Audit action stored and serialized as `mail_send`.
+        MailSend => "mail_send",
+        /// Audit action stored and serialized as `mail_delivery_failed`.
+        MailDeliveryFailed => "mail_delivery_failed",
+        /// Audit action stored and serialized as `external_auth_provider_create`.
+        ExternalAuthProviderCreate => "external_auth_provider_create",
+        /// Audit action stored and serialized as `external_auth_provider_update`.
+        ExternalAuthProviderUpdate => "external_auth_provider_update",
+        /// Audit action stored and serialized as `external_auth_provider_delete`.
+        ExternalAuthProviderDelete => "external_auth_provider_delete",
+        /// Audit action stored and serialized as `user_external_auth_login`.
+        UserExternalAuthLogin => "user_external_auth_login",
+        /// Audit action stored and serialized as `user_external_auth_link`.
+        UserExternalAuthLink => "user_external_auth_link",
+        /// Audit action stored and serialized as `user_external_auth_unlink`.
+        UserExternalAuthUnlink => "user_external_auth_unlink",
+        /// Audit action stored and serialized as `user_external_auth_create`.
+        UserExternalAuthCreate => "user_external_auth_create",
+        /// Audit action stored and serialized as `user_external_auth_email_proven`.
+        UserExternalAuthEmailProven => "user_external_auth_email_proven",
+        /// Audit action stored and serialized as `minecraft_profile_create`.
+        MinecraftProfileCreate => "minecraft_profile_create",
+        /// Audit action stored and serialized as `minecraft_profile_rename`.
+        MinecraftProfileRename => "minecraft_profile_rename",
+        /// Audit action stored and serialized as `minecraft_profile_delete`.
+        MinecraftProfileDelete => "minecraft_profile_delete",
+        /// Audit action stored and serialized as `minecraft_texture_upload`.
+        MinecraftTextureUpload => "minecraft_texture_upload",
+        /// Audit action stored and serialized as `minecraft_texture_bind`.
+        MinecraftTextureBind => "minecraft_texture_bind",
+        /// Audit action stored and serialized as `minecraft_texture_delete`.
+        MinecraftTextureDelete => "minecraft_texture_delete",
+        /// Audit action stored and serialized as `minecraft_texture_library_submit`.
+        MinecraftTextureLibrarySubmit => "minecraft_texture_library_submit",
+        /// Audit action stored and serialized as `minecraft_texture_library_withdraw`.
+        MinecraftTextureLibraryWithdraw => "minecraft_texture_library_withdraw",
+        /// Audit action stored and serialized as `minecraft_texture_library_approve`.
+        MinecraftTextureLibraryApprove => "minecraft_texture_library_approve",
+        /// Audit action stored and serialized as `minecraft_texture_library_reject`.
+        MinecraftTextureLibraryReject => "minecraft_texture_library_reject",
+        /// Audit action stored and serialized as `minecraft_texture_library_unpublish`.
+        MinecraftTextureLibraryUnpublish => "minecraft_texture_library_unpublish",
+        /// Audit action stored and serialized as `minecraft_texture_report_create`.
+        MinecraftTextureReportCreate => "minecraft_texture_report_create",
+        /// Audit action stored and serialized as `minecraft_texture_report_accept`.
+        MinecraftTextureReportAccept => "minecraft_texture_report_accept",
+        /// Audit action stored and serialized as `minecraft_texture_report_reject`.
+        MinecraftTextureReportReject => "minecraft_texture_report_reject",
+        /// Audit action stored and serialized as `yggdrasil_authenticate`.
+        YggdrasilAuthenticate => "yggdrasil_authenticate",
+        /// Audit action stored and serialized as `yggdrasil_refresh_token`.
+        YggdrasilRefreshToken => "yggdrasil_refresh_token",
+        /// Audit action stored and serialized as `yggdrasil_invalidate_token`.
+        YggdrasilInvalidateToken => "yggdrasil_invalidate_token",
+        /// Audit action stored and serialized as `yggdrasil_signout`.
+        YggdrasilSignout => "yggdrasil_signout",
+        /// Audit action stored and serialized as `yggdrasil_join_server`.
+        YggdrasilJoinServer => "yggdrasil_join_server",
+        /// Audit action stored and serialized as `yggdrasil_session_forward_check`.
+        YggdrasilSessionForwardCheck => "yggdrasil_session_forward_check",
+        /// Audit action stored and serialized as `user_reverify`.
+        UserReverify => "user_reverify",
+        /// Audit action stored and serialized as `user_email_proven`.
+        UserEmailProven => "user_email_proven",
     }
 }
 
@@ -264,46 +278,48 @@ impl AuditAction {
     }
 }
 
-impl fmt::Display for AuditAction {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
-    }
-}
-
-define_audit_wire_enum! {
+aster_forge_macros::str_enum! {
     /// Kind of the entity an audit entry points at, paired with the entry's
     /// entity id.
     ///
     /// The name doubles as the database value and the wire value served to
     /// the admin audit view; never rename an existing entry.
-    AuditEntityType, "entity type" {
+    #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+    pub enum AuditEntityType {
+        /// Audit entity type stored and serialized as `system`.
         System => "system",
+        /// Audit entity type stored and serialized as `system_config`.
         SystemConfig => "system_config",
+        /// Audit entity type stored and serialized as `user`.
         User => "user",
+        /// Audit entity type stored and serialized as `invitation`.
         Invitation => "invitation",
+        /// Audit entity type stored and serialized as `auth_session`.
         AuthSession => "auth_session",
+        /// Audit entity type stored and serialized as `passkey`.
         Passkey => "passkey",
+        /// Audit entity type stored and serialized as `external_auth_provider`.
         ExternalAuthProvider => "external_auth_provider",
+        /// Audit entity type stored and serialized as `external_auth_identity`.
         ExternalAuthIdentity => "external_auth_identity",
+        /// Audit entity type stored and serialized as `api_token`.
         ApiToken => "api_token",
+        /// Audit entity type stored and serialized as `mail`.
         Mail => "mail",
+        /// Audit entity type stored and serialized as `task`.
         Task => "task",
+        /// Audit entity type stored and serialized as `user_ban`.
         UserBan => "user_ban",
+        /// Audit entity type stored and serialized as `minecraft_profile`.
         MinecraftProfile => "minecraft_profile",
+        /// Audit entity type stored and serialized as `minecraft_texture`.
         MinecraftTexture => "minecraft_texture",
+        /// Audit entity type stored and serialized as `yggdrasil_token`.
         YggdrasilToken => "yggdrasil_token",
+        /// Audit entity type stored and serialized as `yggdrasil_session`.
         YggdrasilSession => "yggdrasil_session",
     }
 }
 
-impl AsRef<str> for AuditEntityType {
-    fn as_ref(&self) -> &str {
-        self.as_str()
-    }
-}
-
-impl fmt::Display for AuditEntityType {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
-    }
-}
+#[cfg(test)]
+mod tests;

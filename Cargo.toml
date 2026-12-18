@@ -37,6 +37,7 @@ aster_forge_events = { git = "https://github.com/AsterCommunity/AsterForge", rev
 aster_forge_external_auth = { git = "https://github.com/AsterCommunity/AsterForge", rev = "34f52bd3f9efbcd7523c0549e9dd267ea4755c49" }
 aster_forge_http = { git = "https://github.com/AsterCommunity/AsterForge", rev = "34f52bd3f9efbcd7523c0549e9dd267ea4755c49" }
 aster_forge_logging = { git = "https://github.com/AsterCommunity/AsterForge", rev = "34f52bd3f9efbcd7523c0549e9dd267ea4755c49" }
+aster_forge_macros = { git = "https://github.com/AsterCommunity/AsterForge", rev = "34f52bd3f9efbcd7523c0549e9dd267ea4755c49" }
 aster_forge_mail = { git = "https://github.com/AsterCommunity/AsterForge", rev = "34f52bd3f9efbcd7523c0549e9dd267ea4755c49" }
 aster_forge_metrics = { git = "https://github.com/AsterCommunity/AsterForge", rev = "34f52bd3f9efbcd7523c0549e9dd267ea4755c49" }
 aster_forge_panic = { git = "https://github.com/AsterCommunity/AsterForge", rev = "34f52bd3f9efbcd7523c0549e9dd267ea4755c49" }
