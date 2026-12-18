@@ -1,6 +1,6 @@
 # Yggdrasil API Implementation
 
-This document describes the current Yggdrasil/authlib-injector implementation in this repository. User-facing setup docs live in `docs/en/guide/yggdrasil-api.md` and `docs/en/guide/yggdrasil-textures.md`; this file focuses on code boundaries, endpoint behavior, authentication, and testing contracts.
+This document describes the current Yggdrasil/authlib-injector implementation in this repository. User-facing setup docs live in `docs/src/content/docs/en/guide/yggdrasil-api.md` and `docs/src/content/docs/en/guide/yggdrasil-textures.md`; this file focuses on code boundaries, endpoint behavior, authentication, and testing contracts.
 
 ## Code Boundaries
 

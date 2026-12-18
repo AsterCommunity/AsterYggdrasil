@@ -1,0 +1,210 @@
+---
+title: "Docker 部署"
+description: "这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证服务器的生产部署关注点。"
+---
+
+这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证服务器的生产部署关注点。
+
+如果尚未梳理上线检查顺序，请先看 [部署总览](/deployment/)。这页聚焦 Docker 场景下需要挂载和配置的内容。
+
+## 持久化目录
+
+容器内运行状态应挂载到 `/data`。至少需要持久化：
+
+- `config.toml`
+- SQLite 数据库或外部数据库连接配置。
+- local object storage 目录。
+- 运行时临时目录和日志目录，如果配置启用。
+
+示例静态配置：
+
+```toml
+[server]
+host = "0.0.0.0"
+port = 3000
+temp_dir = ".tmp"
+
+[database]
+url = "sqlite://asteryggdrasil.db?mode=rwc"
+
+[object_storage]
+backend = "local"
+local_root = "storage"
+
+[cache]
+backend = "memory"
+```
+
+如果 `config.toml` 位于 `/data/config.toml`，`local_root = "storage"` 会解析为 `/data/storage`。材质和用户上传头像都会写入这个对象存储目录。
+
+如果使用 S3 或 MinIO，对象不会写入 `/data/storage`，但数据库和 `config.toml` 仍然必须持久化。示例：
+
+```toml
+[object_storage]
+backend = "s3"
+
+[object_storage.s3]
+endpoint = "https://s3.example.com"
+region = "auto"
+bucket = "asteryggdrasil"
+base_path = "production"
+access_key_id = "..."
+secret_access_key = "..."
+force_path_style = false
+```
+
+材质和上传头像都会走同一个 object storage backend。S3/MinIO 上传由服务端 streaming 完成，不需要给浏览器开放 presigned 上传。
+
+## 反向代理
+
+生产环境通常通过 Nginx、Caddy 或 Traefik 暴露 HTTPS。必须保证外部访问路径和运行时配置一致：
+
+```text
+https://skin.example.com/api/yggdrasil
+```
+
+对应运行时配置：
+
+```json
+yggdrasil_public_base_url = ["https://skin.example.com/api/yggdrasil"]
+yggdrasil_skin_domains = ["skin.example.com"]
+```
+
+authlib-injector 会检查材质 URL host 是否在 `skinDomains` 中。public base URL 和 skinDomains 不一致时，启动器或服务端可能拒绝材质。
+
+如果 S3 bucket 或前置 CDN 允许公开读，可以额外配置运行时 `yggdrasil_texture_public_base_url`，让已上传材质的 URL 直接指向对象存储/CDN。此时 bucket/CDN 需要允许站点来源匿名 `GET`/`HEAD` 读取；默认皮肤仍走 Yggdrasil API。
+
+## ALI
+
+站点首页会返回：
+
+```text
+X-Authlib-Injector-API-Location: /api/yggdrasil/
+```
+
+反向代理不要删除这个响应头。这样用户可以在启动器里填站点根地址，由启动器自动发现 Yggdrasil API。
+
+## trusted proxies
+
+AsterYggdrasil 按客户端 IP 做登录限流、失败退避和审计记录。服务直接暴露在公网时，客户端 IP 就是 TCP 连接的对端地址，`trusted_proxies` 保持为空即可。服务放在反向代理或 CDN 后面时，对端变成了代理，必须把这条链上的每一跳代理都列进 `trusted_proxies`，服务才会从转发头里取出真实的玩家地址。
+
+::: warning 没配对的后果
+所有玩家会被当成代理出口的那一个（或几个）地址，共用同一个限流桶。启动器登录（`authenticate`）会频繁收到 `429 TooManyRequestsException`，审计日志里记录的也都是代理地址。
+:::
+
+### 客户端地址怎么确定
+
+| 情况 | 结果 |
+| --- | --- |
+| 对端不在 `trusted_proxies` 里 | 对端就是客户端，忽略所有转发头 |
+| 对端可信 | 读 `X-Forwarded-For`，从右往左跳过可信地址，第一个不可信的地址就是客户端 |
+| 对端可信，但 `X-Forwarded-For` 缺失、为空或格式不对，或者整条链都是可信地址 | 退回对端地址 |
+
+- 只认 `X-Forwarded-For`。`CF-Connecting-IP`、`X-Real-IP` 和 `Forwarded` 都不读。
+- `X-Forwarded-Proto` 和 `X-Forwarded-Host` 同样只在对端可信时采信，取最后一个值，用来判断请求的来源站点。
+- 条目可以是单个地址（`192.0.2.10`）或网段（`10.0.0.0/8`、`2001:db8::/32`）。任何一条不是合法地址都会拒绝启动。
+- 双栈监听收到的 `::ffff:172.17.0.1` 这类 IPv4 映射地址按 IPv4 比较，填 IPv4 网段就能匹配。
+
+每一跳代理都会把自己看到的对端地址追加到 `X-Forwarded-For` 末尾。因此代理链上每一跳都要可信，客户端地址才会穿过整条链。
+
+### 按部署方式填写
+
+| 部署方式 | 服务看到的对端 | `trusted_proxies` |
+| --- | --- | --- |
+| 直连公网，没有代理 | 玩家 | `[]` |
+| 反向代理和服务都在宿主机上，经 loopback 通信 | `127.0.0.1` 或 `::1` | `["127.0.0.1", "::1"]` |
+| 服务在 Docker 容器里，反向代理在宿主机上 | Docker 网络的网关，例如 `172.17.0.1` | 网关地址 |
+| 反向代理也在容器里，与服务在同一 Docker 网络 | 代理容器的地址（重建后会变） | 该网络的网段 |
+| Cloudflare 回源到反向代理，再到服务 | 反向代理 | 反向代理的地址，加上 Cloudflare 全部网段 |
+| Cloudflare 直接回源到服务 | Cloudflare 节点 | Cloudflare 全部网段 |
+
+`127.0.0.1` 只适合最后一种 loopback 情况。服务在 Docker bridge 网络里时，宿主机上的代理连进来，容器看到的是网关地址，不是 `127.0.0.1`。
+
+### Docker 网络的网关和网段
+
+用 `docker compose` 启动时，网络名通常是 `<项目名>_default`。先确认服务所在的网络，再查它的网关和网段：
+
+```bash
+docker inspect <容器名> --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.Gateway}}{{"\n"}}{{end}}'
+docker network inspect <网络名> --format '{{range .IPAM.Config}}{{.Gateway}} {{.Subnet}}{{"\n"}}{{end}}'
+```
+
+宿主机上的代理连到发布端口时，填网关地址即可，例如：
+
+```toml
+[network_trust]
+trusted_proxies = ["172.18.0.1"]
+```
+
+信任整个网段时，同一网络里的其他容器也能写入 `X-Forwarded-For`。这个网络里只应该有你自己的服务。
+
+### Cloudflare + 反向代理
+
+链路是“玩家 → Cloudflare → 反向代理 → AsterYggdrasil”。Cloudflare 会把玩家地址写进 `X-Forwarded-For`，反向代理再把 Cloudflare 节点地址追加到末尾。从右往左看，反向代理和 Cloudflare 节点都要可信，才能取到玩家地址。
+
+Cloudflare 的网段以官方列表为准：
+
+- <https://www.cloudflare.com/ips-v4>
+- <https://www.cloudflare.com/ips-v6>
+- 汇总页：<https://www.cloudflare.com/ips/>
+
+可以用下面的命令生成配置，把反向代理的地址放在最前面（下例中服务跑在 Docker 里，网关是 `172.18.0.1`）：
+
+```bash
+{
+  echo '[network_trust]'
+  echo 'trusted_proxies = ['
+  echo '  "172.18.0.1",'
+  for list in ips-v4 ips-v6; do
+    curl -fsS "https://www.cloudflare.com/$list"
+    echo
+  done | sed '/^$/d; s/.*/  "&",/'
+  echo ']'
+}
+```
+
+Cloudflare 的网段偶尔会调整，要定期和官方列表同步。漏掉的网段会让从那里回源的玩家共用一个桶。
+
+Nginx 示例：
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+- `X-Forwarded-For` 要用 `$proxy_add_x_forwarded_for`，在原有链后面追加。不要写成 `$remote_addr`，那样会覆盖 Cloudflare 写入的玩家地址，所有玩家都变成 Cloudflare 节点。
+- `X-Forwarded-Proto` 取的是 Cloudflare 到 Nginx 这一段的协议。Cloudflare SSL 模式用 Full (strict)，让这一段也走 HTTPS，服务才能识别出 `https` 来源。
+
+### 验证
+
+配好以后，用不同网络的两台设备分别登录站点，再到管理端审计日志里看这两次登录记录的 IP。两条都是代理或 Cloudflare 的地址，说明链上还有一跳没有列进去；两条是各自的公网地址，说明配置正确。
+
+## 多实例
+
+周期维护任务、邮件 outbox、审计清理和材质一致性检查都带有全局副作用。当前 Docker 文档只覆盖单实例部署。
+
+多实例部署应使用 `[deployment].profile = "cluster"`，并配置共享 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO。cluster 下 cache 不会回退到 memory，Redis degraded/unhealthy 会让 readiness 返回 503；Forge runtime lease/claim 负责协调全局后台任务。
+
+## 签名 key
+
+首次启动会确保 Yggdrasil 签名私钥和公钥存在。生产环境应通过管理端 config action 轮换 key，而不是直接编辑私钥：
+
+```text
+POST /api/v1/admin/config/yggdrasil/action
+```
+
+轮换后，客户端和服务端可能需要重新获取 metadata。
+
+## 备份
+
+至少备份：
+
+- 数据库。
+- `/data/storage`。
+- `data/config.toml` 或对应 secret/config 管理记录。
+
+数据库和 object storage 必须作为一组备份。只恢复其中一个会导致 storage consistency check 报 missing object 或 orphan object。

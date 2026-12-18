@@ -1,6 +1,6 @@
 # Yggdrasil API 实现说明
 
-这份文档记录仓库当前的 Yggdrasil/authlib-injector 协议实现，面向继续开发和排查兼容问题的人。用户接入说明放在 `docs/guide/yggdrasil-api.md` 和 `docs/guide/yggdrasil-textures.md`，这里重点写代码边界、端点行为、鉴权和测试约定。
+这份文档记录仓库当前的 Yggdrasil/authlib-injector 协议实现，面向继续开发和排查兼容问题的人。用户接入说明放在 `docs/src/content/docs/guide/yggdrasil-api.md` 和 `docs/src/content/docs/guide/yggdrasil-textures.md`，这里重点写代码边界、端点行为、鉴权和测试约定。
 
 ## 代码边界
 

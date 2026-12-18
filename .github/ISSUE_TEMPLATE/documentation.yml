@@ -10,7 +10,7 @@ body:
     attributes:
       label: Page or section
       description: Link the page, heading, or file path that needs work.
-      placeholder: e.g. docs/index.md, README.md, or developer-docs/en/README.md
+      placeholder: e.g. docs/src/content/docs/index.mdx, README.md, or developer-docs/en/README.md
     validations:
       required: true
 

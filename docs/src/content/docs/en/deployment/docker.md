@@ -1,0 +1,210 @@
+---
+title: "Docker Deployment"
+description: "This page covers production deployment concerns for AsterYggdrasil as a Minecraft skin site and Yggdrasil authentication server."
+---
+
+This page covers production deployment concerns for AsterYggdrasil as a Minecraft skin site and Yggdrasil authentication server.
+
+If you have not mapped the launch checklist yet, start with [Deployment Overview](/en/deployment/). This page focuses on what to mount and configure for Docker.
+
+## Persistent Data
+
+Runtime state inside the container should be mounted at `/data`. Persist at least:
+
+- `config.toml`
+- SQLite database, or external database connection config.
+- Local object storage directory.
+- Runtime temp and log directories if enabled.
+
+Example static config:
+
+```toml
+[server]
+host = "0.0.0.0"
+port = 3000
+temp_dir = ".tmp"
+
+[database]
+url = "sqlite://asteryggdrasil.db?mode=rwc"
+
+[object_storage]
+backend = "local"
+local_root = "storage"
+
+[cache]
+backend = "memory"
+```
+
+If `config.toml` lives at `/data/config.toml`, `local_root = "storage"` resolves to `/data/storage`. Textures and uploaded user avatars are written through this object storage directory.
+
+If you use S3 or MinIO, objects are not written to `/data/storage`, but the database and `config.toml` still must be persisted. Example:
+
+```toml
+[object_storage]
+backend = "s3"
+
+[object_storage.s3]
+endpoint = "https://s3.example.com"
+region = "auto"
+bucket = "asteryggdrasil"
+base_path = "production"
+access_key_id = "..."
+secret_access_key = "..."
+force_path_style = false
+```
+
+Textures and uploaded avatars use the same object storage backend. S3/MinIO uploads are performed by server-side streaming and do not require browser presigned uploads.
+
+## Reverse Proxy
+
+Production deployments usually expose HTTPS through Nginx, Caddy, or Traefik. Make sure the external path matches runtime config:
+
+```text
+https://skin.example.com/api/yggdrasil
+```
+
+matching runtime config:
+
+```json
+yggdrasil_public_base_url = ["https://skin.example.com/api/yggdrasil"]
+yggdrasil_skin_domains = ["skin.example.com"]
+```
+
+authlib-injector verifies that texture URL hosts are covered by `skinDomains`. If public base URL and skinDomains do not match, launchers or servers may reject textures.
+
+If the S3 bucket or a frontend CDN is publicly readable, you can additionally configure runtime `yggdrasil_texture_public_base_url` so uploaded texture URLs point directly at object storage/CDN. In that mode, the bucket/CDN must allow anonymous `GET`/`HEAD` reads from the site origin; default skins still use the Yggdrasil API.
+
+## ALI
+
+The site homepage returns:
+
+```text
+X-Authlib-Injector-API-Location: /api/yggdrasil/
+```
+
+Do not strip this response header in the reverse proxy. It lets users enter the site root in launchers and have the launcher discover the Yggdrasil API automatically.
+
+## trusted proxies
+
+AsterYggdrasil rate-limits sign-ins, applies the login failure backoff and records audit entries by client IP. When the service faces the internet directly, the client IP is the peer of the TCP connection, and `trusted_proxies` stays empty. Behind a reverse proxy or a CDN the peer is the proxy, so every proxy hop in the chain must be listed in `trusted_proxies` for the service to read the player's address from the forwarding headers.
+
+::: warning If it is not configured correctly
+Every player is seen as the proxy's exit address (one or a few of them) and shares one rate-limit bucket. Launcher sign-ins (`authenticate`) get frequent `429 TooManyRequestsException` responses, and the audit log records the proxy's address for everyone.
+:::
+
+### How the client address is chosen
+
+| Case | Result |
+| --- | --- |
+| The peer is not in `trusted_proxies` | The peer is the client; all forwarding headers are ignored |
+| The peer is trusted | `X-Forwarded-For` is read from right to left, skipping trusted addresses; the first untrusted address is the client |
+| The peer is trusted, but `X-Forwarded-For` is missing, empty or malformed, or every address in it is trusted | The peer address is used |
+
+- Only `X-Forwarded-For` is read. `CF-Connecting-IP`, `X-Real-IP` and `Forwarded` are not.
+- `X-Forwarded-Proto` and `X-Forwarded-Host` are likewise honored only from a trusted peer, using their last value; they decide which site a request comes from.
+- An entry is a single address (`192.0.2.10`) or a network (`10.0.0.0/8`, `2001:db8::/32`). Any entry that is not a valid address refuses the startup.
+- An IPv4-mapped address that a dual-stack listener reports, such as `::ffff:172.17.0.1`, is compared as IPv4, so an IPv4 entry matches it.
+
+Each proxy hop appends the peer address it saw to the end of `X-Forwarded-For`. Every hop in the chain therefore has to be trusted for the client address to make it through.
+
+### What to list, by deployment
+
+| Deployment | Peer the service sees | `trusted_proxies` |
+| --- | --- | --- |
+| Directly on the internet, no proxy | The player | `[]` |
+| Reverse proxy and service both on the host, talking over loopback | `127.0.0.1` or `::1` | `["127.0.0.1", "::1"]` |
+| Service in a Docker container, reverse proxy on the host | The Docker network's gateway, such as `172.17.0.1` | The gateway address |
+| Reverse proxy also in a container, on the same Docker network as the service | The proxy container's address (changes when it is recreated) | The network's subnet |
+| Cloudflare forwards to a reverse proxy, which forwards to the service | The reverse proxy | The reverse proxy's address plus all Cloudflare ranges |
+| Cloudflare forwards to the service directly | A Cloudflare node | All Cloudflare ranges |
+
+`127.0.0.1` fits only the loopback case. When the service runs on a Docker bridge network, a proxy on the host connects through the gateway, and the container sees the gateway address, not `127.0.0.1`.
+
+### Docker gateway and subnet
+
+With `docker compose` the network is usually named `<project>_default`. Find the network the service is on, then its gateway and subnet:
+
+```bash
+docker inspect <container> --format '{{range $name, $net := .NetworkSettings.Networks}}{{$name}} {{$net.Gateway}}{{"\n"}}{{end}}'
+docker network inspect <network> --format '{{range .IPAM.Config}}{{.Gateway}} {{.Subnet}}{{"\n"}}{{end}}'
+```
+
+For a proxy on the host that connects to the published port, list the gateway address, for example:
+
+```toml
+[network_trust]
+trusted_proxies = ["172.18.0.1"]
+```
+
+Trusting a whole subnet lets every other container on that network write `X-Forwarded-For`. Keep only your own services on it.
+
+### Cloudflare in front of a reverse proxy
+
+The chain is "player → Cloudflare → reverse proxy → AsterYggdrasil". Cloudflare writes the player's address into `X-Forwarded-For`, and the reverse proxy appends the Cloudflare node's address. Reading from the right, both the reverse proxy and the Cloudflare node must be trusted to reach the player's address.
+
+Cloudflare's official lists are authoritative:
+
+- <https://www.cloudflare.com/ips-v4>
+- <https://www.cloudflare.com/ips-v6>
+- Overview: <https://www.cloudflare.com/ips/>
+
+This command prints the configuration with the reverse proxy's address first (here the service runs in Docker and the gateway is `172.18.0.1`):
+
+```bash
+{
+  echo '[network_trust]'
+  echo 'trusted_proxies = ['
+  echo '  "172.18.0.1",'
+  for list in ips-v4 ips-v6; do
+    curl -fsS "https://www.cloudflare.com/$list"
+    echo
+  done | sed '/^$/d; s/.*/  "&",/'
+  echo ']'
+}
+```
+
+Cloudflare changes its ranges occasionally; sync with the official lists regularly. Players arriving through a missing range share one bucket.
+
+Nginx example:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+- Set `X-Forwarded-For` with `$proxy_add_x_forwarded_for`, which appends to the existing chain. Do not use `$remote_addr`: it overwrites the player address Cloudflare wrote, and every player becomes a Cloudflare node.
+- `X-Forwarded-Proto` carries the protocol of the Cloudflare-to-Nginx leg. Use Cloudflare's Full (strict) SSL mode so that leg is HTTPS too and the service sees an `https` origin.
+
+### Check
+
+After configuring, sign in to the site from two devices on different networks, then look up the IPs of both sign-ins in the admin audit log. If both show the proxy's or Cloudflare's address, a hop in the chain is still missing from the list; if each shows its own public address, the configuration is correct.
+
+## Multiple Instances
+
+Periodic maintenance, mail outbox dispatch, audit cleanup, and texture consistency checks have global side effects. The current Docker guide covers single-instance deployments.
+
+For multi-instance production deployments, set `deployment.profile = "cluster"` and provide shared PostgreSQL/MySQL, Redis cache, Redis config-sync, and S3/MinIO object storage. Cache fallback is disabled in cluster mode, readiness returns 503 for cache degradation, and Forge runtime lease/claim coordinates the global background tasks.
+
+## Signing Key
+
+Startup ensures the Yggdrasil signing private key and public key exist. In production, rotate keys through the admin config action instead of editing private key values directly:
+
+```text
+POST /api/v1/admin/config/yggdrasil/action
+```
+
+After rotation, clients and servers may need to fetch metadata again.
+
+## Backup
+
+Back up at least:
+
+- Database.
+- `/data/storage`.
+- `data/config.toml` or equivalent secret/config records.
+
+Database and object storage must be backed up as a set. Restoring only one side can produce missing-object or orphan-object reports from the storage consistency check.

@@ -220,5 +220,5 @@ review 第二次发现同一类 bug 时，在同一个改动里把机械检查�
 - authlib-injector wiki: `tmp/authlib-injector/wiki`
 - authlib-injector 拖拽添加示例: `tmp/authlib-injector/wiki/src/yggdrasil-server-dnd-example.html`
 - 开发文档: `developer-docs/README.md`
-- 用户文档: `docs/index.md`
+- 用户文档: `docs/src/content/docs/index.mdx`
 - 配置示例: `config.example.toml`
