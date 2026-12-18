@@ -134,8 +134,14 @@ fn permission_localization_etag(
     resolved: &LocaleTag,
     revision: &str,
 ) -> String {
-    let mut input =
-        Vec::with_capacity(requested.as_str().len() + resolved.as_str().len() + revision.len() + 3);
+    let mut input = Vec::with_capacity(
+        requested
+            .as_str()
+            .len()
+            .saturating_add(resolved.as_str().len())
+            .saturating_add(revision.len())
+            .saturating_add(3),
+    );
     for field in [requested.as_str(), resolved.as_str(), revision] {
         input.extend_from_slice(field.as_bytes());
         input.push(0);

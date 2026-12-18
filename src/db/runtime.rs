@@ -141,6 +141,10 @@ pub(crate) fn migration_error(error: &MigrateError) -> AsterError {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 mod tests {
     use super::{database_component, database_shutdown_dependencies, prepare_database};
     use aster_forge_db::DatabaseConfig;

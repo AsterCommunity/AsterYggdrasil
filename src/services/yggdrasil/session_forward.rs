@@ -132,14 +132,14 @@ pub async fn ensure_builtin_servers(
     // base_url), which is acceptable under the single-writer deployment
     // model — a multi-instance first boot must seed exactly once.
     aster_forge_db::transaction::with_transaction(db, async |txn| -> crate::errors::Result<usize> {
-        let mut inserted = 0;
+        let mut inserted: usize = 0;
 
         if yggdrasil_session_forward_server_repo::find_local(txn)
             .await?
             .is_none()
         {
             yggdrasil_session_forward_server_repo::create(txn, local_builtin_server(now)).await?;
-            inserted += 1;
+            inserted = inserted.saturating_add(1);
         }
 
         if yggdrasil_session_forward_server_repo::find_by_base_url(
@@ -150,7 +150,7 @@ pub async fn ensure_builtin_servers(
         .is_none()
         {
             yggdrasil_session_forward_server_repo::create(txn, mojang_builtin_server(now)).await?;
-            inserted += 1;
+            inserted = inserted.saturating_add(1);
         }
 
         Ok(inserted)
@@ -530,6 +530,10 @@ fn normalize_timeout_ms(value: i32) -> Result<i32> {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 mod tests {
     use super::*;
     use sea_orm::{EntityTrait, PaginatorTrait, QueryOrder};

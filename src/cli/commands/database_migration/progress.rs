@@ -84,7 +84,7 @@ impl ProgressReporter {
             palette.accent("data_copy"),
             bar,
             palette.good(&overall_pct),
-            table_index + 1,
+            table_index.saturating_add(1),
             table_count,
             palette.accent(&plan.name),
             palette.accent(&table_pct)
@@ -172,6 +172,10 @@ fn progress_bar(current: i64, total: i64, width: usize, palette: &CliTerminalPal
         let total_u64 = u64::try_from(total).unwrap_or(0);
         let current_u64 = u64::try_from(current.clamp(0, total)).unwrap_or(0);
         let width_u64 = usize_to_u64(width, "progress bar width").unwrap_or(u64::MAX);
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "total_u64 > 0 because total <= 0 is rejected above."
+        )]
         let scaled = u128::from(current_u64)
             .saturating_mul(u128::from(width_u64))
             .saturating_add(u128::from(total_u64 / 2))
@@ -180,7 +184,7 @@ fn progress_bar(current: i64, total: i64, width: usize, palette: &CliTerminalPal
         u64_to_usize(filled_u64.min(width_u64), "progress bar filled width").unwrap_or(width)
     };
     let filled_bar = "#".repeat(filled);
-    let empty_bar = "-".repeat(width - filled);
+    let empty_bar = "-".repeat(width.saturating_sub(filled));
     format!("{}{}", palette.good(&filled_bar), palette.dim(&empty_bar))
 }
 

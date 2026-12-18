@@ -309,12 +309,17 @@ async fn load_activity_trend(state: &AppState) -> Result<Vec<AdminOverviewTrendP
     let mut points = Vec::new();
 
     for day_offset in (0..ACTIVITY_TREND_DAYS).rev() {
-        let day = today - chrono::Duration::days(day_offset);
+        // checked because chrono's addition/subtraction panics on date overflow.
+        let day = today
+            .checked_sub_signed(chrono::Duration::days(day_offset))
+            .ok_or_else(|| AsterError::internal_error("trend day out of representable range"))?;
         let start = day
             .and_hms_opt(0, 0, 0)
             .ok_or_else(|| AsterError::internal_error("midnight should be valid"))?
             .and_utc();
-        let end = start + chrono::Duration::days(1);
+        let end = start
+            .checked_add_signed(chrono::Duration::days(1))
+            .ok_or_else(|| AsterError::internal_error("trend day out of representable range"))?;
 
         points.push(AdminOverviewTrendPoint {
             date: day.format("%Y-%m-%d").to_string(),

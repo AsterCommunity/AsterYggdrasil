@@ -1,4 +1,8 @@
 //! Blob publication, reference accounting and stale-worker boundaries.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use super::tests::{png, test_state};
 use crate::db::repository::{minecraft_texture_repo, texture_blob_repo};

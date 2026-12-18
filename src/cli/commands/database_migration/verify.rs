@@ -134,10 +134,11 @@ where
     verification.checked_foreign_keys = foreign_keys.len();
     let mut matched = vec![false; foreign_keys.len()];
     for expected in expected_keys {
-        if let Some(index) = foreign_keys.iter().enumerate().position(|(index, key)| {
-            !matched[index] && key.matches(&expected, source.get_database_backend(), target_backend)
-        }) {
-            matched[index] = true;
+        let found = foreign_keys.iter().zip(&mut matched).find(|(key, flag)| {
+            !**flag && key.matches(&expected, source.get_database_backend(), target_backend)
+        });
+        if let Some((_, flag)) = found {
+            *flag = true;
         } else {
             verification.missing_foreign_keys.push(format!(
                 "{}.({}) -> {}.({})",

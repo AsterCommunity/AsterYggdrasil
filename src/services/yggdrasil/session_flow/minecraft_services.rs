@@ -53,13 +53,24 @@ where
         .clock()
         .now_unlocked(WaitBound::NoLock)
         .map_err(AsterError::from)?;
+    // checked because chrono's addition panics on date overflow.
+    let certificate_error = || {
+        YggdrasilError::from(AsterError::internal_error(
+            "certificate timestamps out of representable range",
+        ))
+    };
+    let expires_at = now
+        .checked_add_signed(chrono::Duration::hours(48))
+        .ok_or_else(certificate_error)?;
+    let refreshed_after = now
+        .checked_add_signed(chrono::Duration::hours(36))
+        .ok_or_else(certificate_error)?;
     Ok(MinecraftServicesCertificateResp {
         key_pair,
         public_key_signature: DUMMY_PUBLIC_KEY_SIGNATURE.to_string(),
         public_key_signature_v2: DUMMY_PUBLIC_KEY_SIGNATURE.to_string(),
-        expires_at: (now + chrono::Duration::hours(48)).to_rfc3339_opts(SecondsFormat::Secs, true),
-        refreshed_after: (now + chrono::Duration::hours(36))
-            .to_rfc3339_opts(SecondsFormat::Secs, true),
+        expires_at: expires_at.to_rfc3339_opts(SecondsFormat::Secs, true),
+        refreshed_after: refreshed_after.to_rfc3339_opts(SecondsFormat::Secs, true),
     })
 }
 

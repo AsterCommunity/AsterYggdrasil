@@ -15,7 +15,11 @@ use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
 /// Best-effort drain so queries observe just-admitted records.
 pub async fn flush_audit_writer(writer: &aster_forge_audit::AuditWriter) {
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    // Five seconds ahead; checked_add only fails far beyond any process
+    // lifetime, and a now-deadline degrades this best-effort drain safely.
+    let deadline = tokio::time::Instant::now()
+        .checked_add(std::time::Duration::from_secs(5))
+        .unwrap_or_else(tokio::time::Instant::now);
     if let Err(error) = writer.flush(deadline).await {
         tracing::warn!(?error, "audit writer flush before query failed");
     }
@@ -162,6 +166,11 @@ pub async fn recent<S: SharedRuntimeState>(
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "Test-only code: fixture sizes and counters are literal constants far below any bound; assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 mod tests {
     use std::str::FromStr;
 

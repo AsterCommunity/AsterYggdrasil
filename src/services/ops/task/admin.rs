@@ -104,6 +104,10 @@ pub(crate) async fn cleanup_tasks_for_admin(
     }
     // Forge purges by age; a cutoff in the future keeps nothing finished, as before.
     // No lock: a stale age cutoff only keeps more finished tasks.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "chrono's DateTime - DateTime never panics; any pair of dates fits a TimeDelta."
+    )]
     let retention = (state.clock().now_unlocked(WaitBound::NoLock)? - filters.finished_before)
         .to_std()
         .unwrap_or_default();

@@ -447,7 +447,8 @@ fn parse_hex_background(value: &str) -> Option<[u8; 4]> {
         return None;
     }
     let byte = |start: usize| {
-        hex.get(start..start + 2)
+        let end = start.checked_add(2)?;
+        hex.get(start..end)
             .and_then(|pair| u8::from_str_radix(pair, 16).ok())
     };
     let alpha = if hex.len() == 8 { byte(6)? } else { 255 };

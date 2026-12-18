@@ -1,3 +1,9 @@
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "Test-only code: fixture sizes and counters are literal constants far below any bound; assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
+
 use super::{IpRateLimits, rate_limit_response};
 use crate::api::error_code::AsterErrorCode;
 use crate::config::RateLimitConfig;

@@ -1,3 +1,8 @@
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
+
 use super::{AsterError, MapAsterErr, display_error};
 use crate::api::error_code::AsterErrorCode;
 use actix_web::ResponseError;

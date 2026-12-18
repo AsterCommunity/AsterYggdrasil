@@ -243,12 +243,20 @@ fn cell_into_target_value(
             CellValue::Null => None,
             _ => return Err(conversion_error("unsupported timestamp value")),
         };
-        if value.is_some_and(|value| {
-            precision > 9 || value.timestamp_subsec_nanos() % 10_u32.pow(9 - precision) != 0
-        }) {
-            return Err(conversion_error(
-                "target timestamp precision would lose fractional seconds",
-            ));
+        let reject =
+            || conversion_error("target timestamp precision would lose fractional seconds");
+        // `9 - precision` only for precision <= 9; a higher precision is
+        // rejected the same way before the exponent is evaluated.
+        let Some(sub_nanos_divisor) = 9_u32.checked_sub(precision).map(|exp| 10_u32.pow(exp))
+        else {
+            return Err(reject());
+        };
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "sub_nanos_divisor is 10^k with k >= 0, so the modulo cannot divide by zero."
+        )]
+        if value.is_some_and(|value| value.timestamp_subsec_nanos() % sub_nanos_divisor != 0) {
+            return Err(reject());
         }
     }
     Ok(match target_kind {
@@ -375,11 +383,16 @@ fn cell_into_target_value(
 
 fn exact_integer_float(value: i64) -> Option<f64> {
     let magnitude = value.unsigned_abs();
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "leading_zeros() <= u64::BITS for u64, so the subtraction cannot underflow."
+    )]
     let bits = u64::BITS - magnitude.leading_zeros();
     // Every bit beyond the mantissa must be zero. No float-to-int cast: those
     // saturate and can incorrectly accept i64::MAX at the signed boundary.
-    (bits <= f64::MANTISSA_DIGITS || magnitude.trailing_zeros() >= bits - f64::MANTISSA_DIGITS)
-        .then_some(value as f64)
+    (bits <= f64::MANTISSA_DIGITS
+        || magnitude.trailing_zeros() >= bits.saturating_sub(f64::MANTISSA_DIGITS))
+    .then_some(value as f64)
 }
 
 #[expect(

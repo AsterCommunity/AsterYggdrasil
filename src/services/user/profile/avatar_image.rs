@@ -30,7 +30,7 @@ pub(super) async fn read_avatar_upload(payload: &mut Multipart) -> Result<Avatar
     tracing::debug!("reading avatar upload multipart payload");
 
     while let Some(field) = payload.next().await {
-        field_count += 1;
+        field_count = field_count.saturating_add(1);
         let mut field = field.map_aster_err(|message| {
             AsterError::validation_error_code(AsterErrorCode::AvatarUploadReadFailed, message)
         })?;
@@ -59,7 +59,7 @@ pub(super) async fn read_avatar_upload(payload: &mut Multipart) -> Result<Avatar
             let chunk = chunk.map_aster_err(|message| {
                 AsterError::validation_error_code(AsterErrorCode::AvatarUploadReadFailed, message)
             })?;
-            if bytes.len() + chunk.len() > AVATAR_MAX_UPLOAD_SIZE {
+            if bytes.len().saturating_add(chunk.len()) > AVATAR_MAX_UPLOAD_SIZE {
                 tracing::debug!(
                     field_count,
                     current_bytes = bytes.len(),
@@ -151,8 +151,9 @@ fn center_square(image: DynamicImage) -> Result<DynamicImage> {
     }
 
     let side = width.min(height);
-    let x = (width - side) / 2;
-    let y = (height - side) / 2;
+    // side is min(width, height), so the subtraction never underflows.
+    let x = width.saturating_sub(side) / 2;
+    let y = height.saturating_sub(side) / 2;
     Ok(image.crop_imm(x, y, side, side))
 }
 

@@ -1,3 +1,8 @@
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
+
 use aster_forge_tasks::{EnsuredTask, TaskStatus};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
 

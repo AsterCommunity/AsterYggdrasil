@@ -175,8 +175,19 @@ fn normalize_texture_canvas(
         return (rgba, width, height);
     }
 
+    // The texture decoded and passed the pixel budget, so `scale` is at most
+    // one 22nd of a real image width; the scaled canvas is ~3x width per axis
+    // and fits u32 for any image that could be decoded in the first place.
     let scale = width / 22;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "scale is at most width / 22 for a decoded image; 64 * scale fits u32."
+    )]
     let output_width = 64 * scale;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "scale is at most width / 22 for a decoded image; 32 * scale fits u32."
+    )]
     let output_height = 32 * scale;
     let mut padded =
         image::RgbaImage::from_pixel(output_width, output_height, image::Rgba([0, 0, 0, 0]));
@@ -204,6 +215,10 @@ struct HashingWriter<'a, W: Write> {
 impl<W: Write> Write for HashingWriter<'_, W> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let written = self.inner.write(buf)?;
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "Write::write returns a count within buf by its contract."
+        )]
         self.hasher.update(&buf[..written]);
         self.written = self.written.saturating_add(written as u64);
         Ok(written)
@@ -240,6 +255,12 @@ pub(in crate::services::texture) fn validate_texture_dimensions(
     Ok(())
 }
 
+// Every call site passes positive units (22/17 and 64/32 style constants);
+// `is_multiple_of` below would already trap on a zero unit.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "unit_width and unit_height are positive constants at every call site."
+)]
 pub(in crate::services::texture) fn is_multiple_texture_size(
     width: u32,
     height: u32,

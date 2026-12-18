@@ -116,6 +116,10 @@ pub(crate) fn ensure_upload_allowed(
 }
 
 pub(in crate::services::texture) fn object_storage_key(hash: &str) -> String {
+    #[expect(
+        clippy::string_slice,
+        reason = "hash is the 64-char hex digest this crate computes, so [..2] is inside ASCII bounds."
+    )]
     let prefix = &hash[..2];
     format!("{prefix}/{hash}/{}.png", uuid::Uuid::new_v4().simple())
 }

@@ -364,10 +364,12 @@ where
         };
         match decision {
             BoundTextureCollection::Converted => {
-                result.converted_textures += 1;
+                result.converted_textures = result.converted_textures.saturating_add(1);
                 continue;
             }
-            BoundTextureCollection::Rebound => result.rebound_bindings += 1,
+            BoundTextureCollection::Rebound => {
+                result.rebound_bindings = result.rebound_bindings.saturating_add(1);
+            }
             BoundTextureCollection::SlotChanged => {}
         }
 
@@ -404,7 +406,7 @@ where
         .await?
         .is_some();
         if duplicate_removed {
-            result.removed_duplicate_textures += 1;
+            result.removed_duplicate_textures = result.removed_duplicate_textures.saturating_add(1);
         }
     }
 
@@ -621,7 +623,7 @@ where
     // retry the whole transaction after that classified conflict (PostgreSQL
     // aborts a transaction on a constraint error).
     let mut outcome = Err(AsterError::internal_error("texture publication contention"));
-    for attempt in 0..8 {
+    for attempt in 0_u64..8 {
         outcome = aster_forge_db::transaction::with_transaction(
             state.writer_db(),
             async |txn| -> crate::errors::Result<Option<minecraft_texture_repo::TextureAsset>> {
@@ -712,7 +714,10 @@ where
                         )
                     ) =>
             {
-                tokio::time::sleep(std::time::Duration::from_millis(5 * (attempt + 1))).await;
+                tokio::time::sleep(std::time::Duration::from_millis(
+                    5_u64.saturating_mul(attempt.saturating_add(1)),
+                ))
+                .await;
                 continue;
             }
             _ => break,

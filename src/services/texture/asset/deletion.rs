@@ -420,9 +420,9 @@ pub(crate) async fn delete_all_assets_for_user_on(
         .await?
         .is_some()
         {
-            deleted.assets += 1;
+            deleted.assets = deleted.assets.saturating_add(1);
             if collected {
-                deleted.wardrobe += 1;
+                deleted.wardrobe = deleted.wardrobe.saturating_add(1);
             }
         }
     }
