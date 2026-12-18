@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **操作员只管理普通用户** — 拥有用户管理权限的操作员可以管理普通用户：修改、禁用、删除、登出和封禁，以及创建、邀请普通用户。操作员不能通过管理接口修改管理员、其他操作员或自己的账号(自己的账号在个人设置中修改)，不能修改任何人的角色和权限，也不能创建管理员或操作员，这些请求返回 `403`。账号拥有的资源同样适用这条规则：拥有档案或材质库权限的操作员只能对普通用户的 Minecraft 档案改名、删除，移除档案材质，以及删除材质(按哈希或从材质库);对管理员或操作员的这些资源，相应接口返回 `403`。管理员之间可以互相管理，包括密码、邮箱和用户名;只有最后一个活跃管理员不能被禁用、降级或删除。操作员不再获得设置权限：设置(`/api/v1/admin/config`)和会话转发服务器(`/api/v1/admin/yggdrasil/session-forward-servers`)仅限管理员，该权限已从操作员权限中移除，升级时会从持有它的操作员身上删除(其他权限保留)。管理后台只展示当前登录者可以执行的账号操作，并对操作员隐藏设置和会话转发入口。
+
 - **启动时拒绝 config.example.toml 附带的示例密钥** — `auth.jwt_secret`、`auth.mfa_secret_key` 与 `secrets.master_key` 仍是示例配置附带的值时拒绝启动，无论来自 `config.toml` 还是 `ASTER__AUTH__JWT_SECRET`、`ASTER__AUTH__MFA_SECRET_KEY`、`ASTER__SECRETS__MASTER_KEY`;比较时忽略首尾空白和引号，也不区分大小写。错误信息列出每个命中的密钥及其环境变量，不包含取值：从 `config.toml` 删除该项或取消设置该变量，下次启动会随机生成并写回(共用同一数据库的实例需要相同的值)。`config.example.toml` 不再附带这些密钥的值,`database-migrate` 的 `--master-key`(`ASTER_CLI_MASTER_KEY`)同样拒绝这类值。沿用示例 `jwt_secret` 的部署在删掉该行之前无法启动;新生成的密钥会让旧会话失效，而本版本本来就要求所有人重新登录。
 
 - **玩家名不区分大小写唯一；只差大小写的重名会拒绝升级** — 两个 Minecraft 档案的名字只差大小写时（`Steve` 和 `steve`），升级会被拒绝：报错列出每组冲突的档案 id 和存储的名字，和只差大小写的用户名一起报出，不做任何修改，也不会自动改名。请在升级前把每组里除一个以外的档案改名：在旧版本的管理后台改，或用数据库客户端执行 `UPDATE minecraft_profiles SET name = '<新名字>' WHERE id = <id>;`，升级被拒绝后也用后一种方式。需要修改的行打印到 stderr，不写入日志。升级指南列出了这一步。(#174)
@@ -104,6 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **启动器令牌随账号的会话一起结束** — 网站上的"登出其他会话"(`DELETE /api/v1/auth/sessions/others`)会在同一事务里结束该账号全部的启动器会话，启动器需要重新登录。返回的 `removed` 和审计记录都计入两者(记录里的 `launcher_removed` 是其中启动器会话的数量)。服务器的 `hasJoined` 只在发起 `join` 的启动器会话仍然有效、账号仍可登录且没有被禁止使用 Yggdrasil 时才返回玩家。必须先修改密码的账号在启动器 `authenticate` 时会得到明确提示:`403 ForbiddenOperationException`,errorMessage 为 "Change your password on the website before signing in to the launcher.",不再是"用户名或密码错误"。
+
 - **启动器登录有了自己的限流档** — Yggdrasil `authenticate` 与 `signout` 改读新增的 `[rate_limit.yggdrasil_auth]` 档(默认每个客户端 IP 突发 20 次，之后每秒一次),不再借用 `rate_limit.auth`(突发 5 次，之后每 2s 一次)。同一出口地址后的玩家会一起在启动器里添加账号，站点那档更紧的限制会拒绝他们。站点登录仍走 `rate_limit.auth`,每次密码尝试都要经过的按用户名尝试桶也仍跟随它。`config.toml` 里没有这一节时取默认值。
 
 - **Redis 故障期间的登录限流** — 共享的 Redis 存储不可用时,登录相关限流(面板凭据接口、Yggdrasil `authenticate` 与 `signout`,按地址和按用户名)改为在各实例本地继续计数,不再拒绝请求。单实例部署没有变化;多实例部署在 Redis 恢复前由各实例分别执行限额。
@@ -121,6 +125,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **所有数据库上玩家名都不区分大小写唯一** — 新建档案或改名时，名字和其他档案只差大小写会被拒绝（`minecraft_profile.name_taken`）。档案带有 Forge 的名字 key 并建了唯一索引，所有按名字的查找（Yggdrasil 按档案名登录、按名字批量查询档案、管理后台名字过滤）都忽略 ASCII 大小写，返回存储的写法。`database-migrate` 会复制这个 key。(#174)
+
+- **被拒绝的管理端材质删除返回 `403`** — 管理端删除材质(档案材质、按哈希删除或材质库材质)被拒绝时，接口现在返回 `403`,不再返回 `500`。
 
 ## [v0.1.0-beta.2] - 2026-11-28
 

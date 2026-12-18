@@ -276,7 +276,12 @@ fn configure_build_time() -> io::Result<()> {
     let value = match env::var(BUILD_TIME_ENV) {
         Ok(value) => value,
         Err(env::VarError::NotPresent) => {
-            chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "a build script stamps the build time and has no Clock"
+            )]
+            let now = chrono::Utc::now();
+            now.format("%Y-%m-%dT%H:%M:%SZ").to_string()
         }
         Err(env::VarError::NotUnicode(_)) => {
             return Err(io::Error::other(format!(

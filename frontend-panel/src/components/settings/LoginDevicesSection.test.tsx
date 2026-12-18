@@ -106,7 +106,9 @@ describe("LoginDevicesSection", () => {
 		await waitFor(() =>
 			expect(authServiceMock.revokeOtherSessions).toHaveBeenCalled(),
 		);
-		expect(toastMock.success).toHaveBeenCalledWith("Other sessions revoked");
+		expect(toastMock.success).toHaveBeenCalledWith(
+			"Other sessions revoked; launchers sign in again",
+		);
 	});
 
 	it("shows a toast before clearing auth after revoking the current session", async () => {

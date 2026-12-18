@@ -9,6 +9,7 @@ use aster_forge_api::PageLimit;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::db::repository::minecraft_profile_repo;
 use aster_yggdrasil::runtime::AppState;
+use aster_yggdrasil::services::user::ResourceWriter;
 use aster_yggdrasil::services::yggdrasil;
 use aster_yggdrasil_model::types::user::UserRole;
 use sea_orm::{ActiveModelTrait, Set};
@@ -49,7 +50,7 @@ async fn a_name_that_differs_only_in_case_is_taken() {
     let other = yggdrasil::create_profile(&state, alex, "Alex")
         .await
         .unwrap();
-    let error = yggdrasil::rename_profile(&state, other, "STEVE")
+    let error = yggdrasil::rename_profile(&state, ResourceWriter::Owner, other, "STEVE")
         .await
         .unwrap_err();
     assert_eq!(
@@ -67,7 +68,7 @@ async fn changing_only_the_case_of_ones_own_name_is_allowed() {
         .await
         .unwrap();
 
-    let renamed = yggdrasil::rename_profile(&state, profile, "NOTCH")
+    let renamed = yggdrasil::rename_profile(&state, ResourceWriter::Owner, profile, "NOTCH")
         .await
         .unwrap();
 

@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import {
 	UsersTableHeader,
 	UsersTableRow,
 } from "@/components/admin/admin-users-page/UsersTable";
-import { createAdminUser } from "@/test/fixtures";
+import { setAuthenticatedUser } from "@/test/authState";
+import { createAdminUser, createAuthUser } from "@/test/fixtures";
 import type { AdminUserInfo } from "@/types/api";
 
 function user(overrides: Partial<AdminUserInfo> = {}): AdminUserInfo {
@@ -47,6 +48,23 @@ function renderRow(target: AdminUserInfo = user()) {
 }
 
 describe("UsersTableRow", () => {
+	beforeEach(() => {
+		setAuthenticatedUser(createAuthUser({ id: 1, role: "admin" }));
+	});
+
+	it("offers an operator the actions on an ordinary user only", () => {
+		setAuthenticatedUser(createAuthUser({ id: 9, role: "operator" }));
+		const { unmount } = renderRow(user({ role: "admin" }));
+		expect(screen.getByRole("button", { name: "Delete user" })).toBeDisabled();
+		expect(
+			screen.getByRole("button", { name: "Revoke sessions" }),
+		).toBeDisabled();
+		unmount();
+
+		renderRow(user({ role: "user" }));
+		expect(screen.getByRole("button", { name: "Delete user" })).toBeEnabled();
+	});
+
 	it("renders the user id in the first table cell", () => {
 		renderRow(user({ id: 42 }));
 

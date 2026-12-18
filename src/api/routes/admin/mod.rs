@@ -78,8 +78,9 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
                     .route("", web::get().to(get_system_info)),
             )
             .service(
+                // Administrators only.
                 web::scope("/config")
-                    .wrap(RequireAdminOrScope::new(permission::admin::SETTINGS))
+                    .wrap(RequireAdmin)
                     .route("", web::get().to(list_config))
                     .route("/schema", web::get().to(config_schema))
                     .route(
@@ -245,8 +246,9 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
                     ),
             )
             .service(
+                // Administrators only, as the settings.
                 web::scope("/yggdrasil")
-                    .wrap(RequireAdminOrScope::new(permission::admin::SETTINGS))
+                    .wrap(RequireAdmin)
                     .route(
                         "/session-forward-servers",
                         web::get().to(list_session_forward_servers),

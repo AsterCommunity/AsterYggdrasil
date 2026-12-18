@@ -1,5 +1,10 @@
 //! Add local email activation and user invitation storage.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "released in v0.1.0-beta.2, so its DDL is frozen as shipped: ColumnDef::string_len"
+)]
+
 use aster_forge_db::ExecuteSql;
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::DbBackend;

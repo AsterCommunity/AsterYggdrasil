@@ -90,6 +90,11 @@ function renderAdminRoute(initialEntry = "/app/admin") {
 						path="minecraft-profiles/:uuid"
 						element={<div>admin profile route</div>}
 					/>
+					<Route path="settings" element={<div>admin settings route</div>} />
+					<Route
+						path="yggdrasil-forwarding"
+						element={<div>admin forwarding route</div>}
+					/>
 				</Route>
 				<Route
 					path="/app/force-password-change"
@@ -224,6 +229,30 @@ describe("route guards", () => {
 
 		expect(await screen.findByText("admin profile route")).toBeInTheDocument();
 	});
+
+	it.each([
+		["/app/admin/settings", "admin settings route"],
+		["/app/admin/yggdrasil-forwarding", "admin forwarding route"],
+	])(
+		"keeps operators out of %s whatever scopes they hold",
+		async (path, content) => {
+			authState.canAccessAdminShell = true;
+			authState.isAuthenticated = true;
+			authState.operatorScopes = [
+				"com.astercosm.yggdrasil.permission.admin.users",
+				// A scope no longer granted, as a stale session cache might still list it.
+				"com.astercosm.yggdrasil.permission.admin.settings",
+			];
+			authState.user = { must_change_password: false, role: "operator" };
+
+			renderAdminRoute(path);
+
+			expect(
+				await screen.findByText("Admin access required"),
+			).toBeInTheDocument();
+			expect(screen.queryByText(content)).not.toBeInTheDocument();
+		},
+	);
 
 	it("waits for the deferred admin locale files before rendering admin routes", async () => {
 		authState.canAccessAdminShell = true;

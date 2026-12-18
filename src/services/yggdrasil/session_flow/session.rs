@@ -10,8 +10,8 @@ use validator::Validate;
 
 use crate::db::repository::{minecraft_profile_repo, yggdrasil_session_forward_server_repo};
 use crate::runtime::{
-    AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
-    SharedRuntimeState, YggdrasilSessionForwardRuntimeState,
+    AccountRuntimeState, AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState,
+    RuntimeConfigRuntimeState, SharedRuntimeState, YggdrasilSessionForwardRuntimeState,
 };
 use crate::services::{ops::audit, user, yggdrasil::signature};
 use aster_forge_crypto::sha256_hex;
@@ -96,6 +96,7 @@ where
             YggdrasilError::new(YggdrasilErrorKind::Internal)
         })?;
     let session = super::cache::YggdrasilJoinSession {
+        session_id: token.session().as_str().to_owned(),
         profile_id: profile.id,
         profile_uuid: profile.uuid.clone(),
         profile_name: profile.name.clone(),
@@ -192,7 +193,11 @@ async fn local_has_joined<S>(
     ip: Option<&str>,
 ) -> std::result::Result<Option<YggdrasilProfile>, YggdrasilError>
 where
-    S: AppConfigRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState + CacheRuntimeState,
+    S: AccountRuntimeState
+        + AppConfigRuntimeState
+        + DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
+        + CacheRuntimeState,
 {
     let server_id_hash = sha256_hex(server_id.as_bytes());
     tracing::debug!(
@@ -233,6 +238,38 @@ where
     let profile = minecraft_profile_repo::find_by_id(state.reader_db(), session.profile_id)
         .await
         .map_err(YggdrasilError::from)?;
+    // The join answers only while the launcher session that made it is live (not revoked or
+    // expired, its account's sessions not ended, the account still allowed to sign in), the
+    // session is the profile owner's, and the owner is not banned from Yggdrasil access.
+    let Ok(sid) = aster_forge_auth::SessionId::new(session.session_id.as_str()) else {
+        return Ok(None);
+    };
+    let live = state
+        .accounts()
+        .sessions()
+        .bearer_by_id(&sid)
+        .await
+        .map_err(|error| YggdrasilError::from(crate::errors::AsterError::from(error)))?;
+    if live.is_none_or(|request| request.account().id().get() != profile.user_id) {
+        tracing::debug!(
+            profile_id = profile.id,
+            server_id_hash = %server_id_hash,
+            "yggdrasil hasJoined ignored cached session because its launcher session ended"
+        );
+        return Ok(None);
+    }
+    if user::ban::is_user_banned(state, profile.user_id, capability::yggdrasil::ACCESS)
+        .await
+        .map_err(YggdrasilError::from)?
+    {
+        tracing::debug!(
+            profile_id = profile.id,
+            user_id = profile.user_id,
+            server_id_hash = %server_id_hash,
+            "yggdrasil hasJoined ignored cached session because user is banned from yggdrasil access"
+        );
+        return Ok(None);
+    }
     if user::ban::is_user_banned(state, profile.user_id, capability::yggdrasil::JOIN)
         .await
         .map_err(YggdrasilError::from)?

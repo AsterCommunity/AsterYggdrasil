@@ -599,9 +599,11 @@ where
 
 /// Hard-deletes a wardrobe texture from the admin library view along with all
 /// of its profile bindings and, when unreferenced, its stored blob. Returns a
-/// pre-deletion metadata snapshot.
+/// pre-deletion metadata snapshot. `staff` must be allowed to manage the texture's owner, judged
+/// in the deletion's transaction.
 pub async fn delete_texture_library_texture<S>(
     state: &S,
+    staff: aster_forge_auth::AccountId,
     texture_id: i64,
 ) -> std::result::Result<DeletedTextureLibraryTexture, TextureError>
 where
@@ -630,14 +632,28 @@ where
     let metadata = admin_texture_library_metadata(state, &texture)
         .await
         .map_err(TextureError::from)?;
-    let Some((deleted_texture, deleted_bindings)) = deletion::delete_asset(
-        state,
-        texture_id,
-        deletion::AssetDeletionGuard::AdminWardrobe,
-        "admin texture library texture delete",
+    // The owner never changes: the profile rows are locked before the asset's.
+    let deleted = aster_forge_db::transaction::with_transaction_effects(
+        state.writer_db(),
+        crate::services::commit_effects::CommitEffects::new(state),
+        async |txn, effects| -> Result<_> {
+            user::ResourceWriter::Staff(staff)
+                .ensure_in(txn, &[texture.user_id])
+                .await?;
+            deletion::delete_asset_on(
+                txn,
+                effects,
+                texture_id,
+                deletion::AssetDeletionGuard::AdminWardrobe,
+                "admin texture library texture delete",
+                state.clock(),
+            )
+            .await
+        },
     )
-    .await?
-    else {
+    .await
+    .map_err(TextureError::from)?;
+    let Some((deleted_texture, deleted_bindings)) = deleted else {
         return Err(TextureError::with_detail(
             TextureErrorKind::NotFound,
             format!("texture library texture #{texture_id}"),

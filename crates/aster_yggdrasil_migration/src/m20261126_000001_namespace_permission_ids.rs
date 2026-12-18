@@ -7,6 +7,11 @@
 //! `com.astercosm.yggdrasil.capability.*`. The rewrite is deterministic and
 //! idempotent: rows already carrying namespaced ids pass through unchanged.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "released in v0.1.0-beta.2, so its DDL is frozen as shipped: ColumnDef::string_len"
+)]
+
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::{DatabaseBackend, Statement};
 

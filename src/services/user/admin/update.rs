@@ -3,9 +3,10 @@
 //! password change is due, ending every session), all or nothing, and Yggdrasil's role and operator
 //! scopes in the same transaction, under the same locks.
 //!
-//! Every administrator may manage every other one; the only rule is the last active
-//! administrator, who cannot be disabled (Forge asks `may_administer_in`) or demoted (checked
-//! here, with the same guard) and keeps the instance administrable.
+//! Who may change whom is `admin_actor`'s rule: Forge asks it for the batch (`may_administer_in`),
+//! and the role change asks it here. Administrators manage each other; the last active
+//! administrator cannot be disabled (Forge asks `may_administer_in`) or demoted (checked here, with
+//! the same guard) and keeps the instance administrable.
 
 use aster_forge_auth::AccountId;
 use aster_forge_auth::AuthConnection;
@@ -28,6 +29,7 @@ use crate::runtime::accounts::USERNAME_POLICY;
 use crate::runtime::{MailRuntimeState, SharedRuntimeState};
 use crate::services::auth::local;
 use crate::services::ops::audit::AuditRequestInfo;
+use crate::services::user::admin_actor::{self, AdminAct};
 use crate::services::user::admin_guard::{self, GuardVerdict, GuardedAction};
 
 /// The role and scopes an update leaves, from the stored ones and the request: operator scopes
@@ -167,12 +169,21 @@ fn refusal(outcome: AdminOutcome) -> Option<AsterError> {
             AsterErrorCode::AuthPendingActivation,
             "activate the account before renaming it",
         )),
-        AdminOutcome::Refused => Some(last_administrator()),
+        AdminOutcome::Refused => Some(administration_refused()),
     }
 }
 
-/// Yggdrasil's one refusal of an administrative change: the last active administrator.
-pub(super) fn last_administrator() -> AsterError {
+/// The answer to a change Yggdrasil's hook refused: the account is not the actor's to administer
+/// (`admin_actor`), or it is the last active administrator.
+pub(super) fn administration_refused() -> AsterError {
+    AsterError::auth_forbidden(
+        "this change was refused: an operator administers ordinary users only, and the last \
+         active administrator cannot be disabled, demoted or deleted",
+    )
+}
+
+/// The answer to demoting the last active administrator.
+fn last_administrator() -> AsterError {
     AsterError::auth_forbidden(
         "the last active administrator cannot be disabled, demoted or deleted",
     )
@@ -230,6 +241,15 @@ where
                     ))
                 })?;
             let role_change = input.role.is_some() || input.operator_scopes.is_some();
+            // Roles and permissions are the administrators' to change.
+            if role_change
+                && !admin_actor::may(
+                    admin_actor::standing_in(&txn, admin_actor::admin_actor(&actor)).await?,
+                    AdminAct::AssignRights,
+                )
+            {
+                return Ok(Answer::Refused(admin_actor::not_permitted()));
+            }
             let new_role = if role_change {
                 let existing_scopes = user_operator_scope_repo::list_for_user(&txn, id).await?;
                 let (role, scopes) = updated_role_and_scopes(

@@ -45,7 +45,10 @@ struct AdmittedLogin {
 /// the protocol's `ForbiddenOperationException` with the panel's text, since a launcher cannot
 /// finish the review.
 fn access_review_pending() -> YggdrasilError {
-    YggdrasilError::new(YggdrasilErrorKind::AccessReviewPending)
+    YggdrasilError::with_detail(
+        YggdrasilErrorKind::AccessReviewPending,
+        "Finish the account review from the session you reset your password in, or reset it again.",
+    )
 }
 
 /// Yggdrasil `POST /authserver/authenticate`: verifies the credentials through Forge's verifier
@@ -56,8 +59,9 @@ fn access_review_pending() -> YggdrasilError {
 /// # Errors
 ///
 /// Every refusal is the one invalid-credentials answer: an unknown name, a wrong password, an
-/// account that may not sign in, one that must change its password first, or one banned from
-/// Yggdrasil access. A sign-in while the account's access review is due says so instead.
+/// account that may not sign in, or one banned from Yggdrasil access. A sign-in while the
+/// account's access review is due, or with a password the account must change first, says so
+/// instead.
 pub async fn authenticate<S>(
     state: &S,
     body: YggdrasilAuthenticateReq,
@@ -121,6 +125,12 @@ where
     {
         token::LauncherIssue::Issued(access_token) => access_token,
         token::LauncherIssue::AccessReviewInProgress => return Err(access_review_pending()),
+        token::LauncherIssue::PasswordChangeRequired => {
+            return Err(YggdrasilError::with_detail(
+                YggdrasilErrorKind::PasswordChangeRequired,
+                "Change your password on the website before signing in to the launcher.",
+            ));
+        }
         token::LauncherIssue::Refused => {
             tracing::debug!(
                 user_id,

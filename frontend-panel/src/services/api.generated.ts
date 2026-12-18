@@ -1953,8 +1953,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Revokes every panel session of the current user except the request's own,
-         *     returning the number of sessions removed.
+         * Revokes every panel session of the current user except the request's own, and every
+         *     launcher session, returning the number of sessions removed.
          */
         delete: operations["revoke_other_auth_sessions"];
         options?: never;
@@ -15987,7 +15987,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Other login devices revoked */
+            /** @description Other login devices and every launcher session revoked */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -6,7 +6,7 @@ use actix_web::test;
 use aster_forge_mail::testing::MemoryMailSender;
 use aster_forge_utils::time::ManualClock;
 use aster_yggdrasil::types::external_auth::ExternalAuthAccountCreation;
-use chrono::{TimeDelta, Utc};
+use chrono::TimeDelta;
 use serde_json::Value;
 
 use crate::common;
@@ -18,9 +18,18 @@ use crate::external_auth::oidc::{
 
 const RETURN_PATH: &str = "/app/account/wardrobe";
 
+/// A manual clock starting at the current system time.
+fn manual_clock() -> ManualClock {
+    ManualClock::new(
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    )
+}
+
 #[actix_web::test]
 async fn a_stale_session_links_once_it_confirms_its_password() {
-    let clock = ManualClock::new(Utc::now());
+    let clock = manual_clock();
     let mailbox = MemoryMailSender::default();
     let state = common::setup_with_clock(&clock, mailbox.sender()).await;
     configure_oidc_public_site_url(&state);

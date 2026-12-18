@@ -4,6 +4,7 @@ use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::commit_effects::CommitEffects;
+use crate::services::user::ResourceWriter;
 use crate::services::{texture, user};
 use aster_forge_db::clock::WaitBound;
 use aster_forge_db::transaction::{InTransaction, with_transaction_effects};
@@ -202,14 +203,16 @@ where
         "deleting minecraft profile for user"
     );
     user::ban::ensure_user_not_banned(state, user_id, capability::profile::MANAGE).await?;
-    delete_profile(state, user_id, uuid).await
+    delete_profile(state, ResourceWriter::Owner, user_id, uuid).await
 }
 
 /// Administrative profile deletion: same lifecycle as
 /// [`delete_profile_for_user`] without the owner's capability-ban check, so an
-/// administrator can remove profiles of restricted accounts.
+/// administrator can remove profiles of restricted accounts. `staff` must be allowed to manage
+/// the owner (`ResourceWriter`), judged in the deletion's transaction.
 pub async fn delete_profile_as_admin<S>(
     state: &S,
+    staff: aster_forge_auth::AccountId,
     user_id: i64,
     uuid: &str,
 ) -> Result<Option<DeleteMinecraftProfileResult>>
@@ -221,11 +224,12 @@ where
         profile_uuid = uuid,
         "admin deleting minecraft profile"
     );
-    delete_profile(state, user_id, uuid).await
+    delete_profile(state, ResourceWriter::Staff(staff), user_id, uuid).await
 }
 
 async fn delete_profile<S>(
     state: &S,
+    writer: ResourceWriter,
     user_id: i64,
     uuid: &str,
 ) -> Result<Option<DeleteMinecraftProfileResult>>
@@ -236,6 +240,7 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
+            writer.ensure_in(txn, &[user_id]).await?;
             let Some(profile) =
                 minecraft_profile_repo::find_by_uuid_for_user(txn, uuid, user_id).await?
             else {
@@ -320,15 +325,19 @@ where
         );
         return Ok(None);
     };
-    rename_profile(state, profile, new_name).await.map(Some)
+    rename_profile(state, ResourceWriter::Owner, profile, new_name)
+        .await
+        .map(Some)
 }
 
 /// Renames a profile inside a transaction: UUID, texture bindings, and audit
 /// trail stay intact, tokens bound to the profile are temporarily invalidated
 /// so launchers must call refresh to observe the new name. Same-name requests
-/// are a counted no-op.
+/// are a counted no-op. Staff (`writer`) must be allowed to manage the owner, judged in the
+/// rename's transaction.
 pub async fn rename_profile<S>(
     state: &S,
+    writer: ResourceWriter,
     profile: minecraft_profile::Model,
     new_name: &str,
 ) -> Result<RenameMinecraftProfileResult>
@@ -362,6 +371,7 @@ where
         state.writer_db(),
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
+            writer.ensure_in(txn, &[profile.user_id]).await?;
             effects.invalidate_profile_name(&profile.name);
             effects.invalidate_profile_name(new_name);
             // The name actually being replaced is read on the locked row: a
@@ -432,7 +442,7 @@ pub fn validate_profile_name(name: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::rename_profile;
+    use super::{ResourceWriter, rename_profile};
     use crate::db::repository::minecraft_profile_repo;
     use aster_yggdrasil_model::types::{user::UserRole, yggdrasil::MinecraftTextureModel};
 
@@ -461,18 +471,20 @@ mod tests {
         .await
         .unwrap();
         // A concurrent rename commits after the caller read `snapshot`.
-        rename_profile(&state, snapshot.clone(), "NameB")
+        rename_profile(&state, ResourceWriter::Owner, snapshot.clone(), "NameB")
             .await
             .unwrap();
 
-        let renamed = rename_profile(&state, snapshot.clone(), "NameC")
+        let renamed = rename_profile(&state, ResourceWriter::Owner, snapshot.clone(), "NameC")
             .await
             .unwrap();
         assert_eq!(renamed.old_name, "NameB");
         assert_eq!(renamed.profile.name, "NameC");
 
         // Renaming to the current name is a no-op even from a stale snapshot.
-        let unchanged = rename_profile(&state, snapshot, "NameC").await.unwrap();
+        let unchanged = rename_profile(&state, ResourceWriter::Owner, snapshot, "NameC")
+            .await
+            .unwrap();
         assert_eq!(unchanged.old_name, "NameC");
         assert_eq!(unchanged.temporarily_invalidated_token_count, 0);
     }

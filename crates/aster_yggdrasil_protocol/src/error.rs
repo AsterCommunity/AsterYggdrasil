@@ -21,6 +21,9 @@ pub enum YggdrasilErrorKind {
     /// The credentials are right, but the account's access review (after a password reset) is
     /// due: only the session the reset signed in may go on, which a launcher is not.
     AccessReviewPending,
+    /// The credentials are right, but the account must change its password first, which a
+    /// launcher cannot do: the user changes it on the website.
+    PasswordChangeRequired,
     /// The access token already has a profile assigned to it.
     AccessTokenAlreadyHasProfile,
     /// The targeted profile is not owned by the authenticated user.
@@ -74,6 +77,7 @@ impl YggdrasilError {
             YggdrasilErrorKind::InvalidToken
             | YggdrasilErrorKind::InvalidCredentials
             | YggdrasilErrorKind::AccessReviewPending
+            | YggdrasilErrorKind::PasswordChangeRequired
             | YggdrasilErrorKind::ForbiddenProfile => StatusCode::FORBIDDEN,
             YggdrasilErrorKind::AccessTokenAlreadyHasProfile
             | YggdrasilErrorKind::BadRequest
@@ -95,6 +99,7 @@ impl YggdrasilError {
             YggdrasilErrorKind::InvalidToken
             | YggdrasilErrorKind::InvalidCredentials
             | YggdrasilErrorKind::AccessReviewPending
+            | YggdrasilErrorKind::PasswordChangeRequired
             | YggdrasilErrorKind::ForbiddenProfile => "ForbiddenOperationException",
             YggdrasilErrorKind::ProfileNotFound => "NotFound",
             YggdrasilErrorKind::Internal => "InternalServerError",
@@ -109,11 +114,11 @@ impl YggdrasilError {
             YggdrasilErrorKind::InvalidCredentials => {
                 "Invalid credentials. Invalid username or password.".to_string()
             }
-            YggdrasilErrorKind::AccessReviewPending => {
-                "Finish the account review from the session you reset your password in, or reset \
-                 it again."
-                    .to_string()
-            }
+            YggdrasilErrorKind::AccessReviewPending
+            | YggdrasilErrorKind::PasswordChangeRequired => self
+                .detail
+                .clone()
+                .unwrap_or_else(|| "Further action is required.".to_string()),
             YggdrasilErrorKind::AccessTokenAlreadyHasProfile => {
                 "Access token already has a profile assigned.".to_string()
             }
@@ -148,6 +153,7 @@ mod tests {
             YggdrasilErrorKind::InvalidToken,
             YggdrasilErrorKind::InvalidCredentials,
             YggdrasilErrorKind::AccessReviewPending,
+            YggdrasilErrorKind::PasswordChangeRequired,
             YggdrasilErrorKind::ForbiddenProfile,
         ] {
             let error = YggdrasilError::new(kind);
@@ -196,17 +202,27 @@ mod tests {
     }
 
     #[test]
+    fn product_facing_kinds_use_the_host_detail() {
+        for kind in [
+            YggdrasilErrorKind::AccessReviewPending,
+            YggdrasilErrorKind::PasswordChangeRequired,
+        ] {
+            let without = YggdrasilError::new(kind);
+            assert_eq!(without.protocol_message(), "Further action is required.");
+            let with = YggdrasilError::with_detail(kind, "Do it on the website.");
+            assert_eq!(with.protocol_message(), "Do it on the website.");
+            assert_eq!(with.status_code(), StatusCode::FORBIDDEN);
+            assert_eq!(with.protocol_error_name(), "ForbiddenOperationException");
+        }
+    }
+
+    #[test]
     fn stable_messages_match_the_protocol_examples() {
         let cases = [
             (YggdrasilErrorKind::InvalidToken, "Invalid token."),
             (
                 YggdrasilErrorKind::InvalidCredentials,
                 "Invalid credentials. Invalid username or password.",
-            ),
-            (
-                YggdrasilErrorKind::AccessReviewPending,
-                "Finish the account review from the session you reset your password in, or reset \
-                 it again.",
             ),
             (
                 YggdrasilErrorKind::AccessTokenAlreadyHasProfile,

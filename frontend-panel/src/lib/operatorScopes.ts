@@ -8,16 +8,15 @@ export const OPERATOR_SCOPES = [
 	"com.astercosm.yggdrasil.permission.admin.texture_library",
 	"com.astercosm.yggdrasil.permission.admin.audit",
 	"com.astercosm.yggdrasil.permission.admin.tasks",
-	"com.astercosm.yggdrasil.permission.admin.settings",
 ] as const satisfies readonly PermissionId[];
 
+/** The operator scope of each admin page; a page not listed (the settings, the session forward
+ * servers, external sign-in) is for administrators only. */
 export const ADMIN_NAV_SCOPE_BY_PATH = {
 	[adminPaths.overview]: "com.astercosm.yggdrasil.permission.admin.overview",
 	[adminPaths.users]: "com.astercosm.yggdrasil.permission.admin.users",
 	[adminPaths.userInvitations]:
 		"com.astercosm.yggdrasil.permission.admin.users",
-	[adminPaths.yggdrasilForwarding]:
-		"com.astercosm.yggdrasil.permission.admin.settings",
 	[adminPaths.textureLibrary]:
 		"com.astercosm.yggdrasil.permission.admin.texture_library",
 	[adminPaths.textureLibraryReviews]:
@@ -28,9 +27,6 @@ export const ADMIN_NAV_SCOPE_BY_PATH = {
 		"com.astercosm.yggdrasil.permission.admin.texture_library",
 	[adminPaths.audit]: "com.astercosm.yggdrasil.permission.admin.audit",
 	[adminPaths.tasks]: "com.astercosm.yggdrasil.permission.admin.tasks",
-	[adminPaths.settings]: "com.astercosm.yggdrasil.permission.admin.settings",
-	[adminPaths.settingsCategory]:
-		"com.astercosm.yggdrasil.permission.admin.settings",
 	[adminPaths.about]: "com.astercosm.yggdrasil.permission.admin.overview",
 	[adminPaths.userDetail]: "com.astercosm.yggdrasil.permission.admin.users",
 	[adminPaths.minecraftProfile]:
@@ -50,7 +46,6 @@ export const LEGACY_OPERATOR_SCOPE_IDS: Readonly<Record<string, PermissionId>> =
 		texture_library: "com.astercosm.yggdrasil.permission.admin.texture_library",
 		audit: "com.astercosm.yggdrasil.permission.admin.audit",
 		tasks: "com.astercosm.yggdrasil.permission.admin.tasks",
-		settings: "com.astercosm.yggdrasil.permission.admin.settings",
 	};
 
 export function hasOperatorScope(
@@ -76,8 +71,6 @@ export function firstAdminPathForScopes(scopes: readonly PermissionId[]) {
 				return adminPaths.audit;
 			case "com.astercosm.yggdrasil.permission.admin.tasks":
 				return adminPaths.tasks;
-			case "com.astercosm.yggdrasil.permission.admin.settings":
-				return adminPaths.settings;
 		}
 	}
 	return null;
