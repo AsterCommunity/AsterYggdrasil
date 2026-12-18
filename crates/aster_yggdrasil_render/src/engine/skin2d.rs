@@ -329,8 +329,26 @@ fn draw_part(
     let source_width = model_width.saturating_mul(scale);
     let source_height = model_height.saturating_mul(scale);
 
-    for y in 0..dest_height {
-        for x in 0..dest_width {
+    // Clipping, not just saturating: a caller's dimension near `u32` bounds
+    // can park the origin past the canvas (a saturated `back_x` does), and
+    // the per-pixel sums below must stay under the output size regardless.
+    // A sprite entirely outside draws nothing.
+    let output_width = output.width();
+    let output_height = output.height();
+    if dest_x >= output_width || dest_y >= output_height {
+        return;
+    }
+    // Saturating is exact here: the guard above returned when the origin sat
+    // past the canvas, so `dest_x`/`dest_y` are within the output sizes and
+    // the subtraction cannot go negative.
+    let draw_width = dest_width.min(output_width.saturating_sub(dest_x));
+    let draw_height = dest_height.min(output_height.saturating_sub(dest_y));
+
+    // Sampling stays keyed to `dest_width`/`dest_height` (the unclipped
+    // sprite shape), so visible pixels render exactly as they would
+    // unclipped; only off-canvas pixels are skipped.
+    for y in 0..draw_height {
+        for x in 0..draw_width {
             #[expect(
                 clippy::arithmetic_side_effects,
                 reason = "x < dest_width by the loop bounds, so the quotient is exact; the product stays below u32 bounds for any size whose output allocation succeeds."
@@ -376,12 +394,12 @@ fn draw_part(
             }
             #[expect(
                 clippy::arithmetic_side_effects,
-                reason = "dest_x <= output_width and x < dest_width <= 9 * scale; the sum fits u32 for any size whose output allocation succeeds."
+                reason = "dest_x < output_width and x < draw_width <= output_width - dest_x by the clip above, so the sum stays under the output width for any size whose output allocation succeeds."
             )]
             let output_x = dest_x + x;
             #[expect(
                 clippy::arithmetic_side_effects,
-                reason = "dest_y <= output_height and y < dest_height <= 13 * scale; the sum fits u32 for any size whose output allocation succeeds."
+                reason = "dest_y < output_height and y < draw_height <= output_height - dest_y by the clip above, so the sum stays under the output height for any size whose output allocation succeeds."
             )]
             let output_y = dest_y + y;
             if output_x >= output.width() || output_y >= output.height() {

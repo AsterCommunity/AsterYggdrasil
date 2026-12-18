@@ -120,3 +120,27 @@ fn high_level_preview_api_selects_2d_engine() {
 fn count_non_background(image: &image::RgbaImage, background: Rgba<u8>) -> usize {
     image.pixels().filter(|pixel| **pixel != background).count()
 }
+
+/// A `view_spacing` at the `u32` ceiling saturates the back view's origin
+/// past the canvas; the draw must clip instead of overflowing the per-pixel
+/// coordinate sums, and the front view still renders.
+#[test]
+fn max_view_spacing_clips_instead_of_overflowing() {
+    let options = TexturePreviewOptions::Skin2d(Skin2dPreviewOptions {
+        output_width: 160,
+        output_height: 160,
+        padding: 16,
+        view_spacing: u32::MAX,
+        background: Some(Rgba([255, 255, 255, 255])),
+        show_outer_layer: true,
+    });
+
+    let preview = render_preview(BLUE_SLIM_SKIN, SkinModel::Slim, &options).unwrap();
+
+    assert_eq!(preview.dimensions(), (160, 160));
+    assert!(
+        preview
+            .pixels()
+            .any(|pixel| *pixel != Rgba([255, 255, 255, 255]))
+    );
+}
