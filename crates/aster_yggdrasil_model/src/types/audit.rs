@@ -307,3 +307,6 @@ impl fmt::Display for AuditEntityType {
         formatter.write_str(self.as_str())
     }
 }
+
+#[cfg(test)]
+mod tests;
