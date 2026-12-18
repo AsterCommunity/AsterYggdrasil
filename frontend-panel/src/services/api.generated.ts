@@ -3416,6 +3416,7 @@ export interface components {
              */
             keyword?: string | null;
             role?: components["schemas"]["UserRole"] | null;
+            standing?: components["schemas"]["UserEmailStanding"] | null;
             status?: components["schemas"]["UserStatus"] | null;
         };
         /** @description Admin view of one configured session forward server. */
@@ -7389,7 +7390,7 @@ export interface components {
         UserBanStatus: "active" | "revoked" | "expired";
         /**
          * @description Who stands behind an account's address: shown to its owner (`/auth/me`) and to
-         *     administrators alike.
+         *     administrators, and the administrators' filter value for the user list.
          * @enum {string}
          */
         UserEmailStanding: "awaiting_activation" | "unchecked" | "assumed" | "proven";
@@ -11962,6 +11963,11 @@ export interface operations {
                 role?: components["schemas"]["UserRole"] | null;
                 /** @description Optional account status filter. */
                 status?: components["schemas"]["UserStatus"] | null;
+                /**
+                 * @description Optional filter restricting results to accounts whose address has
+                 *     this standing (`proven` is the verified one).
+                 */
+                standing?: components["schemas"]["UserEmailStanding"] | null;
                 /** @description Cursor: creation timestamp of the last item on the previous page. */
                 after_created_at?: string | null;
                 /** @description Cursor: id of the last item, used as a stable tie breaker. */

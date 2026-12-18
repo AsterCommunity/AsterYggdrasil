@@ -55,6 +55,7 @@ import type {
 	AdminUserInvitationInfo,
 	CreateAdminUserRequest,
 	CreateUserInvitationRequest,
+	UserEmailStanding,
 	UserRole,
 	UserStatus,
 } from "@/types/api";
@@ -83,7 +84,15 @@ type ManagedUsersQuery = {
 	pageSize: (typeof USER_PAGE_SIZE_OPTIONS)[number];
 	role: UserFilterValue<UserRole>;
 	status: UserFilterValue<UserStatus>;
+	standing: UserFilterValue<UserEmailStanding>;
 };
+
+const USER_EMAIL_STANDINGS = [
+	"awaiting_activation",
+	"unchecked",
+	"assumed",
+	"proven",
+] as const satisfies readonly UserEmailStanding[];
 
 type UserCursor = { id: number; value: string };
 
@@ -157,11 +166,12 @@ function useAdminUsersPageController() {
 			),
 			role: managedEnumField("role", ["admin", "operator", "user"], "__all__"),
 			status: managedEnumField("status", ["active", "disabled"], "__all__"),
+			standing: managedEnumField("standing", USER_EMAIL_STANDINGS, "__all__"),
 		},
 		searchParams,
 		setSearchParams,
 	});
-	const { keyword: committedKeyword, pageSize, role, status } = query;
+	const { keyword: committedKeyword, pageSize, role, status, standing } = query;
 	// The keyword filter models "where does the draft come from" as a
 	// discriminated union: the source tag and its value travel together, so
 	// the illegal combination "source says url but the draft holds user
@@ -236,6 +246,7 @@ function useAdminUsersPageController() {
 				after_id: cursor?.id,
 				role: role === "__all__" ? undefined : role,
 				status: status === "__all__" ? undefined : status,
+				standing: standing === "__all__" ? undefined : standing,
 			});
 			return {
 				items: page.items,
@@ -243,10 +254,10 @@ function useAdminUsersPageController() {
 				total: page.total,
 			};
 		},
-		[committedKeyword, pageSize, role, status],
+		[committedKeyword, pageSize, role, status, standing],
 	);
 	const list = useCursorList<AdminUserInfo, UserCursor>({
-		deps: [committedKeyword, pageSize, role, status],
+		deps: [committedKeyword, pageSize, role, status, standing],
 		loadPage: loadUserPage,
 		onError: handleApiError,
 	});
@@ -295,16 +306,30 @@ function useAdminUsersPageController() {
 		],
 		[t],
 	);
+	const standingOptions = useMemo(
+		() => [
+			{ label: t("admin.users.allStandings"), value: "__all__" },
+			...USER_EMAIL_STANDINGS.map((value) => ({
+				label: t(`admin.users.emailStanding.${value}`),
+				value,
+			})),
+		],
+		[t],
+	);
 	const pageSizeOptions = USER_PAGE_SIZE_OPTIONS.map((size) => ({
 		label: t("admin.pagination.pageSizeOption", { count: size }),
 		value: String(size),
 	}));
 	const filtered =
-		Boolean(committedKeyword) || role !== "__all__" || status !== "__all__";
+		Boolean(committedKeyword) ||
+		role !== "__all__" ||
+		status !== "__all__" ||
+		standing !== "__all__";
 	const activeFilterCount =
 		(keywordDraft.trim() ? 1 : 0) +
 		(role !== "__all__" ? 1 : 0) +
-		(status !== "__all__" ? 1 : 0);
+		(status !== "__all__" ? 1 : 0) +
+		(standing !== "__all__" ? 1 : 0);
 	const toolbar = useMemo(
 		() => (
 			<AdminUserFiltersToolbar
@@ -312,6 +337,8 @@ function useAdminUsersPageController() {
 				keyword={keywordDraft}
 				role={role}
 				roleOptions={roleOptions}
+				standing={standing}
+				standingOptions={standingOptions}
 				status={status}
 				statusOptions={statusOptions}
 				onKeywordChange={(value) => {
@@ -326,6 +353,12 @@ function useAdminUsersPageController() {
 						role: (value as UserFilterValue<UserRole> | null) ?? "__all__",
 					});
 				}}
+				onStandingChange={(value) => {
+					setQuery({
+						standing:
+							(value as UserFilterValue<UserEmailStanding> | null) ?? "__all__",
+					});
+				}}
 				onStatusChange={(value) => {
 					setQuery({
 						status: (value as UserFilterValue<UserStatus> | null) ?? "__all__",
@@ -337,6 +370,7 @@ function useAdminUsersPageController() {
 						keyword: "",
 						role: "__all__",
 						status: "__all__",
+						standing: "__all__",
 					});
 				}}
 			/>
@@ -347,6 +381,8 @@ function useAdminUsersPageController() {
 			role,
 			roleOptions,
 			setQuery,
+			standing,
+			standingOptions,
 			status,
 			statusOptions,
 		],

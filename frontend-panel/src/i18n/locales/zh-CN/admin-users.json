@@ -38,7 +38,7 @@
 			"emptyTitle": "暂无用户",
 			"emptyDescription": "创建或邀请用户后，账号会显示在这里。",
 			"filteredEmptyTitle": "没有匹配的用户",
-			"filteredEmptyDescription": "调整关键词、角色或状态筛选条件后重新查询。",
+			"filteredEmptyDescription": "调整关键词、角色、状态或邮箱状态筛选条件后重新查询。",
 			"searchPlaceholder": "搜索用户名或邮箱",
 			"username": "用户名",
 			"email": "邮箱",
@@ -77,6 +77,9 @@
 				"proven": "邮箱已确认"
 			},
 			"emailStandingLabel": "邮箱",
+			"emailStandingFilterLabel": "邮箱状态",
+			"allStandings": "全部邮箱状态",
+			"emailVerifiedAt": "邮箱确认时间",
 			"accountSection": "账号资料",
 			"accountSectionDescription": "调整账号登录身份、后台权限和启用状态。",
 			"securitySection": "安全操作",

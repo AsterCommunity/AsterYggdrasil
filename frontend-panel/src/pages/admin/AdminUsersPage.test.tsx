@@ -135,6 +135,48 @@ describe("AdminUsersPage", () => {
 		});
 	});
 
+	it("pushes a restored URL standing into the listing on mount", async () => {
+		renderPage({ initialEntries: ["/app/admin/users?standing=proven"] });
+
+		fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
+
+		await waitFor(() => {
+			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
+				expect.objectContaining({ standing: "proven" }),
+			);
+		});
+	});
+
+	it("commits a standing choice to the listing from the filter panel", async () => {
+		renderPage();
+
+		// Base UI's SelectItem commits only a pointer-down-backed click (its
+		// guard for drags started outside the listbox), so the pick is a
+		// pointerDown followed by a click.
+		const choose = async (name: string) => {
+			fireEvent.click(screen.getByRole("combobox", { name: "Email standing" }));
+			const option = await screen.findByRole("option", { name });
+			fireEvent.pointerDown(option);
+			fireEvent.click(option);
+		};
+		fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
+
+		await choose("Email confirmed");
+		await waitFor(() => {
+			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
+				expect.objectContaining({ standing: "proven" }),
+			);
+		});
+
+		// An unverified pick selects the awaiting-activation standing.
+		await choose("Awaiting activation");
+		await waitFor(() => {
+			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
+				expect.objectContaining({ standing: "awaiting_activation" }),
+			);
+		});
+	});
+
 	it("commits typed keywords to the URL after the debounce", async () => {
 		renderPage();
 
