@@ -369,7 +369,13 @@ impl PermissionLocalization {
         {
             let size: usize = messages
                 .iter()
-                .map(|(key, text)| key.encode_utf16().count() + text.encode_utf16().count())
+                .map(|(key, text)| {
+                    // An absurd pair of texts saturates to usize::MAX and then
+                    // fails the bundle cap, which is the honest outcome.
+                    key.encode_utf16()
+                        .count()
+                        .saturating_add(text.encode_utf16().count())
+                })
                 .sum();
             if size > MAX_BUNDLE_UTF16_UNITS {
                 return Err(PermissionLocalizationError::BundleTooLarge {
@@ -539,16 +545,15 @@ fn validate_against_default(
 fn placeholders(text: &str) -> BTreeSet<&str> {
     let mut found = BTreeSet::new();
     let mut remaining = text;
-    while let Some(start) = remaining.find("{{") {
-        remaining = &remaining[start + 2..];
-        let Some(end) = remaining.find("}}") else {
+    while let Some((_before, after)) = remaining.split_once("{{") {
+        let Some((name, rest)) = after.split_once("}}") else {
             break;
         };
-        let name = remaining[..end].trim();
+        let name = name.trim();
         if !name.is_empty() {
             found.insert(name);
         }
-        remaining = &remaining[end + 2..];
+        remaining = rest;
     }
     found
 }
