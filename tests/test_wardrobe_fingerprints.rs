@@ -450,10 +450,12 @@ async fn a_model_change_waits_for_a_concurrent_collection_on_the_owner_lock() {
     assert_eq!(unchanged.texture_model, MinecraftTextureModel::Default);
     // The collection committed: the slim fingerprint is the incoming asset's, and collecting
     // another slim asset of the owner resolves to it.
-    assert!(wardrobe_item_repo::find_by_texture(state.writer_db(), incoming_id)
-        .await
-        .unwrap()
-        .is_some());
+    assert!(
+        wardrobe_item_repo::find_by_texture(state.writer_db(), incoming_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
     let third = asset(&state, user_id, MinecraftTextureModel::Slim).await;
     match collect(state.writer_db(), &third, None).await {
         wardrobe_item_repo::CollectOutcome::Duplicate(entry) => {
