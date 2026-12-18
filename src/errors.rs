@@ -11,6 +11,25 @@ pub type Result<T> = std::result::Result<T, AsterError>;
 
 /// The response text of every database failure; the detail goes to the log.
 pub const DATABASE_FAILURE_PUBLIC_MESSAGE: &str = "database operation failed";
+/// The response text of a configuration failure; the offending value goes to the log.
+pub const CONFIGURATION_ERROR_PUBLIC_MESSAGE: &str = "configuration error";
+/// The response text of an internal failure; the underlying cause goes to the log.
+pub const INTERNAL_ERROR_PUBLIC_MESSAGE: &str = "internal server error";
+
+/// How a request ending in an error is logged and what its body may carry
+/// (the same classification AsterDrive's error layer makes, without its
+/// `Skip` level — no Yggdrasil variant is a fully expected, unlogged
+/// failure yet).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ResponseLogLevel {
+    /// An expected failure whose message is safe for the body: `warn!` in the
+    /// log, the error's own message in the body.
+    Warn,
+    /// A server failure whose message may hold internal diagnostic detail:
+    /// `error!` in the log (the detail stays there), the class's fixed text
+    /// in the body.
+    Error,
+}
 
 /// Unified application error type.
 ///
@@ -470,16 +489,71 @@ impl AsterError {
         }
     }
 
-    /// The message a response body carries: a database failure's message may
-    /// hold driver detail, so it stays in the server log and the body gets a
-    /// fixed text; every other error's message is its own.
-    pub fn public_message(&self) -> &str {
+    /// The message a response body carries, the same split AsterDrive's
+    /// error layer makes: server errors (whose message may hold driver text,
+    /// the offending value or a cause chain) answer with their class's fixed
+    /// text and keep the detail in the server log; every other error — the
+    /// client-facing 4xx messages, the mail failures' redacted transport
+    /// display, the background task's fixed text — carries its own message.
+    pub fn client_message(&self) -> &str {
+        match self.response_log_level() {
+            ResponseLogLevel::Error => self.error_type(),
+            ResponseLogLevel::Warn => self.message(),
+        }
+    }
+
+    /// The class-level text `client_message` answers with for a server error.
+    /// The match is exhaustive so a new variant must state its text here; it
+    /// is only called for [`ResponseLogLevel::Error`] variants, where the
+    /// others' arms exist to keep that statement true.
+    fn error_type(&self) -> &str {
         match self {
             Self::DatabaseConnection(_)
             | Self::DatabaseOperation(_)
             | Self::DatabaseOperationClassified { .. }
             | Self::DatabaseCommitOutcomeUnknown { .. } => DATABASE_FAILURE_PUBLIC_MESSAGE,
-            _ => self.message(),
+            Self::ConfigError(_) => CONFIGURATION_ERROR_PUBLIC_MESSAGE,
+            Self::InternalError(_) => INTERNAL_ERROR_PUBLIC_MESSAGE,
+            Self::Public { .. }
+            | Self::ValidationError(_)
+            | Self::AuthInvalidCredentials(_)
+            | Self::AuthTokenInvalid(_)
+            | Self::AuthTokenExpired(_)
+            | Self::AuthForbidden(_)
+            | Self::RecordNotFound(_)
+            | Self::ExternalAuthError(_)
+            | Self::MailNotConfigured(_)
+            | Self::MailDeliveryFailed(_)
+            | Self::TaskInterrupted(_) => self.message(),
+        }
+    }
+
+    /// How a request that ends in this error is logged, and whether its
+    /// response body may carry the error's own message: server errors log at
+    /// `Error` and answer with [`Self::error_type`]; expected, client-facing
+    /// failures log at `Warn` and carry their message.
+    fn response_log_level(&self) -> ResponseLogLevel {
+        match self {
+            Self::DatabaseConnection(_)
+            | Self::DatabaseOperation(_)
+            | Self::DatabaseOperationClassified { .. }
+            | Self::DatabaseCommitOutcomeUnknown { .. }
+            | Self::ConfigError(_)
+            | Self::InternalError(_) => ResponseLogLevel::Error,
+            Self::Public { .. }
+            | Self::ValidationError(_)
+            | Self::AuthInvalidCredentials(_)
+            | Self::AuthTokenInvalid(_)
+            | Self::AuthTokenExpired(_)
+            | Self::AuthForbidden(_)
+            | Self::RecordNotFound(_)
+            | Self::ExternalAuthError(_)
+            // The mail failures' message is the transport's redacted display
+            // (`MailDeliveryError` never carries the server's reply text), so
+            // it is safe for the body and needs no fixed text.
+            | Self::MailNotConfigured(_)
+            | Self::MailDeliveryFailed(_)
+            | Self::TaskInterrupted(_) => ResponseLogLevel::Warn,
         }
     }
 
@@ -524,24 +598,23 @@ impl ResponseError for AsterError {
 
     fn error_response(&self) -> HttpResponse {
         let status = self.status_code();
-        if status.is_server_error() {
-            tracing::error!(
+        match self.response_log_level() {
+            ResponseLogLevel::Error => tracing::error!(
                 error = %self,
                 internal_code = self.code(),
                 api_code = %self.api_error_code(),
                 "request failed"
-            );
-        } else {
-            tracing::warn!(
+            ),
+            ResponseLogLevel::Warn => tracing::warn!(
                 error = %self,
                 internal_code = self.code(),
                 api_code = %self.api_error_code(),
                 "request failed"
-            );
+            ),
         }
         HttpResponse::build(status).json(ApiResponse::<()>::error_body(
             self.api_error_code(),
-            self.public_message(),
+            self.client_message(),
             self.retryable(),
         ))
     }
