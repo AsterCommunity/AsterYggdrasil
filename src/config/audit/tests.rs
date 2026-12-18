@@ -9,7 +9,7 @@ use crate::config::test_support::snapshot;
 #[test]
 fn every_action_is_recorded_by_default() {
     let settings = AuditLogRuntimeSettings::build(&snapshot(&[])).unwrap();
-    for action in AuditAction::ALL {
+    for &action in AuditAction::ALL {
         assert!(settings.should_record(action), "{action:?}");
     }
 }
@@ -31,7 +31,8 @@ fn an_explicit_list_records_exactly_its_actions() {
             .unwrap();
     assert!(settings.should_record(AuditAction::ConfigUpdate));
     let others = AuditAction::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|action| *action != AuditAction::ConfigUpdate);
     for action in others {
         assert!(!settings.should_record(action), "{action:?}");

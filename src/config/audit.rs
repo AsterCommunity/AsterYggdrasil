@@ -37,8 +37,8 @@ aster_forge_config::define_config_group! {
 }
 
 /// Number of `u64` words needed to hold one bitmask bit per [`AuditAction`]
-/// variant (`AuditAction::COUNT` divided by `u64::BITS`, rounded up).
-pub const AUDIT_ACTION_MASK_WORDS: usize = AuditAction::COUNT.div_ceil(u64::BITS as usize);
+/// variant (`AuditAction::ALL.len()` divided by `u64::BITS`, rounded up).
+pub const AUDIT_ACTION_MASK_WORDS: usize = AuditAction::ALL.len().div_ceil(u64::BITS as usize);
 
 /// The audit actions to record: a JSON array of action names, stored in [`AuditAction::ALL`]
 /// order; an unknown or repeated name is refused. A stored list misses the actions a later
@@ -65,12 +65,9 @@ impl FromStr for RecordedAuditActions {
     type Err = ConfigValueProblem;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        parse_string_enum_set_selection(
-            value,
-            "audit action",
-            &AuditAction::ALL,
-            AuditAction::from_str_name,
-        )
+        parse_string_enum_set_selection(value, "audit action", AuditAction::ALL, |name| {
+            AuditAction::from_str(name).ok()
+        })
         .map(Self)
     }
 }
@@ -131,7 +128,15 @@ impl AuditLogRuntimeSettings {
 
 /// The mask word of `action` and its bit in that word.
 fn mask_position(action: AuditAction) -> (usize, u64) {
-    let index = action.index();
+    #[expect(
+        clippy::expect_used,
+        reason = "an AuditAction is one of AuditAction::ALL's values by construction, so \
+                  the position lookup cannot miss; a miss would be a bug in ALL itself"
+    )]
+    let index = AuditAction::ALL
+        .iter()
+        .position(|candidate| *candidate == action)
+        .expect("audit action should be present in AuditAction::ALL");
     let bits = u64::BITS as usize;
     (index / bits, 1_u64 << (index % bits))
 }

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::str::FromStr;
 
 use super::filters::AuditLogFilters;
 use super::models::{AuditLogEntry, AuditUserSummary};
@@ -29,13 +30,13 @@ fn typed_entry(
     AuditAction,
     AuditEntityType,
 )> {
-    let action = AuditAction::from_str_name(&entry.action).ok_or_else(|| {
+    let action = AuditAction::from_str(&entry.action).map_err(|_| {
         AsterError::internal_error(format!(
             "unsupported audit action in audit log row {}: {}",
             entry.id, entry.action
         ))
     })?;
-    let entity_type = AuditEntityType::from_str_name(&entry.entity_type).ok_or_else(|| {
+    let entity_type = AuditEntityType::from_str(&entry.entity_type).map_err(|_| {
         AsterError::internal_error(format!(
             "unsupported audit entity type in audit log row {}: {}",
             entry.id, entry.entity_type
@@ -162,6 +163,8 @@ pub async fn recent<S: SharedRuntimeState>(
 
 #[cfg(test)]
 mod tests {
+    use std::str::FromStr;
+
     use super::super::context::AuditContext;
     use super::super::filters::{AuditLogFilterQuery, AuditLogFilters};
     use super::super::manager::log;
@@ -193,9 +196,9 @@ mod tests {
 
     #[test]
     fn wire_values_round_trip_through_parse_and_serde() {
-        for entity_type in AuditEntityType::ALL {
+        for &entity_type in AuditEntityType::ALL {
             let wire = entity_type.as_str();
-            assert_eq!(AuditEntityType::from_str_name(wire), Some(entity_type));
+            assert_eq!(AuditEntityType::from_str(wire), Ok(entity_type));
             let deserialized: AuditEntityType =
                 serde_json::from_value(serde_json::to_value(entity_type).unwrap()).unwrap();
             assert_eq!(deserialized, entity_type);
@@ -244,7 +247,10 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(all.total, u64::try_from(AuditEntityType::COUNT).unwrap());
+        assert_eq!(
+            all.total,
+            u64::try_from(AuditEntityType::ALL.len()).unwrap()
+        );
     }
 
     #[tokio::test]

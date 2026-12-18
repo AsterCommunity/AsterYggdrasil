@@ -1002,6 +1002,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "aster_forge_macros"
+version = "0.1.0-beta.1"
+source = "git+https://github.com/AsterCommunity/AsterForge?rev=34f52bd3f9efbcd7523c0549e9dd267ea4755c49#34f52bd3f9efbcd7523c0549e9dd267ea4755c49"
+
+[[package]]
 name = "aster_forge_mail"
 version = "0.1.0-beta.1"
 source = "git+https://github.com/AsterCommunity/AsterForge?rev=34f52bd3f9efbcd7523c0549e9dd267ea4755c49#34f52bd3f9efbcd7523c0549e9dd267ea4755c49"
@@ -1354,6 +1359,7 @@ name = "aster_yggdrasil_model"
 version = "0.1.0-beta.2"
 dependencies = [
  "aster_forge_external_auth",
+ "aster_forge_macros",
  "aster_forge_validation",
  "chrono",
  "hex",
@@ -4450,15 +4456,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "itertools"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
-dependencies = [
- "either",
-]
-
-[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5327,7 +5324,7 @@ version = "5.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "51e219e79014df21a225b1860a479e2dcd7cbd9130f4defd4bd0e191ea31d67d"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.21.7",
  "chrono",
  "getrandom 0.2.17",
  "http 1.5.0",
@@ -6101,7 +6098,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
 dependencies = [
  "anyhow",
- "itertools 0.15.0",
+ "itertools 0.13.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -7949,7 +7946,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
