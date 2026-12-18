@@ -1,3 +1,8 @@
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built JSON payloads with known keys."
+)]
+
 use super::{
     MailTemplatePayload, format_mail_duration, greeting_name, list_template_variable_groups,
     recipient_display_name, render, validate_template_registry,
