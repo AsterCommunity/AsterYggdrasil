@@ -170,10 +170,6 @@ pub struct AuthConfig {
     /// outstanding token.
     #[serde(default = "AuthConfig::default_jwt_secret")]
     pub jwt_secret: secrecy::SecretString,
-    /// Symmetric secret for MFA-related key derivation. Generated on first
-    /// startup and persisted into the config file.
-    #[serde(default = "AuthConfig::default_mfa_secret_key")]
-    pub mfa_secret_key: secrecy::SecretString,
     /// Per-process cap for concurrent Argon2 password hash/verify jobs.
     ///
     /// Each job reserves about 64 MiB of Argon2 working memory. Changing this
@@ -186,7 +182,6 @@ impl Default for AuthConfig {
     fn default() -> Self {
         Self {
             jwt_secret: Self::default_jwt_secret(),
-            mfa_secret_key: Self::default_mfa_secret_key(),
             password_hash_max_concurrency: Self::default_password_hash_max_concurrency(),
         }
     }
@@ -199,9 +194,8 @@ impl serde::Serialize for AuthConfig {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use secrecy::ExposeSecret as _;
         use serde::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("AuthConfig", 3)?;
+        let mut state = serializer.serialize_struct("AuthConfig", 2)?;
         state.serialize_field("jwt_secret", self.jwt_secret.expose_secret())?;
-        state.serialize_field("mfa_secret_key", self.mfa_secret_key.expose_secret())?;
         state.serialize_field(
             "password_hash_max_concurrency",
             &self.password_hash_max_concurrency,
@@ -211,8 +205,8 @@ impl serde::Serialize for AuthConfig {
 }
 
 impl AuthConfig {
-    /// A fresh secret for `jwt_secret` or `mfa_secret_key`: 32 random bytes in hex, as the
-    /// configuration file stores them on first start.
+    /// A fresh secret for `jwt_secret`: 32 random bytes in hex, as the
+    /// configuration file stores it on first start.
     pub(crate) fn generate_secret() -> String {
         use rand::RngExt;
         let mut rng = rand::rng();
@@ -220,9 +214,6 @@ impl AuthConfig {
         bytes.iter().map(|b| format!("{:02x}", b)).collect()
     }
     fn default_jwt_secret() -> SecretString {
-        SecretString::from(Self::generate_secret())
-    }
-    fn default_mfa_secret_key() -> SecretString {
         SecretString::from(Self::generate_secret())
     }
     fn default_password_hash_max_concurrency() -> PasswordHashConcurrency {
