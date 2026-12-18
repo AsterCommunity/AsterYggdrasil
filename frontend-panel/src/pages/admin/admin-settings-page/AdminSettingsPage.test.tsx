@@ -609,8 +609,16 @@ describe("AdminSettingsPage", () => {
 			after_id: config.id,
 			limit: 100,
 		});
+		// The nav link above only renders once both pages are in, so this
+		// wait is on the paginated rows themselves. Querying by text is
+		// cheaper than the heading role lookup, whose whole-tree name
+		// computation can outlast the default findBy* timeout on a busy
+		// machine.
+		await waitFor(() => {
+			expect(screen.getByText("Texture Library Enabled")).toBeInTheDocument();
+		});
 		expect(
-			await screen.findByRole("heading", { name: "Texture Library" }),
+			screen.getByRole("heading", { name: "Texture Library" }),
 		).toBeInTheDocument();
 		expect(screen.getByText("Texture Library Enabled")).toBeInTheDocument();
 		expect(

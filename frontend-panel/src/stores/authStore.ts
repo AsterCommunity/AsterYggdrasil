@@ -672,7 +672,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		return answer;
 	},
 	async refreshUser() {
+		// A sign-in or refresh can switch the session while this read is in
+		// flight; a late answer belongs to the old session and must not
+		// overwrite the newer one (same generation guard as the re-check
+		// after a refresh).
+		const generation = sessionGeneration;
 		const user = await authService.me();
+		if (generation !== sessionGeneration) return;
 		setAuthenticatedState(set, user, get().expiresAt ?? readStoredExpiresAt());
 	},
 	async updateProfile(data) {

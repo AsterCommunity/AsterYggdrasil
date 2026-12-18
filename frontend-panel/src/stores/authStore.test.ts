@@ -169,6 +169,61 @@ describe("authStore persistence", () => {
 		}
 	});
 
+	it("drops a refreshUser response that arrives after the session switched", async () => {
+		const { useAuthStore } = await loadStore();
+
+		await useAuthStore.getState().login("steve", "password");
+
+		// The identity read stays in flight while another sign-in switches
+		// the session to a different account.
+		let resolveStaleIdentity: (user: typeof fullUser) => void = () => {};
+		authServiceMock.me.mockImplementationOnce(
+			() =>
+				new Promise<typeof fullUser>((resolve) => {
+					resolveStaleIdentity = resolve;
+				}),
+		);
+		const refreshPromise = useAuthStore.getState().refreshUser();
+
+		authServiceMock.me.mockResolvedValueOnce({
+			...fullUser,
+			id: 8,
+			username: "alex",
+		});
+		await useAuthStore.getState().login("alex", "password");
+		expect(useAuthStore.getState().user?.username).toBe("alex");
+
+		// The late answer was read under the old session, so it must not
+		// replace the newer one.
+		resolveStaleIdentity(fullUser);
+		await refreshPromise;
+
+		expect(useAuthStore.getState().user?.username).toBe("alex");
+		expect(useAuthStore.getState().user?.id).toBe(8);
+		expect(localStorage.getItem("asteryggdrasil-cached-user")).toContain(
+			"alex",
+		);
+	});
+
+	it("applies the refreshUser response when the session has not changed", async () => {
+		const { useAuthStore } = await loadStore();
+
+		await useAuthStore.getState().login("steve", "password");
+		authServiceMock.me.mockResolvedValueOnce({
+			...fullUser,
+			id: 8,
+			username: "alex",
+		});
+
+		await useAuthStore.getState().refreshUser();
+
+		expect(useAuthStore.getState().user?.username).toBe("alex");
+		expect(useAuthStore.getState().user?.id).toBe(8);
+		expect(localStorage.getItem("asteryggdrasil-cached-user")).toContain(
+			"alex",
+		);
+	});
+
 	it("keeps the current identity when the refresh itself is rate limited", async () => {
 		const { useAuthStore } = await loadStore();
 		const { ApiError } = await import("@/services/http");
