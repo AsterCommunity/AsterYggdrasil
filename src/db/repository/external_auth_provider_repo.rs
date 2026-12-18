@@ -105,8 +105,8 @@ async fn fetch_display_name_cursor(
 }
 
 /// Lists all providers of one kind, ordered by display name then id ascending.
-pub async fn find_all_by_kind(
-    db: &DatabaseConnection,
+pub async fn find_all_by_kind<C: ConnectionTrait>(
+    db: &C,
     kind: ExternalAuthProviderKind,
 ) -> Result<Vec<external_auth_provider::Model>> {
     ExternalAuthProvider::find()

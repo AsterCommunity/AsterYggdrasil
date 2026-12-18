@@ -1,3 +1,6 @@
+use crate::config::branding::{
+    BRANDING_DESCRIPTION, DEFAULT_BRANDING_DESCRIPTION, LEGACY_TEMPLATE_DESCRIPTIONS,
+};
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::yggdrasil::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
 use crate::errors::{AsterError, Result};
@@ -10,8 +13,10 @@ use aster_forge_config::system::{ConfigSource, ConfigValueType, ConfigVisibility
 use aster_forge_config::system::{ConfigValue, config_value_audit_string};
 use aster_forge_config::system::{
     PresentedSystemConfig, StorageValue, SystemConfigEntry, SystemConfigStore, SystemConfigUpsert,
+    ValueRewrite,
 };
 use aster_yggdrasil_migration::secrets::{SealedSecretSubject, SealedSetting};
+use sea_orm::DatabaseConnection;
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -153,6 +158,35 @@ pub async fn ensure_defaults(store: &SystemConfigStore) -> Result<()> {
         "ensured default system configs"
     );
     Ok(())
+}
+
+/// Rewrites the stored `branding_description` when it still holds one of the service
+/// template's placeholder texts: the row gets the current default, so a site that never
+/// customized its description shows the product's own wording after its first boot on this
+/// release. A customized description never matches, and rewriting an already-rewritten row is
+/// a no-op, so the rewrite is idempotent. Runs beside the startup seeding, before the runtime
+/// config loads, so the running process reads the repaired value.
+///
+/// # Errors
+///
+/// [`AsterError`] when the transaction or the store's rewrite fails.
+// TODO(1.0): remove the rewrite; remove when v0.1.0-beta.4 ships (an instance's first boot on
+// this release rewrites its placeholder row, and every boot after that declines the rewrite).
+pub async fn rewrite_template_branding_description(
+    store: &SystemConfigStore,
+    db: &DatabaseConnection,
+) -> Result<ValueRewrite> {
+    aster_forge_db::transaction::with_transaction(db, async |txn| {
+        store
+            .rewrite_value_in(txn, BRANDING_DESCRIPTION.key(), |value| {
+                LEGACY_TEMPLATE_DESCRIPTIONS
+                    .contains(&value)
+                    .then(|| DEFAULT_BRANDING_DESCRIPTION.as_str().to_owned())
+            })
+            .await
+            .map_err(AsterError::from)
+    })
+    .await
 }
 
 pub(crate) async fn list_cursor(

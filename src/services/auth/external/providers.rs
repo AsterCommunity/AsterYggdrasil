@@ -2,7 +2,9 @@ use aster_forge_auth::AuthConnection;
 use aster_forge_auth::external::store::ProviderId;
 use aster_forge_db::clock::WaitBound;
 use aster_forge_db::transaction::with_transaction;
-use sea_orm::{ActiveModelTrait as _, ActiveValue::Set, IntoActiveModel, TryIntoModel as _};
+use sea_orm::{
+    ActiveModelTrait as _, ActiveValue::Set, DatabaseConnection, IntoActiveModel, TryIntoModel as _,
+};
 
 use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
@@ -17,6 +19,7 @@ use aster_forge_external_auth::provider::normalize::{
 };
 use aster_forge_external_auth::provider::{
     ExternalAuthProviderConfig, ExternalAuthProviderDescriptor, ProviderEndpoint, default_registry,
+    parse_external_auth_provider_options,
 };
 use aster_forge_utils::url::RequestOrigin;
 use aster_yggdrasil_model::entities::external_auth_provider;
@@ -86,16 +89,19 @@ fn provider_to_admin(
     // An unreadable row is listed, marked, with empty options: saving its options repairs it.
     let (options, options_unreadable) = match stored_options(&model) {
         Ok(stored) => (
-            admin_provider_options(
-                model.provider_kind,
-                stored.into(),
-                model.issuer_url.as_deref(),
-            )?,
+            normalize_provider_options(model.provider_kind, stored.into())?,
             false,
         ),
         Err(_) => (ExternalAuthProviderOptions::default(), true),
     };
-    let issuer_url = admin_issuer_url(model.provider_kind, model.issuer_url, &options);
+    let issuer_url = match model.provider_kind {
+        ExternalAuthProviderKind::Oidc | ExternalAuthProviderKind::GenericOAuth2 => {
+            model.issuer_url
+        }
+        // Other kinds keep no stored issuer URL: their driver derives the endpoint, and a
+        // Microsoft tenant lives in the options.
+        _ => None,
+    };
     let authorization_url = admin_manual_endpoint(model.provider_kind, model.authorization_url);
     let token_url = admin_manual_endpoint(model.provider_kind, model.token_url);
     let userinfo_url = admin_manual_endpoint(model.provider_kind, model.userinfo_url);
@@ -135,51 +141,6 @@ fn provider_to_admin(
         created_at: model.created_at,
         updated_at: model.updated_at,
     })
-}
-
-/// Maps the options a stored provider row holds into the admin form's shape. A Microsoft row
-/// from a release before the structured options shipped keeps its tenant embedded in the stored
-/// `issuer_url`; it is derived into `options.microsoft` here so the form shows the structured
-/// value, and the row is rewritten on the next save. Sign-ins do not need this: Forge's driver
-/// falls back to the stored `issuer_url` itself.
-// TODO(1.0): drop the legacy `issuer_url` → `options.microsoft.tenant` derivation; remove when a
-// startup migration backfills `options.microsoft.tenant` from the stored legacy `issuer_url`
-// (and clears the URL column), so no row depends on the read-time derivation any more.
-fn admin_provider_options(
-    provider_kind: ExternalAuthProviderKind,
-    mut options: ExternalAuthProviderOptions,
-    legacy_issuer_url: Option<&str>,
-) -> Result<ExternalAuthProviderOptions> {
-    if provider_kind == ExternalAuthProviderKind::Microsoft && options.microsoft.is_none() {
-        let Some(legacy_issuer_url) = legacy_issuer_url else {
-            return normalize_provider_options(provider_kind, options);
-        };
-        let Some(tenant) = microsoft_tenant_from_legacy_issuer_url(legacy_issuer_url) else {
-            return Ok(options);
-        };
-        options.microsoft = Some(MicrosoftExternalAuthProviderOptions::new(tenant));
-    }
-    normalize_provider_options(provider_kind, options)
-}
-
-fn admin_issuer_url(
-    provider_kind: ExternalAuthProviderKind,
-    issuer_url: Option<String>,
-    options: &ExternalAuthProviderOptions,
-) -> Option<String> {
-    match provider_kind {
-        ExternalAuthProviderKind::Oidc | ExternalAuthProviderKind::GenericOAuth2 => issuer_url,
-        ExternalAuthProviderKind::Microsoft => {
-            if options.microsoft.is_some() {
-                None
-            } else {
-                issuer_url
-            }
-        }
-        ExternalAuthProviderKind::GitHub
-        | ExternalAuthProviderKind::Google
-        | ExternalAuthProviderKind::Qq => None,
-    }
 }
 
 fn admin_manual_endpoint(
@@ -381,10 +342,6 @@ fn normalize_provider_options_from_test_params(
     normalize_provider_options(provider_kind, options.unwrap_or_default())
 }
 
-fn microsoft_tenant_from_legacy_issuer_url(value: &str) -> Option<String> {
-    normalize_microsoft_tenant_input(Some(value.to_string())).ok()
-}
-
 fn serialize_options(
     options: &ExternalAuthProviderOptions,
 ) -> Result<aster_yggdrasil_model::types::external_auth::StoredExternalAuthProviderOptions> {
@@ -392,6 +349,98 @@ fn serialize_options(
         AsterError::internal_error(format!("serialize external auth provider options: {error}"))
     })
 }
+
+/// Backfills the Microsoft tenant of provider rows written before the per-kind options
+/// existed: the tenant embedded in the stored `issuer_url` moves into `options.microsoft`
+/// and the URL column is cleared — the exact shape the admin form saves today. Rows that
+/// already carry options need nothing; a row whose stored options or issuer URL do not
+/// parse is left untouched with a warning (an administrator repairs it by saving the
+/// provider), and the next boot scans it again. Sign-ins never depended on this: Forge's
+/// driver derives the tenant from the stored `issuer_url` itself.
+// TODO(1.0): remove the backfill; remove when v0.1.0-beta.4 ships (an instance's first boot
+// on this release rewrites its remaining pre-options rows, and every boot after that finds
+// none).
+pub async fn ensure_microsoft_tenant_options(db: &DatabaseConnection) -> Result<usize> {
+    let migrated =
+        aster_forge_db::transaction::with_transaction(db, async |txn| -> Result<usize> {
+        let rows = external_auth_provider_repo::find_all_by_kind(
+            txn,
+            ExternalAuthProviderKind::Microsoft,
+        )
+        .await?;
+        let mut migrated = 0;
+        for provider in rows {
+            let options: ExternalAuthProviderOptions =
+                match parse_external_auth_provider_options(provider.options.as_ref()) {
+                    Ok(options) => options.into(),
+                Err(error) => {
+                    tracing::warn!(
+                        provider_id = provider.id,
+                        %error,
+                        "a Microsoft provider's stored options are unreadable; the tenant backfill leaves the row untouched"
+                    );
+                    continue;
+                }
+            };
+            if options.microsoft.is_some() {
+                continue;
+            }
+            let Some(issuer_url) = provider
+                .issuer_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|url| !url.is_empty())
+            else {
+                tracing::warn!(
+                    provider_id = provider.id,
+                    "a Microsoft provider predates the tenant options but stores no issuer URL; the tenant backfill leaves the row untouched"
+                );
+                continue;
+            };
+            let tenant = match normalize_microsoft_tenant_input(Some(issuer_url.to_owned())) {
+                Ok(tenant) => tenant,
+                Err(error) => {
+                    tracing::warn!(
+                        provider_id = provider.id,
+                        %error,
+                        "the stored issuer URL of a Microsoft provider does not name a tenant; the tenant backfill leaves the row untouched"
+                    );
+                    continue;
+                }
+            };
+            let mut options = options;
+            options.microsoft = Some(MicrosoftExternalAuthProviderOptions::new(tenant));
+            let serialized = match serialize_options(&options) {
+                Ok(serialized) => serialized,
+                Err(error) => {
+                    tracing::warn!(
+                        provider_id = provider.id,
+                        %error,
+                        "the backfilled options of a Microsoft provider do not serialize; the tenant backfill leaves the row untouched"
+                    );
+                    continue;
+                }
+            };
+            let mut active = provider.into_active_model();
+            active.options = Set(serialized);
+            active.issuer_url = Set(None);
+            external_auth_provider_repo::update(txn, active).await?;
+            migrated += 1;
+        }
+        Ok(migrated)
+    })
+    .await?;
+    if migrated > 0 {
+        tracing::info!(
+            migrated,
+            "backfilled Microsoft provider tenant options from stored issuer URLs"
+        );
+    }
+    Ok(migrated)
+}
+
+#[cfg(test)]
+mod tests;
 
 /// Lists all enabled providers for the public login page. Providers whose
 /// kind has no registered driver are hidden.

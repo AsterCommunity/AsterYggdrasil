@@ -110,6 +110,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **外部认证请求的旧字段别名已移除** — 管理 provider API 不再接受 `authorization_url` 的旧别名 `authorize_url`（provider 创建、更新和试参）与 `provider_kind` 的旧别名 `kind`（provider 试参）：创建与更新现在按未知字段返回 `400`，试参则直接忽略。请发送 `authorization_url` 与 `provider_kind`，管理面板本就如此。外部登录的 start 请求体（`POST /api/v1/auth/external-auth/{kind}/{provider}/start`）移除从未被读取的 `redirect_uri` 字段——回调跳转目标由服务端从公开站点 URL 推导，仍发送 `redirect_uri` 的旧缓存页面不受影响（未知请求字段会被忽略）。（#170）
 
+- **启动时修复仅早期发布写入的存量数据** — 本次发布后的首次启动会重写两种现行发布不再写入的形态。`branding_description` 仍是服务模板占位文案（"Reusable Aster service foundation" 及其变体）的站点，会被改写为当前默认值，从未自定义描述的站点不再显示模板演示文案；自定义过的描述永远不会命中。早于 per-kind options 写入的 Microsoft 外部登录 provider，会把嵌在存量 `issuer_url` 里的 tenant 回填进 `options.microsoft.tenant` 并清空 URL 列——即管理表单今天保存的形态；无论回填与否登录本就正常。无法解析的行保持原样并给出警告（管理员重新保存该 provider 即可修复），修复过程幂等。（#170）
+
 ### Changed
 
 - **启动器令牌随账号的会话一起结束** — 网站上的"登出其他会话"(`DELETE /api/v1/auth/sessions/others`)会在同一事务里结束该账号全部的启动器会话，启动器需要重新登录。返回的 `removed` 和审计记录都计入两者(记录里的 `launcher_removed` 是其中启动器会话的数量)。服务器的 `hasJoined` 只在发起 `join` 的启动器会话仍然有效、账号仍可登录且没有被禁止使用 Yggdrasil 时才返回玩家。必须先修改密码的账号在启动器 `authenticate` 时会得到明确提示:`403 ForbiddenOperationException`,errorMessage 为 "Change your password on the website before signing in to the launcher.",不再是"用户名或密码错误"。
