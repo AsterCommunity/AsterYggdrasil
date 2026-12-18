@@ -284,7 +284,7 @@ pub async fn create_account(
     role: aster_yggdrasil_model::types::user::UserRole,
 ) -> AccountUser {
     use aster_forge_auth::AuthConnection;
-    use aster_forge_auth::accounts::{Created, NewAccount};
+    use aster_forge_auth::accounts::{AccountStatus, Created, NewAccount};
     use aster_forge_auth::sessions::{Actor, Recency};
     use aster_forge_validation::email::NormalizedEmail;
 
@@ -315,6 +315,7 @@ pub async fn create_account(
                 email: &email,
                 password: &password,
                 must_change_password: false,
+                status: AccountStatus::Active,
             };
             let Created::Held(created) = flows
                 .create_account_in(auth, &Actor::Offline, new, Recency::Any, &context)

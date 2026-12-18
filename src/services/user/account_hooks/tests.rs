@@ -119,6 +119,7 @@ async fn the_last_administrator_is_neither_deleted_nor_disabled() {
         email: &email,
         password: &password,
         must_change_password: false,
+        status: AccountStatus::Active,
     };
 
     let answers = aster_forge_db::transaction::with_transaction(

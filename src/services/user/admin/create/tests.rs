@@ -3,14 +3,11 @@ use aster_forge_auth::sessions::{Actor, SessionProof};
 use aster_forge_utils::net::{OriginFields, Scheme, TrustedProxies};
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 
-use super::{
-    AdminCreateUserInput, AdminUpdateUserInput, create_user, disable_created_user, update_user,
-};
+use super::{AdminCreateUserInput, create_user};
 use crate::runtime::AccountRuntimeState as _;
 use crate::runtime::AppState;
 use crate::runtime::test_support::{self, TEST_ACCOUNT_PASSWORD};
 use crate::services::auth::local::{PasswordSignIn, current_user, sign_in_with_password};
-use crate::services::user::admin::get_user;
 
 fn info() -> crate::services::ops::audit::AuditRequestInfo {
     crate::services::ops::audit::AuditRequestInfo {
@@ -102,7 +99,7 @@ async fn disabled_creation_by_an_operator_creates_a_disabled_account() {
 }
 
 #[tokio::test]
-async fn a_disabled_creation_rolls_back_when_disable_is_refused_after_promotion() {
+async fn a_disabled_creation_cannot_sign_in_and_keeps_its_name_and_address() {
     let state = test_support::setup_state().await;
     test_support::create_account(
         &state,
@@ -112,35 +109,42 @@ async fn a_disabled_creation_rolls_back_when_disable_is_refused_after_promotion(
     )
     .await;
     let proof = proof_for(&state, "support_op").await;
-    test_support::create_account(
+    let mut input = AdminCreateUserInput {
+        username: "locked_out".to_string(),
+        email: "locked_out@example.test".to_string(),
+        password: Some(TEST_ACCOUNT_PASSWORD.to_string()),
+        role: UserRole::User,
+        operator_scopes: None,
+        status: UserStatus::Disabled,
+        must_change_password: None,
+    };
+    let created = create_user(&state, Actor::Session(&proof), input.clone(), &info())
+        .await
+        .expect("disabled account created");
+    assert_eq!(created.user.status, UserStatus::Disabled);
+    let request = test_support::client_request();
+    let refused = sign_in_with_password(
         &state,
-        "existing_admin",
-        "existing_admin@example.test",
-        UserRole::Admin,
+        "locked_out",
+        TEST_ACCOUNT_PASSWORD,
+        test_support::source_checked(&state, &request),
+        &request,
     )
     .await;
-    let created =
-        test_support::create_account(&state, "promoted", "promoted@example.test", UserRole::User)
-            .await;
-    update_user(
-        &state,
-        Actor::Offline,
-        created.id(),
-        AdminUpdateUserInput {
-            role: Some(UserRole::Admin),
-            ..AdminUpdateUserInput::default()
-        },
-        &info(),
-    )
-    .await
-    .expect("promoted by an administrator");
-
-    let error = disable_created_user(&state, Actor::Session(&proof), created.id(), &info())
-        .await
-        .expect_err("operator may not disable a promoted administrator");
-    assert_eq!(error.api_error_code().as_str(), "forbidden");
     assert!(
-        get_user(&state, created.id()).await.is_err(),
-        "the new account is deleted, not left active"
+        matches!(refused, Err(ref error) if error.api_error_code().as_str() == "auth.credentials_failed"),
+        "a disabled account cannot sign in: {refused:?}"
     );
+    input.username = "locked_out".to_string();
+    input.email = "other@example.test".to_string();
+    let taken_name = create_user(&state, Actor::Session(&proof), input.clone(), &info())
+        .await
+        .expect_err("username taken");
+    assert_eq!(taken_name.api_error_code().as_str(), "auth.username_exists");
+    input.username = "other_locked".to_string();
+    input.email = "locked_out@example.test".to_string();
+    let taken_email = create_user(&state, Actor::Session(&proof), input, &info())
+        .await
+        .expect_err("email taken");
+    assert_eq!(taken_email.api_error_code().as_str(), "auth.email_exists");
 }
