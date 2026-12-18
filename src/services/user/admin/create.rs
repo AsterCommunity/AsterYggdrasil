@@ -13,15 +13,15 @@ use rand::RngExt;
 
 use super::update::sign_in_again;
 use super::{
-    AdminCreateUserInput, AdminUpdateUserInput, CreateAdminUserOutput, get_user, role_and_scopes,
-    update_user,
+    AdminCreateUserInput, AdminUpdateUserInput, CreateAdminUserOutput, delete_user, get_user,
+    role_and_scopes, update_user,
 };
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::user_operator_scope_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
-use crate::runtime::{MailRuntimeState, SharedRuntimeState};
+use crate::runtime::{MailRuntimeState, SharedRuntimeState, TaskQueueRuntimeState};
 use crate::services::auth::local;
 use crate::services::ops::audit::AuditRequestInfo;
 use crate::services::user::admin_actor::{self, AdminAct};
@@ -58,9 +58,61 @@ fn generate_temporary_password() -> String {
     bytes.into_iter().map(char::from).collect()
 }
 
+/// Disables `account_id`, created by `create_user` just above in its own transaction, through
+/// the administration under `actor`. Disabling is a second transaction because Forge's
+/// `create_account_in` always creates an active account; if it is refused (for example an
+/// administrator promoted the account between the two writes), the creation is rolled back by
+/// deleting the account as the server (`Actor::Offline`), and the refusal is returned. The
+/// account never remains active after a reported failure for the `Disabled` status.
+async fn disable_created_user<S>(
+    state: &S,
+    actor: Actor<'_>,
+    account_id: i64,
+    info: &AuditRequestInfo,
+) -> Result<super::AdminUserInfo>
+where
+    S: SharedRuntimeState + MailRuntimeState + TaskQueueRuntimeState,
+{
+    match update_user(
+        state,
+        actor,
+        account_id,
+        AdminUpdateUserInput {
+            status: Some(UserStatus::Disabled),
+            ..AdminUpdateUserInput::default()
+        },
+        info,
+    )
+    .await
+    {
+        Ok(user) => Ok(user),
+        Err(error) => {
+            tracing::error!(
+                user_id = account_id,
+                error = %error,
+                "account created disabled could not be disabled; deleting the new account"
+            );
+            match delete_user(state, Actor::Offline, account_id, info).await {
+                Ok(_) => Err(error),
+                Err(cleanup) => {
+                    tracing::error!(
+                        user_id = account_id,
+                        error = %cleanup,
+                        "deleting a created account after a refused disable also failed"
+                    );
+                    Err(cleanup)
+                }
+            }
+        }
+    }
+}
+
 /// Creates an account, generating and returning a temporary password when none is supplied (a
 /// password change is then due), normalizing the role against the requested operator scopes. An
-/// account created disabled is disabled by `actor` right after, through the administration.
+/// account created disabled is disabled by `actor` right after, through the administration; if
+/// that fails (for example an administrator promoted the new account between the two writes),
+/// the new account is deleted and the error returned, so the request never leaves an account
+/// active that it reported as created.
 pub async fn create_user<S>(
     state: &S,
     actor: Actor<'_>,
@@ -68,7 +120,7 @@ pub async fn create_user<S>(
     info: &AuditRequestInfo,
 ) -> Result<CreateAdminUserOutput>
 where
-    S: SharedRuntimeState + MailRuntimeState,
+    S: SharedRuntimeState + MailRuntimeState + TaskQueueRuntimeState,
 {
     let AdminCreateUserInput {
         username,
@@ -169,19 +221,7 @@ where
     .ok_or_else(admin_actor::not_permitted)?;
     let user = match status {
         UserStatus::Active => get_user(state, account_id).await?,
-        UserStatus::Disabled => {
-            update_user(
-                state,
-                actor,
-                account_id,
-                AdminUpdateUserInput {
-                    status: Some(UserStatus::Disabled),
-                    ..AdminUpdateUserInput::default()
-                },
-                info,
-            )
-            .await?
-        }
+        UserStatus::Disabled => disable_created_user(state, actor, account_id, info).await?,
     };
     tracing::debug!(user_id = account_id, "admin user created");
     Ok(CreateAdminUserOutput {
@@ -189,3 +229,6 @@ where
         generated_password,
     })
 }
+
+#[cfg(test)]
+mod tests;
