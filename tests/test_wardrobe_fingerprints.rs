@@ -5,7 +5,7 @@ mod common;
 
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::db::repository::{
-    minecraft_texture_repo, texture_blob_repo, wardrobe_item_repo,
+    account_profile_repo, minecraft_texture_repo, texture_blob_repo, wardrobe_item_repo,
 };
 use aster_yggdrasil::errors::AsterError;
 use aster_yggdrasil::runtime::AppState;
@@ -14,7 +14,11 @@ use aster_yggdrasil_model::types::user::UserRole;
 use aster_yggdrasil_model::types::yggdrasil::{
     MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility,
 };
+use common::row_locks::{DEADLINE, extra_connection, until_waiting};
 use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter};
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
 
 const HASH: &str = "f00df00df00df00df00df00df00df00df00df00df00df00df00df00df00df00d";
 
@@ -302,4 +306,159 @@ async fn model_change_moves_the_entry_fingerprint() {
         collect(state.writer_db(), &wide, None).await,
         wardrobe_item_repo::CollectOutcome::Collected { inserted: true, .. }
     ));
+}
+
+/// A state with two more connections to its database: one to hold the owner lock from inside a
+/// transaction of its own, one to watch for lock waits. `None` on SQLite, whose writer lock
+/// serializes these transactions before either touches the wardrobe, so the race the holder
+/// stages cannot arise there.
+async fn row_lock_fixture() -> Option<(AppState, DatabaseConnection, DatabaseConnection)> {
+    let state = common::setup().await;
+    if state.writer_db().get_database_backend() == sea_orm::DbBackend::Sqlite {
+        return None;
+    }
+    let holder = extra_connection(&state).await;
+    let probe = extra_connection(&state).await;
+    Some((state, holder, probe))
+}
+
+/// A concurrent owner-level collection in flight on `holder`: it holds the owner's profile row
+/// from its start until its commit, and collects `incoming` only once told to — after the test
+/// has seen the call under test wait for the owner lock, so the insert cannot be what the wait
+/// watches.
+struct GatedCollection {
+    collect_now: oneshot::Sender<()>,
+    release: oneshot::Sender<()>,
+    transaction: JoinHandle<aster_yggdrasil::errors::Result<()>>,
+}
+
+impl GatedCollection {
+    async fn start(
+        holder: DatabaseConnection,
+        user_id: i64,
+        incoming: minecraft_texture_repo::TextureAsset,
+    ) -> Self {
+        let (locked, is_locked) = oneshot::channel();
+        let (collect_now, collect_gate) = oneshot::channel::<()>();
+        let (release, released) = oneshot::channel::<()>();
+        let transaction = tokio::spawn(async move {
+            let clock = aster_yggdrasil::runtime::clock::system_clock();
+            aster_forge_db::transaction::with_transaction(
+                &holder,
+                async move |txn| -> aster_yggdrasil::errors::Result<()> {
+                    let _owner = account_profile_repo::lock_by_id(txn, user_id)
+                        .await?
+                        .expect("the owner exists");
+                    locked.send(()).expect("the test waits for the lock");
+                    collect_gate.await.expect("the test gates the collection");
+                    let incoming = minecraft_texture_repo::lock_by_id(txn, incoming.id)
+                        .await?
+                        .expect("the incoming asset exists");
+                    wardrobe_item_repo::collect_or_find_duplicate(txn, &incoming, None, &clock)
+                        .await?;
+                    released.await.expect("the test releases the lock");
+                    Ok(())
+                },
+            )
+            .await
+        });
+        timeout(DEADLINE, is_locked)
+            .await
+            .expect("the holder should take the lock in time")
+            .expect("the holder reports the lock");
+        Self {
+            collect_now,
+            release,
+            transaction,
+        }
+    }
+
+    /// Collects the gated asset and commits, letting the queued call under test proceed.
+    async fn commit(self) {
+        self.collect_now
+            .send(())
+            .expect("the holder waits for the gate");
+        self.release.send(()).expect("the holder waits for release");
+        timeout(DEADLINE, self.transaction)
+            .await
+            .expect("the holder should commit in time")
+            .expect("the holder task should not panic")
+            .expect("the holder transaction should commit");
+    }
+}
+
+/// A model change queued behind a concurrent collection of the same owner waits for the owner
+/// lock the collection holds instead of racing its insert at the `(user_id, fingerprint)` index
+/// (#191): the database reports the change waiting while the collection still holds the owner
+/// row, and only after the collection commits does the change see the taken fingerprint and fail
+/// with the classified duplicate, its own update rolled back.
+#[actix_web::test]
+async fn a_model_change_waits_for_a_concurrent_collection_on_the_owner_lock() {
+    let Some((state, holder, probe)) = row_lock_fixture().await else {
+        return;
+    };
+    let user_id = owner(&state).await;
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
+    let moved = asset(&state, user_id, MinecraftTextureModel::Default).await;
+    let incoming = asset(&state, user_id, MinecraftTextureModel::Slim).await;
+    let moved_id = moved.id;
+    let incoming_id = incoming.id;
+    wardrobe_item_repo::create(state.writer_db(), &moved, None, now)
+        .await
+        .unwrap();
+
+    let collection = GatedCollection::start(holder, user_id, incoming.clone()).await;
+    let update = tokio::spawn({
+        let state = state.clone();
+        async move {
+            texture::update_wardrobe_texture_metadata(
+                &state,
+                user_id,
+                moved_id,
+                None,
+                Some(MinecraftTextureModel::Slim),
+                None,
+            )
+            .await
+        }
+    });
+    until_waiting(&probe, 1).await;
+    collection.commit().await;
+
+    let error = timeout(DEADLINE, update)
+        .await
+        .expect("the update should finish once the lock is released")
+        .expect("the update task should not panic")
+        .expect_err("the collection took the requested fingerprint first");
+    assert!(
+        matches!(
+            error,
+            AsterError::Public {
+                code: AsterErrorCode::WardrobeTextureDuplicate,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
+    // The rejected change rolled back: the asset keeps its model.
+    let unchanged = minecraft_texture_repo::find_by_id(state.writer_db(), moved_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(unchanged.texture_model, MinecraftTextureModel::Default);
+    // The collection committed: the slim fingerprint is the incoming asset's, and collecting
+    // another slim asset of the owner resolves to it.
+    assert!(wardrobe_item_repo::find_by_texture(state.writer_db(), incoming_id)
+        .await
+        .unwrap()
+        .is_some());
+    let third = asset(&state, user_id, MinecraftTextureModel::Slim).await;
+    match collect(state.writer_db(), &third, None).await {
+        wardrobe_item_repo::CollectOutcome::Duplicate(entry) => {
+            assert_eq!(entry.texture_id, incoming_id);
+        }
+        other => panic!("expected the collection's entry, got {other:?}"),
+    }
 }

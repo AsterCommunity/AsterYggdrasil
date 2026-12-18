@@ -90,11 +90,10 @@ pub enum CollectOutcome {
 /// lock `texture` proves; correctness never depends on it.
 ///
 /// A new entry is dated by `clock` read under that lock. The locking reads
-/// after the insert only report which row won; no time is read for them. The
-/// insert itself can still wait on the unique index for a concurrent model
-/// change of another asset of the owner (which rewrites its fingerprint
-/// without the owner's lock); that only ages the new entry's stamp, which no
-/// decision reads.
+/// after the insert only report which row won; no time is read for them. A
+/// model change of another asset of the owner holds the same owner lock
+/// while it rewrites its entry's fingerprint, so it serializes with this
+/// insert instead of meeting it at the `(user_id, fingerprint)` index.
 pub async fn collect_or_find_duplicate<C: InTransaction>(
     db: &C,
     texture: &Locked<'_, TextureAsset>,

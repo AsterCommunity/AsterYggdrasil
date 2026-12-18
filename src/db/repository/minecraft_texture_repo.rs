@@ -963,6 +963,13 @@ pub async fn hash_resolves_to_storage_key<C: ConnectionTrait>(
 /// Returns `None` without modifying anything when the texture belongs to another user or is
 /// not a wardrobe item. Switching visibility to `Private` also resets the library review
 /// state (status back to `Private`, timestamps, reviewer, and note cleared).
+///
+/// Takes the owner's profile row lock first, like every other owner-level wardrobe write
+/// (collection, library copy): the model change below rewrites the entry's fingerprint, the
+/// `(user_id, fingerprint)` tuple a concurrent collection of another asset of the same owner
+/// inserts. Without this lock the two transactions meet at the unique index instead of
+/// serializing on the owner row. The lock also reports a purged owner: its assets are gone
+/// with it, so the update reports the asset as absent.
 pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     db: &C,
     texture: TextureAsset,
@@ -971,6 +978,16 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     clock: &aster_forge_db::clock::TxnClock,
 ) -> Result<Option<TextureAsset>> {
     if texture.user_id != user_id {
+        return Ok(None);
+    }
+    // The owner lock precedes the asset row lock, the order every owner-level
+    // wardrobe write uses (uploads, bound-asset collection, library copies),
+    // so this update cannot interleave with one of them at the wardrobe's
+    // `(user_id, fingerprint)` index while its rewrite below is in flight.
+    if crate::db::repository::account_profile_repo::lock_by_id(db, user_id)
+        .await?
+        .is_none()
+    {
         return Ok(None);
     }
     // Lock the asset row before touching referencing rows: under PostgreSQL
