@@ -1,5 +1,10 @@
 //! The administrators' OIDC provider routes (Google, Microsoft, generic OIDC): kinds, create,
 //! the connection test of a draft, and what each kind pins or refuses.
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "Test-only code: fixture counters and sizes use literal constants far below any bound; assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::test;
 use aster_yggdrasil::entities::external_auth_provider;

@@ -2,6 +2,10 @@
 //! last-administrator rule of the administration, and the administrator listing's email-standing
 //! filter (the other flows are in `account_flows/`). Run on SQLite by default and on PostgreSQL
 //! and MySQL with `ASTER_TEST_DATABASE_BACKEND`.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 #[macro_use]
 mod common;

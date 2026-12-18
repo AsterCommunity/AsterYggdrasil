@@ -1,5 +1,9 @@
 //! Verification of foreign keys: replaced definitions, changed actions, cross-database
 //! references, row security and delete column sets.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use super::{
     assert_migrated_product_rows, assert_ready_report, run_cli, run_migration, seed_database,

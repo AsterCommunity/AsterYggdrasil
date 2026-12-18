@@ -1,5 +1,9 @@
 //! Value fidelity across backends: JSON precision, booleans, timestamps, decimals, NaN,
 //! zero and negative ids, generated columns and over-length values.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use super::{
     account_sql, assert_ready_report, migrated_database, run_migration, seed_database,

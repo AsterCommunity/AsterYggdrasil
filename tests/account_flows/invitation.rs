@@ -2,6 +2,10 @@
 //! (`POST /admin/users/invitations`), Forge mails the link (`/app/invite#token=…`) to it and
 //! nowhere else, and the invitee accepts it once (`POST /auth/invitations/{token}/accept`),
 //! which proves the address. Every refused link answers `auth.link_not_valid`.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::http::Method;
 use serde_json::json;

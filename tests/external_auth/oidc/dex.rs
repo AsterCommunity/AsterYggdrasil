@@ -1,3 +1,8 @@
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "Test-only code: fixture counters and sizes use literal constants far below any bound."
+)]
+
 use std::time::Duration as StdDuration;
 
 use super::TEST_CLIENT_ID;

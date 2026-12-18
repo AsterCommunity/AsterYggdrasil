@@ -3,6 +3,11 @@
 //! more than ten minutes ago; confirming with the password or one of the account's passkeys makes
 //! the same session count as just signed in, and the operation goes through on a retry. No session
 //! ends and no cookie is set. `/auth/me` shows the window; the password change needs none.
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "Test-only code: fixture counters and sizes use literal constants far below any bound; assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::http::{Method, header};
 use actix_web::test;

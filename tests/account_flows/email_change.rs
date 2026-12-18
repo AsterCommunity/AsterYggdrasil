@@ -1,5 +1,10 @@
 //! Changing one's own address: request, resend, cancel and the confirmation, made in a signed-in
 //! session of the account.
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "Test-only code: fixture counters and sizes use literal constants far below any bound; assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::http::Method;
 use serde_json::json;

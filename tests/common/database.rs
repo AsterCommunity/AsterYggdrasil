@@ -1,5 +1,9 @@
 //! Test database provisioning: the configured backend, shared containers, isolated
 //! databases and the PostgreSQL/MySQL schema templates.
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "Test-only code: fixture sizes and counters are literal constants far below any bound."
+)]
 
 const TEST_DATABASE_BACKEND_ENV: &str = "ASTER_TEST_DATABASE_BACKEND";
 const TEST_DATABASE_BACKEND_ALIAS_ENV: &str = "ASTER_DATABASE_BACKEND";

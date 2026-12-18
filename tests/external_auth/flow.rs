@@ -1,5 +1,9 @@
 //! The external sign-in's routes, driven as a browser drives them: the start's cookie goes
 //! with the callback, the mail step and the link page.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::{body::MessageBody, dev::ServiceResponse, test};
 use aster_forge_mail::testing::MemoryMailSender;

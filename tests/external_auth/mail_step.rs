@@ -1,5 +1,9 @@
 //! The mail step on Forge's flows: a sign-in without a vouched address proves one by mail, and
 //! what the confirmed address then decides (a new account, the owner links, a refusal).
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::test;
 use aster_forge_mail::testing::MemoryMailSender;

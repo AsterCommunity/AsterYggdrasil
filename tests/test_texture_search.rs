@@ -5,6 +5,12 @@
 //! Chinese text, wildcard and SQL-looking input, visibility and moderation
 //! filtering (including stale index entries), index maintenance on insert,
 //! update and delete, and migration reversibility.
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    reason = "Test-only code: fixture counters and sizes use literal constants far below any bound; assertions index freshly built rows, JSON bodies and fixture buffers with known shapes; string fixtures are ASCII constants sliced at literal offsets."
+)]
 
 #[macro_use]
 mod common;

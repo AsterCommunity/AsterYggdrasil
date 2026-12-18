@@ -2,6 +2,10 @@
 //!
 //! 请求路径零渲染：cache miss 入队 `texture_preview_generate` 并回答 202，
 //! worker 侧 dispatch 执行后才返回 200 immutable PNG。
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 #[macro_use]
 mod common;

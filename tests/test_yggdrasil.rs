@@ -1,4 +1,10 @@
 //! Integration tests for Yggdrasil launcher authentication.
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    reason = "Test-only code: fixture counters and sizes use literal constants far below any bound; assertions index freshly built rows, JSON bodies and fixture buffers with known shapes; string fixtures are ASCII constants sliced at literal offsets."
+)]
 
 #[macro_use]
 mod common;

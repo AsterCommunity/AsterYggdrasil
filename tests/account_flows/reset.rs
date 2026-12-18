@@ -1,4 +1,8 @@
 //! The password reset by a mailed link: request, preview and confirmation.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::http::Method;
 use serde_json::json;

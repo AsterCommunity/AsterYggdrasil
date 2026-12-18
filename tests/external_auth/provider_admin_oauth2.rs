@@ -1,5 +1,9 @@
 //! The administrators' OAuth 2.0 provider routes (generic OAuth 2.0, GitHub, QQ): kinds, create
 //! and the connection test with each kind's fixed endpoints.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::test;
 use serde_json::Value;

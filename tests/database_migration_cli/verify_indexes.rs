@@ -1,5 +1,9 @@
 //! Verification of unique indexes: dropped, altered, partial, expression, prefix,
 //! include-column, NULLS NOT DISTINCT and collation semantics.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use super::{
     assert_missing_username_unique_index, assert_ready_report, run_cli, run_migration,

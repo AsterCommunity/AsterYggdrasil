@@ -2,6 +2,10 @@
 //! ending every session or disabling the account, and the account's own "sign out other
 //! sessions", the launcher's old token is refused by `validate`, `refresh`, `join` and a texture
 //! upload. An account that must change its password first is told so.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::http::Method;
 use serde_json::{Value, json};

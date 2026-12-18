@@ -1,6 +1,10 @@
 //! Per-account login failure backoff on the web login and Yggdrasil
 //! `authenticate`: engagement, enumeration safety, recovery, reset on success,
 //! and its order relative to the captcha.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 #[macro_use]
 mod common;

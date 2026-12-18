@@ -3,6 +3,10 @@
 //! naming another site (`Origin`, `Referer` or `Sec-Fetch-Site: cross-site`) is refused before
 //! anything is written or a link is spent; one naming no source passes. A registration awaiting
 //! activation issues no session and is not checked.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::http::Method;
 use serde_json::{Value, json};

@@ -1,4 +1,8 @@
 //! The public provider lists the sign-in page reads: enabled providers only, paginated.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::test;
 use aster_yggdrasil::types::external_auth::{ExternalAuthProtocol, ExternalAuthProviderKind};

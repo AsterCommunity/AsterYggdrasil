@@ -1,5 +1,9 @@
 //! Generic OAuth 2.0 sign-in on Forge's flows, through the routes: the authorization request, the
 //! token request's client authentication, the user-info claims, and refusals.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::{body::MessageBody, dev::ServiceResponse};
 use aster_yggdrasil::api::api_error_code::ApiErrorCode;

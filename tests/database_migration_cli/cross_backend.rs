@@ -1,5 +1,9 @@
 //! Every `<backend>_to_<backend>` copy and resume combination, driven by the shared
 //! drivers in this file.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use super::{
     assert_migrated_product_rows, assert_ready_report, run_migration, seed_database,

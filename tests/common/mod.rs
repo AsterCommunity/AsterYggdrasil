@@ -487,7 +487,7 @@ macro_rules! setup_admin {
         let access_token =
             $crate::common::extract_cookie(&resp, "ygg-access").expect("admin setup access cookie missing");
         let body: Value = test::read_body_json(resp).await;
-        assert!(body["data"]["expires_in"].is_number());
+        assert!(body.get("data").and_then(|data| data.get("expires_in")).is_some_and(serde_json::Value::is_number));
         access_token
     }};
 }
@@ -513,7 +513,7 @@ macro_rules! register_user {
         let access_token =
             $crate::common::extract_cookie(&resp, "ygg-access").expect("register access cookie missing");
         let body: Value = test::read_body_json(resp).await;
-        assert!(body["data"]["expires_in"].is_number());
+        assert!(body.get("data").and_then(|data| data.get("expires_in")).is_some_and(serde_json::Value::is_number));
         access_token
     }};
 }
@@ -538,7 +538,7 @@ macro_rules! login_user {
         let access_token =
             $crate::common::extract_cookie(&resp, "ygg-access").expect("login access cookie missing");
         let body: Value = test::read_body_json(resp).await;
-        assert!(body["data"]["expires_in"].is_number());
+        assert!(body.get("data").and_then(|data| data.get("expires_in")).is_some_and(serde_json::Value::is_number));
         access_token
     }};
 }
@@ -604,7 +604,11 @@ macro_rules! admin_create_user {
             panic!("admin create user should return 201, got {status}: {body}");
         }
         let body: Value = test::read_body_json(resp).await;
-        body["data"]["user"]["id"].as_i64().unwrap()
+        body.get("data")
+            .and_then(|data| data.get("user"))
+            .and_then(|user| user.get("id"))
+            .and_then(serde_json::Value::as_i64)
+            .unwrap()
     }};
 }
 

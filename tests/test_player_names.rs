@@ -1,6 +1,10 @@
 //! Player names are unique ignoring letter case (#174): Forge's name key holds the unique index,
 //! and every lookup by name ignores ASCII letter case. The migration that fills the keys and the
 //! upgrade's refusals are tested in `aster_yggdrasil_migration` (`account_adoption_tests`).
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 #[macro_use]
 mod common;

@@ -1,4 +1,8 @@
 //! Integration tests for API error responses.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::{ResponseError, body::to_bytes, http::StatusCode};
 use aster_yggdrasil::api::error_code::AsterErrorCode;

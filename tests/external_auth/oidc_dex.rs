@@ -1,5 +1,9 @@
 //! End-to-end OIDC sign-in against a real Dex container: discovery, JWKS, the authorization
 //! code and the token exchange, through the routes with the starting browser's cookie.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::test;
 use aster_yggdrasil::types::external_auth::ExternalAuthAccountCreation;
