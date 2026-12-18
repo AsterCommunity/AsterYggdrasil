@@ -136,6 +136,70 @@ fn an_oversized_config_value_is_a_validation_error() {
     assert_eq!(error.status_code(), StatusCode::BAD_REQUEST);
 }
 
+/// The client-facing split: server failures whose message may hold internal
+/// detail (a driver message, the offending value, a cause chain) answer with
+/// their class's fixed text; the mail failures keep their redacted transport
+/// display; the background task keeps its fixed text; a client error keeps
+/// its own client-facing message.
+#[actix_web::test]
+async fn client_messages_follow_the_response_log_levels() {
+    const CAUSE: &str = "connection refused after 3 retries to db.internal:5432";
+    const SAFE_MAIL: &str = "delivery to the configured server failed";
+    let cases: [(AsterError, StatusCode, &str); 7] = [
+        (
+            AsterError::internal_error(CAUSE),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            super::INTERNAL_ERROR_PUBLIC_MESSAGE,
+        ),
+        (
+            AsterError::config_error(CAUSE),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            super::CONFIGURATION_ERROR_PUBLIC_MESSAGE,
+        ),
+        (
+            AsterError::database_connection(CAUSE),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            super::DATABASE_FAILURE_PUBLIC_MESSAGE,
+        ),
+        // The transport display is redacted (no server reply text), so the
+        // mail failures carry their own message.
+        (
+            AsterError::mail_delivery_failed(SAFE_MAIL),
+            StatusCode::SERVICE_UNAVAILABLE,
+            SAFE_MAIL,
+        ),
+        (
+            AsterError::mail_not_configured(SAFE_MAIL),
+            StatusCode::SERVICE_UNAVAILABLE,
+            SAFE_MAIL,
+        ),
+        (
+            AsterError::TaskInterrupted(aster_forge_tasks::TaskStop::LeaseLost),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "the background task was told to stop",
+        ),
+        // Control: a client error keeps its client-facing message.
+        (
+            AsterError::validation_error(CAUSE),
+            StatusCode::BAD_REQUEST,
+            CAUSE,
+        ),
+    ];
+    for (error, status, message) in cases {
+        let code = error.api_error_code();
+        assert_eq!(error.status_code(), status);
+        assert_eq!(error.client_message(), message);
+        let response = error.error_response();
+        assert_eq!(response.status(), status);
+        let body = to_bytes(response.into_body()).await.unwrap();
+        let text = String::from_utf8(body.to_vec()).unwrap();
+        assert!(!text.contains(CAUSE) || message == CAUSE, "{text}");
+        let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["code"], code.as_str());
+        assert_eq!(value["msg"], message);
+    }
+}
+
 /// No database failure puts its message (driver text, SQL fragments) into
 /// a response body; the body carries the fixed text and the code.
 #[actix_web::test]
