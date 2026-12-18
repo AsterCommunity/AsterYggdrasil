@@ -44,10 +44,18 @@ fn generate_temporary_password() -> String {
         GENERATED_PASSWORD_SYMBOLS,
     ] {
         let index = rng.random_range(0..charset.len());
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "random_range(0..charset.len()) returns an index below the length."
+        )]
         bytes.push(charset[index]);
     }
     while bytes.len() < GENERATED_PASSWORD_LENGTH {
         let index = rng.random_range(0..GENERATED_PASSWORD_CHARSET.len());
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "random_range(0..len) returns an index below the length."
+        )]
         bytes.push(GENERATED_PASSWORD_CHARSET[index]);
     }
     for index in (1..bytes.len()).rev() {

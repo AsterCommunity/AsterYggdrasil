@@ -138,6 +138,10 @@ fn mask_position(action: AuditAction) -> (usize, u64) {
         .position(|candidate| *candidate == action)
         .expect("audit action should be present in AuditAction::ALL");
     let bits = u64::BITS as usize;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "index < AuditAction::ALL.len() (well below u64::BITS), so the division, modulo and masked shift cannot trap."
+    )]
     (index / bits, 1_u64 << (index % bits))
 }
 

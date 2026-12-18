@@ -100,11 +100,16 @@ where
         attempts: 0,
         max_attempts: policy.max_attempts,
         // No lock: the challenge lives in the cache, not in a locked row.
-        expires_at: state.clock().now_unlocked(WaitBound::NoLock)?
-            + Duration::seconds(
+        expires_at: state
+            .clock()
+            .now_unlocked(WaitBound::NoLock)?
+            .checked_add_signed(Duration::seconds(
                 i64::try_from(policy.ttl_secs)
                     .map_aster_err_ctx("captcha ttl is too large", AsterError::internal_error)?,
-            ),
+            ))
+            .ok_or_else(|| {
+                AsterError::internal_error("captcha expiry out of representable range")
+            })?,
     };
 
     store_challenge(state, &challenge_id, &state_value, policy.ttl_secs).await;
@@ -225,8 +230,13 @@ where
 }
 
 fn remaining_ttl_secs(challenge: &CaptchaChallengeState, now: DateTime<Utc>) -> Result<u64> {
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "chrono's DateTime - DateTime never panics; any pair of dates fits a TimeDelta."
+    )]
+    let remaining = challenge.expires_at - now;
     Ok(i64_to_u64(
-        (challenge.expires_at - now).num_seconds().max(1),
+        remaining.num_seconds().max(1),
         "captcha remaining ttl seconds",
     )?)
 }

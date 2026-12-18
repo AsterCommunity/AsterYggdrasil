@@ -1141,6 +1141,11 @@ fn texture_keyword_condition(keyword: &str) -> Condition {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes; string fixtures are ASCII constants sliced at literal offsets."
+)]
 mod tests {
     use super::{CreateMinecraftTexture, create, list_all, list_by_hash};
     use crate::db::repository::texture_blob_repo;

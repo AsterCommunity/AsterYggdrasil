@@ -2,6 +2,10 @@
 //! awaiting activation lives only as long as the window it was made under, whatever its links.
 //! Forge's own default window is a day, so a window shorter than that shows only if the product
 //! hands its setting to the flows.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use chrono::TimeDelta;
 use serde_json::json;

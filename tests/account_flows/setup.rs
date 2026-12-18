@@ -1,6 +1,10 @@
 //! First-run setup writes the site URL first, in a transaction of its own, then runs the
 //! first-account flow: a setup whose account step fails is not complete, and its retry
 //! overwrites the URL.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::http::Method;
 use aster_forge_db::ExecuteSql;

@@ -6,6 +6,11 @@
 //! `rate_limit.enabled`, forwarding headers count only from trusted proxies,
 //! launcher/game-server protocol traffic and texture previews are never
 //! limited, and the limit runs before authentication and the handler.
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "Test-only code: fixture counters and sizes use literal constants far below any bound; assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 #[macro_use]
 mod common;

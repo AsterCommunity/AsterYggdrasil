@@ -1,4 +1,8 @@
 //! Dry runs, applies, confirmation, apply locks, durable checkpoints and resume.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use super::{
     TABLES, assert_migrated_product_rows, assert_missing_username_unique_index,

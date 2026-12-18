@@ -1,5 +1,5 @@
 use crate::db::repository::{minecraft_texture_repo, texture_blob_repo};
-use crate::errors::Result;
+use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::services::texture::TEXTURE_TRANSACTIONS;
 use aster_forge_db::clock::WaitBound;
@@ -85,18 +85,23 @@ where
     // counted, and left in place for the next sweep to retry.
     for storage_key in texture_storage_keys {
         match sweep_storage_key(state, &storage_key, &mut visited).await {
-            Ok(true) => result.deleted += 1,
-            Ok(false) => result.skipped += 1,
+            Ok(true) => result.deleted = result.deleted.saturating_add(1),
+            Ok(false) => result.skipped = result.skipped.saturating_add(1),
             Err(error) => {
                 tracing::warn!(%error, storage_key, "orphan texture object cleanup failed");
-                result.failed += 1;
+                result.failed = result.failed.saturating_add(1);
             }
         }
     }
 
     // Retry failed deletes and reclaim crashed uploads after the IO budget.
     // No lock: a stale cutoff only reclaims fewer uploads.
-    let cutoff = state.clock().now_unlocked(WaitBound::NoLock)? - chrono::Duration::hours(1);
+    // One hour before now; checked because chrono panics on date overflow.
+    let cutoff = state
+        .clock()
+        .now_unlocked(WaitBound::NoLock)?
+        .checked_sub_signed(chrono::Duration::hours(1))
+        .ok_or_else(|| AsterError::internal_error("clock value out of representable range"))?;
     for blob in texture_blob_repo::list_all(state.writer_db()).await? {
         let counted_as_skipped = match visited.get(&blob.id) {
             // Attempted (or kept for a live reference) above; a retry in
@@ -107,11 +112,11 @@ where
         };
         match reclaim_blob(state, &blob, cutoff).await {
             Ok(true) => {
-                result.deleted += 1;
+                result.deleted = result.deleted.saturating_add(1);
                 // The listing above counted this object as skipped while its
                 // upload looked in flight; report the sweep's final outcome.
                 if counted_as_skipped {
-                    result.skipped -= 1;
+                    result.skipped = result.skipped.saturating_sub(1);
                 }
             }
             Ok(false) => {}
@@ -120,9 +125,9 @@ where
                 // One outcome per generation: a failure replaces the earlier
                 // in-flight skip.
                 if counted_as_skipped {
-                    result.skipped -= 1;
+                    result.skipped = result.skipped.saturating_sub(1);
                 }
-                result.failed += 1;
+                result.failed = result.failed.saturating_add(1);
             }
         }
     }
@@ -212,7 +217,7 @@ where
 
     for texture in textures {
         if !storage_key_set.contains(&texture.storage_key) {
-            report.missing += 1;
+            report.missing = report.missing.saturating_add(1);
             report.issues.push(TextureStoreConsistencyIssue {
                 texture_id: texture.id,
                 storage_key: texture.storage_key,
@@ -223,7 +228,7 @@ where
         }
 
         if !object_storage_key_matches_hash(&texture.storage_key, &texture.hash) {
-            report.hash_mismatched += 1;
+            report.hash_mismatched = report.hash_mismatched.saturating_add(1);
             report.issues.push(TextureStoreConsistencyIssue {
                 texture_id: texture.id,
                 storage_key: texture.storage_key,

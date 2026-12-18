@@ -215,19 +215,28 @@ pub(crate) fn blend_pixel(target: &mut Rgba<u8>, source: Rgba<u8>) {
     }
 
     let mut out = [0_u8; 4];
-    for channel in 0..3 {
-        let source_value = f32::from(source[channel]) / 255.0;
-        let target_value = f32::from(target[channel]) / 255.0;
+    for ((out_channel, &source_byte), &target_byte) in out
+        .iter_mut()
+        .take(3)
+        .zip(source.0.iter())
+        .zip(target.0.iter())
+    {
+        let source_value = f32::from(source_byte) / 255.0;
+        let target_value = f32::from(target_byte) / 255.0;
         let value = (source_value * source_alpha
             + target_value * target_alpha * (1.0 - source_alpha))
             / out_alpha;
-        out[channel] = crate::convert::round_clamp_to_u8(value * 255.0);
+        *out_channel = crate::convert::round_clamp_to_u8(value * 255.0);
     }
     out[3] = crate::convert::round_clamp_to_u8(out_alpha * 255.0);
     *target = Rgba(out);
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "Fixture rectangles and sizes are literal constants far below any bound."
+)]
 mod tests {
     use std::io::Cursor;
 

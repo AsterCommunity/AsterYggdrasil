@@ -365,8 +365,9 @@ pub(in crate::services::texture) fn normalize_texture_tag_name(
 pub(in crate::services::texture) fn normalize_texture_tag_color(value: &str) -> Result<String> {
     let color = value.trim();
     let valid = color.len() == 7
-        && color.starts_with('#')
-        && color[1..].chars().all(|ch| ch.is_ascii_hexdigit());
+        && color
+            .strip_prefix('#')
+            .is_some_and(|digits| digits.chars().all(|ch| ch.is_ascii_hexdigit()));
     if !valid {
         return Err(AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryTagColorInvalid,

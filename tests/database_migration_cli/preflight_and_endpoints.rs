@@ -1,5 +1,9 @@
 //! Endpoint parsing (SQLite paths, URIs, memory targets), preflight rejections and
 //! credential redaction.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use super::{
     account_sql, assert_migrated_product_rows, assert_ready_report, cli, latest_migration_version,

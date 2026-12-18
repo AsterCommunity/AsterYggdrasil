@@ -174,6 +174,10 @@ async fn sqlite_trigram_probe_error<C: ConnectionTrait>(db: &C) -> Result<Option
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 mod tests {
     use std::collections::BTreeMap;
 

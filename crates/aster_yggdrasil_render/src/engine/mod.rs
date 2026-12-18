@@ -14,7 +14,8 @@ use crate::error::RenderError;
 
 pub(crate) fn validate_skin_dimensions(texture: &RgbaImage) -> Result<(), RenderError> {
     let (width, height) = texture.dimensions();
-    let ratio_valid = width % 64 == 0 && (height == width || height * 2 == width);
+    let ratio_valid = width % 64 == 0
+        && (height == width || height.checked_mul(2).is_some_and(|double| double == width));
     if width == 0 || height == 0 || !ratio_valid {
         return Err(RenderError::InvalidDimensions { width, height });
     }

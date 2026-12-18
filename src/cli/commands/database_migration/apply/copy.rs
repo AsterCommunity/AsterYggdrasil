@@ -45,8 +45,7 @@ pub(super) async fn copy_tables_with_resume(
     )?;
     let mut committed_batches = 0_i64;
 
-    for table_index in start_table_index..plans.len() {
-        let plan = &plans[table_index];
+    for (table_index, plan) in plans.iter().enumerate().skip(start_table_index) {
         let type_hints = target_type_hints.get(&plan.name).ok_or_else(|| {
             AsterError::validation_error(format!(
                 "missing target column type hints for table '{}'",
@@ -98,8 +97,8 @@ pub(super) async fn copy_tables_with_resume(
             let mut committed = checkpoint.clone();
             committed.current_table = Some(plan.name.clone());
             committed.current_table_index = usize_to_i64(table_index, "migration table index")?;
-            committed.current_table_offset = offset + row_count;
-            committed.copied_rows += row_count;
+            committed.current_table_offset = offset.saturating_add(row_count);
+            committed.copied_rows = committed.copied_rows.saturating_add(row_count);
             committed.updated_at_ms = now_ms();
             committed.heartbeat_at_ms = committed.updated_at_ms;
             update_checkpoint(&txn, &committed).await?;
@@ -118,7 +117,7 @@ pub(super) async fn copy_tables_with_resume(
                 checkpoint.total_rows,
             );
 
-            committed_batches += 1;
+            committed_batches = committed_batches.saturating_add(1);
             if let Some(limit) = fail_after_batches
                 && committed_batches >= limit
             {
@@ -341,26 +340,26 @@ where
         );
         for values in rows {
             insert
-                .values(values.iter().cloned().enumerate().map(|(index, value)| {
-                    let expr = Expr::val(value);
-                    if matches!(
-                        hints.get(&plan.columns[index].name),
-                        Some(BindingKind::Json)
-                    ) {
-                        match target.get_database_backend() {
-                            DbBackend::Postgres => expr.cast_as(Alias::new("json")),
-                            DbBackend::MySql => expr.cast_as(Alias::new("json")),
-                            _ => expr,
-                        }
-                    } else if matches!(
-                        hints.get(&plan.columns[index].name),
-                        Some(BindingKind::Jsonb)
-                    ) {
-                        expr.cast_as(Alias::new("jsonb"))
-                    } else {
-                        expr
-                    }
-                }))
+                .values(
+                    values
+                        .iter()
+                        .cloned()
+                        .zip(plan.columns.iter())
+                        .map(|(value, column)| {
+                            let expr = Expr::val(value);
+                            if matches!(hints.get(&column.name), Some(BindingKind::Json)) {
+                                match target.get_database_backend() {
+                                    DbBackend::Postgres => expr.cast_as(Alias::new("json")),
+                                    DbBackend::MySql => expr.cast_as(Alias::new("json")),
+                                    _ => expr,
+                                }
+                            } else if matches!(hints.get(&column.name), Some(BindingKind::Jsonb)) {
+                                expr.cast_as(Alias::new("jsonb"))
+                            } else {
+                                expr
+                            }
+                        }),
+                )
                 .map_aster_err(migration_database_error)?;
         }
 
@@ -447,15 +446,21 @@ async fn validate_mysql_json_batch<C: ConnectionTrait>(
     while start < cells.len() {
         let mut end = start;
         let mut bytes = 0_usize;
-        while end < cells.len() && end - start < JSON_VALIDATION_CELLS {
-            let next = cells[end].1.len();
-            if end > start && bytes.saturating_add(next) > JSON_VALIDATION_BYTES {
+        for (offset_in_batch, (_, raw)) in cells
+            .iter()
+            .skip(start)
+            .take(JSON_VALIDATION_CELLS)
+            .enumerate()
+        {
+            if offset_in_batch > 0 && bytes.saturating_add(raw.len()) > JSON_VALIDATION_BYTES {
                 break;
             }
-            bytes = bytes.saturating_add(next);
-            end += 1;
+            bytes = bytes.saturating_add(raw.len());
+            end = start.saturating_add(offset_in_batch).saturating_add(1);
         }
-        let batch = &cells[start..end];
+        let batch = cells.get(start..end).ok_or_else(|| {
+            AsterError::database_operation("JSON validation batch window out of range")
+        })?;
         let sql = (0..batch.len()).map(|index| format!(
             "SELECT CAST({index} AS SIGNED) AS input_index, CAST(CAST(? AS JSON) AS CHAR) AS converted"
         )).collect::<Vec<_>>().join(" UNION ALL ");
@@ -487,12 +492,17 @@ async fn validate_mysql_json_batch<C: ConnectionTrait>(
                     "unexpected MySQL JSON conversion index",
                 ));
             };
-            if seen[index] {
+            let Some(seen_slot) = seen.get_mut(index) else {
+                return Err(AsterError::database_operation(
+                    "unexpected MySQL JSON conversion index",
+                ));
+            };
+            if *seen_slot {
                 return Err(AsterError::database_operation(
                     "duplicate MySQL JSON conversion index",
                 ));
             }
-            seen[index] = true;
+            *seen_slot = true;
             let stored: String = row
                 .try_get("", "converted")
                 .map_aster_err(migration_database_error)?;
@@ -531,7 +541,12 @@ fn json_values_equal(left: &str, right: &str, depth: usize) -> Result<bool> {
                 let Some(other) = right.get(&key) else {
                     return Ok(false);
                 };
-                if !json_values_equal(value.get(), other.get(), depth + 1)? {
+                #[expect(
+                    clippy::arithmetic_side_effects,
+                    reason = "depth is capped at 128 on entry, so depth + 1 cannot overflow."
+                )]
+                let child_depth = depth + 1;
+                if !json_values_equal(value.get(), other.get(), child_depth)? {
                     return Ok(false);
                 }
             }
@@ -543,8 +558,13 @@ fn json_values_equal(left: &str, right: &str, depth: usize) -> Result<bool> {
             if left.len() != right.len() {
                 return Ok(false);
             }
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "depth is capped at 128 on entry, so depth + 1 cannot overflow."
+            )]
+            let child_depth = depth + 1;
             for (value, other) in left.iter().zip(&right) {
-                if !json_values_equal(value.get(), other.get(), depth + 1)? {
+                if !json_values_equal(value.get(), other.get(), child_depth)? {
                     return Ok(false);
                 }
             }
@@ -612,9 +632,14 @@ fn normalized_json_number(raw: &str) -> Result<(bool, String, i64)> {
         return Ok((false, "0".into(), 0));
     }
     let significant = digits.trim_end_matches('0');
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "trim_end_matches only removes characters, so significant.len() <= digits.len()."
+    )]
+    let trailing_zeros = digits.len() - significant.len();
     let exponent = exponent
         .checked_sub(usize_to_i64(fraction.len(), "JSON fraction length")?)
-        .and_then(|value| value.checked_add(i64::try_from(digits.len() - significant.len()).ok()?))
+        .and_then(|value| value.checked_add(i64::try_from(trailing_zeros).ok()?))
         .ok_or_else(invalid)?;
     Ok((negative, significant.into(), exponent))
 }
@@ -630,6 +655,10 @@ fn insert_row_limit(backend: DbBackend, columns: usize) -> Result<usize> {
             "table exceeds the database parameter limit",
         ));
     }
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "columns == 0 is rejected above, so the division cannot divide by zero."
+    )]
     Ok(max_parameters / columns)
 }
 
@@ -657,6 +686,10 @@ fn parse_positive_i64_env(name: &str, default_value: i64) -> Result<i64> {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 mod tests {
     use super::*;
 

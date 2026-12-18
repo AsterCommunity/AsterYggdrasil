@@ -294,6 +294,11 @@ async fn find_binding_by_profile_and_type<C: ConnectionTrait>(
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes; string fixtures are ASCII constants sliced at literal offsets."
+)]
 mod tests {
     use super::{
         UpsertMinecraftProfileTexture, delete_binding_if_current, find_by_profile_and_type,

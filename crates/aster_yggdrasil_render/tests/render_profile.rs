@@ -1,4 +1,10 @@
 //! Integration renders of the profile preview engine against fixture skins.
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "Test fixtures and checksum loops use literal sizes far below any bound."
+)]
+
 use std::time::{Duration, Instant};
 
 use aster_yggdrasil_render::{

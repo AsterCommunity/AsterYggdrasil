@@ -231,7 +231,10 @@ fn register_scheduled_tasks(
 /// budgets plus five seconds.
 fn shutdown_grace(state: &AppState) -> Duration {
     let budget = state.config.worker.consumer_config();
-    budget.drain_timeout + budget.cancellation_timeout + Duration::from_secs(5)
+    budget
+        .drain_timeout
+        .saturating_add(budget.cancellation_timeout)
+        .saturating_add(Duration::from_secs(5))
 }
 
 fn spawn_maintenance_tasks(
@@ -503,6 +506,10 @@ where
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 mod tests {
     use super::*;
     use crate::services::texture::{

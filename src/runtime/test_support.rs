@@ -3,6 +3,10 @@
 //! Service tests build the full `AppState` through [`setup_state`]/[`setup_state_with_config`]
 //! instead of hand-assembling `AppStateParts`, so a new runtime dependency only needs one
 //! fixture update.
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "Test-only code: fixture sizes and counters are literal constants far below any bound."
+)]
 
 use std::sync::Arc;
 

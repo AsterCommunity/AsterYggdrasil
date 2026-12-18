@@ -374,12 +374,14 @@ impl AccountHooks for YggdrasilAccountHooks {
             // The external sign-in's mail step: no account yet, so the mail names none. Forge
             // builds the link's URL (the secret and the pending sign-in in its fragment).
             FlowMail::ExternalMailStep(step) => {
-                let expires_in = u64::try_from(
-                    // No lock: the time leaves the database.
-                    (step.expires_at() - self.effects.clock().now_unlocked(WaitBound::NoLock)?)
-                        .num_seconds(),
-                )
-                .unwrap_or(0);
+                // No lock: the time leaves the database.
+                #[expect(
+                    clippy::arithmetic_side_effects,
+                    reason = "chrono's DateTime - DateTime never panics; any pair of dates fits a TimeDelta."
+                )]
+                let remaining =
+                    step.expires_at() - self.effects.clock().now_unlocked(WaitBound::NoLock)?;
+                let expires_in = u64::try_from(remaining.num_seconds()).unwrap_or(0);
                 let payload = MailTemplatePayload::external_auth_email_verification(
                     step.to(),
                     &step.url(EXTERNAL_MAIL_STEP_PAGE),

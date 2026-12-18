@@ -1,4 +1,8 @@
 //! Integration tests for cache backend contracts.
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "Test-only code: fixture sizes and counters are literal constants far below any bound."
+)]
 
 use std::sync::Arc;
 

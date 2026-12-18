@@ -130,13 +130,19 @@ pub async fn create_round<C: ConnectionTrait>(
     submitted_at: DateTime<Utc>,
     reviewed_at: Option<DateTime<Utc>>,
 ) -> Result<texture_library_round::Model> {
-    let next_round_no: i64 = texture_library_round::Entity::find()
+    let latest_round_no = texture_library_round::Entity::find()
         .filter(texture_library_round::Column::TextureId.eq(texture_id))
         .order_by_desc(texture_library_round::Column::RoundNo)
         .one(db)
         .await
         .map_aster_err(AsterError::database_operation)?
-        .map_or(1, |latest| latest.round_no + 1);
+        .map(|latest| latest.round_no);
+    let next_round_no: i64 = match latest_round_no {
+        Some(round_no) => round_no
+            .checked_add(1)
+            .ok_or_else(|| AsterError::internal_error("texture library round number overflow"))?,
+        None => 1,
+    };
     texture_library_round::Entity::insert(texture_library_round::ActiveModel {
         texture_id: sea_orm::Set(texture_id),
         origin: sea_orm::Set(origin),

@@ -1,3 +1,8 @@
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
+
 use actix_web::{App, HttpRequest, HttpResponse, HttpServer, Responder, web};
 use aster_yggdrasil::utils::OUTBOUND_HTTP_USER_AGENT;
 use base64::Engine as _;

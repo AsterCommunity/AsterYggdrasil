@@ -1,5 +1,9 @@
 //! The external sign-in on Forge's flows, through its routes: the start's browser cookie, the
 //! callback, the mail step and the link page. Nothing links by address.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::test;
 use aster_forge_mail::testing::MemoryMailSender;

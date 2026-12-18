@@ -202,17 +202,15 @@ fn validate_permission_id(raw: &str) -> Result<PermissionKind, PermissionIdError
         return Err(PermissionIdError::TooLong { len: raw.len() });
     }
 
-    let permission_pos = raw.find(PERMISSION_BOUNDARY);
-    let capability_pos = raw.find(CAPABILITY_BOUNDARY);
-    let (boundary, kind) = match (permission_pos, capability_pos) {
+    let permission_split = raw.split_once(PERMISSION_BOUNDARY);
+    let capability_split = raw.split_once(CAPABILITY_BOUNDARY);
+    let (namespace, suffix, kind) = match (permission_split, capability_split) {
         (Some(_), Some(_)) => return Err(PermissionIdError::AmbiguousNamespace),
-        (Some(_), None) => (PERMISSION_BOUNDARY, PermissionKind::AdminArea),
-        (None, Some(_)) => (CAPABILITY_BOUNDARY, PermissionKind::Capability),
+        (Some((namespace, suffix)), None) => (namespace, suffix, PermissionKind::AdminArea),
+        (None, Some((namespace, suffix))) => (namespace, suffix, PermissionKind::Capability),
         (None, None) => return Err(PermissionIdError::MissingNamespace),
     };
 
-    let namespace = &raw[..permission_pos.or(capability_pos).unwrap_or(0)];
-    let suffix = &raw[namespace.len() + boundary.len()..];
     validate_namespace(namespace)?;
     validate_suffix(suffix)?;
     Ok(kind)
@@ -220,17 +218,14 @@ fn validate_permission_id(raw: &str) -> Result<PermissionKind, PermissionIdError
 
 /// Validates the reversed-DNS namespace before the semantic boundary.
 fn validate_namespace(namespace: &str) -> Result<(), PermissionIdError> {
-    let mut segments = namespace.split('.');
-    let mut count = 0;
-    for segment in segments.by_ref() {
+    for segment in namespace.split('.') {
         if !is_valid_segment(segment) {
             return Err(PermissionIdError::InvalidSegment {
                 segment: segment.to_string(),
             });
         }
-        count += 1;
     }
-    if count < 2 {
+    if namespace.split('.').count() < 2 {
         // A reversed-DNS namespace needs at least two segments; single
         // segments would collapse the boundary into the first suffix segment.
         return Err(PermissionIdError::InvalidSegment {

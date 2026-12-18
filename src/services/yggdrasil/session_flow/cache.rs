@@ -219,6 +219,10 @@ fn join_session_key(server_id: &str) -> String {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 mod tests {
     use super::*;
     use aster_forge_cache::CacheBackend;

@@ -149,6 +149,10 @@ impl ApiResponse<()> {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 mod tests {
     use super::ApiResponse;
     use crate::api::error_code::AsterErrorCode;

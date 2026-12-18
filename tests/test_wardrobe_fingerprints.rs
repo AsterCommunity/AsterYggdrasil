@@ -1,5 +1,9 @@
 //! Wardrobe entry uniqueness per owner and texture fingerprint, enforced by
 //! `idx_wardrobe_items_user_fingerprint` on every database backend.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 mod common;
 

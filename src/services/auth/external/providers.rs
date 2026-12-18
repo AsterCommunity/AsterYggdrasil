@@ -368,7 +368,7 @@ pub async fn ensure_microsoft_tenant_options(db: &DatabaseConnection) -> Result<
             ExternalAuthProviderKind::Microsoft,
         )
         .await?;
-        let mut migrated = 0;
+        let mut migrated: usize = 0;
         for provider in rows {
             let options: ExternalAuthProviderOptions =
                 match parse_external_auth_provider_options(provider.options.as_ref()) {
@@ -425,7 +425,7 @@ pub async fn ensure_microsoft_tenant_options(db: &DatabaseConnection) -> Result<
             active.options = Set(serialized);
             active.issuer_url = Set(None);
             external_auth_provider_repo::update(txn, active).await?;
-            migrated += 1;
+            migrated = migrated.saturating_add(1);
         }
         Ok(migrated)
     })

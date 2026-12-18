@@ -1,3 +1,8 @@
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
+
 use std::sync::Arc;
 
 use aster_forge_mail::testing::MemoryMailSender;

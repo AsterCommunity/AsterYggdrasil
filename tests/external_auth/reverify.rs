@@ -1,6 +1,10 @@
 //! Linking an external account needs a recent sign-in: past Forge's ten-minute window the link
 //! page's completion answers `403 auth.recent_sign_in_required`, and once the user confirms it's
 //! them with the password (`/auth/reverify`) the same session links.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::test;
 use aster_forge_mail::testing::MemoryMailSender;

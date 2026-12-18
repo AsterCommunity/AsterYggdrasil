@@ -1,5 +1,9 @@
 //! OIDC sign-in on Forge's flows, through the routes: the authorization request, the ID token's
 //! checks, what an address decides (vouched, unproven, taken), and accounts that may not sign in.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use actix_web::{body::MessageBody, dev::ServiceResponse, test};
 use aster_yggdrasil::api::api_error_code::ApiErrorCode;

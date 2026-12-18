@@ -319,6 +319,10 @@ fn build_watch_path(path: &Path, manifest_dir: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::string_slice,
+    reason = "Test-only code: string fixtures are ASCII constants sliced at literal offsets."
+)]
 mod tests {
     use super::*;
     use aster_forge_utils::raii::TempDirGuard;

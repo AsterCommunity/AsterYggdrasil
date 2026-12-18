@@ -94,6 +94,10 @@ fn truncate_audit_field(value: Option<&str>) -> Option<String> {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 mod tests {
     use super::*;
 

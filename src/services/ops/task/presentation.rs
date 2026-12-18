@@ -64,6 +64,10 @@ fn message(code: TaskPresentationCode, params: BTreeMap<String, Value>) -> TaskP
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 mod tests {
     use super::*;
     use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;

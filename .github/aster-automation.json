@@ -416,6 +416,7 @@
   "clippyContract": {
     "path": "clippy.toml"
   },
+  "workspaceLintFloor": {},
   "messageClassificationGuard": {
     "paths": [
       "src/**/*.rs",

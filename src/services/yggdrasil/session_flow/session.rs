@@ -565,7 +565,7 @@ where
         return Err("public base URL is required for forwarded texture proxy URLs".to_string());
     };
 
-    let mut rewritten_count = 0;
+    let mut rewritten_count: usize = 0;
     for (texture_type, texture) in textures.iter_mut() {
         let Some(url_value) = texture.get_mut("url") else {
             tracing::debug!(
@@ -629,7 +629,7 @@ where
             "rewrote forwarded yggdrasil texture URL"
         );
         *url_value = Value::String(forwarded_url);
-        rewritten_count += 1;
+        rewritten_count = rewritten_count.saturating_add(1);
     }
 
     if rewritten_count == 0 {
@@ -885,18 +885,13 @@ fn weighted_forward_order(
     servers: Vec<yggdrasil_session_forward_server::Model>,
 ) -> Vec<yggdrasil_session_forward_server::Model> {
     let mut ordered = Vec::with_capacity(servers.len());
-    let mut index = 0;
     let mut servers = servers;
     servers.sort_by_key(|server| (server.priority, server.id));
 
-    while index < servers.len() {
-        let priority = servers[index].priority;
-        let mut end = index + 1;
-        while end < servers.len() && servers[end].priority == priority {
-            end += 1;
-        }
-        ordered.extend(weighted_group_order(servers[index..end].to_vec()));
-        index = end;
+    // Priority groups are contiguous runs after the sort, so walk them
+    // without index arithmetic.
+    for group in servers.chunk_by(|left, right| left.priority == right.priority) {
+        ordered.extend(weighted_group_order(group.to_vec()));
     }
 
     ordered
@@ -916,7 +911,7 @@ fn weighted_group_order(
         let mut ticket = rng.random_range(0..total_weight);
         let mut selected_index = 0;
         for (index, server) in servers.iter().enumerate() {
-            ticket -= i64::from(server.weight.max(1));
+            ticket = ticket.saturating_sub(i64::from(server.weight.max(1)));
             if ticket < 0 {
                 selected_index = index;
                 break;

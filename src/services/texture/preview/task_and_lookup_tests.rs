@@ -1,3 +1,8 @@
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
+
 use super::*;
 use crate::runtime::test_support;
 use crate::services::ops::task::test_support::{run_due, tasks};

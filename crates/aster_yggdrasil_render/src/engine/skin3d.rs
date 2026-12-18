@@ -137,7 +137,10 @@ fn render_skin_preview_rgba_into(
         + options.vertical_offset;
     let texture_layout = TextureLayout {
         ratio: texture.width() as f32 / 64.0,
-        legacy: texture.height() * 2 == texture.width(),
+        legacy: texture
+            .height()
+            .checked_mul(2)
+            .is_some_and(|double_height| double_height == texture.width()),
     };
     let back_faces = collect_view_faces(model, options, texture_layout, options.back_yaw_degrees);
     let front_faces = collect_view_faces(model, options, texture_layout, options.front_yaw_degrees);
@@ -465,6 +468,12 @@ fn downsample_premultiplied_into(
     output_height: u32,
     factor: u32,
 ) {
+    // `factor` is at most MAX_SUPERSAMPLING (4), so `samples` and every sum in
+    // the sample loop stay orders of magnitude below `u32` bounds.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "validate_output_size rejects supersampling above MAX_SUPERSAMPLING (4)."
+    )]
     let samples = factor * factor;
 
     for y in 0..output_height {
@@ -474,6 +483,10 @@ fn downsample_premultiplied_into(
             let mut green_sum = 0_u32;
             let mut blue_sum = 0_u32;
 
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "factor <= 4; each channel sum is at most factor^2 * 255 * 255 <= 16 * 255 * 255."
+            )]
             for sample_y in 0..factor {
                 for sample_x in 0..factor {
                     let pixel = source.get_pixel(x * factor + sample_x, y * factor + sample_y);
@@ -503,11 +516,20 @@ fn downsample_premultiplied_into(
     }
 }
 
+/// Integer division that rounds half up; `divisor` is always nonzero here.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "value is a channel sum <= 16 * 255 * 255 and divisor is a nonzero u32."
+)]
 fn div_round(value: u32, divisor: u32) -> u32 {
     (value + divisor / 2) / divisor
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "Fixture rectangles and sizes are literal constants far below any bound."
+)]
 mod tests {
     use std::io::Cursor;
 

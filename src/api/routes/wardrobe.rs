@@ -693,7 +693,7 @@ async fn receive_texture_upload(
     );
 
     while let Some(field) = payload.next().await {
-        field_count += 1;
+        field_count = field_count.saturating_add(1);
         let mut field = field.map_err(|error| {
             texture::TextureError::with_detail(
                 texture::TextureErrorKind::InvalidPng,
@@ -829,7 +829,7 @@ async fn drain_field(
                 format!("Invalid multipart field: {error}"),
             )
         })?;
-        chunk_count += 1;
+        chunk_count = chunk_count.saturating_add(1);
     }
     tracing::debug!(chunk_count, "drained wardrobe texture multipart field");
     Ok(())

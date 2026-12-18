@@ -3,6 +3,10 @@
 //! 这些测试驱动真实二进制：help/版本输出、serve 角色参数校验、hash-password
 //! 的管道输入契约。全部用例在临时目录运行，并证明 CLI 解析与运维子命令不会
 //! 触发服务器启动路径（配置加载、数据库、日志）。
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};

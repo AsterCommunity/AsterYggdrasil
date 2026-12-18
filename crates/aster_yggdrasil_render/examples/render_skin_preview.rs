@@ -235,8 +235,15 @@ fn parse_hex_background(value: &str) -> Result<Rgba<u8>, String> {
 }
 
 fn parse_hex_byte(hex: &str, start: usize) -> Result<u8, String> {
-    u8::from_str_radix(&hex[start..start + 2], 16)
-        .map_err(|_| "background hex contains invalid digits".to_string())
+    let digits = hex
+        .get(
+            start
+                ..start
+                    .checked_add(2)
+                    .ok_or("background hex contains invalid digits")?,
+        )
+        .ok_or("background hex contains invalid digits")?;
+    u8::from_str_radix(digits, 16).map_err(|_| "background hex contains invalid digits".to_string())
 }
 
 fn usage() -> String {

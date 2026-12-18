@@ -83,11 +83,14 @@ fn bounded_audit_value(value: &str, max_len: usize) -> String {
         return value.to_string();
     }
 
-    let mut end = max_len;
-    while !value.is_char_boundary(end) {
-        end -= 1;
-    }
-    value[..end].to_string()
+    // Largest char boundary at or below max_len (0 is always a boundary).
+    let end = value
+        .char_indices()
+        .map(|(index, _)| index)
+        .take_while(|&index| index <= max_len)
+        .last()
+        .unwrap_or(0);
+    value.get(..end).unwrap_or_default().to_string()
 }
 
 #[cfg(test)]

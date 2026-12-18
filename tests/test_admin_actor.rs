@@ -3,6 +3,10 @@
 //! or a permission, and it creates ordinary users only), has no settings access, and
 //! administrators manage each other. The same holds for the resources an account owns: an
 //! operator renames, deletes and strips the profiles and textures of ordinary users only.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 #[macro_use]
 mod common;

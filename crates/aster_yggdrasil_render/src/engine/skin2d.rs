@@ -107,11 +107,22 @@ fn draw_player_views(
     model: SkinModel,
     options: &Skin2dPreviewOptions,
 ) {
-    let legacy = texture.height() * 2 == texture.width();
+    let legacy = texture
+        .height()
+        .checked_mul(2)
+        .is_some_and(|double_height| double_height == texture.width());
     let layout = FlatLayout::new(model);
-    let available_width = options.output_width.saturating_sub(options.padding * 2);
-    let available_height = options.output_height.saturating_sub(options.padding * 2);
+    let available_width = options
+        .output_width
+        .saturating_sub(options.padding.saturating_mul(2));
+    let available_height = options
+        .output_height
+        .saturating_sub(options.padding.saturating_mul(2));
     let available_width = available_width.saturating_sub(options.view_spacing);
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "player_width is at most 16 (8 px body + two 4 px arms), so doubling cannot overflow."
+    )]
     let total_model_width = layout.player_width * 2;
     let scale = crate::convert::floor_to_u32(
         (available_width as f32 / total_model_width as f32)
@@ -119,11 +130,17 @@ fn draw_player_views(
             .floor(),
     )
     .max(1);
-    let rendered_width = total_model_width * scale + options.view_spacing;
-    let rendered_height = PLAYER_HEIGHT * scale;
-    let start_x = (options.output_width - rendered_width) / 2;
-    let start_y = (options.output_height - rendered_height) / 2;
-    let back_x = start_x + layout.player_width * scale + options.view_spacing;
+    // Saturating instead of wrapping: a spacing wider than the canvas parks
+    // both views at the left/top edge instead of wrapping around `u32`.
+    let rendered_width = total_model_width
+        .saturating_mul(scale)
+        .saturating_add(options.view_spacing);
+    let rendered_height = PLAYER_HEIGHT.saturating_mul(scale);
+    let start_x = options.output_width.saturating_sub(rendered_width) / 2;
+    let start_y = options.output_height.saturating_sub(rendered_height) / 2;
+    let back_x = start_x
+        .saturating_add(layout.player_width.saturating_mul(scale))
+        .saturating_add(options.view_spacing);
 
     let base_context = FlatPlayerContext {
         layout,
@@ -173,8 +190,16 @@ fn draw_flat_player(
     let body_x = arm;
     let head_x = arm;
     let right_leg_x = body_x;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "Flat layout offsets are small constants: body_x <= 4, LEG_WIDTH = 4, BODY_WIDTH = 8."
+    )]
     let left_leg_x = body_x + LEG_WIDTH;
     let right_arm_x = 0;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "Flat layout offsets are small constants: body_x <= 4, LEG_WIDTH = 4, BODY_WIDTH = 8."
+    )]
     let left_arm_x = body_x + BODY_WIDTH;
 
     let uvs = FlatUvs::new(view, layer, arm, legacy);
@@ -289,33 +314,93 @@ fn draw_part(
     mirror_u: bool,
 ) {
     let texture_scale = texture.width() / 64;
-    let base_x = origin_x + model_x * scale;
-    let base_y = origin_y + model_y * scale;
+    // Per-part coordinate math, not per-pixel: saturating keeps the sprite on
+    // the canvas if a caller ever passes dimensions near `u32` bounds.
+    let base_x = origin_x.saturating_add(model_x.saturating_mul(scale));
+    let base_y = origin_y.saturating_add(model_y.saturating_mul(scale));
     let dest_x = base_x.saturating_sub(expand);
     let dest_y = base_y.saturating_sub(expand);
-    let dest_width = model_width * scale + expand * 2;
-    let dest_height = model_height * scale + expand * 2;
-    let source_width = model_width * scale;
-    let source_height = model_height * scale;
+    let dest_width = model_width
+        .saturating_mul(scale)
+        .saturating_add(expand.saturating_mul(2));
+    let dest_height = model_height
+        .saturating_mul(scale)
+        .saturating_add(expand.saturating_mul(2));
+    let source_width = model_width.saturating_mul(scale);
+    let source_height = model_height.saturating_mul(scale);
 
-    for y in 0..dest_height {
-        for x in 0..dest_width {
+    // Clipping, not just saturating: a caller's dimension near `u32` bounds
+    // can park the origin past the canvas (a saturated `back_x` does), and
+    // the per-pixel sums below must stay under the output size regardless.
+    // A sprite entirely outside draws nothing.
+    let output_width = output.width();
+    let output_height = output.height();
+    if dest_x >= output_width || dest_y >= output_height {
+        return;
+    }
+    // Saturating is exact here: the guard above returned when the origin sat
+    // past the canvas, so `dest_x`/`dest_y` are within the output sizes and
+    // the subtraction cannot go negative.
+    let draw_width = dest_width.min(output_width.saturating_sub(dest_x));
+    let draw_height = dest_height.min(output_height.saturating_sub(dest_y));
+
+    // Sampling stays keyed to `dest_width`/`dest_height` (the unclipped
+    // sprite shape), so visible pixels render exactly as they would
+    // unclipped; only off-canvas pixels are skipped.
+    for y in 0..draw_height {
+        for x in 0..draw_width {
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "x < dest_width by the loop bounds, so the quotient is exact; the product stays below u32 bounds for any size whose output allocation succeeds."
+            )]
             let source_space_x = (x * source_width) / dest_width;
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "y < dest_height by the loop bounds, so the quotient is exact; the product stays below u32 bounds for any size whose output allocation succeeds."
+            )]
             let source_space_y = (y * source_height) / dest_height;
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "scale >= 1 (max(1) at the scale computation), so this division cannot divide by zero."
+            )]
             let local_x = source_space_x / scale;
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "scale >= 1 (max(1) at the scale computation), so this division cannot divide by zero."
+            )]
             let local_y = source_space_y / scale;
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "local_x < model_width because source_space_x < source_width = model_width * scale."
+            )]
             let source_local_x = if mirror_u {
                 model_width - 1 - local_x
             } else {
                 local_x
             };
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "UV constants are vanilla coordinates of at most 64 px and texture_scale = width / 64; the product fits u32 for any decodable texture."
+            )]
             let source_x = (uv.x + source_local_x.min(uv.width - 1)) * texture_scale;
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "UV constants are vanilla coordinates of at most 64 px and texture_scale = width / 64; the product fits u32 for any decodable texture."
+            )]
             let source_y = (uv.y + local_y.min(uv.height - 1)) * texture_scale;
             let color = *texture.get_pixel(source_x, source_y);
             if color[3] == 0 {
                 continue;
             }
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "dest_x < output_width and x < draw_width <= output_width - dest_x by the clip above, so the sum stays under the output width for any size whose output allocation succeeds."
+            )]
             let output_x = dest_x + x;
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "dest_y < output_height and y < draw_height <= output_height - dest_y by the clip above, so the sum stays under the output height for any size whose output allocation succeeds."
+            )]
             let output_y = dest_y + y;
             if output_x >= output.width() || output_y >= output.height() {
                 continue;
@@ -339,6 +424,10 @@ impl FlatLayout {
         };
         Self {
             arm_width,
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "arm_width is 3 or 4 and BODY_WIDTH is 8, so the sum is at most 16."
+            )]
             player_width: BODY_WIDTH + arm_width * 2,
         }
     }
@@ -373,6 +462,15 @@ struct FlatUvs {
 }
 
 impl FlatUvs {
+    // Every statement below is vanilla UV layout arithmetic on constants of at
+    // most 64 px (arm_width <= 4), so no combination can approach `u32` bounds.
+    // The expectations live on the constructor instead of on every UV line to
+    // keep the layout table readable; they un-suppress as soon as a statement
+    // stops triggering the lint.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "All operands are vanilla UV constants of at most 64 px (arm_width <= 4)."
+    )]
     fn new(view: View, layer: bool, arm_width: u32, legacy: bool) -> Self {
         let head_x = if layer { 32 } else { 0 };
         let body_y = if layer { 32 } else { 16 };
@@ -438,6 +536,10 @@ const fn uv(x: u32, y: u32, width: u32, height: u32) -> UvRect {
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "Fixture rectangles and sizes are literal constants far below any bound."
+)]
 mod tests {
     use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 

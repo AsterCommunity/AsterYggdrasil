@@ -195,12 +195,14 @@ impl AssetRoot {
 
 fn hex_digest(digest: &[u8]) -> String {
     use std::fmt::Write as _;
-    digest
-        .iter()
-        .fold(String::with_capacity(digest.len() * 2), |mut out, byte| {
+    digest.iter().fold(
+        // 2 hex chars per byte; a slice this large cannot exist in memory.
+        String::with_capacity(digest.len().saturating_mul(2)),
+        |mut out, byte| {
             let _ = write!(out, "{byte:02x}");
             out
-        })
+        },
+    )
 }
 
 /// Reads a file below a canonical root, refusing anything whose real path
@@ -524,11 +526,10 @@ fn legacy_override_root() -> Result<Option<AssetRoot>> {
 fn is_app_base_build(index_html: &str) -> bool {
     let mut html = String::with_capacity(index_html.len());
     let mut rest = index_html;
-    while let Some(start) = rest.find("<!--") {
-        html.push_str(&rest[..start]);
-        rest = rest[start..]
-            .find("-->")
-            .map_or("", |end| &rest[start + end + 3..]);
+    while let Some((before, after)) = rest.split_once("<!--") {
+        html.push_str(before);
+        // A comment without a closer drops the rest of the document.
+        rest = after.split_once("-->").map_or("", |(_, tail)| tail);
     }
     html.push_str(rest);
 
@@ -536,8 +537,11 @@ fn is_app_base_build(index_html: &str) -> bool {
     html.split("<script").skip(1).any(|tag| {
         let tag = tag.split('>').next().unwrap_or("");
         ["src=\"", "src='"].iter().any(|attr| {
-            tag.find(attr)
-                .is_some_and(|at| tag[at + attr.len()..].starts_with(&entry))
+            tag.find(attr).is_some_and(|at| {
+                tag.get(at..)
+                    .and_then(|tail| tail.strip_prefix(attr))
+                    .is_some_and(|after_attr| after_attr.starts_with(&entry))
+            })
         })
     })
 }

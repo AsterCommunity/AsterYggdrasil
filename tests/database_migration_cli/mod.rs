@@ -1,6 +1,10 @@
 //! Shared harness for the end-to-end database migration tests against the shipped CLI
 //! binary: spawning it with an isolated environment, seeding fixture databases and
 //! asserting on the migration reports and the persisted rows.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 pub(crate) mod apply_and_resume;
 pub(crate) mod cross_backend;

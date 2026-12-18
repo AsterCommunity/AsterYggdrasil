@@ -1,6 +1,10 @@
 //! Route tests of the account flows on Forge: activation, invitations, the password reset, the
 //! email change, the registration window and setup. Each file covers one flow; the helpers below
 //! drive the app over HTTP only.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index freshly built rows, JSON bodies and fixture buffers with known shapes."
+)]
 
 pub mod activation;
 pub mod email_change;

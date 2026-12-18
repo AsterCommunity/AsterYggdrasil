@@ -72,7 +72,7 @@ fn normalized_etag(value: &str) -> &str {
         .get(..2)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("W/"))
     {
-        value[2..].trim()
+        value.get(2..).unwrap_or_default().trim()
     } else {
         value
     }
