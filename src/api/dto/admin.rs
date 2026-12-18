@@ -14,6 +14,7 @@ use crate::services::auth::external::{
 };
 use crate::services::ops::config::ConfigActionType;
 use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
+use crate::services::user::account::UserEmailStanding;
 use crate::services::yggdrasil::session_forward::{
     CreateYggdrasilSessionForwardServerInput, UpdateYggdrasilSessionForwardServerInput,
 };
@@ -114,6 +115,9 @@ pub struct AdminUserListQuery {
     pub role: Option<UserRole>,
     /// Optional account status filter.
     pub status: Option<UserStatus>,
+    /// Optional filter restricting results to accounts whose address has
+    /// this standing (`proven` is the verified one).
+    pub standing: Option<UserEmailStanding>,
     /// Cursor: creation timestamp of the last item on the previous page.
     pub after_created_at: Option<DateTime<Utc>>,
     /// Cursor: id of the last item, used as a stable tie breaker.

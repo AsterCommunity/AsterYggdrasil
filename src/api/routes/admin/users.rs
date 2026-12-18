@@ -84,6 +84,7 @@ pub async fn list_users(
             keyword: query.keyword.clone(),
             role: query.role,
             status: query.status,
+            standing: query.standing,
         },
         cursor,
     )

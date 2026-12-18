@@ -11,7 +11,7 @@ use aster_forge_auth::accounts::{
 use aster_yggdrasil_model::entities::account_profile;
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 use sea_orm::ConnectionTrait;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
@@ -19,8 +19,8 @@ use crate::db::repository::account_profile_repo;
 use crate::errors::{AsterError, Result};
 
 /// Who stands behind an account's address: shown to its owner (`/auth/me`) and to
-/// administrators alike.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// administrators, and the administrators' filter value for the user list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum UserEmailStanding {
@@ -42,6 +42,17 @@ impl From<StandingKind> for UserEmailStanding {
             StandingKind::Unchecked => Self::Unchecked,
             StandingKind::Assumed => Self::Assumed,
             StandingKind::Proven => Self::Proven,
+        }
+    }
+}
+
+impl From<UserEmailStanding> for StandingKind {
+    fn from(standing: UserEmailStanding) -> Self {
+        match standing {
+            UserEmailStanding::AwaitingActivation => Self::AwaitingActivation,
+            UserEmailStanding::Unchecked => Self::Unchecked,
+            UserEmailStanding::Assumed => Self::Assumed,
+            UserEmailStanding::Proven => Self::Proven,
         }
     }
 }
