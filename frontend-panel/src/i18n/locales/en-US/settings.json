@@ -143,6 +143,8 @@
 	"settings_mail_template_group_sign_in_method_added": "New sign-in method notice",
 	"settings_template_variable_username_label": "Username",
 	"settings_template_variable_username_desc": "The site account username receiving the email.",
+	"settings_template_variable_display_name_label": "Display name",
+	"settings_template_variable_display_name_desc": "The name the mail greets the recipient by; the username is used when it is unset.",
 	"settings_template_variable_verification_url_label": "Verification URL",
 	"settings_template_variable_verification_url_desc": "The link used to complete account activation or contact verification.",
 	"settings_template_variable_site_name_label": "Site name",
