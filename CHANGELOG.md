@@ -140,6 +140,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Refused admin texture deletions answer `403`** — When an admin texture deletion (a profile texture, textures by hash, or a texture library texture) is refused, the route now answers `403` instead of `500`.
 
+- **A pending email change no longer follows a moved address** — A pending email change is tied to the account's confirmed address at the moment of the request. When an administrator moves the address (`PATCH /api/v1/admin/users/{id}` with `email`) while a change is pending, the pending change is dropped and its mailed link stops working: confirming it answers `400 auth.link_not_valid`, resending answers `404 auth.email_change_not_pending` and mails nothing, and the account keeps the administrator's address. The user signs in again and starts a new change. (#138)
+
 ## [v0.1.0-beta.2] - 2026-11-28
 
 ### Release Highlights
