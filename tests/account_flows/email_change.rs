@@ -4,7 +4,7 @@
 use actix_web::http::Method;
 use serde_json::json;
 
-use super::{PASSWORD, login, mailed_link, post, register, send};
+use super::{PASSWORD, admin_view, login, mailed_link, post, register, send};
 
 const CHANGE: &str = "/api/v1/auth/email/change";
 const CONFIRM: &str = "/api/v1/auth/email/change/confirm";
@@ -253,4 +253,118 @@ async fn the_first_administrator_proves_its_assumed_address_with_a_link_to_it() 
         "proven now: {}",
         again.body
     );
+}
+
+/// A pending change does not follow the address an administrator moves (#138): the update
+/// writes the administrator's address, ends the account's sessions (an address is an identity)
+/// and drops the pending change with its link. Back in a fresh session, the mailed link
+/// confirms nothing (`auth.link_not_valid`), nothing is pending any more, and a resend answers
+/// "nothing pending" (404) and mails no fresh link. The control of these refusals is
+/// [`an_untouched_pending_change_confirms_as_before`] below.
+#[actix_web::test]
+async fn an_administrators_address_move_drops_a_pending_change_and_kills_its_link() {
+    let (state, mailbox) = super::setup_site().await;
+    let app = create_test_app!(state.clone());
+    let admin = setup_admin!(app);
+    let alex = register(&app, "alex_user", "alex@example.org")
+        .await
+        .access
+        .expect("alex");
+
+    let requested = post(
+        &app,
+        CHANGE,
+        Some(&alex),
+        json!({ "new_email": "alex.new@example.org" }),
+    )
+    .await;
+    assert_eq!(requested.status, 200, "{}", requested.body);
+    let token = mailed_link(&state, &mailbox, "alex.new@example.org", LINK).await;
+
+    // The administrator's update writes another confirmed address and ends the account's
+    // sessions.
+    let view = admin_view(&app, &admin, "alex_user")
+        .await
+        .expect("account");
+    let id = view["id"].as_i64().expect("id");
+    let uri = format!("/api/v1/admin/users/{id}");
+    let moved = super::call(
+        &app,
+        super::request(Method::PATCH, &uri, Some(&admin))
+            .set_json(json!({ "email": "alex.moved@example.org" }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(moved.status, 200, "{}", moved.body);
+    assert_eq!(moved.body["data"]["email"], "alex.moved@example.org");
+    let ended = send(&app, Method::GET, "/api/v1/auth/me", Some(&alex)).await;
+    assert_eq!(
+        ended.status, 401,
+        "the move ends the sessions: {}",
+        ended.body
+    );
+
+    // Back in a fresh session, the link confirms nothing and nothing is pending any more: the
+    // account keeps the administrator's address, and the change was dropped with it.
+    let alex = login(&app, "alex_user", PASSWORD)
+        .await
+        .access
+        .expect("alex again");
+    let refused = post(&app, CONFIRM, Some(&alex), json!({ "token": token })).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(refused.code(), "auth.link_not_valid");
+    let me = send(&app, Method::GET, "/api/v1/auth/me", Some(&alex)).await;
+    assert_eq!(
+        me.body["data"]["email"], "alex.moved@example.org",
+        "{}",
+        me.body
+    );
+    assert_eq!(
+        me.body["data"]["email_change_pending"], false,
+        "the move dropped the change: {}",
+        me.body
+    );
+
+    // A resend answers "nothing pending" and mails no fresh link for the old new address.
+    let links_to_c = || {
+        mailbox
+            .messages()
+            .iter()
+            .filter(|message| message.to.address == "alex.new@example.org")
+            .count()
+    };
+    let before = links_to_c();
+    let resent = post(&app, RESEND, Some(&alex), json!({})).await;
+    assert_eq!(resent.status, 404, "{}", resent.body);
+    assert_eq!(resent.code(), "auth.email_change_not_pending");
+    crate::common::flush_mail_outbox(&state).await;
+    assert_eq!(links_to_c(), before, "a dropped change mails no fresh link");
+}
+
+/// The control of the two refusals above (#138): with the confirmed address untouched between
+/// the request and the confirmation, A to C confirms as before.
+#[actix_web::test]
+async fn an_untouched_pending_change_confirms_as_before() {
+    let (state, mailbox) = super::setup_site().await;
+    let app = create_test_app!(state.clone());
+    setup_admin!(app);
+    let alex = register(&app, "alex_user", "alex@example.org")
+        .await
+        .access
+        .expect("alex");
+
+    post(
+        &app,
+        CHANGE,
+        Some(&alex),
+        json!({ "new_email": "alex.new@example.org" }),
+    )
+    .await;
+    let token = mailed_link(&state, &mailbox, "alex.new@example.org", LINK).await;
+    let confirmed = post(&app, CONFIRM, Some(&alex), json!({ "token": token })).await;
+    assert_eq!(confirmed.status, 200, "{}", confirmed.body);
+    assert_eq!(confirmed.body["data"], "changed");
+    let me = send(&app, Method::GET, "/api/v1/auth/me", Some(&alex)).await;
+    assert_eq!(me.body["data"]["email"], "alex.new@example.org");
+    assert_eq!(me.body["data"]["email_change_pending"], false);
 }
