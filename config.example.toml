@@ -30,8 +30,8 @@ pool_size = 10
 retry_count = 3
 
 [auth]
-# jwt_secret and mfa_secret_key are generated on first start and written back
-# to config.toml. Every instance sharing the database needs the same values.
+# jwt_secret is generated on first start and written back to config.toml.
+# Every instance sharing the database needs the same value.
 # Per-process cap for concurrent Argon2 hash/verify jobs. Each job reserves
 # about 64 MiB of working memory, so 2 allows roughly 128 MiB of concurrent
 # Argon2 memory. Small instances can use 1; restart required. The default

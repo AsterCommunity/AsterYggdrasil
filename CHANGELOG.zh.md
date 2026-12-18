@@ -27,9 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- **移除从未被使用的 `auth.mfa_secret_key`** — 这个密钥在每次首次启动时生成、写进 `config.toml`，并被要求妥善保管备份，但没有任何版本读过它：Yggdrasil 没有 MFA（面板 MFA 继续留给独立的工作）。下次启动会自动把它从 `config.toml` 中删除（原文件备份为 `config.toml.bak-*`）；仍设置环境变量 `ASTER__AUTH__MFA_SECRET_KEY` 会拒绝启动，请取消设置。MFA 回归时会声明自己的、用途明确的密钥，而不是复用这一个。(#172)
+
 - **操作员只管理普通用户** — 拥有用户管理权限的操作员可以管理普通用户：修改、禁用、删除、登出和封禁，以及创建、邀请普通用户。操作员不能通过管理接口修改管理员、其他操作员或自己的账号(自己的账号在个人设置中修改)，不能修改任何人的角色和权限，也不能创建管理员或操作员，这些请求返回 `403`。账号拥有的资源同样适用这条规则：拥有档案或材质库权限的操作员只能对普通用户的 Minecraft 档案改名、删除，移除档案材质，以及删除材质(按哈希或从材质库);对管理员或操作员的这些资源，相应接口返回 `403`。管理员之间可以互相管理，包括密码、邮箱和用户名;只有最后一个活跃管理员不能被禁用、降级或删除。操作员不再获得设置权限：设置(`/api/v1/admin/config`)和会话转发服务器(`/api/v1/admin/yggdrasil/session-forward-servers`)仅限管理员，该权限已从操作员权限中移除，升级时会从持有它的操作员身上删除(其他权限保留)。管理后台只展示当前登录者可以执行的账号操作，并对操作员隐藏设置和会话转发入口。
 
-- **启动时拒绝 config.example.toml 附带的示例密钥** — `auth.jwt_secret`、`auth.mfa_secret_key` 与 `secrets.master_key` 仍是示例配置附带的值时拒绝启动，无论来自 `config.toml` 还是 `ASTER__AUTH__JWT_SECRET`、`ASTER__AUTH__MFA_SECRET_KEY`、`ASTER__SECRETS__MASTER_KEY`;比较时忽略首尾空白和引号，也不区分大小写。错误信息列出每个命中的密钥及其环境变量，不包含取值：从 `config.toml` 删除该项或取消设置该变量，下次启动会随机生成并写回(共用同一数据库的实例需要相同的值)。`config.example.toml` 不再附带这些密钥的值,`database-migrate` 的 `--master-key`(`ASTER_CLI_MASTER_KEY`)同样拒绝这类值。沿用示例 `jwt_secret` 的部署在删掉该行之前无法启动;新生成的密钥会让旧会话失效，而本版本本来就要求所有人重新登录。
+- **启动时拒绝 config.example.toml 附带的示例密钥** — `auth.jwt_secret` 与 `secrets.master_key` 仍是示例配置附带的值时拒绝启动，无论来自 `config.toml` 还是 `ASTER__AUTH__JWT_SECRET`、`ASTER__SECRETS__MASTER_KEY`;比较时忽略首尾空白和引号，也不区分大小写。错误信息列出每个命中的密钥及其环境变量，不包含取值：从 `config.toml` 删除该项或取消设置该变量，下次启动会随机生成并写回(共用同一数据库的实例需要相同的值)。`config.example.toml` 不再附带这些密钥的值,`database-migrate` 的 `--master-key`(`ASTER_CLI_MASTER_KEY`)同样拒绝这类值。沿用示例 `jwt_secret` 的部署在删掉该行之前无法启动;新生成的密钥会让旧会话失效，而本版本本来就要求所有人重新登录。
 
 - **玩家名不区分大小写唯一；只差大小写的重名会拒绝升级** — 两个 Minecraft 档案的名字只差大小写时（`Steve` 和 `steve`），升级会被拒绝：报错列出每组冲突的档案 id 和存储的名字，和只差大小写的用户名一起报出，不做任何修改，也不会自动改名。请在升级前把每组里除一个以外的档案改名：在旧版本的管理后台改，或用数据库客户端执行 `UPDATE minecraft_profiles SET name = '<新名字>' WHERE id = <id>;`，升级被拒绝后也用后一种方式。需要修改的行打印到 stderr，不写入日志。升级指南列出了这一步。(#174)
 

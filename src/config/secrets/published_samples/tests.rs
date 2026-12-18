@@ -2,9 +2,8 @@ use super::{PUBLISHED_SAMPLES, checked_secrets, is_published_sample, refuse_publ
 use crate::config::loader::process_environment;
 
 /// The secrets checked, spelled out: one that drops out of the check fails here.
-const CHECKED_SECRETS: [(&str, &str); 3] = [
+const CHECKED_SECRETS: [(&str, &str); 2] = [
     ("auth.jwt_secret", "ASTER__AUTH__JWT_SECRET"),
-    ("auth.mfa_secret_key", "ASTER__AUTH__MFA_SECRET_KEY"),
     ("secrets.master_key", "ASTER__SECRETS__MASTER_KEY"),
 ];
 
@@ -102,11 +101,8 @@ fn quotes_whitespace_and_letter_case_do_not_hide_a_sample() {
 #[test]
 fn one_refusal_names_every_secret_with_a_sample() {
     let configuration = merged(
-        &format!(
-            "[auth]\njwt_secret = \"{}\"\n[secrets]\nmaster_key = \"{}\"\n",
-            PUBLISHED_SAMPLES[0], PUBLISHED_SAMPLES[2]
-        ),
-        &[("ASTER__AUTH__MFA_SECRET_KEY", PUBLISHED_SAMPLES[1])],
+        &format!("[auth]\njwt_secret = \"{}\"\n", PUBLISHED_SAMPLES[0]),
+        &[("ASTER__SECRETS__MASTER_KEY", PUBLISHED_SAMPLES[2])],
     );
     let message = refuse_published_samples(&configuration)
         .unwrap_err()
@@ -120,12 +116,20 @@ fn one_refusal_names_every_secret_with_a_sample() {
     assert_no_sample(&message);
 }
 
+/// The removed `auth.mfa_secret_key` is no longer checked here; its sample stays refused under
+/// every key that remains, and the key itself is handled by the config migrations.
+#[test]
+fn the_removed_mfa_secret_key_is_not_checked_here() {
+    let configuration = merged("", &[("ASTER__AUTH__MFA_SECRET_KEY", PUBLISHED_SAMPLES[1])]);
+    refuse_published_samples(&configuration).unwrap();
+}
+
 #[test]
 fn own_values_pass() {
     let own = "f3a91c0e5b7d24869c1e0a3b5d7f9e2c4a6b8d0e1f3a5c7e9b2d4f6a8c0e2b4d";
     let configuration = merged(
         &format!(
-            "[auth]\njwt_secret = \"{own}\"\nmfa_secret_key = \"{own}\"\n[secrets]\nmaster_key = \
+            "[auth]\njwt_secret = \"{own}\"\n[secrets]\nmaster_key = \
              \"{own}\"\n"
         ),
         &[],

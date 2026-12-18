@@ -603,10 +603,6 @@ fn load_at_writes_every_generated_secret_once_and_keeps_it() {
         document["auth"]["jwt_secret"].as_str(),
         Some(first.auth.jwt_secret.expose_secret())
     );
-    assert_eq!(
-        document["auth"]["mfa_secret_key"].as_str(),
-        Some(first.auth.mfa_secret_key.expose_secret())
-    );
     assert_eq!(document["server"]["port"].as_integer(), Some(3000));
 
     let second = super::load_at(&location).unwrap().config;
@@ -681,7 +677,6 @@ fn the_example_configuration_starts_and_gets_its_secrets_generated() {
     let written = std::fs::read_to_string(instance.join("config.toml")).unwrap();
     for value in [
         config.auth.jwt_secret.expose_secret(),
-        config.auth.mfa_secret_key.expose_secret(),
         config.secrets.master_key.expose_secret(),
     ] {
         assert!(!crate::config::secrets::is_published_sample(value));

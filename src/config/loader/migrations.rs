@@ -25,6 +25,12 @@ pub(super) const CONFIG_MIGRATIONS: ConfigMigrations<'static> = ConfigMigrations
             key: &["rate_limit", "write"],
             reason: "the admin API takes the [rate_limit.api] tier",
         },
+        // TODO(1.0): auth.mfa_secret_key, generated but never read by any release; remove when
+        // the migration history is squashed.
+        ConfigMigration::Remove {
+            key: &["auth", "mfa_secret_key"],
+            reason: "Yggdrasil has no MFA and no release ever read the key",
+        },
     ],
 };
 

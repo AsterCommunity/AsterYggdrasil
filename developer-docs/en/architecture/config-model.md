@@ -22,7 +22,7 @@ Schema sections and their owners:
 Notes:
 
 - `texture_storage` keeps the TOML/wire key `object_storage` via `#[serde(rename = "object_storage", alias = "texture_storage")]` so deployed configuration files keep working; the Rust domain name is texture-first.
-- `auth` carries boot-time-only secrets (`jwt_secret`, `mfa_secret_key`); rotating them requires a restart.
+- `auth` carries the boot-time-only JWT signing secret (`jwt_secret`); rotating it requires a restart.
 - `secrets.master_key` seals the secrets stored in the database (external sign-in client secrets), one `SecretContext` per purpose. It is generated on first start, validated when read (a weak or padded key refuses startup), and must be the same on every instance of a database.
 - Database credentials accept either a plain URL or an inline table (`base_url`/`username`/`password`) to keep raw credentials out of debug output.
 
