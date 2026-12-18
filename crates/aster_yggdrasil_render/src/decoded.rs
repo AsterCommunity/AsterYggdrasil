@@ -36,7 +36,10 @@ impl DecodedSkin {
 
     /// Whether the skin uses the legacy 64x32 layout.
     pub fn is_legacy_layout(&self) -> bool {
-        self.image.height() * 2 == self.image.width()
+        self.image
+            .height()
+            .checked_mul(2)
+            .is_some_and(|double_height| double_height == self.image.width())
     }
 }
 

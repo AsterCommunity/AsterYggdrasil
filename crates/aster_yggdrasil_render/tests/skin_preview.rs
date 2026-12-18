@@ -1,4 +1,9 @@
 //! Integration renders of the 2D/3D skin preview engines against fixture skins.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test fixture headers are read with literal byte offsets inside known-size buffers."
+)]
+
 use aster_yggdrasil_render::{
     OutputFormat, Skin2dPreviewOptions, SkinModel, SkinPreviewOptions, TexturePreviewOptions,
     render_preview, render_skin_preview, render_skin_preview_bytes,

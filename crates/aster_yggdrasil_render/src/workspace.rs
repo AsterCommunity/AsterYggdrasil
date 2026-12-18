@@ -31,6 +31,13 @@ impl RenderWorkspace {
     }
 
     /// Total reusable image buffer capacity in bytes.
+    ///
+    /// Each capacity is the size of a live allocation, so the sum of the two
+    /// cannot overflow `usize` on a machine where both buffers exist.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "Both capacities are live allocation sizes; their sum cannot exceed usize."
+    )]
     pub fn total_capacity_bytes(&self) -> usize {
         self.output_capacity_bytes() + self.scratch_capacity_bytes()
     }
