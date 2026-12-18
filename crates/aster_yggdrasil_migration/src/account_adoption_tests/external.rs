@@ -1,6 +1,10 @@
 //! The external sign-in part of the adoption: the linked identities in Forge's identity table, the
 //! provider rows reshaped for Forge's policy, and their client secrets staged by the migration and
 //! sealed by the second step of `Migrator::run`.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Tests slice freshly read rows and fixed-size assertion data."
+)]
 
 use aster_forge_auth::AccountId;
 use aster_forge_auth::external::store::{

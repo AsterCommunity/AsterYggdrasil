@@ -1,3 +1,8 @@
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Tests index freshly read query rows with known column counts."
+)]
+
 use std::collections::BTreeMap;
 
 use sea_orm_migration::SchemaManager;

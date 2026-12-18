@@ -1,3 +1,8 @@
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Tests index fixture maps with fixed setting keys."
+)]
+
 use std::collections::BTreeMap;
 
 use sea_orm_migration::prelude::*;

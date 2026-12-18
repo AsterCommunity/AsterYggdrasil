@@ -1,5 +1,9 @@
 //! What the adoption must keep: the legacy accounts and every key to them read before, and the
 //! comparison with what the account table, `account_profiles` and the product's tables hold after.
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "Test assertions compare small counter values against literal offsets."
+)]
 
 use std::collections::{BTreeMap, BTreeSet};
 

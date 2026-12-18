@@ -1,5 +1,9 @@
 //! The released statements, checked against a mock connection: the frozen object lists of this
 //! migration, not the application's current ones.
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Tests index transaction logs and fresh rows with known column counts."
+)]
 
 use std::collections::BTreeMap;
 

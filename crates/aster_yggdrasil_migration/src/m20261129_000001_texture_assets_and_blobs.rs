@@ -412,10 +412,10 @@ async fn rebuild_sqlite_textures(manager: &SchemaManager<'_>) -> Result<(), DbEr
         let violations = sea_orm_migration::sea_orm::sqlx::query("PRAGMA foreign_key_check")
             .fetch_all(&mut *conn)
             .await?;
-        if !violations.is_empty() {
+        if let Some(row) = violations.first() {
             return Err(sea_orm_migration::sea_orm::sqlx::Error::Protocol(format!(
                 "texture migration foreign key violation in {}",
-                violations[0].get::<String, _>(0)
+                row.get::<String, _>(0)
             )));
         }
         conn.execute("COMMIT").await?;
