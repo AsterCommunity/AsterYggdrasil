@@ -69,6 +69,13 @@ const RESERVED_BACKEND_SEGMENTS: &[&str] = &["api", "health", "api-docs", "swagg
 /// re-fetch the registered script on navigation, receive this one, and it
 /// removes itself together with the root-scoped caches, then reloads open
 /// pages so they reach the live server.
+///
+/// The same cleanup covers `/registerSW.js` (the page-side unregister script
+/// below), which stale cached pages still load.
+// TODO(1.0): remove the `/sw.js` and `/registerSW.js` retirement routes; remove when
+// v0.1.0-beta.4 ships (the routes ship in v0.1.0-beta.3, and a browser that visited a
+// pre-`/app` release cleans itself up on its first navigation after the instance upgraded —
+// there is no server-side way to tell that every stale browser has navigated once).
 const LEGACY_ROOT_SERVICE_WORKER: &str = r#"// Retires the service worker registered at "/" by releases before the /app split.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {

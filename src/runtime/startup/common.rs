@@ -85,6 +85,14 @@ async fn prepare_state(
     let db_handles = database.handles;
 
     crate::services::ops::config::ensure_defaults(&system_config).await?;
+    // The startup repairs run before the runtime config loads, so the process reads the
+    // repaired values.
+    crate::services::ops::config::rewrite_template_branding_description(
+        &system_config,
+        db_handles.writer(),
+    )
+    .await?;
+    crate::services::auth::external::ensure_microsoft_tenant_options(db_handles.writer()).await?;
     // The signature key is written before the runtime config loads, so the cache starts with it.
     crate::services::yggdrasil::signature::ensure_signature_key(
         &system_config,

@@ -106,6 +106,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **按 IP 的 `public` 与 `api` 档已生效** — `rate_limit.public`(默认突发 30 次,之后每秒一次)现在保护站点的匿名读取:材质库浏览(`texture-library/tags`、`/textures`、`/textures/{id}`)、`public/frontend-config`、`auth/check`、验证码策略与签发,以及外部认证 provider 列表。`rate_limit.api`(默认突发 120 次,之后每秒一次)现在保护需要会话认证的站点 API:账号、权限、Minecraft 档案、衣柜、材质库复制与举报、`auth/me`、`auth/refresh`、`auth/logout`、个人资料与头像、会话、Passkey 管理和外部认证绑定;Yggdrasil 材质上传/删除 API(`PUT`/`DELETE /api/user/profile/{uuid}/{type}`)使用相同阈值、独立的桶,并返回 `TooManyRequestsException`。此前这两档没有接到任何路由。每档按客户端 IP 一个桶,由该档全部路由共享,与其他档互不影响;每条路由最多属于一档,限流先于认证执行。超限时返回 `429` 并带 `Retry-After`。启动器与游戏服务器流量(metadata、`join`/`hasJoined`、档案与名称查询、`minecraftservices`、token 的 refresh/validate/invalidate、材质字节)以及生成的材质预览不受任何档限制,游戏服务器从同一地址解析大量玩家时不会被限流。大量用户共享出口地址的站点应调大这两档的 `burst_size`。(#122)
 
+- **`[texture_storage]` 配置节会被拒绝** — `config.toml` 里仍写着 v0.1.0-alpha.6 之前的 `[texture_storage]` 节时，启动按未知字段报错拒绝；请把该节改名为 `[object_storage]`。改名与迁移步骤已在 v0.1.0-alpha.6 公告，兼容别名此后又经历了 v0.1.0-beta.1 与 v0.1.0-beta.2 两个升级窗口。（#170）
+
+- **外部认证请求的旧字段别名已移除** — 管理 provider API 不再接受 `authorization_url` 的旧别名 `authorize_url`（provider 创建、更新和试参）与 `provider_kind` 的旧别名 `kind`（provider 试参）：创建与更新现在按未知字段返回 `400`，试参则直接忽略。请发送 `authorization_url` 与 `provider_kind`，管理面板本就如此。外部登录的 start 请求体（`POST /api/v1/auth/external-auth/{kind}/{provider}/start`）移除从未被读取的 `redirect_uri` 字段——回调跳转目标由服务端从公开站点 URL 推导，仍发送 `redirect_uri` 的旧缓存页面不受影响（未知请求字段会被忽略）。（#170）
+
+- **启动时修复仅早期发布写入的存量数据** — 本次发布后的首次启动会重写两种现行发布不再写入的形态。`branding_description` 仍是服务模板占位文案（"Reusable Aster service foundation" 及其变体）的站点，会被改写为当前默认值，从未自定义描述的站点不再显示模板演示文案；自定义过的描述永远不会命中。早于 per-kind options 写入的 Microsoft 外部登录 provider，会把嵌在存量 `issuer_url` 里的 tenant 回填进 `options.microsoft.tenant` 并清空 URL 列——即管理表单今天保存的形态；无论回填与否登录本就正常。无法解析的行保持原样并给出警告（管理员重新保存该 provider 即可修复），修复过程幂等。（#170）
+
 ### Changed
 
 - **启动器令牌随账号的会话一起结束** — 网站上的"登出其他会话"(`DELETE /api/v1/auth/sessions/others`)会在同一事务里结束该账号全部的启动器会话，启动器需要重新登录。返回的 `removed` 和审计记录都计入两者(记录里的 `launcher_removed` 是其中启动器会话的数量)。服务器的 `hasJoined` 只在发起 `join` 的启动器会话仍然有效、账号仍可登录且没有被禁止使用 Yggdrasil 时才返回玩家。必须先修改密码的账号在启动器 `authenticate` 时会得到明确提示:`403 ForbiddenOperationException`,errorMessage 为 "Change your password on the website before signing in to the launcher.",不再是"用户名或密码错误"。

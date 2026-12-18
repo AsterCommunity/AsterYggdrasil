@@ -1,8 +1,8 @@
 use super::{
-    ConfigValue, delete, delete_with_audit, get_by_key, list_cursor, set_with_audit,
-    set_with_visibility,
+    ConfigValue, delete, delete_with_audit, get_by_key, list_cursor,
+    rewrite_template_branding_description, set_with_audit, set_with_visibility,
 };
-use crate::config::branding::BRANDING_TITLE;
+use crate::config::branding::{BRANDING_DESCRIPTION, BRANDING_TITLE, DEFAULT_BRANDING_DESCRIPTION};
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::config::site_url::public_site_urls;
@@ -14,7 +14,7 @@ use crate::services::ops::config::system::SystemConfigMutationState;
 use aster_forge_api::PageLimit;
 use aster_forge_config::system::{
     ConfigSensitivity, ConfigSource, ConfigValueType, ConfigVisibility, SystemConfigEntry,
-    config_value_audit_string,
+    ValueRewrite, config_value_audit_string,
 };
 
 async fn build_test_state() -> AppState {
@@ -483,4 +483,89 @@ async fn a_refused_link_setting_writes_nothing() {
         vec!["https://skins.example.org".to_owned()],
         "the runtime value is unchanged"
     );
+}
+
+#[tokio::test]
+async fn startup_rewrite_replaces_a_template_placeholder_description() {
+    let state = build_test_state().await;
+    set(
+        &state,
+        BRANDING_DESCRIPTION.key(),
+        "Reusable Aster service foundation",
+        1,
+    )
+    .await
+    .expect("the placeholder description should store");
+
+    let rewrite = rewrite_template_branding_description(state.system_config(), state.writer_db())
+        .await
+        .expect("the rewrite should succeed");
+    assert_eq!(rewrite, ValueRewrite::Rewritten);
+
+    let stored = state
+        .system_config()
+        .find(BRANDING_DESCRIPTION.key())
+        .await
+        .expect("the branding row lookup should succeed")
+        .expect("the branding row should exist");
+    assert_eq!(stored.value, DEFAULT_BRANDING_DESCRIPTION.as_str());
+}
+
+#[tokio::test]
+async fn startup_rewrite_leaves_a_customized_description_alone() {
+    let state = build_test_state().await;
+    set(
+        &state,
+        BRANDING_DESCRIPTION.key(),
+        "Seed Craft Test Site",
+        1,
+    )
+    .await
+    .expect("the customized description should store");
+
+    let rewrite = rewrite_template_branding_description(state.system_config(), state.writer_db())
+        .await
+        .expect("the rewrite should succeed");
+    assert_eq!(rewrite, ValueRewrite::Declined);
+
+    let stored = state
+        .system_config()
+        .find(BRANDING_DESCRIPTION.key())
+        .await
+        .expect("the branding row lookup should succeed")
+        .expect("the branding row should exist");
+    assert_eq!(stored.value, "Seed Craft Test Site");
+}
+
+#[tokio::test]
+async fn startup_rewrite_is_idempotent() {
+    let state = build_test_state().await;
+    set(
+        &state,
+        BRANDING_DESCRIPTION.key(),
+        "Reusable Rust and React service foundation",
+        1,
+    )
+    .await
+    .expect("the placeholder description should store");
+
+    let first = rewrite_template_branding_description(state.system_config(), state.writer_db())
+        .await
+        .expect("the first rewrite should succeed");
+    assert_eq!(first, ValueRewrite::Rewritten);
+
+    let second = rewrite_template_branding_description(state.system_config(), state.writer_db())
+        .await
+        .expect("the second rewrite should succeed");
+    // The rewritten row now holds the real default, which is not a placeholder any more, so
+    // the rewrite declines it: no write happens on any boot after the first.
+    assert_eq!(second, ValueRewrite::Declined);
+
+    let stored = state
+        .system_config()
+        .find(BRANDING_DESCRIPTION.key())
+        .await
+        .expect("the branding row lookup should succeed")
+        .expect("the branding row should exist");
+    assert_eq!(stored.value, DEFAULT_BRANDING_DESCRIPTION.as_str());
 }

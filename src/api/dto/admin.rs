@@ -333,8 +333,6 @@ pub struct CreateExternalAuthProviderReq {
     /// Manual authorization endpoint; only honored by kinds supporting manual
     /// endpoint configuration.
     pub authorization_url: Option<String>,
-    /// Legacy alias for `authorization_url`; ignored when both are provided.
-    pub authorize_url: Option<String>,
     /// Manual token endpoint; only honored by kinds supporting manual endpoint
     /// configuration.
     pub token_url: Option<String>,
@@ -389,7 +387,7 @@ impl From<CreateExternalAuthProviderReq> for CreateExternalAuthProviderInput {
             icon_url: value.icon_url,
             options: value.options,
             issuer_url: value.issuer_url,
-            authorization_url: value.authorization_url.or(value.authorize_url),
+            authorization_url: value.authorization_url,
             token_url: value.token_url,
             userinfo_url: value.userinfo_url,
             client_id: value.client_id,
@@ -430,8 +428,6 @@ pub struct UpdateExternalAuthProviderReq {
     /// New manual authorization endpoint, `null` to clear, or omit to keep.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub authorization_url: Option<NullablePatch<String>>,
-    /// Legacy alias for `authorization_url`; ignored when both are provided.
-    pub authorize_url: Option<String>,
     /// New manual token endpoint, `null` to clear, or omit to keep.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub token_url: Option<NullablePatch<String>>,
@@ -498,9 +494,7 @@ impl From<UpdateExternalAuthProviderReq> for UpdateExternalAuthProviderInput {
             display_name: value.display_name,
             icon_url: value.icon_url,
             issuer_url: value.issuer_url,
-            authorization_url: value
-                .authorization_url
-                .or_else(|| value.authorize_url.map(NullablePatch::Value)),
+            authorization_url: value.authorization_url,
             token_url: value.token_url,
             userinfo_url: value.userinfo_url,
             options: value.options,
@@ -528,10 +522,8 @@ impl From<UpdateExternalAuthProviderReq> for UpdateExternalAuthProviderInput {
 #[derive(Debug, Deserialize, Validate)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct ExternalAuthProviderTestParamsReq {
-    /// Provider kind; `provider_kind` wins, `kind` is a legacy alias, and OIDC
-    /// is assumed when both are absent.
-    pub kind: Option<ExternalAuthProviderKind>,
-    /// Provider kind selecting the protocol and endpoint defaults.
+    /// Provider kind selecting the protocol and endpoint defaults; OIDC is
+    /// assumed when absent.
     pub provider_kind: Option<ExternalAuthProviderKind>,
     /// Kind-specific options (e.g. the Microsoft tenant).
     pub options: Option<ExternalAuthProviderOptions>,
@@ -539,8 +531,6 @@ pub struct ExternalAuthProviderTestParamsReq {
     pub issuer_url: Option<String>,
     /// Manual authorization endpoint for kinds that support it.
     pub authorization_url: Option<String>,
-    /// Legacy alias for `authorization_url`; ignored when both are provided.
-    pub authorize_url: Option<String>,
     /// Manual token endpoint for kinds that support it.
     pub token_url: Option<String>,
     /// Manual userinfo endpoint for kinds that support it.
@@ -561,11 +551,10 @@ impl From<ExternalAuthProviderTestParamsReq> for ExternalAuthProviderTestParamsI
         Self {
             provider_kind: value
                 .provider_kind
-                .or(value.kind)
                 .unwrap_or(ExternalAuthProviderKind::Oidc),
             options: value.options,
             issuer_url: value.issuer_url,
-            authorization_url: value.authorization_url.or(value.authorize_url),
+            authorization_url: value.authorization_url,
             token_url: value.token_url,
             userinfo_url: value.userinfo_url,
             client_id: value.client_id,

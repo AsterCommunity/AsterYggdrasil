@@ -27,6 +27,10 @@ pub const DEPRECATED_COOKIE_SECURE_KEY: &str = "auth_cookie_secure";
 pub const DEPRECATED_TASK_MAX_ATTEMPTS_KEY: &str = "background_task_max_attempts";
 
 /// Stored keys that are no longer read; the startup's default seeding deletes them.
+// TODO(1.0): drop this list (and the per-key constants); remove when v0.1.0-beta.3 has shipped
+// (the deletion runs in every release's startup seeding, so any instance that has booted a
+// release since v0.1.0-alpha.6 has had its stale rows deleted; rows on an instance that skips
+// straight from a pre-alpha.6 release to 1.0 would only linger unread, which is harmless).
 pub const DEPRECATED_SYSTEM_CONFIG_KEYS: &[&str] = &[
     DEPRECATED_AVATAR_DIR_KEY,
     DEPRECATED_COOKIE_SECURE_KEY,

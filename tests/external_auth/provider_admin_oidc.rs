@@ -600,11 +600,13 @@ async fn admin_microsoft_provider_rejects_issuer_url_configuration() {
 }
 
 #[actix_web::test]
-async fn admin_microsoft_legacy_issuer_preserves_unparseable_values() {
+async fn admin_microsoft_pre_options_rows_backfill_the_embedded_tenant() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
     let (admin_token, _) = register_and_login!(app);
 
+    // Rows as a release before the per-kind options wrote them: the tenant lives in the
+    // issuer URL. The first URL names a Microsoft tenant; the second does not.
     let valid_legacy = microsoft_external_auth_provider_model(
         "microsoft-legacy-valid",
         "https://login.microsoftonline.com/Organizations/v2.0/",
@@ -621,6 +623,14 @@ async fn admin_microsoft_legacy_issuer_preserves_unparseable_values() {
     .insert(state.writer_db())
     .await
     .expect("invalid legacy Microsoft provider should insert");
+
+    // The startup repair runs on every boot; run it again over the hand-inserted rows.
+    let migrated = aster_yggdrasil::services::auth::external::ensure_microsoft_tenant_options(
+        state.writer_db(),
+    )
+    .await
+    .expect("the tenant backfill should succeed");
+    assert_eq!(migrated, 1);
 
     let req = crate::common::request::get()
         .uri(&format!(
@@ -639,6 +649,20 @@ async fn admin_microsoft_legacy_issuer_preserves_unparseable_values() {
         "organizations"
     );
 
+    // The row whose URL does not name a Microsoft tenant stays untouched (the boot repair
+    // warns about it); the admin view shows the form's default tenant until the provider is
+    // saved again, and the stored URL is not exposed for Microsoft providers.
+    let stored = external_auth_provider::Entity::find_by_id(invalid_legacy.id)
+        .one(state.writer_db())
+        .await
+        .expect("the provider lookup should succeed")
+        .expect("the invalid legacy row should exist");
+    assert_eq!(
+        stored.issuer_url.as_deref(),
+        Some("https://idp.example.com/organizations/v2.0")
+    );
+    assert_eq!(stored.options.as_ref(), "{}");
+
     let req = crate::common::request::get()
         .uri(&format!(
             "/api/v1/admin/external-auth/providers/{}",
@@ -650,11 +674,8 @@ async fn admin_microsoft_legacy_issuer_preserves_unparseable_values() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(
-        body["data"]["issuer_url"],
-        "https://idp.example.com/organizations/v2.0"
-    );
-    assert_eq!(body["data"]["options"], serde_json::json!({}));
+    assert_eq!(body["data"]["issuer_url"], Value::Null);
+    assert_eq!(body["data"]["options"]["microsoft"]["tenant"], "common");
 }
 
 #[actix_web::test]

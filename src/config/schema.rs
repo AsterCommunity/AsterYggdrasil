@@ -55,7 +55,7 @@ pub struct Config {
     pub config_sync: ConfigSyncConfig,
     /// Where texture files are stored (local disk or S3/MinIO).
     /// TOML/wire key remains `object_storage` for deployed configuration files.
-    #[serde(default, rename = "object_storage", alias = "texture_storage")]
+    #[serde(default, rename = "object_storage")]
     pub texture_storage: TextureStorageConfig,
     /// Log format, level, and output wiring.
     #[serde(default)]

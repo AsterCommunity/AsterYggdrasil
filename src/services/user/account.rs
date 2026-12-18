@@ -1,6 +1,6 @@
 //! A Yggdrasil user: Forge's account (identity, address, password, status) with Yggdrasil's
 //! profile row (role, display name, avatar). The one type services and routes pass around for a
-//! user; it replaces the legacy `users` row.
+//! user; it replaces the template's old `users` row.
 
 use std::collections::HashMap;
 

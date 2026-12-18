@@ -13,10 +13,6 @@ pub struct StartExternalAuthReq {
     /// bytes.
     #[validate(length(max = 2048, message = "return_path must not exceed 2048 bytes"))]
     pub return_path: Option<String>,
-    /// Accepted for compatibility but unused; the callback redirect target is
-    /// derived server-side from the public site URL. Up to 2048 bytes.
-    #[validate(length(max = 2048, message = "redirect_uri must not exceed 2048 bytes"))]
-    pub redirect_uri: Option<String>,
 }
 
 /// Query parameters the provider sends to the external auth callback URL.

@@ -3,6 +3,7 @@ use super::{
     BrandingTitle, DEFAULT_BRANDING_DESCRIPTION, DEFAULT_BRANDING_FAVICON_URL,
     DEFAULT_BRANDING_TITLE, SiteBranding,
 };
+
 use crate::config::test_support::snapshot;
 
 #[test]
@@ -40,16 +41,6 @@ fn stored_values_are_read_trimmed() {
         "Fixture skin site for the Forge adoption migration"
     );
     assert_eq!(branding.wordmark_dark_url, "/assets/dark.svg");
-}
-
-#[test]
-fn a_legacy_template_description_reads_as_the_default() {
-    let branding = SiteBranding::build(&snapshot(&[(
-        BRANDING_DESCRIPTION.key(),
-        "Reusable Aster service foundation",
-    )]))
-    .unwrap();
-    assert_eq!(branding.description, DEFAULT_BRANDING_DESCRIPTION.as_str());
 }
 
 #[test]

@@ -105,20 +105,15 @@ impl SiteBranding {
     /// # Errors
     /// Returns the [`ConfigReadError`] of a stored value that does not parse.
     pub fn build(values: &SyncConfigSnapshot<Product>) -> Result<Self, ConfigReadError> {
-        let description = or_default(
-            BRANDING_DESCRIPTION.read(values)?.as_str(),
-            DEFAULT_BRANDING_DESCRIPTION.as_str(),
-        );
         Ok(Self {
             title: or_default(
                 BRANDING_TITLE.read(values)?.as_str(),
                 DEFAULT_BRANDING_TITLE.as_str(),
             ),
-            description: if is_legacy_template_description(&description) {
-                DEFAULT_BRANDING_DESCRIPTION.as_str().to_owned()
-            } else {
-                description
-            },
+            description: or_default(
+                BRANDING_DESCRIPTION.read(values)?.as_str(),
+                DEFAULT_BRANDING_DESCRIPTION.as_str(),
+            ),
             favicon_url: or_default(
                 BRANDING_FAVICON_URL.read(values)?.as_str(),
                 DEFAULT_BRANDING_FAVICON_URL.as_str(),
@@ -136,15 +131,15 @@ fn or_default(value: &str, default: &str) -> String {
     if value.is_empty() { default } else { value }.to_owned()
 }
 
-/// Descriptions the service template this project started from stored as its default.
-fn is_legacy_template_description(value: &str) -> bool {
-    matches!(
-        value,
-        "Reusable Aster service foundation"
-            | "Reusable Rust and React service foundation"
-            | "Reusable Rust + React service foundation for Aster projects"
-    )
-}
+/// Descriptions the service template this project started from seeded as its default. An
+/// instance that never customized its description still holds one of these in the stored
+/// `branding_description` row; the startup rewrite
+/// (`rewrite_template_branding_description`) replaces such a row with the current default.
+pub(crate) const LEGACY_TEMPLATE_DESCRIPTIONS: &[&str] = &[
+    "Reusable Aster service foundation",
+    "Reusable Rust and React service foundation",
+    "Reusable Rust + React service foundation for Aster projects",
+];
 
 #[cfg(test)]
 mod tests;

@@ -117,6 +117,15 @@ async fn state_and_flow_worker(
     crate::services::ops::config::ensure_defaults(&system_config)
         .await
         .expect("test defaults should seed");
+    crate::services::ops::config::rewrite_template_branding_description(
+        &system_config,
+        db_handles.writer(),
+    )
+    .await
+    .expect("test branding rewrite should succeed");
+    crate::services::auth::external::ensure_microsoft_tenant_options(db_handles.writer())
+        .await
+        .expect("test Microsoft tenant backfill should succeed");
     let runtime_config = Arc::new(
         RuntimeConfig::load_at_startup(
             system_config

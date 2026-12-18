@@ -334,6 +334,9 @@ where
 /// Migrates legacy texture rows that predate the wardrobe model: converts
 /// still-bound rows into wardrobe assets, re-points duplicates onto the
 /// surviving asset, and removes duplicate rows. Returns per-outcome counts.
+// TODO(1.0): remove the pre-wardrobe binding conversion; remove when v0.1.0-beta.4 ships
+// (the sweep ships in v0.1.0-beta.3, and a scheduled cleanup run on an upgraded instance
+// converts that deployment's remaining pre-wardrobe rows).
 pub async fn register_bound_textures_in_wardrobe<S>(
     state: &S,
 ) -> std::result::Result<WardrobeRegistrationResult, TextureError>

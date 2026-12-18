@@ -31,10 +31,10 @@ pub use links::{delete_link, list_links_paginated};
 pub use mail_step::{MailStepOutcome, confirm_mail_step, request_mail_step};
 pub use provider_config::{driver_config, provider_policy};
 pub use providers::{
-    create_provider, delete_provider, get_admin_provider, list_admin_providers,
-    list_provider_kinds, list_public_providers, list_public_providers_by_kind,
-    list_public_providers_by_kind_paginated, list_public_providers_paginated, test_provider,
-    test_provider_params, update_provider,
+    create_provider, delete_provider, ensure_microsoft_tenant_options, get_admin_provider,
+    list_admin_providers, list_provider_kinds, list_public_providers,
+    list_public_providers_by_kind, list_public_providers_by_kind_paginated,
+    list_public_providers_paginated, test_provider, test_provider_params, update_provider,
 };
 pub use sign_in::{ExternalCallbackOutcome, finish_login, start_login};
 

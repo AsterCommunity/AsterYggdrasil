@@ -3911,8 +3911,6 @@ export interface components {
              *     endpoint configuration.
              */
             authorization_url?: string | null;
-            /** @description Legacy alias for `authorization_url`; ignored when both are provided. */
-            authorize_url?: string | null;
             /** @description Claim name override for the avatar URL; driver default when omitted. */
             avatar_url_claim?: string | null;
             /** @description OAuth client id registered at the provider; non-blank, up to 255 bytes. */
@@ -5437,15 +5435,12 @@ export interface components {
         ExternalAuthProviderTestParamsReq: {
             /** @description Manual authorization endpoint for kinds that support it. */
             authorization_url?: string | null;
-            /** @description Legacy alias for `authorization_url`; ignored when both are provided. */
-            authorize_url?: string | null;
             /** @description OAuth client id registered at the provider; non-blank, up to 255 bytes. */
             client_id: string;
             /** @description OAuth client secret used for this test call only. */
             client_secret?: string | null;
             /** @description Issuer/discovery base URL for discovery-capable kinds. */
             issuer_url?: string | null;
-            kind?: components["schemas"]["ExternalAuthProviderKind"] | null;
             options?: components["schemas"]["ExternalAuthProviderOptions"] | null;
             provider_kind?: components["schemas"]["ExternalAuthProviderKind"] | null;
             /**
@@ -6743,11 +6738,6 @@ export interface components {
         /** @description Request body for starting an external auth login flow in the browser. */
         StartExternalAuthReq: {
             /**
-             * @description Accepted for compatibility but unused; the callback redirect target is
-             *     derived server-side from the public site URL. Up to 2048 bytes.
-             */
-            redirect_uri?: string | null;
-            /**
              * @description In-app path to redirect to after the login completes; up to 2048
              *     bytes.
              */
@@ -7147,8 +7137,6 @@ export interface components {
             authoritative_domains?: string[] | null;
             /** @description New manual authorization endpoint, `null` to clear, or omit to keep. */
             authorization_url?: string | null;
-            /** @description Legacy alias for `authorization_url`; ignored when both are provided. */
-            authorize_url?: string | null;
             /**
              * @description New claim name override, `null` to fall back to the driver default, or
              *     omit to keep.
