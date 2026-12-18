@@ -17,7 +17,7 @@ use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
 use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::{
     Account, AccountCursor, AccountFilter, AccountOrder, AccountPageQuery, AccountScope,
-    AccountSearch, AccountSortValue, AccountStatus, EmailStanding, PAGE_LIMIT_MAX,
+    AccountSearch, AccountSortValue, AccountStatus, EmailStanding, PAGE_LIMIT_MAX, StandingKind,
 };
 use aster_yggdrasil_model::entities::account_profile;
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
@@ -156,6 +156,8 @@ pub struct AdminUserListFilters {
     pub role: Option<UserRole>,
     /// Restrict the listing to this status.
     pub status: Option<UserStatus>,
+    /// Restrict the listing to accounts whose address has this standing.
+    pub standing: Option<UserEmailStanding>,
 }
 
 /// Forge's status of a product status.
@@ -228,7 +230,7 @@ where
     let limit = limit.at_most(PAGE_LIMIT_MAX);
     let filter = AccountFilter {
         status: filters.status.map(account_status),
-        standing: None,
+        standing: filters.standing.map(StandingKind::from),
         search: filters
             .keyword
             .as_deref()

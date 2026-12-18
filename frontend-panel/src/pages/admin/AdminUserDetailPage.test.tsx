@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
@@ -91,5 +91,59 @@ describe("AdminUserDetailPage", () => {
 		).toBeInTheDocument();
 		expect(screen.getByText("AptS:1547")).toBeInTheDocument();
 		expect(screen.getByText("@esap · esap@example.com")).toBeInTheDocument();
+	});
+
+	it("shows when the address was proven beside the standing badge", async () => {
+		adminUserServiceMock.get.mockResolvedValue(
+			createAdminUser({
+				id: 1,
+				username: "esap",
+				email: "esap@example.com",
+				email_standing: "proven",
+				email_verified_at: "2026-06-18T00:00:00.000Z",
+				role: "admin",
+				profile_count: 1,
+				profile: {
+					avatar: { source: "none", url_1024: null, url_512: null, version: 0 },
+					display_name: "AptS:1547",
+				},
+			}),
+		);
+		renderPage();
+
+		expect(await screen.findByText("邮箱确认时间")).toBeInTheDocument();
+		expect(screen.getByText("邮箱已确认")).toBeInTheDocument();
+		// DateTimeText renders the localized text and keeps the ISO value as
+		// the title; assert within the metric so the created time cannot satisfy it.
+		const metric = screen.getByText("邮箱确认时间").closest("div");
+		expect(metric).not.toBeNull();
+		expect(
+			within(metric as HTMLElement).getByTitle("2026-06-18T00:00:00.000Z"),
+		).toBeInTheDocument();
+	});
+
+	it("omits the verification time for an unproven address", async () => {
+		adminUserServiceMock.get.mockResolvedValue(
+			createAdminUser({
+				id: 1,
+				username: "esap",
+				email: "esap@example.com",
+				email_standing: "assumed",
+				email_verified_at: null,
+				role: "admin",
+				profile_count: 1,
+				profile: {
+					avatar: { source: "none", url_1024: null, url_512: null, version: 0 },
+					display_name: "AptS:1547",
+				},
+			}),
+		);
+		renderPage();
+
+		expect(
+			await screen.findByRole("heading", { name: "用户 esap" }),
+		).toBeInTheDocument();
+		expect(screen.getByText("邮箱默认可信")).toBeInTheDocument();
+		expect(screen.queryByText("邮箱确认时间")).not.toBeInTheDocument();
 	});
 });

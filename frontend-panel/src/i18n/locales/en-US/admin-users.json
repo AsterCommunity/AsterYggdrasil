@@ -38,7 +38,7 @@
 			"emptyTitle": "No users",
 			"emptyDescription": "Created or invited accounts will be listed after they exist.",
 			"filteredEmptyTitle": "No matching users",
-			"filteredEmptyDescription": "Adjust the keyword, role, or status filters and search again.",
+			"filteredEmptyDescription": "Adjust the keyword, role, status, or standing filters and search again.",
 			"searchPlaceholder": "Search username or email",
 			"username": "Username",
 			"email": "Email",
@@ -78,6 +78,9 @@
 				"proven": "Email confirmed"
 			},
 			"emailStandingLabel": "Email",
+			"emailStandingFilterLabel": "Email standing",
+			"allStandings": "All email standings",
+			"emailVerifiedAt": "Email confirmed at",
 			"accountSection": "Account details",
 			"accountSectionDescription": "Update account sign-in identity, administrator access, and status.",
 			"securitySection": "Security actions",

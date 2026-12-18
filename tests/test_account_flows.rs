@@ -1,6 +1,7 @@
-//! Account flows through Forge: registration answers for taken names and addresses, and the
-//! last-administrator rule of the administration (the other flows are in `account_flows/`). Run on
-//! SQLite by default and on PostgreSQL and MySQL with `ASTER_TEST_DATABASE_BACKEND`.
+//! Account flows through Forge: registration answers for taken names and addresses, the
+//! last-administrator rule of the administration, and the administrator listing's email-standing
+//! filter (the other flows are in `account_flows/`). Run on SQLite by default and on PostgreSQL
+//! and MySQL with `ASTER_TEST_DATABASE_BACKEND`.
 
 #[macro_use]
 mod common;
@@ -10,6 +11,7 @@ mod account_flows;
 use actix_web::test;
 use serde_json::{Value, json};
 
+use account_flows::{PASSWORD, login, mailed_link, post, register, set_config, setup_site};
 use aster_forge_auth::sessions::Actor;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::ops::audit::AuditRequestInfo;
@@ -164,4 +166,180 @@ async fn administrators_manage_each_other_but_never_the_last_one() {
         .await
         .expect("third deleted while first is active");
     assert!(admin::get_user(&state, third.id).await.is_err());
+}
+
+/// One `GET /api/v1/admin/users` as the bearer `caller`, with `query` appended.
+async fn list_users<S, B>(app: &S, caller: &str, query: &str) -> (u16, Value)
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = actix_web::Error,
+        >,
+    B: actix_web::body::MessageBody,
+{
+    let uri = if query.is_empty() {
+        "/api/v1/admin/users".to_owned()
+    } else {
+        format!("/api/v1/admin/users?{query}")
+    };
+    let req = crate::common::request::get()
+        .uri(&uri)
+        .insert_header(crate::common::bearer_header(caller))
+        .to_request();
+    let resp = test::call_service(app, req).await;
+    let status = resp.status().as_u16();
+    (status, test::read_body_json(resp).await)
+}
+
+/// The `username` values of a listing answer, sorted.
+fn usernames(body: &Value) -> Vec<String> {
+    let mut names: Vec<String> = body["data"]["items"]
+        .as_array()
+        .expect("user items")
+        .iter()
+        .map(|user| user["username"].as_str().expect("username").to_owned())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+#[actix_web::test]
+async fn the_user_list_filters_accounts_by_email_standing() {
+    let (state, mailbox) = setup_site().await;
+    let app = create_test_app!(state.clone());
+    let admin = setup_admin!(&app);
+    set_config(
+        &app,
+        &admin,
+        "auth_register_activation_enabled",
+        json!("true"),
+    )
+    .await;
+
+    // A proven address: registered and activated.
+    let answer = register(&app, "proven_user", "proven@example.org").await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let token = mailed_link(
+        &state,
+        &mailbox,
+        "proven@example.org",
+        "/app/activate#token=",
+    )
+    .await;
+    let activated = post(
+        &app,
+        "/api/v1/auth/register/activate",
+        None,
+        json!({ "token": token, "password": PASSWORD }),
+    )
+    .await;
+    assert_eq!(activated.status, 200, "{}", activated.body);
+
+    // An address still awaiting its activation.
+    let answer = register(&app, "awaiting_user", "awaiting@example.org").await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+
+    // An administrator-created account: its address is assumed.
+    let created = post(
+        &app,
+        "/api/v1/admin/users",
+        Some(&admin),
+        json!({
+            "username": "created_user",
+            "email": "created@example.org",
+            "password": "tgbynujmki77"
+        }),
+    )
+    .await;
+    assert_eq!(created.status, 201, "{}", created.body);
+
+    // Every account shows with its standing when unfiltered.
+    let (status, body) = list_users(&app, &admin, "").await;
+    assert_eq!(status, 200, "{}", body);
+    let items = body["data"]["items"].as_array().expect("user items");
+    let standing_of = |username: &str| -> String {
+        items
+            .iter()
+            .find(|user| user["username"] == username)
+            .map(|user| {
+                user["email_standing"]
+                    .as_str()
+                    .expect("standing")
+                    .to_owned()
+            })
+            .unwrap_or_else(|| panic!("{username} is missing from the listing"))
+    };
+    assert_eq!(standing_of("admin"), "assumed");
+    assert_eq!(standing_of("proven_user"), "proven");
+    assert_eq!(standing_of("awaiting_user"), "awaiting_activation");
+    assert_eq!(standing_of("created_user"), "assumed");
+
+    for (query, mut expected) in [
+        ("standing=proven", vec!["proven_user"]),
+        ("standing=awaiting_activation", vec!["awaiting_user"]),
+        ("standing=assumed", vec!["admin", "created_user"]),
+        // No account of this instance has an unchecked address; the filter still answers.
+        ("standing=unchecked", vec![]),
+    ] {
+        let (status, body) = list_users(&app, &admin, query).await;
+        assert_eq!(status, 200, "{query}: {}", body);
+        expected.sort_unstable();
+        assert_eq!(usernames(&body), expected, "filtering by {query}");
+        assert_eq!(
+            body["data"]["total"].as_u64(),
+            Some(expected.len() as u64),
+            "the total counts the filtered page only ({query})",
+        );
+    }
+
+    // The standing filter combines with the role filter.
+    let (status, body) = list_users(&app, &admin, "standing=assumed&role=admin").await;
+    assert_eq!(status, 200, "{}", body);
+    assert_eq!(usernames(&body), vec!["admin".to_owned()]);
+}
+
+#[actix_web::test]
+async fn the_user_list_refuses_an_unknown_standing_and_hides_from_users() {
+    let (state, _mailbox) = setup_site().await;
+    let app = create_test_app!(state.clone());
+    let admin = setup_admin!(&app);
+
+    let (status, body) = list_users(&app, &admin, "standing=verified").await;
+    assert_eq!(status, 400, "{}", body);
+
+    // An ordinary account is refused the listing, standing filter or not.
+    let created = post(
+        &app,
+        "/api/v1/admin/users",
+        Some(&admin),
+        json!({
+            "username": "plain_user",
+            "email": "plain@example.org",
+            "password": "tgbynujmki77"
+        }),
+    )
+    .await;
+    assert_eq!(created.status, 201, "{}", created.body);
+    let signed_in = login(&app, "plain_user", "tgbynujmki77").await;
+    let access = signed_in
+        .access
+        .as_ref()
+        .expect("an administrator-created account signs in");
+    let req = crate::common::request::get()
+        .uri("/api/v1/admin/users?standing=proven")
+        .insert_header(crate::common::bearer_header(access))
+        .to_request();
+    // The admin middleware answers the refusal as an error, not a response.
+    let refusal = match test::try_call_service(&app, req).await {
+        Ok(response) => panic!(
+            "a plain account is refused the listing, got {}",
+            response.status()
+        ),
+        Err(error) => error,
+    };
+    assert_eq!(
+        refusal.error_response().status(),
+        actix_web::http::StatusCode::FORBIDDEN
+    );
 }

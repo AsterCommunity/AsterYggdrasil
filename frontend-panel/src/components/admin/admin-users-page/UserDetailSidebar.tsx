@@ -51,6 +51,12 @@ export function UserDetailSidebar({ user }: { user: AdminUserInfo }) {
 						label={t("admin.users.emailStandingLabel")}
 						value={<EmailStandingBadge standing={user.email_standing} />}
 					/>
+					{user.email_verified_at != null && (
+						<SidebarMetric
+							label={t("admin.users.emailVerifiedAt")}
+							value={<DateTimeText value={user.email_verified_at} />}
+						/>
+					)}
 					<SidebarMetric
 						label={t("admin.users.createdAt")}
 						value={<DateTimeText value={user.created_at} />}

@@ -21,9 +21,12 @@ export function AdminUserFiltersToolbar({
 	onKeywordChange,
 	onResetFilters,
 	onRoleChange,
+	onStandingChange,
 	onStatusChange,
 	role,
 	roleOptions,
+	standing,
+	standingOptions,
 	status,
 	statusOptions,
 }: {
@@ -32,9 +35,12 @@ export function AdminUserFiltersToolbar({
 	onKeywordChange: (value: string) => void;
 	onResetFilters: () => void;
 	onRoleChange: (value: string | null) => void;
+	onStandingChange: (value: string | null) => void;
 	onStatusChange: (value: string | null) => void;
 	role: string;
 	roleOptions: ReadonlyArray<UserFilterOption>;
+	standing: string;
+	standingOptions: ReadonlyArray<UserFilterOption>;
 	status: string;
 	statusOptions: ReadonlyArray<UserFilterOption>;
 }) {
@@ -83,6 +89,25 @@ export function AdminUserFiltersToolbar({
 				</SelectTrigger>
 				<SelectContent align="start">
 					{statusOptions.map((option) => (
+						<SelectItem key={option.value} value={option.value}>
+							{option.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+			<Select
+				items={standingOptions}
+				value={standing}
+				onValueChange={onStandingChange}
+			>
+				<SelectTrigger
+					width="compact"
+					aria-label={t("admin.users.emailStandingFilterLabel")}
+				>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent align="start">
+					{standingOptions.map((option) => (
 						<SelectItem key={option.value} value={option.value}>
 							{option.label}
 						</SelectItem>
