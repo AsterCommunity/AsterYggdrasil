@@ -136,7 +136,13 @@ fn or_default(value: &str, default: &str) -> String {
     if value.is_empty() { default } else { value }.to_owned()
 }
 
-/// Descriptions the service template this project started from stored as its default.
+/// Descriptions the service template this project started from stored as its default. Instances
+/// that never customised the description still hold one of these in the stored
+/// `branding_description` row; the check swaps it for the current default at read time.
+// TODO(1.0): drop the legacy template-description check; remove when a startup rewrite stores
+// the current default over every `branding_description` row whose value still matches one of
+// the template placeholders (until then, such an instance would display the template's demo
+// text again).
 fn is_legacy_template_description(value: &str) -> bool {
     matches!(
         value,

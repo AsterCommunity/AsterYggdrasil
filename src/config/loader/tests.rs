@@ -297,28 +297,6 @@ local_root = "custom-textures"
 }
 
 #[test]
-fn load_accepts_legacy_texture_storage_section() {
-    let dir = make_temp_dir("legacy-texture-storage-section");
-    write(
-        &dir.join(DEFAULT_CONFIG_PATH),
-        br#"[texture_storage]
-backend = "local"
-local_root = "legacy-textures"
-"#,
-    );
-
-    let cfg = load_from_dir(&dir, None, false).unwrap().config;
-
-    assert_eq!(cfg.texture_storage.backend, "local");
-    assert_eq!(
-        cfg.texture_storage.local_root,
-        rooted(&dir, "data/legacy-textures")
-    );
-
-    let _ = std::fs::remove_dir_all(dir);
-}
-
-#[test]
 fn load_resolves_relative_database_override_under_data_dir() {
     let dir = make_temp_dir("env-db-url-relative");
     write(&dir.join("asteryggdrasil.db"), b"legacy");

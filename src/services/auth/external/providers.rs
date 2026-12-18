@@ -137,6 +137,14 @@ fn provider_to_admin(
     })
 }
 
+/// Maps the options a stored provider row holds into the admin form's shape. A Microsoft row
+/// from a release before the structured options shipped keeps its tenant embedded in the stored
+/// `issuer_url`; it is derived into `options.microsoft` here so the form shows the structured
+/// value, and the row is rewritten on the next save. Sign-ins do not need this: Forge's driver
+/// falls back to the stored `issuer_url` itself.
+// TODO(1.0): drop the legacy `issuer_url` → `options.microsoft.tenant` derivation; remove when a
+// startup migration backfills `options.microsoft.tenant` from the stored legacy `issuer_url`
+// (and clears the URL column), so no row depends on the read-time derivation any more.
 fn admin_provider_options(
     provider_kind: ExternalAuthProviderKind,
     mut options: ExternalAuthProviderOptions,

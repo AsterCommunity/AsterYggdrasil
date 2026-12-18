@@ -175,6 +175,9 @@ impl TexturePreviewEngine {
 
 /// `skin-3d` or `skin-2d` (also `3d` and `2d`), in any case; a legacy one-item JSON array is
 /// read as its item.
+// TODO(1.0): the one-item-array branch is a legacy stored-value shape, parsed inside
+// aster_forge_config::parse_single_string_enum_selection; remove when a Forge release drops
+// that branch (the parser lives there, so the removal happens with its version bump).
 impl FromStr for TexturePreviewEngine {
     type Err = ConfigValueProblem;
 
@@ -238,6 +241,9 @@ impl TexturePreviewQualityProfile {
 
 /// `fast`, `default` or `quality`, in any case; a legacy one-item JSON array is read as its
 /// item.
+// TODO(1.0): the one-item-array branch is a legacy stored-value shape, parsed inside
+// aster_forge_config::parse_single_string_enum_selection; remove when a Forge release drops
+// that branch (the parser lives there, so the removal happens with its version bump).
 impl FromStr for TexturePreviewQualityProfile {
     type Err = ConfigValueProblem;
 

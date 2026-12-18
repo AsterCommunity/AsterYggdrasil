@@ -16,6 +16,9 @@ pub const APP_BASE_PATH: &str = "/app";
 
 /// Legacy override directory, resolved against the process working directory.
 /// Deprecated: honoured for one release when `frontend.app_dir` is unset.
+// TODO(1.0): remove the `./frontend-override` directory support; remove when v0.1.0-beta.4 ships
+// (v0.1.0-beta.3 is the first release with `frontend.app_dir` and still honours this directory
+// once, with a deprecation warning pointing at the replacement).
 pub const LEGACY_FRONTEND_OVERRIDE_DIR: &str = "./frontend-override";
 
 /// Builds an app URL path from a route relative to the app root, e.g.
