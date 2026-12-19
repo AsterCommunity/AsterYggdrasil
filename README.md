@@ -1,8 +1,9 @@
 <p align="center">
-  <img src="docs/public/favicon.svg" alt="AsterYggdrasil" width="112" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/asteryggdrasil-on-dark.svg" />
+    <img src="assets/readme/asteryggdrasil-on-light.svg" alt="AsterYggdrasil" width="320" />
+  </picture>
 </p>
-
-<h1 align="center">AsterYggdrasil</h1>
 
 <p align="center">
   A self-hosted Minecraft skin site and Yggdrasil/authlib-injector authentication server in Rust.
