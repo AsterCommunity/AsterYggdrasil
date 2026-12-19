@@ -56,15 +56,13 @@ fn a_lifetime_beyond_thirty_days_is_refused() {
 }
 
 #[test]
-fn the_captcha_preset_reads_names_and_legacy_single_item_arrays() {
+fn the_captcha_preset_reads_names_and_refuses_array_shapes() {
     assert_eq!(
         " hardened ".parse::<CaptchaRenderPreset>(),
         Ok(CaptchaRenderPreset::Hardened)
     );
-    assert_eq!(
-        r#"["readable"]"#.parse::<CaptchaRenderPreset>(),
-        Ok(CaptchaRenderPreset::Readable)
-    );
+    // Forge #890 dropped the one-item-array compat: every array shape is malformed now.
+    assert!(r#"["readable"]"#.parse::<CaptchaRenderPreset>().is_err());
     assert!("extreme".parse::<CaptchaRenderPreset>().is_err());
     assert_eq!(CaptchaRenderPreset::Balanced.to_string(), "balanced");
 }

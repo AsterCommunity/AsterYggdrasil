@@ -11,7 +11,7 @@ use aster_forge_config::system::{
 };
 use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, Positive, SettingError, Switch};
 use aster_forge_utils::url::HttpBaseUrlOptions;
-use rsa::RsaPublicKey;
+use rsa::PublicKey;
 use rsa::pkcs1::DecodeRsaPublicKey;
 use rsa::pkcs8::DecodePublicKey;
 use url::Url;
@@ -448,8 +448,8 @@ impl FromStr for SignaturePublicKeyPem {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let pem = value.trim();
         if !pem.is_empty()
-            && RsaPublicKey::from_public_key_pem(pem).is_err()
-            && RsaPublicKey::from_pkcs1_pem(pem).is_err()
+            && PublicKey::from_public_key_pem(pem).is_err()
+            && PublicKey::from_pkcs1_pem(pem).is_err()
         {
             return Err(SettingValueError::new(
                 "yggdrasil_signature_public_key",

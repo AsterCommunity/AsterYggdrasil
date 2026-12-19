@@ -272,8 +272,8 @@ impl CaptchaRenderPreset {
     }
 }
 
-/// One of the preset names, surrounding whitespace ignored; a legacy one-item JSON array is
-/// read as its item.
+/// One of the preset names, surrounding whitespace ignored; any other shape, a JSON array
+/// included, is refused (Forge dropped the one-item-array compat).
 impl FromStr for CaptchaRenderPreset {
     type Err = ConfigValueProblem;
 

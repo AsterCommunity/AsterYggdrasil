@@ -35,7 +35,7 @@ fn sealed(keys: &SecretKeys, private_key_pem: &str) -> SealedSecret {
 }
 
 fn verifies(public_key_pem: &str, value: &str, signature: &str) -> bool {
-    let public_key = RsaPublicKey::from_public_key_pem(public_key_pem).unwrap();
+    let public_key = PublicKey::from_public_key_pem(public_key_pem).unwrap();
     let signature = base64::engine::general_purpose::STANDARD
         .decode(signature)
         .unwrap();

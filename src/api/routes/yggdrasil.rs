@@ -612,16 +612,20 @@ pub async fn profile_by_uuid(
 }
 
 fn yggdrasil_error_response(error: YggdrasilError) -> HttpResponse {
-    let status = error.status_code();
-    if status == actix_web::http::StatusCode::NO_CONTENT {
+    // The protocol crate tracks `http` 1.x while actix-web 4 still speaks 0.2, so cross the
+    // boundary through the numeric status. The protocol kinds only ever name 204/400/403/500,
+    // all representable; the fallback keeps the response a server error if that ever changes.
+    let code = actix_web::http::StatusCode::from_u16(error.status_code().as_u16())
+        .unwrap_or(actix_web::http::StatusCode::INTERNAL_SERVER_ERROR);
+    if code == actix_web::http::StatusCode::NO_CONTENT {
         return HttpResponse::NoContent().finish();
     }
-    if status.is_server_error() {
+    if code.is_server_error() {
         tracing::error!(kind = ?error.kind(), "yggdrasil request failed");
     } else {
         tracing::warn!(kind = ?error.kind(), "yggdrasil request failed");
     }
-    HttpResponse::build(status).json(YggdrasilErrorBody {
+    HttpResponse::build(code).json(YggdrasilErrorBody {
         error: error.protocol_error_name(),
         error_message: error.protocol_message(),
         cause: None,

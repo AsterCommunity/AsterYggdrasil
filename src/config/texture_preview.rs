@@ -173,8 +173,8 @@ impl TexturePreviewEngine {
     }
 }
 
-/// `skin-3d` or `skin-2d` (also `3d` and `2d`), in any case; a legacy one-item JSON array is
-/// read as its item.
+/// `skin-3d` or `skin-2d` (also `3d` and `2d`), in any case; any other shape, a JSON array
+/// included, is refused (Forge dropped the one-item-array compat).
 impl FromStr for TexturePreviewEngine {
     type Err = ConfigValueProblem;
 
@@ -236,8 +236,8 @@ impl TexturePreviewQualityProfile {
     }
 }
 
-/// `fast`, `default` or `quality`, in any case; a legacy one-item JSON array is read as its
-/// item.
+/// `fast`, `default` or `quality`, in any case; any other shape, a JSON array included, is
+/// refused (Forge dropped the one-item-array compat).
 impl FromStr for TexturePreviewQualityProfile {
     type Err = ConfigValueProblem;
 

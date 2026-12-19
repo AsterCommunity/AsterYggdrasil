@@ -8,7 +8,7 @@ use aster_forge_cache::CacheExt;
 use aster_forge_crypto::TokenHash;
 use aster_forge_db::clock::WaitBound;
 use aster_forge_utils::numbers::{i64_to_u64, u32_to_usize, u64_to_usize};
-use captcha_rs::CaptchaBuilder;
+use captcha_rs::TextEngine;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -136,20 +136,23 @@ fn render_challenge(policy: &RuntimeCaptchaPolicy) -> Result<RenderedCaptchaChal
         render.interference_ellipses,
         "captcha interference ellipses",
     )?;
-    let captcha = CaptchaBuilder::new()
+    let challenge = TextEngine::builder()
         .length(length)
         .chars(CAPTCHA_CHARSET.to_vec())
         .width(180)
         .height(render.height)
         .complexity(render.complexity)
-        .compression(compression)
         .interference_lines(interference_lines)
         .interference_ellipses(interference_ellipses)
         .distortion(render.distortion)
-        .build();
-    let image_base64 = captcha.to_base64();
+        .generate();
+    // The JPEG quality replaces the builder-time compression knob of the 0.x renderer, and the
+    // data URI keeps the `data:image/jpeg;base64,` payload the API contract has always carried.
+    let image_base64 = challenge
+        .to_jpeg_data_uri(compression)
+        .map_aster_err_ctx("encode captcha image", AsterError::internal_error)?;
     Ok(RenderedCaptchaChallenge {
-        answer: captcha.text,
+        answer: challenge.answer().to_string(),
         image_base64,
     })
 }

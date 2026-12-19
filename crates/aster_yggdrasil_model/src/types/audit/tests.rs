@@ -101,6 +101,8 @@ const ACTION_FIXTURES: &[(&str, AuditAction)] = &[
         "admin_revoke_user_sessions",
         AuditAction::AdminRevokeUserSessions,
     ),
+    ("admin_prove_email", AuditAction::AdminProveEmail),
+    ("admin_unprove_email", AuditAction::AdminUnproveEmail),
     ("admin_create_user_ban", AuditAction::AdminCreateUserBan),
     ("admin_update_user_ban", AuditAction::AdminUpdateUserBan),
     ("admin_revoke_user_ban", AuditAction::AdminRevokeUserBan),
