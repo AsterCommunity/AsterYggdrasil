@@ -89,6 +89,10 @@ mod tests {
             assert!(observability.otlp_metrics.enabled);
             assert_eq!(observability.otlp_metrics.interval_seconds, 60);
             assert_eq!(observability.otlp_metrics.timeout_seconds, 5);
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "Test-only code: the parsed config's headers map is asserted with a key the fixture just wrote."
+            )]
             assert_eq!(
                 observability.otlp_metrics.headers["Authorization"],
                 "Bearer test-secret"

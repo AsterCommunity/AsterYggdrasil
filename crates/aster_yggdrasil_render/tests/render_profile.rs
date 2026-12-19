@@ -488,7 +488,7 @@ struct RssSampler {
 impl RssSampler {
     fn new() -> Self {
         Self {
-            system: System::new(),
+            system: System::new().expect("system information initialization should succeed"),
             pid: Pid::from_u32(std::process::id()),
         }
     }
