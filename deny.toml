@@ -16,6 +16,11 @@ ignore = [
     # 维护状态例外：SeaORM / actix / Forge 全生态仍以 chrono 为标准时间类型。
     # 只接受维护告警，不豁免 chrono 的其他安全公告；待生态迁移后再评估。
     "RUSTSEC-2026-0543",
+    # rsa 0.9.10 Marvin Attack (RUSTSEC-2023-0071)
+    # 残留来源：openidconnect 4.1.0（经 Forge pin 的 aster_forge_external_auth）
+    # 仍要求 rsa ^0.9.2；我们自身的 rsa 用法已升 0.10.0 stable。
+    # 待 Forge 侧 openidconnect 升级（其 main 已迁移 rsa 0.10，发版即消）。
+    "RUSTSEC-2023-0071",
 ]
 
 [licenses]
