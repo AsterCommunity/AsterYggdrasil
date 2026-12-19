@@ -1,4 +1,6 @@
-# Security Policy
+
+
+The same advisories are mirrored, with OSV records for tooling, in the central [AsterCommunity security advisories](https://github.com/AsterCommunity/security-advisories) repository.# Security Policy
 
 Thank you for helping keep AsterYggdrasil and its users safe. AsterYggdrasil is self-hosted software, so security reports are most useful when they clearly describe the affected version, deployment shape, and practical impact.
 
