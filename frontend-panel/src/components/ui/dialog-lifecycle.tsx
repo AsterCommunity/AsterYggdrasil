@@ -12,7 +12,11 @@ import {
 } from "react";
 
 export type DialogPhase =
-	"closed" | "entering" | "open" | "exiting" | "disposed";
+	| "closed"
+	| "entering"
+	| "open"
+	| "exiting"
+	| "disposed";
 
 interface DialogSession {
 	active: boolean;

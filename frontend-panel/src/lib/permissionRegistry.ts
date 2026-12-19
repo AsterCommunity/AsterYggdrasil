@@ -15,7 +15,8 @@ let cachedPermissions: AdminPermissionInfo[] | null = null;
 let pendingLoad: Promise<LoadResult> | null = null;
 
 type LoadResult =
-	{ ok: true; permissions: AdminPermissionInfo[] } | { ok: false };
+	| { ok: true; permissions: AdminPermissionInfo[] }
+	| { ok: false };
 
 /**
  * Loads the registry once per process, distinguishing a genuinely empty

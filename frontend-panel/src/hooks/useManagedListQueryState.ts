@@ -22,7 +22,8 @@ export type ManagedListQuerySchema<Query extends object> = {
 };
 
 export type ManagedListQueryUpdate<Query extends object> =
-	Partial<Query> | ((current: Readonly<Query>) => Partial<Query>);
+	| Partial<Query>
+	| ((current: Readonly<Query>) => Partial<Query>);
 
 /**
  * Declares an enum-backed URL field. Values outside `options` fall back to

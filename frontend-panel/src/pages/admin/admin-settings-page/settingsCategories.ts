@@ -83,7 +83,11 @@ export const categoryMeta: Record<string, CategoryMeta> = {
 export type TimeConfigBaseUnit = "seconds" | "hours" | "days";
 
 export type TimeDisplayUnitValue =
-	"seconds" | "minutes" | "hours" | "days" | "weeks";
+	| "seconds"
+	| "minutes"
+	| "hours"
+	| "days"
+	| "weeks";
 
 export type TimeDisplayUnit = NumberUnitOption<TimeDisplayUnitValue>;
 

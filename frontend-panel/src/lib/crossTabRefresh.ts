@@ -33,7 +33,11 @@ type RefreshEvent = {
 };
 
 type PeerWaitResult =
-	RefreshEvent["status"] | "auth_failure" | "expired" | "stale" | "timeout";
+	| RefreshEvent["status"]
+	| "auth_failure"
+	| "expired"
+	| "stale"
+	| "timeout";
 
 type RunWithCrossTabRefreshLockOptions = {
 	classifyError?: (error: unknown) => RefreshFailureKind;

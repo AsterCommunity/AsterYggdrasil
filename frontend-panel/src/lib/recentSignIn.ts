@@ -2,7 +2,8 @@ import { ApiError } from "@/services/http";
 
 /** How an action run through {@link withRecentSignIn} ended. */
 export type RecentSignInOutcome<T> =
-	{ status: "done"; value: T } | { status: "cancelled" };
+	| { status: "done"; value: T }
+	| { status: "cancelled" };
 
 /** The server refused an action until the user proves it is them again. */
 export function isRecentSignInRequired(error: unknown): boolean {
