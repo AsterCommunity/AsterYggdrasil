@@ -174,6 +174,13 @@ describe("AdminUserDetailPage", () => {
 		expect(screen.getByRole("button", { name: "确认邮箱" })).toBeDisabled();
 		fireEvent.click(unprove);
 
+		// The withdrawal is destructive (every session ends): it commits only
+		// after the destructive ConfirmDialog's own confirm button is pressed.
+		const dialog = await screen.findByRole("dialog");
+		fireEvent.click(
+			within(dialog).getByRole("button", { name: "撤销邮箱确认" }),
+		);
+
 		expect(adminUserServiceMock.update).toHaveBeenCalledWith(7, {
 			email_standing: "unprove",
 		});
