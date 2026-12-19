@@ -3,10 +3,7 @@ import { Icon, type IconName } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 
 export type SettingsSectionId =
-	| "profile"
-	| "security"
-	| "passkeys"
-	| "external-auth";
+	"profile" | "security" | "passkeys" | "external-auth";
 
 export type SectionDefinition = {
 	id: SettingsSectionId;

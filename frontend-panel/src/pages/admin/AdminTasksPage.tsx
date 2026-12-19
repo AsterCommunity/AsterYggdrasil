@@ -62,8 +62,7 @@ const DEFAULT_TASK_CLEANUP_LOOKBACK_HOURS = 24;
 
 type TaskStatusFilter = "__all__" | BackgroundTaskStatus;
 type TaskTerminalStatusFilter =
-	| "__all__"
-	| (typeof TASK_TERMINAL_STATUS_FILTER_VALUES)[number];
+	"__all__" | (typeof TASK_TERMINAL_STATUS_FILTER_VALUES)[number];
 type ManagedTaskQuery = {
 	pageSize: (typeof TASK_PAGE_SIZE_OPTIONS)[number];
 	status: TaskStatusFilter;

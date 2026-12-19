@@ -46,8 +46,7 @@ import type {
 } from "@/types/api";
 
 type BanDialogState =
-	| { mode: "create"; ban?: undefined }
-	| { mode: "edit"; ban: UserBanInfo };
+	{ mode: "create"; ban?: undefined } | { mode: "edit"; ban: UserBanInfo };
 
 type BanFormState = {
 	adminNote: string;

@@ -3,13 +3,7 @@ import { cn } from "@/lib/utils";
 
 export type StatusIndicatorSize = "sm" | "md";
 export type StatusIndicatorTone =
-	| "current"
-	| "danger"
-	| "info"
-	| "muted"
-	| "primary"
-	| "success"
-	| "warning";
+	"current" | "danger" | "info" | "muted" | "primary" | "success" | "warning";
 
 const sizeClasses: Record<StatusIndicatorSize, string> = {
 	md: "size-2.5",

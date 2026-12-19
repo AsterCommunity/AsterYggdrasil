@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type PendingActionResult<T> =
-	| { entered: false; value: undefined }
-	| { entered: true; value: T };
+	{ entered: false; value: undefined } | { entered: true; value: T };
 
 /**
  * Synchronous ref-latched guard for singleton async submissions

@@ -16,10 +16,7 @@ export type PublicUrlStatus =
 	| { valid: false; messageKey: string };
 
 export type InitFormField =
-	| "username"
-	| "email"
-	| "password"
-	| "confirmPassword";
+	"username" | "email" | "password" | "confirmPassword";
 
 export type InitFormErrors = Partial<Record<InitFormField, string>>;
 
