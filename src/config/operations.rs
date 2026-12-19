@@ -3,7 +3,7 @@
 
 use aster_forge_config::system::{ConfigReadError, SyncConfigSnapshot};
 use aster_forge_tasks::{RetentionDays, UpkeepInterval};
-use aster_forge_utils::setting::{Bounded, Positive};
+use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, Positive};
 
 use crate::config::definitions::{
     CONFIG_CATEGORY_RUNTIME_MAIL, CONFIG_CATEGORY_RUNTIME_MAINTENANCE,
@@ -37,7 +37,7 @@ aster_forge_config::define_config_group! {
     /// How many background tasks of a lane run at once: at most this many in each process, and
     /// at most this many across the cluster (the lane's claim counts the running tasks under its
     /// lock), as earlier releases ran them.
-    pub const BACKGROUND_TASK_MAX_CONCURRENCY: Bounded<Positive> = ("background_task_max_concurrency", Bounded::new::<4>)
+    pub const BACKGROUND_TASK_MAX_CONCURRENCY: Bounded<TaskConcurrencyBounds> = ("background_task_max_concurrency", Bounded::new::<4>)
         .i18n("settings_item_background_task_max_concurrency_label", "settings_item_background_task_max_concurrency_desc")
         .in_category(CONFIG_CATEGORY_RUNTIME_TASKS)
         .described("Maximum number of background tasks run at once, in each process and across the cluster");
@@ -59,6 +59,20 @@ aster_forge_config::define_config_group! {
         .in_category(CONFIG_CATEGORY_RUNTIME_MAINTENANCE)
         .described("Seconds between maintenance runs, 60 to 86400; also the interval of every Forge upkeep task");
 }
+
+/// The background tasks of one lane that run at once: 1 to 64, like Forge's password-hash
+/// concurrency. The bounded range also keeps the stored value readable as `usize` on 32-bit
+/// targets, where the unbounded `Positive` range does not fit.
+#[derive(Debug)]
+pub enum TaskConcurrencyBounds {}
+
+impl Bounds for TaskConcurrencyBounds {
+    const MIN: u64 = 1;
+    const MAX: u64 = 64;
+    const NAME: &'static str = "background task concurrency";
+}
+
+impl CountBounds for TaskConcurrencyBounds {}
 
 /// The background work settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
