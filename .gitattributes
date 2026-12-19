@@ -1,3 +1,9 @@
+# Text files are LF everywhere. Git detects text by content, so binary
+# files stay untouched. Without this, a Windows checkout with
+# core.autocrlf=true hands CRLF text to include_str!, whose constant
+# checks (mail template bodies) reject \r line endings at compile time.
+* text=auto eol=lf
+
 # Keep GitHub language stats focused on application/source code.
 
 # Documentation
