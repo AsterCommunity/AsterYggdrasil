@@ -15,6 +15,8 @@
 				"admin_delete_yggdrasil_session_forward_server": "Deleted Yggdrasil session forwarding server",
 				"admin_disable_user": "Disabled user",
 				"admin_revoke_invitation": "Revoked invitation",
+				"admin_prove_email": "Confirmed user email",
+				"admin_unprove_email": "Withdrew user email confirmation",
 				"admin_revoke_user_ban": "Revoked user ban",
 				"admin_revoke_user_sessions": "Revoked user sessions",
 				"admin_test_external_auth_provider": "Tested external auth provider",

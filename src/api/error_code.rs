@@ -117,6 +117,9 @@ define_error_codes! {
     AuthCsrfMissing => "auth.csrf_missing",
     AuthCsrfInvalid => "auth.csrf_invalid",
     AuthAdminRequired => "auth.admin_required",
+    // The first account (the one first-run setup created) keeps its proven address: the proof is
+    // the instance's recovery anchor, so it may be proven but never unproven (403).
+    AuthInitialAdminEmailStandingBlocked => "auth.initial_admin_email_standing_blocked",
     Forbidden => "forbidden",
 
     // External authentication provider and login-flow errors.

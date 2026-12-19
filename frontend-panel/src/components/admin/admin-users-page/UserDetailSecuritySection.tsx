@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import type { AdminUserInfo } from "@/types/api";
 import { UserDetailField } from "./UserDetailField";
 
 export function UserDetailSecuritySection({
@@ -12,37 +13,46 @@ export function UserDetailSecuritySection({
 	awaitingActivation,
 	confirmPassword,
 	confirmPasswordError,
+	emailStanding,
+	isInitialAdmin,
 	mustChangePassword,
 	password,
 	passwordError,
 	revokingSessions,
 	savingForcePasswordChange,
 	savingPassword,
+	savingStanding,
 	onActivate,
 	onConfirmPasswordChange,
 	onForcePasswordChangeToggle,
 	onPasswordChange,
 	onPasswordReset,
 	onSessionRevoke,
+	onStandingAction,
 }: {
 	activating: boolean;
 	awaitingActivation: boolean;
 	confirmPassword: string;
 	confirmPasswordError?: string;
+	emailStanding: AdminUserInfo["email_standing"];
+	isInitialAdmin: boolean;
 	mustChangePassword: boolean;
 	password: string;
 	passwordError?: string;
 	revokingSessions: boolean;
 	savingForcePasswordChange: boolean;
 	savingPassword: boolean;
+	savingStanding: boolean;
 	onActivate: () => void;
 	onConfirmPasswordChange: (value: string) => void;
 	onForcePasswordChangeToggle: (value: boolean) => void;
 	onPasswordChange: (value: string) => void;
 	onPasswordReset: () => void;
 	onSessionRevoke: () => void;
+	onStandingAction: (action: "prove" | "unprove") => void;
 }) {
 	const { t } = useTranslation();
+	const proven = emailStanding === "proven";
 	return (
 		<section className="rounded-lg border border-border/70 bg-background/55 p-4 dark:border-white/10 dark:bg-input/10">
 			<div className="mb-4">
@@ -52,6 +62,53 @@ export function UserDetailSecuritySection({
 				<p className="mt-1 text-sm text-muted-foreground">
 					{t("admin.users.securitySectionDescription")}
 				</p>
+			</div>
+			<div className="mb-5 rounded-lg border border-border/70 bg-background/70 p-4 dark:border-white/10 dark:bg-input/10">
+				<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+					<div className="space-y-1">
+						<p className="font-medium text-sm">
+							{t("admin.users.emailStandingActions")}
+						</p>
+						<p className="mt-1 text-muted-foreground text-sm">
+							{t(
+								proven
+									? "admin.users.unproveEmailDescription"
+									: "admin.users.proveEmailDescription",
+							)}
+						</p>
+						{proven && isInitialAdmin ? (
+							<p className="font-medium text-muted-foreground text-xs">
+								{t("admin.users.initialAdminEmailStandingBlocked")}
+							</p>
+						) : null}
+					</div>
+					<div className="flex flex-wrap gap-2 sm:self-start">
+						<Button
+							type="button"
+							variant="outline"
+							disabled={savingStanding || proven}
+							onClick={() => onStandingAction("prove")}
+						>
+							<Icon
+								name={savingStanding ? "Spinner" : "Check"}
+								className={cn("mr-2 size-4", savingStanding && "animate-spin")}
+							/>
+							{t("admin.users.proveEmail")}
+						</Button>
+						<Button
+							type="button"
+							variant="outline"
+							disabled={savingStanding || !proven || isInitialAdmin}
+							onClick={() => onStandingAction("unprove")}
+						>
+							<Icon
+								name={savingStanding ? "Spinner" : "LockOpen"}
+								className={cn("mr-2 size-4", savingStanding && "animate-spin")}
+							/>
+							{t("admin.users.unproveEmail")}
+						</Button>
+					</div>
+				</div>
 			</div>
 			{awaitingActivation ? (
 				<div className="mb-5 rounded-lg border border-border/70 bg-background/70 p-4 dark:border-white/10 dark:bg-input/10">

@@ -90,6 +90,10 @@ aster_forge_macros::str_enum! {
         AdminRevokeInvitation => "admin_revoke_invitation",
         /// Audit action stored and serialized as `admin_revoke_user_sessions`.
         AdminRevokeUserSessions => "admin_revoke_user_sessions",
+        /// Audit action stored and serialized as `admin_prove_email`.
+        AdminProveEmail => "admin_prove_email",
+        /// Audit action stored and serialized as `admin_unprove_email`.
+        AdminUnproveEmail => "admin_unprove_email",
         /// Audit action stored and serialized as `admin_create_user_ban`.
         AdminCreateUserBan => "admin_create_user_ban",
         /// Audit action stored and serialized as `admin_update_user_ban`.
@@ -252,6 +256,8 @@ impl AuditAction {
             | Self::AdminCreateInvitation
             | Self::AdminRevokeInvitation
             | Self::AdminRevokeUserSessions
+            | Self::AdminProveEmail
+            | Self::AdminUnproveEmail
             | Self::AdminCreateUserBan
             | Self::AdminUpdateUserBan
             | Self::AdminRevokeUserBan

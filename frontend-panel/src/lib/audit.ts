@@ -244,6 +244,7 @@ const AUDIT_ACTION_TONES = {
 	admin_disable_user: "danger",
 	admin_revoke_invitation: "danger",
 	admin_revoke_user_sessions: "danger",
+	admin_unprove_email: "warning",
 	config_delete: "danger",
 	external_auth_provider_delete: "danger",
 	mail_delivery_failed: "danger",
