@@ -1,5 +1,9 @@
 //! OpenAPI 生成测试。
 #![cfg(all(debug_assertions, feature = "openapi"))]
+#![expect(
+    clippy::indexing_slicing,
+    reason = "Test-only code: assertions index the freshly generated OpenAPI JSON with schema keys the test itself defines."
+)]
 
 use aster_yggdrasil::api::openapi::ApiDoc;
 use std::fs;
