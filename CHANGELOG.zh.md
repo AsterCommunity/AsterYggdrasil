@@ -114,6 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **验证码图片改由新的 `captcha-rs` 1.x 引擎绘制** — 可视化验证码改用重写后的 captcha-rs 1.x 引擎渲染(多字体池、新的干扰与波浪效果)，验证码图片外观会有变化。API 契约不变:`challenge_id`、`data:image/jpeg;base64,` 图片载荷、`mime`、`expires_in`、字符集与答案哈希都保持原样，各预设参数(高度、复杂度、扭曲、干扰线/椭圆数量、JPEG 质量)在新引擎下含义不变。上游没有兼容的 0.x 版本；1.x 是重写，不是演进。
+
 - **启动器令牌随账号的会话一起结束** — 网站上的"登出其他会话"(`DELETE /api/v1/auth/sessions/others`)会在同一事务里结束该账号全部的启动器会话，启动器需要重新登录。返回的 `removed` 和审计记录都计入两者(记录里的 `launcher_removed` 是其中启动器会话的数量)。服务器的 `hasJoined` 只在发起 `join` 的启动器会话仍然有效、账号仍可登录且没有被禁止使用 Yggdrasil 时才返回玩家。必须先修改密码的账号在启动器 `authenticate` 时会得到明确提示:`403 ForbiddenOperationException`,errorMessage 为 "Change your password on the website before signing in to the launcher.",不再是"用户名或密码错误"。
 
 - **启动器登录有了自己的限流档** — Yggdrasil `authenticate` 与 `signout` 改读新增的 `[rate_limit.yggdrasil_auth]` 档(默认每个客户端 IP 突发 20 次，之后每秒一次),不再借用 `rate_limit.auth`(突发 5 次，之后每 2s 一次)。同一出口地址后的玩家会一起在启动器里添加账号，站点那档更紧的限制会拒绝他们。站点登录仍走 `rate_limit.auth`,每次密码尝试都要经过的按用户名尝试桶也仍跟随它。`config.toml` 里没有这一节时取默认值。

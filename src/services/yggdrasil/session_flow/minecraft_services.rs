@@ -1,6 +1,6 @@
 use aster_forge_db::clock::WaitBound;
 use chrono::SecondsFormat;
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use rsa::pkcs1::{EncodeRsaPrivateKey, EncodeRsaPublicKey, LineEnding};
 
 use crate::errors::AsterError;
@@ -177,7 +177,7 @@ async fn privileges_for_user<S: SharedRuntimeState>(
 
 fn generate_profile_key_pair() -> crate::errors::Result<MinecraftServicesKeyPair> {
     let mut rng = rand::rng();
-    let private_key = RsaPrivateKey::new(&mut rng, PROFILE_KEY_BITS).map_err(|error| {
+    let private_key = PrivateKey::new(&mut rng, PROFILE_KEY_BITS).map_err(|error| {
         AsterError::internal_error(format!(
             "failed to generate minecraft services profile key: {error}"
         ))

@@ -9395,7 +9395,7 @@ fn verify_property_signature(public_key_pem: &str, value: &str, signature: &str)
     use rsa::pkcs8::DecodePublicKey;
     use rsa::signature::Verifier;
 
-    let public_key = rsa::RsaPublicKey::from_public_key_pem(public_key_pem)
+    let public_key = rsa::PublicKey::from_public_key_pem(public_key_pem)
         .expect("metadata public key should parse");
     let verifying_key = rsa::pkcs1v15::VerifyingKey::<sha1::Sha1>::new(public_key);
     let signature_bytes = base64::engine::general_purpose::STANDARD
