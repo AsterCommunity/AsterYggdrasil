@@ -13,7 +13,7 @@ use std::sync::Arc;
 use aster_forge_audit::AuditLogCreate;
 use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::lifecycle::{
-    AccountEvent, AdminAction, ExpiredRegistration, Permission, ResetCredentials,
+    AccountEvent, AdminAction, AdminChange, ExpiredRegistration, Permission, ResetCredentials,
 };
 use aster_forge_auth::accounts::{Account, AccountStore, AdminActor, DeletedAccount};
 use aster_forge_auth::flows::{
@@ -236,6 +236,8 @@ const fn administered_action(action: AdminAction) -> AuditAction {
         | AdminAction::Rename
         | AdminAction::Email
         | AdminAction::ReleaseName => AuditAction::AdminUpdateUser,
+        AdminAction::Prove => AuditAction::AdminProveEmail,
+        AdminAction::Unprove => AuditAction::AdminUnproveEmail,
     }
 }
 
@@ -567,10 +569,19 @@ impl AccountHooks for YggdrasilAccountHooks {
             return Ok(Permission::Refused);
         }
         let (target, action) = match request {
-            AdminRequest::Change { target, change } => match admin_guard::guarded_change(change) {
-                Some(action) => (target, action),
-                None => return Ok(Permission::Allowed),
-            },
+            AdminRequest::Change { target, change } => {
+                // The instance's recovery anchor — its first account, the one first-run setup
+                // created — keeps its proven address: it may be proven, never unproven (Drive's
+                // `initial_admin_email_verification_blocked`, on Forge's standing model). Forge
+                // audits the refusal; the admin patch answers it with its stable error code.
+                if matches!(change, AdminChange::Unprove) && target.id().get() == 1 {
+                    return Ok(Permission::Refused);
+                }
+                match admin_guard::guarded_change(change) {
+                    Some(action) => (target, action),
+                    None => return Ok(Permission::Allowed),
+                }
+            }
             AdminRequest::Delete { target } => (target, GuardedAction::Delete),
             AdminRequest::Create { .. }
             | AdminRequest::ReleaseName { .. }

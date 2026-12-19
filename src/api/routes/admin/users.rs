@@ -365,6 +365,7 @@ pub async fn update_user(
         status_changed = body.status.is_some(),
         must_change_password_changed = body.must_change_password.is_some(),
         activate = body.activate == Some(true),
+        standing_action = ?body.email_standing,
         "admin updating user"
     );
     let (proof, info) = acting_admin(state.get_ref(), &req).await?;
@@ -382,6 +383,7 @@ pub async fn update_user(
             status: body.status,
             must_change_password: body.must_change_password,
             activate: body.activate,
+            email_standing: body.email_standing,
         },
         &info,
     )

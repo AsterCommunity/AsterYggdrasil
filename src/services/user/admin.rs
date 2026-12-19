@@ -23,7 +23,7 @@ use aster_yggdrasil_model::entities::account_profile;
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionKind, PermissionRegistry};
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
@@ -123,6 +123,22 @@ pub struct DeleteAdminUserOutput {
     pub user: AdminUserInfo,
 }
 
+/// The administrator's explicit action on an account's email standing (`PATCH`'s
+/// `email_standing`): two actions, not a boolean — proving and withdrawing the proof are
+/// different decisions with different effects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum AdminEmailStandingAction {
+    /// Assert the address proven from any standing (an account awaiting activation leaves its
+    /// wait and window). Nothing else moves: no sessions end, no links end, no notice is mailed.
+    Prove,
+    /// Withdraw the proof: proven becomes unchecked, `email_verified_at` is cleared, every
+    /// session and every outstanding reset and email-change link ends. Sign-in stays open —
+    /// locking the account out is a disable, not an unprove.
+    Unprove,
+}
+
 #[derive(Debug, Clone, Default)]
 /// Payload for partially updating an account; omitted fields keep their current value.
 pub struct AdminUpdateUserInput {
@@ -145,6 +161,9 @@ pub struct AdminUpdateUserInput {
     /// `true` activates an account awaiting activation without its mail (its address becomes
     /// assumed); any other account is left as it is.
     pub activate: Option<bool>,
+    /// An explicit action on the address's standing; it cannot be combined with an address
+    /// change or an activation (one decision of the standing per batch).
+    pub email_standing: Option<AdminEmailStandingAction>,
 }
 
 #[derive(Debug, Clone, Default)]

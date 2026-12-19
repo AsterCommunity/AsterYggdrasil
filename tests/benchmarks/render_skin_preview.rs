@@ -1,5 +1,12 @@
 //! Render-engine throughput baselines (`cargo bench --features benchmarks`).
 
+// The synthetic skin paints bounded `u8` channels with fixed arithmetic; the benchmark only
+// needs a deterministic pattern, not checked math on every pixel.
+#![expect(
+    clippy::arithmetic_side_effects,
+    reason = "bench pixel synthesis on bounded u8 values"
+)]
+
 use std::hint::black_box;
 
 use aster_yggdrasil_render::{

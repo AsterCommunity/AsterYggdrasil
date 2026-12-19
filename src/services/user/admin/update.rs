@@ -21,7 +21,9 @@ use aster_yggdrasil_model::types::permission::{PermissionId, PermissionRegistry}
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
 use sea_orm::{ActiveModelTrait, Set};
 
-use super::{AdminUpdateUserInput, AdminUserInfo, account_status, get_user};
+use super::{
+    AdminEmailStandingAction, AdminUpdateUserInput, AdminUserInfo, account_status, get_user,
+};
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{account_profile_repo, user_operator_scope_repo};
 use crate::errors::{AsterError, Result};
@@ -65,6 +67,7 @@ struct ParsedChanges {
     password: Option<NewPasswordHash>,
     status: Option<UserStatus>,
     password_change: Option<PasswordChangeDue>,
+    standing: Option<AdminEmailStandingAction>,
     activate: bool,
 }
 
@@ -101,6 +104,16 @@ impl ParsedChanges {
             ),
             None => None,
         };
+        // One decision of the standing per batch: Forge refuses a prove or an unprove beside an
+        // activation or an address move before asking the product; the request answers a clear
+        // validation error instead of the batch refusal.
+        if input.email_standing.is_some() && (input.activate == Some(true) || input.email.is_some())
+        {
+            return Err(AsterError::validation_error(
+                "the email standing and the address or the activation are decided in separate \
+                 requests",
+            ));
+        }
         Ok(Self {
             username,
             email,
@@ -115,6 +128,7 @@ impl ParsedChanges {
                     PasswordChangeDue::Waived
                 }
             }),
+            standing: input.email_standing,
             activate: input.activate == Some(true),
         })
     }
@@ -125,6 +139,11 @@ impl ParsedChanges {
         // here; Forge applies a batch in its canonical order, so a rename may come with it.
         if self.activate {
             changes.push(AdminChange::Activate);
+        }
+        match self.standing {
+            Some(AdminEmailStandingAction::Prove) => changes.push(AdminChange::Prove),
+            Some(AdminEmailStandingAction::Unprove) => changes.push(AdminChange::Unprove),
+            None => {}
         }
         if let Some(status) = self.status {
             changes.push(AdminChange::Status(account_status(status)));
@@ -179,6 +198,16 @@ pub(super) fn administration_refused() -> AsterError {
     AsterError::auth_forbidden(
         "this change was refused: an operator administers ordinary users only, and the last \
          active administrator cannot be disabled, demoted or deleted",
+    )
+}
+
+/// The answer to withdrawing the initial administrator's proven address: the proof is the
+/// instance's recovery anchor, so it stays proven (a prove is allowed, the withdrawal is not).
+fn initial_admin_email_standing() -> AsterError {
+    AsterError::auth_forbidden_code(
+        AsterErrorCode::AuthInitialAdminEmailStandingBlocked,
+        "the initial administrator's address stays proven: withdrawing the proof would take the \
+         instance's recovery anchor down",
     )
 }
 
@@ -273,6 +302,21 @@ where
             };
             let administered = flows.administer_in(held, &changes, info).await?;
             if let Some(refused) = refusal(administered.outcome()) {
+                // A withdrawal the actor may otherwise make hits the initial-administrator guard
+                // (the account hook): answer it with its stable code. Forge has already audited
+                // the refusal.
+                let actor_may_manage = admin_actor::may(
+                    admin_actor::standing_in(&txn, admin_actor::admin_actor(&actor)).await?,
+                    AdminAct::Manage {
+                        target: profile.role,
+                    },
+                );
+                if parsed.standing == Some(AdminEmailStandingAction::Unprove)
+                    && id == 1
+                    && actor_may_manage
+                {
+                    return Ok(Answer::Refused(initial_admin_email_standing()));
+                }
                 return Ok(Answer::Refused(refused));
             }
             let mailed = administered.mailed();

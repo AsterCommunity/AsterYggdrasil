@@ -1,9 +1,14 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { i18next } from "@/i18n";
-import { createAdminUser, createUserBanPage } from "@/test/fixtures";
+import { useAuthStore } from "@/stores/authStore";
+import {
+	createAdminUser,
+	createAuthUser,
+	createUserBanPage,
+} from "@/test/fixtures";
 import AdminUserDetailPage from "./AdminUserDetailPage";
 
 const adminUserServiceMock = vi.hoisted(() => ({
@@ -119,6 +124,85 @@ describe("AdminUserDetailPage", () => {
 		expect(metric).not.toBeNull();
 		expect(
 			within(metric as HTMLElement).getByTitle("2026-06-18T00:00:00.000Z"),
+		).toBeInTheDocument();
+	});
+
+	it("offers prove for an unproven address and sends the explicit action", async () => {
+		useAuthStore.setState({ user: createAuthUser({ role: "admin" }) });
+		adminUserServiceMock.get.mockResolvedValue(
+			createAdminUser({
+				id: 7,
+				username: "alex",
+				email: "alex@example.com",
+				email_standing: "assumed",
+				email_verified_at: null,
+				role: "user",
+				profile_count: 0,
+			}),
+		);
+		renderPage();
+
+		const prove = await screen.findByRole("button", { name: "确认邮箱" });
+		expect(prove).toBeEnabled();
+		expect(screen.getByRole("button", { name: "撤销邮箱确认" })).toBeDisabled();
+		fireEvent.click(prove);
+
+		expect(adminUserServiceMock.update).toHaveBeenCalledWith(7, {
+			email_standing: "prove",
+		});
+	});
+
+	it("offers the withdrawal for a proven address", async () => {
+		useAuthStore.setState({ user: createAuthUser({ role: "admin" }) });
+		adminUserServiceMock.get.mockResolvedValue(
+			createAdminUser({
+				id: 7,
+				username: "alex",
+				email: "alex@example.com",
+				email_standing: "proven",
+				email_verified_at: "2026-06-18T00:00:00.000Z",
+				role: "user",
+				profile_count: 0,
+			}),
+		);
+		renderPage();
+
+		const unprove = await screen.findByRole("button", {
+			name: "撤销邮箱确认",
+		});
+		expect(unprove).toBeEnabled();
+		expect(screen.getByRole("button", { name: "确认邮箱" })).toBeDisabled();
+		fireEvent.click(unprove);
+
+		expect(adminUserServiceMock.update).toHaveBeenCalledWith(7, {
+			email_standing: "unprove",
+		});
+	});
+
+	it("disables the withdrawal for the initial administrator", async () => {
+		useAuthStore.setState({ user: createAuthUser({ role: "admin" }) });
+		adminUserServiceMock.get.mockResolvedValue(
+			createAdminUser({
+				id: 1,
+				username: "esap",
+				email: "esap@example.com",
+				email_standing: "proven",
+				email_verified_at: "2026-06-18T00:00:00.000Z",
+				role: "admin",
+				profile_count: 1,
+				profile: {
+					avatar: { source: "none", url_1024: null, url_512: null, version: 0 },
+					display_name: "AptS:1547",
+				},
+			}),
+		);
+		renderPage();
+
+		expect(
+			await screen.findByRole("button", { name: "撤销邮箱确认" }),
+		).toBeDisabled();
+		expect(
+			screen.getByText("初始管理员的邮箱确认不可撤销：它是找回实例的锚点。"),
 		).toBeInTheDocument();
 	});
 

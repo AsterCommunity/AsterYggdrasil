@@ -159,3 +159,57 @@ async fn the_last_active_administrator_is_not_demoted() {
     assert_eq!(demoted.role, UserRole::User);
     assert_eq!(demoted.username, "renamed_admin");
 }
+
+/// The standing and the address (or the activation) are one decision of the standing each:
+/// a request naming both is a validation error before anything runs.
+#[tokio::test]
+async fn the_email_standing_is_decided_in_its_own_request() {
+    use super::{AdminEmailStandingAction, ParsedChanges};
+
+    use crate::services::user::admin::AdminUpdateUserInput;
+
+    let state = crate::runtime::test_support::setup_state().await;
+    let input =
+        |standing: Option<AdminEmailStandingAction>, email: Option<&str>, activate: bool| {
+            AdminUpdateUserInput {
+                email_standing: standing,
+                email: email.map(str::to_owned),
+                activate: activate.then_some(true),
+                ..AdminUpdateUserInput::default()
+            }
+        };
+
+    for (name, input) in [
+        (
+            "an address move beside the standing",
+            input(
+                Some(AdminEmailStandingAction::Prove),
+                Some("moved@example.org"),
+                false,
+            ),
+        ),
+        (
+            "an activation beside the standing",
+            input(Some(AdminEmailStandingAction::Unprove), None, true),
+        ),
+    ] {
+        let Some(error) = ParsedChanges::parse(&state, &input).await.err() else {
+            panic!("{name} should have been refused");
+        };
+        assert_eq!(error.api_error_code().as_str(), "bad_request");
+    }
+
+    // The standing alone parses into its Forge change.
+    let parsed = ParsedChanges::parse(
+        &state,
+        &input(Some(AdminEmailStandingAction::Unprove), None, false),
+    )
+    .await
+    .expect("the standing alone is one decision");
+    let changes = parsed.changes();
+    assert_eq!(changes.len(), 1);
+    assert!(matches!(
+        changes.first(),
+        Some(aster_forge_auth::accounts::lifecycle::AdminChange::Unprove)
+    ));
+}

@@ -36,7 +36,8 @@ type BusyField =
 	| "revokingSessions"
 	| "savingForcePasswordChange"
 	| "savingPassword"
-	| "savingProfile";
+	| "savingProfile"
+	| "savingStanding";
 
 type UserDetailDraftState = {
 	activating: boolean;
@@ -51,6 +52,7 @@ type UserDetailDraftState = {
 	role: UserRole;
 	savingPassword: boolean;
 	savingProfile: boolean;
+	savingStanding: boolean;
 	status: UserStatus;
 	username: string;
 };
@@ -90,6 +92,7 @@ function createUserDraftState(user: AdminUserInfo): UserDetailDraftState {
 		role: user.role,
 		savingPassword: false,
 		savingProfile: false,
+		savingStanding: false,
 		status: user.status,
 		username: user.username,
 	};
@@ -228,6 +231,7 @@ export function UserDetailPanel({
 		(typeof MINECRAFT_PROFILE_PAGE_SIZE_OPTIONS)[number]
 	>(DEFAULT_MINECRAFT_PROFILE_PAGE_SIZE);
 	const previousMinecraftProfileUserIdRef = useRef(user.id);
+	const standingActionLockRef = useRef(false);
 	const [profilesLoading, setProfilesLoading] = useState(true);
 	const {
 		activating,
@@ -242,6 +246,7 @@ export function UserDetailPanel({
 		role,
 		savingPassword,
 		savingProfile,
+		savingStanding,
 		status,
 		username,
 	} = state;
@@ -260,7 +265,8 @@ export function UserDetailPanel({
 		savingProfile ||
 		savingPassword ||
 		revokingSessions ||
-		savingForcePasswordChange;
+		savingForcePasswordChange ||
+		savingStanding;
 
 	useEffect(() => {
 		if (previousMinecraftProfileUserIdRef.current === user.id) return;
@@ -392,6 +398,26 @@ export function UserDetailPanel({
 		);
 	};
 
+	const handleStandingAction = async (action: "prove" | "unprove") => {
+		// Synchronous re-entry latch: `savingStanding` is React state and does
+		// not update until re-render, so a double click would submit twice.
+		if (standingActionLockRef.current) return;
+		standingActionLockRef.current = true;
+		try {
+			await runPanelAction(
+				"savingStanding",
+				async () => onUpdate(user.id, { email_standing: action }),
+				t(
+					action === "prove"
+						? "admin.users.emailProven"
+						: "admin.users.emailUnproven",
+				),
+			);
+		} finally {
+			standingActionLockRef.current = false;
+		}
+	};
+
 	const handleForcePasswordChangeToggle = async (value: boolean) => {
 		if (value === user.must_change_password) return;
 		await runPanelAction(
@@ -461,12 +487,15 @@ export function UserDetailPanel({
 									}
 									confirmPassword={confirmPassword}
 									confirmPasswordError={confirmPasswordError}
+									emailStanding={user.email_standing}
+									isInitialAdmin={user.id === 1}
 									mustChangePassword={user.must_change_password}
 									password={password}
 									passwordError={passwordError}
 									revokingSessions={revokingSessions}
 									savingForcePasswordChange={savingForcePasswordChange}
 									savingPassword={savingPassword}
+									savingStanding={savingStanding}
 									onConfirmPasswordChange={(value) => {
 										dispatch({ type: "set_confirm_password", value });
 										dispatch({
@@ -487,6 +516,9 @@ export function UserDetailPanel({
 									}
 									onActivate={() => void handleActivate()}
 									onSessionRevoke={() => void handleSessionRevoke()}
+									onStandingAction={(action) =>
+										void handleStandingAction(action)
+									}
 								/>
 								<UserDetailBanSection userId={user.id} />
 							</fieldset>

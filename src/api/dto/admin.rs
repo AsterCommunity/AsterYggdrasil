@@ -15,6 +15,7 @@ use crate::services::auth::external::{
 use crate::services::ops::config::ConfigActionType;
 use crate::services::ops::task::types::{BackgroundTaskKind, BackgroundTaskStatus};
 use crate::services::user::account::UserEmailStanding;
+use crate::services::user::admin::AdminEmailStandingAction;
 use crate::services::yggdrasil::session_forward::{
     CreateYggdrasilSessionForwardServerInput, UpdateYggdrasilSessionForwardServerInput,
 };
@@ -286,6 +287,13 @@ pub struct UpdateAdminUserReq {
     /// `true` activates an account awaiting activation without its mail (the address becomes
     /// assumed); any other account is left as it is.
     pub activate: Option<bool>,
+    /// An explicit action on the address's standing: `prove` asserts it proven from any
+    /// standing (an account awaiting activation leaves its wait; nothing else changes),
+    /// `unprove` withdraws the proof — the account falls back to unchecked, every session and
+    /// outstanding reset and email-change link ends, and sign-in stays open (locking the
+    /// account out is a disable). The initial administrator's proven address stays proven.
+    /// Cannot be combined with `email` or `activate`.
+    pub email_standing: Option<AdminEmailStandingAction>,
 }
 
 /// Cursor query for the admin Minecraft profile list, ordered by id.

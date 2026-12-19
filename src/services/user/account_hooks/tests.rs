@@ -21,6 +21,8 @@ fn every_admin_action_has_an_audit_action_and_refusals_share_one() {
             AdminAction::WaivePasswordChange,
             AuditAction::AdminUpdateUser,
         ),
+        (AdminAction::Prove, AuditAction::AdminProveEmail),
+        (AdminAction::Unprove, AuditAction::AdminUnproveEmail),
     ];
     for (action, expected) in cases {
         assert_eq!(administered_action(action), expected, "{action:?}");
@@ -226,4 +228,85 @@ async fn releasing_a_deleted_name_is_allowed_with_one_administrator_left() {
     .unwrap();
 
     assert_eq!(answer, Permission::Allowed);
+}
+
+/// The initial administrator's address may be proven, never unproven: its proof is the
+/// instance's recovery anchor. Another account's withdrawal is the hook's to allow (Forge
+/// decides what the unchecked standing answers).
+#[tokio::test]
+async fn the_initial_administrators_proof_is_withdrawn_by_nobody() {
+    use aster_forge_auth::AuthConnection;
+    use aster_forge_auth::accounts::lifecycle::{AdminChange, Permission};
+    use aster_forge_auth::accounts::{AccountLock, AdminActor};
+    use aster_forge_auth::flows::{AccountHooks, AdminRequest};
+    use aster_yggdrasil_model::types::user::UserRole;
+
+    use crate::runtime::AccountRuntimeState as _;
+    use crate::runtime::test_support::{create_account, setup_state};
+
+    let state = setup_state().await;
+    // The first account of the instance: the one first-run setup would create.
+    let initial = create_account(
+        &state,
+        "initialadmin",
+        "initial@example.test",
+        UserRole::Admin,
+    )
+    .await
+    .id();
+    let other = create_account(&state, "otheradmin", "other@example.test", UserRole::Admin)
+        .await
+        .id();
+    assert_eq!(initial, 1, "the first account is the initial administrator");
+    let hooks = hooks_of(&state);
+
+    /// The hook's answer to `change` on the account `target`, under its lock.
+    async fn ask(
+        state: &crate::runtime::AppState,
+        hooks: &super::YggdrasilAccountHooks,
+        target: i64,
+        change: &AdminChange<'static>,
+    ) -> Permission {
+        aster_forge_db::transaction::with_transaction(
+            &AuthConnection::new(state.writer_db()),
+            async |auth| -> crate::errors::Result<Permission> {
+                let AccountLock::Held(held) = state
+                    .accounts()
+                    .accounts()
+                    .lock(auth, aster_forge_auth::AccountId::new(target))
+                    .await?
+                else {
+                    panic!("the account exists");
+                };
+                hooks
+                    .may_administer_in(
+                        held.auth().transaction(),
+                        AdminActor::Offline,
+                        AdminRequest::Change {
+                            target: held.account(),
+                            change,
+                        },
+                    )
+                    .await
+            },
+        )
+        .await
+        .unwrap()
+    }
+
+    assert_eq!(
+        ask(&state, &hooks, initial, &AdminChange::Prove).await,
+        Permission::Allowed,
+        "the proof may be asserted"
+    );
+    assert_eq!(
+        ask(&state, &hooks, initial, &AdminChange::Unprove).await,
+        Permission::Refused,
+        "the proof of the recovery anchor is never withdrawn"
+    );
+    assert_eq!(
+        ask(&state, &hooks, other, &AdminChange::Unprove).await,
+        Permission::Allowed,
+        "another account's withdrawal is not this guard's"
+    );
 }

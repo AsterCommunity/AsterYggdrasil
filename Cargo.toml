@@ -21,32 +21,32 @@ moka = "0.12.16"
 # Pin all Forge mechanisms together to one AsterForge git revision until
 # 0.1.0-beta.1 is published on crates.io; then back to the exact crates.io
 # versions. Members add only their required features.
-aster_forge_middleware = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_observability = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_alloc = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_api = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_api_docs_macros = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_audit = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_auth = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_cache = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe", default-features = false }
-aster_forge_config = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_crypto = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_db = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe", default-features = false }
-aster_forge_db_migration = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_events = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_external_auth = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_http = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_logging = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_macros = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_mail = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_metrics = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_panic = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_runtime = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_storage_core = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_tasks = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe", default-features = false }
-aster_forge_test = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_utils = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
-aster_forge_validation = { git = "https://github.com/AsterCommunity/AsterForge", rev = "283144362df016e1966d815cf9ca9cc9ce60f6fe" }
+aster_forge_middleware = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_observability = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_alloc = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_api = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_api_docs_macros = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_audit = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_auth = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_cache = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42", default-features = false }
+aster_forge_config = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_crypto = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_db = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42", default-features = false }
+aster_forge_db_migration = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_events = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_external_auth = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_http = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_logging = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_macros = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_mail = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_metrics = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_panic = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_runtime = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_storage_core = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_tasks = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42", default-features = false }
+aster_forge_test = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_utils = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
+aster_forge_validation = { git = "https://github.com/AsterCommunity/AsterForge", rev = "a7e4a8ee8cc6c144ae51f780674a1f62301d1d42" }
 # actix-web's defaults without `cookies` (cookie 0.16, RUSTSEC-2026-0594), `http2` (h2 0.3),
 # `compat` and `ws`. Cookies go through `cookies-0_18`, the version Forge reads.
 actix-web = { version = "4.21.0", default-features = false, features = [
@@ -101,9 +101,9 @@ sha1 = "0.11"
 sha2 = "0.11"
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 thiserror = "2"
-# Without its default `ring` feature, which would put a second rustls provider into the
-# graph; bollard's provider-less rustls then uses the product's aws-lc-rs provider.
-testcontainers = { version = "0.28", default-features = false, features = ["reusable-containers"] }
+# Not its default `ring` feature (RFC 0003): bollard's rustls uses the product's aws-lc-rs
+# provider, the one Forge supports.
+testcontainers = { version = "0.29", default-features = false, features = ["aws-lc-rs", "reusable-containers"] }
 tikv-jemallocator = { version = "0.8" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "fs", "io-util"] }
 tokio-util = { version = "0.7", features = ["io", "io-util"] }
