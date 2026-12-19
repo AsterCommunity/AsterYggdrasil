@@ -5,7 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v0.1.0-beta.3] - 2026-12-19
+
+### Release Highlights
+
+**beta.3 is the first release running on the Forge account kernel.** Accounts, sessions, mailed links, invitations, audit, sealed secrets and background tasks now live on AsterForge's shared tables. Read the upgrade guide (Deployment → Upgrading to Forge beta.1) before upgrading: it is a maintenance-window upgrade, and everyone signs in again.
+
+- **Forge account kernel adoption** — registration, activation, password reset and email change run on Forge's account flows, external sign-in on Forge's external flows, invitations are mailed through Forge's outbox, and panel and launcher sessions are Forge's sessions. External sign-in, invitations and the kernel's account primitives are in place (the kernel's lock order already reserves the MFA stage; the panel does not use it yet).
+- **Admin prove/unprove of the email standing** — the user detail page can assert or withdraw an address's proof; unproving ends the sessions and the outstanding links, and the initial administrator's proof can be asserted but never withdrawn (#132)
+- **Mails greet recipients by their profile display name** — greeting mails and the envelope's To name resolve the display name first and fall back to the username (#131)
+- **Strict email-change binding** — a pending email change is tied to the confirmed address it was asked from; an administrator's address move drops the change and its link stops working (#138)
+- **Workspace lint floor** — `arithmetic_side_effects`, `indexing_slicing` and `string_slice` are denied workspace-wide, and meeting the floor caught and fixed two real 2D-render defects
 
 ### Added
 
@@ -118,6 +128,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Startup repairs stored data only earlier releases wrote** — The first boot on this release rewrites two shapes no current release writes. A `branding_description` that still holds one of the service template's placeholder texts ("Reusable Aster service foundation" and its variants) is rewritten to the current default, so a site that never customized its description stops showing the template's demo text; a customized description never matches. A Microsoft external sign-in provider written before the per-kind options existed has its tenant, embedded in the stored `issuer_url`, backfilled into `options.microsoft.tenant` with the URL column cleared — the shape the admin form saves today; sign-ins worked either way. A row the repair cannot parse is left untouched with a warning (an administrator repairs it by saving the provider), and the repair is idempotent. (#170)
 
+- **Audit enums are declared through Forge's `str_enum!`** — `AuditAction` and `AuditEntityType` switch from the local `define_audit_wire_enum!` macro to AsterForge's `str_enum!`, keeping one string-enum API across the organization. The wire contract is unchanged: every stored string, `Display` form and serialized JSON value is byte-for-byte the same, pinned by a golden fixture over all 89 actions. `AuditAction::COUNT`, `AuditAction::index()` and `AuditAction::from_str_name()` (and the `AuditEntityType` equivalents) are removed — use `ALL.len()`, a position lookup over `ALL`, and `FromStr`. (#193)
+
 ### Changed
 
 - **Captcha images are drawn by the new `captcha-rs` 1.x engine** — Visual captcha challenges render with the rewritten captcha-rs 1.x engine (a multi-font pool and new interference and wave effects), so challenge images look different. The API contract is unchanged: `challenge_id`, the `data:image/jpeg;base64,` image payload, `mime`, `expires_in`, the character set and the answer hashing stay as they were, and the per-preset knobs (height, complexity, distortion, interference lines/ellipses, JPEG quality) keep their meaning under the new engine. No compatible 0.x release exists upstream; 1.x is a rewrite, not an evolution.
@@ -138,6 +150,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Operator CLI builds** — Default builds, release binaries, and published images include `operations-cli`. A build with `--no-default-features --features server` keeps `serve`, `version`, and piped `hash-password` input. Masked terminal input requires `operations-cli`. (#70)
 
+- **Mails greet recipients by their profile display name** — Greeting mails (register activation, contact change confirmation, password reset and its notice, contact change notice, login email code, sign-in method added) carried the username even when the account had a profile display name, and so did the envelope's To name. They now carry a `display_name` payload field and greet by it; the To name follows the same resolution: the profile's display name when set and not blank, else the username. `{{username}}` stays available to custom templates, stored rows from before the field existed decode with the default and greet by the username, HTML greetings escape the name, and the admin template catalog documents the new variable (en and zh). (#131)
+
+- **Documentation site runs on Astro Starlight** — The user and deployment docs and the developer docs build as two Astro Starlight sites, merged under one static artifact (`/` and `/developer`), with directory routes, normalized internal links, a stabilized shell across soft navigation, and both sites built in CI. (#171)
+
+- **Oversized test files split into per-domain submodules** — The 3725-line database migration CLI test binary becomes a thin root file with per-group modules (apply and resume, cross-backend, preflight and endpoints, index verification, foreign keys, value fidelity), and the shared test state assembly, rate-limit/cache helpers and clock move into dedicated submodules to keep every file under the 1000-line limit. Pure moves: the test list and the nextest overrides are unchanged. (#166, #184)
+
+- **Dependency upgrades** — `sysinfo` aligns with Forge at 0.40 (the lockfile previously carried 0.39.6 beside the 0.40.4 the Forge metrics pin pulled), the protocol crate moves from `http` 0.2 to 1.6 (actix-web 4.24 requires a concrete status code at the protocol boundary), and the frontend panel bumps 18 direct dependencies within their majors (React 19.3, Vite 8.4, TypeScript 7.1, Tailwind 4.3, Vitest 5.1 lines; `@base-ui/react` and `msw` stay one release behind their 24-hour supply-chain cooldown). The captcha-rs 1.1 and rsa 0.10 upgrades have their own entries. (#229, #231, #233)
+
 ### Fixed
 
 - **Player names are unique ignoring letter case on every database** — A new profile or a rename whose name differs from another profile's only in letter case is refused (`minecraft_profile.name_taken`). Profiles carry Forge's name key in a unique index, and every lookup by name (Yggdrasil profile-name sign-in, the profile lookup by names, the admin name filter) ignores ASCII letter case and returns the stored spelling. `database-migrate` copies the key. (#174)
@@ -145,6 +165,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Refused admin texture deletions answer `403`** — When an admin texture deletion (a profile texture, textures by hash, or a texture library texture) is refused, the route now answers `403` instead of `500`.
 
 - **A pending email change no longer follows a moved address** — A pending email change is tied to the account's confirmed address at the moment of the request. When an administrator moves the address (`PATCH /api/v1/admin/users/{id}` with `email`) while a change is pending, the pending change is dropped and its mailed link stops working: confirming it answers `400 auth.link_not_valid`, resending answers `404 auth.email_change_not_pending` and mails nothing, and the account keeps the administrator's address. The user signs in again and starts a new change. (#138)
+
+- **A wardrobe fingerprint rewrite takes the owner lock** — `update_wardrobe_metadata_for_user` rewrote an entry's fingerprint while holding only the asset row lock, so a concurrent collection of another asset of the same owner could meet the rewrite at the `(user_id, fingerprint)` unique index instead of serializing on the owner's profile row the way every other owner-level wardrobe write does; the index kept the rows distinct but aged the collection's stamp behind the uncommitted rewrite. The owner lock now precedes the asset row lock, in the order uploads, bound-asset collection and library copies already use, and a purged owner reports the asset as absent. (#191)
+
+- **A late `/auth/me` answer can no longer overwrite a switched session** — `refreshUser()` captures the session generation before reading `/auth/me` and drops the answer when the session changed in flight, the same guard the post-refresh identity re-check already uses; a response that arrives after the panel switched account no longer overwrites the new session's state. The texture library pagination test also waits for the second page's rows to render before asserting, instead of racing the whole-tree role lookup. (#177, #179)
+
+### Security
+
+- **Server errors answer with their class text** — The response body carried each error's own message for every status, including the 5xx classes whose message is internal diagnostic text. The error layer now classifies each variant once, exhaustively: server failures (database, configuration, internal) log at error level and answer with their class's fixed text, while expected failures — the client-facing 4xx messages, the mail transport's redacted display, the background task's fixed text — log at warn and keep their message. The classification is a match without a wildcard, so a new variant states its level and text at compile time. (#149, #219)
+
+- **`rsa` upgraded to the stable 0.10 line** — The release candidate moves to rsa 0.10.0 (accepted again by crypto-glue 0.2.3 through webauthn-rs 0.6.3), which patches RUSTSEC-2023-0071; the deprecated `RsaPrivateKey`/`RsaPublicKey` aliases become `PrivateKey`/`PublicKey` and the `deny.toml` ignore is dropped.
 
 ## [v0.1.0-beta.2] - 2026-11-28
 
