@@ -93,10 +93,8 @@ mod tests {
                 clippy::indexing_slicing,
                 reason = "Test-only code: the parsed config's headers map is asserted with a key the fixture just wrote."
             )]
-            assert_eq!(
-                observability.otlp_metrics.headers["Authorization"],
-                "Bearer test-secret"
-            );
+            let asserted = &observability.otlp_metrics.headers["Authorization"];
+            assert_eq!(asserted, "Bearer test-secret");
             let debug = format!("{observability:?}");
             assert!(!debug.contains("test-secret"));
             assert!(!debug.contains("127.0.0.1"));
