@@ -24,6 +24,7 @@ description: "从旧版本升级到 AsterForge beta.1 账号内核版本：升�
 ## 用户可见的变化
 
 - **所有人需要重新登录**，包括面板和每个启动器。旧的面板会话和启动器令牌都不再有效。
+- **面板移到 `/app`，旧面板地址失效。** 面板页面现在在 `/app/*` 下（如 `/app/account`、`/app/admin/users`），其余路径属于首页一侧；指向 `/account`、`/admin/*`、`/login` 等旧地址的书签和链接不再有效，也不会自动重定向。公开材质库仍在 `/textures`。
 - **待处理的链接失效。** 升级前寄出的激活、密码重置、邮箱更换链接都不再可用；升级时还没发出去的激活、重置、邮箱更换邮件会被丢弃，需要用户重新申请。待确认的邮箱更换会被丢弃，请重新更换。仍在等待激活的账号请重新申请激活邮件。
 - **尚未被接受的邀请在升级时作废。** 未发出的邀请邮件也会被丢弃，管理员需要重新发送。
 - **邀请只通过邮件发送。** 邀请链接只发到受邀地址，不会出现在其他地方；管理后台不再提供复制链接。未配置邮件发送（`mail.not_configured`）或 `public_site_url`（`config.public_site_url_required`）时，发邀请会被拒绝：请先把两者都配置好。
@@ -43,12 +44,14 @@ description: "从旧版本升级到 AsterForge beta.1 账号内核版本：升�
 - **登录退避按用户名和客户端来源分别计数。** 来自同一来源（一个 IPv4 地址，或一个 IPv6 /64）的连续失败，不再拖慢其他来源的登录。启动器 `authenticate` 前的按用户名限流仍跨来源生效。
 - **旧的密码哈希**会在下次登录时自动升级。
 - **未配置邮件发送时，不再提供只能靠邮件完成的操作。** 在 SMTP 主机和发件地址都配置好、并且设置了邮件链接要指向的 `public_site_url` 之前，登录页没有"忘记密码"链接，重置密码页会说明无法通过邮件重置（请联系管理员设置临时密码），账号设置中也不提供更换邮箱（取消之前发起的更换仍然可用）。
+- **验证码图片外观会变化。** 验证码改用重写后的 captcha-rs 1.x 引擎渲染（多字体池、新的干扰与波浪效果）；作答方式和校验规则不变。
 
 ## 管理员可见的变化
 
 - **只能靠邮件工作的设置需要先配置邮件发送。** 在配置好邮件发送（`mail_smtp_host` 和 `mail_from_address`）之前，开启注册激活（`auth_register_activation_enabled`）或邮箱登录验证码（`auth_email_code_login_enabled`）会被拒绝；其中任一开关开启时，清空这两项邮件设置也会被拒绝。错误信息会指出需要先修改哪一项。
 - **升级时，若这类开关已开启但未配置邮件发送，会被自动关闭**，并在服务器日志中输出一条警告，写明是哪项设置。这种状态在升级前就从未生效：激活邮件根本发不出去，新注册的账号一直停在等待激活。已经在等待激活的账号，可以在管理后台的用户页面点击**激活账号**恢复：其邮箱不经邮件确认直接被接受，随后即可登录。
 - **第一个账号不再特殊。** 管理员之间可以互相管理；只有最后一个活跃管理员不能被禁用、降级或删除。
+- **操作员只管理普通用户。** 有用户管理权限的操作员可以修改、禁用、删除、登出和封禁普通用户，也可以创建和邀请普通用户；不能通过管理接口修改管理员、其他操作员或自己的账号，不能修改任何人的角色和权限，也不能创建管理员或操作员（这些返回 `403`）。同样的规则覆盖账号拥有的资源（Minecraft 档案、档案材质、材质库材质）：对管理员或操作员的资源，相应接口返回 `403`。操作员不再持有设置权限：设置和会话转发服务器仅限管理员，升级时会从持有它的操作员身上移除该权限（其他权限保留）。
 - **删除用户分两步。** 账号的会话、启动器会话、通行密钥和关联登录立即结束，用户名立即释放；随后由后台任务（账号清理，任务列表中的 `com.astercosm.forge.auth.account_purge`）删除其 Minecraft 档案、材质和头像。
 - **管理操作由账号内核审计**，记录操作的管理员，并与操作在同一事务中写入。
 - **外部登录：**
@@ -60,12 +63,14 @@ description: "从旧版本升级到 AsterForge beta.1 账号内核版本：升�
   - 所有提供方共用同一个回调 URL，即公开站点 URL 下的 `/api/v1/auth/external-auth/callback`；提供方列表和提供方页面会显示它，管理 API 以 `callback_url` 返回（未配置公开站点 URL 时为 `null`）。
   - 已保存的选项损坏的外部登录提供方会拒绝登录，直到管理员修复：提供方列表会把它的选项标记为无法读取，重新保存该提供方的选项即可修复。
 - **用户列表显示每个账号的邮箱状态**（等待激活、未核实、假定、已确认），不再显示活跃会话数。
+- **管理员可以断言或撤回地址的证明。** 用户详情页在状态徽章旁提供 `prove` 和 `unprove` 两个操作：prove 从任意状态断言地址由本人控制（等待激活的账号可立即登录），unprove 撤回证明——账号回退到未核实，所有会话和未完成的重置、邮箱更换链接全部结束，登录保持开放（把账号锁在外面是禁用，不是 unprove）。首个管理员的证明只能断言、不能撤回（返回 `403 auth.initial_admin_email_standing_blocked`）。
+- **管理员移动地址会丢弃待确认的邮箱更换。** 有更换待确认时，管理员改写账号邮箱（`PATCH /api/v1/admin/users/{id}` 传 `email`），待确认的更换和它的链接一起作废：确认返回 `400 auth.link_not_valid`，重发返回 `404 auth.email_change_not_pending`，账号保留管理员设置的地址；用户重新登录后再发起新的更换。
 - **邮件审计记录带有 `details.correlation_id`。**
 - **永久性投递失败不再重试。** SMTP 服务器永久拒收的邮件（除认证失败外的 5xx 回复），或收件人地址无法解析的邮件，在第一次尝试时即判为失败。
 - **管理概览把暂时失效的启动器令牌计为活跃。** 因档案改名而暂时失效的启动器令牌仍是有效会话，所以计入活跃启动器令牌数。
 - **数据库错误不再在响应中暴露驱动文本。**
-- **API 客户端：** 新增错误码 `auth.access_review_required`、`auth.access_review_not_due`、`auth.recent_sign_in_required`、`auth.sign_in_again`、`auth.link_not_valid`、`auth.email_change_limited`；管理员传 `must_change_password: false` 会取消已要求的改密；`POST /api/v1/auth/logout` 不再读取请求体；激活改为 `POST /api/v1/auth/register/activate`（附带密码），邮箱更换用 `POST /api/v1/auth/email/change/confirm` 确认、用 `DELETE /api/v1/auth/email/change` 取消，重置链接可用 `GET /api/v1/auth/password/reset/preview` 预检，重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成（没有待完成的检查时返回 HTTP 409 `auth.access_review_not_due`，不改任何 cookie，客户端直接继续）；`GET /api/v1/auth/contact-verification/confirm` 已移除。
-- **首次启动会把 `config.toml` 重写为新格式**，原文件保留为 `config.toml.bak-*`。`[rate_limit.write]` 一节会被删除：管理 API 现在走 `[rate_limit.api]` 档。
+- **API 客户端：** 新增错误码 `auth.access_review_required`、`auth.access_review_not_due`、`auth.recent_sign_in_required`、`auth.sign_in_again`、`auth.link_not_valid`、`auth.email_change_limited`；没有待确认的更换时重发邮箱更换返回 `404 auth.email_change_not_pending`；管理员传 `must_change_password: false` 会取消已要求的改密；`POST /api/v1/auth/logout` 不再读取请求体；激活改为 `POST /api/v1/auth/register/activate`（附带密码），邮箱更换用 `POST /api/v1/auth/email/change/confirm` 确认、用 `DELETE /api/v1/auth/email/change` 取消，重置链接可用 `GET /api/v1/auth/password/reset/preview` 预检，重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成（没有待完成的检查时返回 HTTP 409 `auth.access_review_not_due`，不改任何 cookie，客户端直接继续）；`GET /api/v1/auth/contact-verification/confirm` 已移除。
+- **首次启动会把 `config.toml` 重写为新格式**，原文件保留为 `config.toml.bak-*`。`[rate_limit.write]` 一节会被删除：管理 API 现在走 `[rate_limit.api]` 档。仍写着旧节名 `[texture_storage]` 的配置会被拒绝（改名在 v0.1.0-alpha.6 公告过，兼容别名已移除）：请把该节改名为 `[object_storage]`。
 
 ## 设置取值范围
 

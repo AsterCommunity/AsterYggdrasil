@@ -5,9 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [v0.1.0-beta.3] - 2026-12-19
+
+### Release Highlights
+
+**beta.3 是第一个跑在 Forge 账号内核上的发布。** 账号、会话、邮件链接、邀请、审计、密封存储的密钥和后台任务现在都落在 AsterForge 的共享表上。升级前请先读升级指南（部署 → 升级到 Forge beta.1）：这是一次需要维护窗口的升级，所有人需要重新登录。
+
+- **Forge 账号内核落地** — 注册、激活、密码重置和邮箱更换跑在 Forge 的账号流程上，外部登录跑在 Forge 的外部流程上，邀请经 Forge 的 outbox 发出，面板和启动器会话都是 Forge 的会话。外部登录、邀请和内核的账号 primitives 就绪（内核的锁顺序已为 MFA 预留阶段；面板尚未使用）。
+- **管理员可证明/撤回邮箱状态** — 用户详情页可以对地址的证明做断言或撤回；撤回会结束会话和未完成的链接，首个管理员的证明只能断言、不能撤回（#132）
+- **邮件按收件人的档案展示名称呼** — 问候邮件和信封的 To 名先解析展示名，再回退到用户名（#131）
+- **严格的邮箱变更绑定** — 待确认的邮箱更换绑定在发起时已确认的地址上；管理员移动地址会丢弃该更换，其链接随之失效（#138）
+- **Workspace lint floor** — `arithmetic_side_effects`、`indexing_slicing` 和 `string_slice` 在全 workspace 设为 deny，达标过程中抓出并修复了两个真实的 2D 渲染缺陷
 
 ### Added
+
+- **管理端用户列表按邮箱状态过滤** — `GET /api/v1/admin/users` 接受 `standing`（`awaiting_activation` | `unchecked` | `assumed` | `proven`；`proven` 即已确认的地址），可与角色和状态过滤组合使用，列表的 `total` 统计过滤后的页。管理端用户页面在角色和状态旁边新增第四个过滤下拉框。(#132)
+
+- **用户详情显示地址的确认时间** — 管理端用户详情侧栏在地址状态徽章下显示确认时间（`email_verified_at`），地址为已确认状态时展示。该字段本就在管理端用户 payload 里。(#132)
+
+- **管理员可覆盖邮箱状态** — 管理端用户详情页在状态徽章旁新增两个显式操作 `prove` 和 `unprove`：prove 从任意状态断言地址由本人控制（等待激活的账号解除等待、可立即登录，其余不变），unprove 撤回证明——账号回退到 `unchecked`，`email_verified_at` 被清空，该账号的所有会话和未完成的重置、邮箱更换链接全部结束，登录保持开放（把账号锁在外面是禁用，不是 unprove）。状态与地址（或激活）在两个请求里分别决定。撤回首个管理员（实例的第一个账号、恢复锚点）的证明会被拒绝，返回 `403 auth.initial_admin_email_standing_blocked`；其证明可以断言。对已撤回地址的重置走拥有者的重新验证路径：先是不需要登录的凭据路径，寄出的链接再次证明地址。审计记为 `admin_prove_email` / `admin_unprove_email`。`PATCH /api/v1/admin/users/{id}` 请求接受 `email_standing: "prove" | "unprove"`。(#132)
 
 - **审计日志 CSV 导出** — `GET /api/v1/admin/audit-logs/export` 按列表的过滤条件,以 CSV 流式导出全部匹配的审计记录，新的在前，逐页读取，不把日志整体读进内存;权限与列表相同。行、分页和单元格编码(RFC 4180 引号、公式转义)由 AsterForge 负责，列中另加操作者用户名和 details。管理端审计页新增「导出 CSV」按钮。(#93)
 
@@ -91,14 +107,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - 删除 `background_task_max_attempts`:每种任务自己决定尝试次数。启动时会删掉已存的这个键。
   - 管理端任务 API:列表按从新到旧排序，只用 `after_id` 翻页(删除 `after_updated_at`);每项带 `entry` 字段：`"task"` 表示后面是任务的各字段,`"undecodable"` 表示这个版本读不出的已存任务，只带 `id`。新增状态 `canceling`。删除 `expires_at`。删除 `system_runtime` 类型及其 payload、结果和展示码。新增 `POST /api/v1/admin/tasks/{id}/cancel`,请求取消排队中或运行中的任务(审计动作 `task_cancel`)。
 
+- **站点拆分为首页与 `/app` 应用，旧面板地址失效** — 玩家与管理面板移到 `/app/*`，其余路径都属于首页一侧，默认就是原有的公开入口页（在 `/` 提供）。路由只看第一个路径段：未知的 `/app/*` 路由回到 `/app`；首页一侧在默认的 `builtin` 模式下，未匹配的无扩展名路径回到 `/`（`/missing.png` 这类缺失文件返回 404，API 和健康检查路径从不属于首页一侧），`landing_mode = "disabled"` 时则跳到 `/app`。旧面板地址没有指向新地址的兼容重定向，因此指向 `/account`、`/account/*`、`/admin/*`、`/login`、`/settings/security` 等旧地址的书签和链接现在会落到 `/`（首页关闭时落到 `/app`）；新位置是加上 `/app` 前缀的同名路径（`/app/account`、`/app/admin/*`、`/app/login`、`/app/settings/security` 等）；`/` 仍然显示公开入口页。公开材质库保留在以往版本发布的地址 `/textures` 与 `/textures/{id}`，现在属于首页一侧：默认的 `builtin` 首页提供它，换成其他首页模式时这两个路径归该首页处理(自定义首页可基于公开的材质库接口自行实现)。服务端生成的链接（重置密码与邀请邮件、联系方式验证、外部登录的返回与错误跳转、Yggdrasil `meta.links.register`）均改为 `/app/...`。升级前已经发出的重置/邀请邮件仍是旧地址，升级后请重新发送。API 和 Yggdrasil 协议地址不变（外部登录回调改为所有提供方共用一个地址，见上文），`/` 继续返回 `X-Authlib-Injector-API-Location`（现在 `HEAD` 也会返回）。旧版本注册在 `/` 的 Service Worker 会被自注销的 `/sw.js` 自动清理。
+
+- **材质 schema 与审核寻址** — 合并后不可回滚的迁移 `m20261129_000001_texture_assets_and_blobs` 把对象元数据移入 `minecraft_texture_blobs`,收藏关系移入 `wardrobe_items`,审核历史移入 `texture_library_rounds`,并删除被吸收的材质列。启动时的升级沿用现有的 Forge 迁移锁;SQLite 升级使用单个写连接,提交前校验外键,无论成功还是失败都恢复原来的外键约束模式。升级前请备份数据库和对象存储,回滚需要恢复该备份。审核端点改为 `/admin/texture-library/rounds/{round_id}/approve|reject|unpublish`,请重新构建面板并更新客户端。新上传使用不可变的 `{shard}/{hash}/{generation}.png` 对象 key;已有对象 key 仍可读取。
+
 - **登录与衣柜 API 响应变化** — 客户端需要处理以下状态变化:
   - `POST /api/v1/auth/login`:禁用或待激活账号与未知账号一样返回 `401 auth.credentials_failed`,不再有单独的错误码(见上方 AsterForge beta.1 条目)。
   - `POST /api/v1/auth/login` 与 Yggdrasil `POST /authserver/authenticate` 在标识符处于登录失败退避期间可能返回 `429` 并带 `Retry-After` 头(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。
   - 把衣柜材质的模型改成拥有者已收藏的材质/模型组合时返回 `400 wardrobe.texture_duplicate`。(#91、#96)
-
-- **站点拆分为首页与 `/app` 应用，旧面板地址失效** — 玩家与管理面板移到 `/app/*`，其余路径都属于首页一侧，默认就是原有的公开入口页（在 `/` 提供）。路由只看第一个路径段：未知的 `/app/*` 路由回到 `/app`；首页一侧在默认的 `builtin` 模式下，未匹配的无扩展名路径回到 `/`（`/missing.png` 这类缺失文件返回 404，API 和健康检查路径从不属于首页一侧），`landing_mode = "disabled"` 时则跳到 `/app`。旧面板地址没有指向新地址的兼容重定向，因此指向 `/account`、`/account/*`、`/admin/*`、`/login`、`/settings/security` 等旧地址的书签和链接现在会落到 `/`（首页关闭时落到 `/app`）；新位置是加上 `/app` 前缀的同名路径（`/app/account`、`/app/admin/*`、`/app/login`、`/app/settings/security` 等）；`/` 仍然显示公开入口页。公开材质库保留在以往版本发布的地址 `/textures` 与 `/textures/{id}`，现在属于首页一侧：默认的 `builtin` 首页提供它，换成其他首页模式时这两个路径归该首页处理(自定义首页可基于公开的材质库接口自行实现)。服务端生成的链接（重置密码与邀请邮件、联系方式验证、外部登录的返回与错误跳转、Yggdrasil `meta.links.register`）均改为 `/app/...`。升级前已经发出的重置/邀请邮件仍是旧地址，升级后请重新发送。API 和 Yggdrasil 协议地址不变（外部登录回调改为所有提供方共用一个地址，见上文），`/` 继续返回 `X-Authlib-Injector-API-Location`（现在 `HEAD` 也会返回）。旧版本注册在 `/` 的 Service Worker 会被自注销的 `/sw.js` 自动清理。
-
-- **材质 schema 与审核寻址** — 合并后不可回滚的迁移 `m20261129_000001_texture_assets_and_blobs` 把对象元数据移入 `minecraft_texture_blobs`,收藏关系移入 `wardrobe_items`,审核历史移入 `texture_library_rounds`,并删除被吸收的材质列。启动时的升级沿用现有的 Forge 迁移锁;SQLite 升级使用单个写连接,提交前校验外键,无论成功还是失败都恢复原来的外键约束模式。升级前请备份数据库和对象存储,回滚需要恢复该备份。审核端点改为 `/admin/texture-library/rounds/{round_id}/approve|reject|unpublish`,请重新构建面板并更新客户端。新上传使用不可变的 `{shard}/{hash}/{generation}.png` 对象 key;已有对象 key 仍可读取。
 
 - **凭据与认证流程端点的按 IP 限流** — `rate_limit.auth` 档(默认每个客户端 IP 突发 5 次,之后每 2s 一次)现在真正保护 Web 登录、初始化、注册及重发激活邮件、联系方式验证、密码重置与修改、邀请、邮箱变更及重发、Passkey 登录、外部认证流程端点,以及 Yggdrasil `authenticate` 与 `signout`;此前它没有接到任何路由。超限时返回 `429` 并带 `Retry-After`(Web API 为 `rate_limited` 信封,Yggdrasil 为 `TooManyRequestsException`)。Yggdrasil `refresh`、`validate`、`invalidate` 保持豁免,启动器(HMCL、PCL)刷新和校验 token 不会被限流;站点会话刷新不走此档,改为较宽松的 `api` 档(#122)。客户端 IP 只采信 `network_trust.trusted_proxies` 内对端提供的 `X-Forwarded-For`;部署在反向代理之后时必须把代理列入其中,否则所有玩家会共用代理地址的桶。该限流先于验证码和登录失败退避执行,并跟随 `rate_limit.enabled`。限流状态现由所有 HTTP worker 共享。`[rate_limit.*]` 某一档只写一个字段时,另一个字段现在取该档自己的默认值(此前所有档缺省的 `burst_size` 都变成 60、`seconds_per_request` 变成 1)。共享同一出口地址(NAT、学校、局域网活动)的玩家共用一个桶,此类站点应调大 `rate_limit.auth.burst_size`。(#119)
 
@@ -111,6 +127,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **外部认证请求的旧字段别名已移除** — 管理 provider API 不再接受 `authorization_url` 的旧别名 `authorize_url`（provider 创建、更新和试参）与 `provider_kind` 的旧别名 `kind`（provider 试参）：创建与更新现在按未知字段返回 `400`，试参则直接忽略。请发送 `authorization_url` 与 `provider_kind`，管理面板本就如此。外部登录的 start 请求体（`POST /api/v1/auth/external-auth/{kind}/{provider}/start`）移除从未被读取的 `redirect_uri` 字段——回调跳转目标由服务端从公开站点 URL 推导，仍发送 `redirect_uri` 的旧缓存页面不受影响（未知请求字段会被忽略）。（#170）
 
 - **启动时修复仅早期发布写入的存量数据** — 本次发布后的首次启动会重写两种现行发布不再写入的形态。`branding_description` 仍是服务模板占位文案（"Reusable Aster service foundation" 及其变体）的站点，会被改写为当前默认值，从未自定义描述的站点不再显示模板演示文案；自定义过的描述永远不会命中。早于 per-kind options 写入的 Microsoft 外部登录 provider，会把嵌在存量 `issuer_url` 里的 tenant 回填进 `options.microsoft.tenant` 并清空 URL 列——即管理表单今天保存的形态；无论回填与否登录本就正常。无法解析的行保持原样并给出警告（管理员重新保存该 provider 即可修复），修复过程幂等。（#170）
+
+- **审计枚举改由 Forge 的 `str_enum!` 声明** — `AuditAction` 和 `AuditEntityType` 从本地的 `define_audit_wire_enum!` 宏切换到 AsterForge 的 `str_enum!`,全组织只用一套字符串枚举 API。wire 契约不变:所有存储字符串、`Display` 形式和序列化 JSON 值逐字节相同,由覆盖全部 89 个动作的 golden fixture 钉住。`AuditAction::COUNT`、`AuditAction::index()` 和 `AuditAction::from_str_name()`(以及 `AuditEntityType` 的对应项)已移除——用 `ALL.len()`、对 `ALL` 的位置查找和 `FromStr`。(#193)
 
 ### Changed
 
@@ -132,11 +150,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **运维 CLI 构建** — 默认构建、发布二进制和容器镜像均启用 `operations-cli`。使用 `--no-default-features --features server` 构建仍支持 `serve`、`version` 和管道输入的 `hash-password`。终端掩码输入需要 `operations-cli`。（#70）
 
+- **邮件按收件人的档案展示名称呼** — 问候邮件(注册激活、邮箱更换确认、密码重置及其通知、邮箱更换通知、登录邮箱验证码、新增登录方式提醒)此前即使用户有档案展示名也用用户名称呼，信封的 To 名同样如此。现在这些邮件带 `display_name` payload 字段并以此称呼；To 名按同一规则解析：档案展示名已设置且非空白时用它，否则用用户名。`{{username}}` 对自定义模板仍然可用，字段出现之前存量的模板行走 serde 默认值、按用户名称呼，HTML 问候会转义名字，管理端模板目录补充了新变量的说明(中英文)。（#131）
+
+- **文档站迁到 Astro Starlight** — 用户与部署文档、开发者文档构建为两个 Astro Starlight 站点，合并为一个静态产物（`/` 与 `/developer`），使用目录路由、规范化内部链接、跨软导航的稳定外壳，CI 同时构建两个站点。(#171)
+
+- **超长测试文件按领域拆分为子模块** — 3725 行的数据库迁移 CLI 测试二进制拆为薄的根文件加按组划分的模块（apply 与续传、跨后端、预检与端点、索引校验、外键、值保真），共享的测试状态组装、限流/缓存助手和时钟移入独立子模块，每个文件保持 1000 行以内。纯移动：测试列表与 nextest overrides 不变。(#166、#184)
+
+- **依赖升级** — `sysinfo` 对齐 Forge 的 0.40（此前锁文件里 0.39.6 与 Forge metrics pin 拉入的 0.40.4 并存），protocol crate 从 `http` 0.2 升到 1.6（actix-web 4.24 要求协议边界的具体状态码），前端面板 18 个直接依赖在大版本线内升级（React 19.3、Vite 8.4、TypeScript 7.1、Tailwind 4.3、Vitest 5.1 线；`@base-ui/react` 和 `msw` 落后一个版本以遵守 24 小时供应链冷却期）。captcha-rs 1.1 与 rsa 0.10 的升级有各自条目。(#229、#231、#233)
+
 ### Fixed
 
 - **所有数据库上玩家名都不区分大小写唯一** — 新建档案或改名时，名字和其他档案只差大小写会被拒绝（`minecraft_profile.name_taken`）。档案带有 Forge 的名字 key 并建了唯一索引，所有按名字的查找（Yggdrasil 按档案名登录、按名字批量查询档案、管理后台名字过滤）都忽略 ASCII 大小写，返回存储的写法。`database-migrate` 会复制这个 key。(#174)
 
 - **被拒绝的管理端材质删除返回 `403`** — 管理端删除材质(档案材质、按哈希删除或材质库材质)被拒绝时，接口现在返回 `403`,不再返回 `500`。
+
+- **待确认的邮箱更换不再跟随被移动的地址** — 待确认的邮箱更换绑定在请求发起时账号已确认的地址上。管理员在有更换待确认时移动地址（`PATCH /api/v1/admin/users/{id}` 传 `email`），该待确认更换会被丢弃、寄出的链接随之失效：确认返回 `400 auth.link_not_valid`，重发返回 `404 auth.email_change_not_pending` 且不寄新邮件，账号保留管理员设置的地址。用户重新登录后再发起新的更换。(#138)
+
+- **衣柜指纹重写会先取拥有者锁** — `update_wardrobe_metadata_for_user` 此前只持有资产行锁就重写条目的指纹，同一拥有者的另一资产并发收藏时会在 `(user_id, fingerprint)` 唯一索引上撞到这次重写，而不是像其他所有拥有者级的衣柜写操作那样在拥有者的档案行上串行化；索引让两行保持不同，但收藏的时间戳排在未提交的重写之后变旧。现在拥有者锁先于资产行锁获取，与上传、绑定资产收藏和材质库复制已有的顺序一致；拥有者已被清理时报资产不存在。(#191)
+
+- **迟到的 `/auth/me` 响应不再覆盖已切换的会话** — `refreshUser()` 在读取 `/auth/me` 前捕获会话代数，请求在途时发生了会话切换就丢弃该响应，与刷新后身份复查已有的守卫相同；面板切换账号后才到达的响应不再覆盖新会话的状态。材质库分页测试也改为先等待第二页行渲染再断言标题，不再让整树角色查询和默认 findBy 超时赛跑。(#177、#179)
+
+### Security
+
+- **服务端错误按类别文本回答** — 响应体此前对每个状态都携带错误自身的 message，包括 5xx 这些 message 是内部诊断文本的类别。错误层现在对每个变体做一次穷尽的分类：服务端故障（数据库、配置、内部）以 error 级记录日志、按类别的固定文本回答；预期内的失败——面向客户端的 4xx message、邮件传输的脱敏展示、后台任务的固定文本——以 warn 级记录并保留其 message。分类是一个不带通配分支的 match，新增变体在编译期就要声明自己的级别和文本。(#149、#219)
+
+- **`rsa` 升级到稳定的 0.10 线** — 候选版本升级为 rsa 0.10.0（经 webauthn-rs 0.6.3 的 crypto-glue 0.2.3 重新接受），修复 RUSTSEC-2023-0071；弃用的 `RsaPrivateKey`/`RsaPublicKey` 别名改为 `PrivateKey`/`PublicKey`，并删除 `deny.toml` 中的 ignore。
 
 ## [v0.1.0-beta.2] - 2026-11-28
 

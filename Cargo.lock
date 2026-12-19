@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "aster_yggdrasil"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "actix-http",
  "actix-multipart",
@@ -1282,7 +1282,7 @@ dependencies = [
 
 [[package]]
 name = "aster_yggdrasil_migration"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "aster_forge_audit",
  "aster_forge_auth",
@@ -1307,7 +1307,7 @@ dependencies = [
 
 [[package]]
 name = "aster_yggdrasil_model"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "aster_forge_external_auth",
  "aster_forge_macros",
@@ -1323,7 +1323,7 @@ dependencies = [
 
 [[package]]
 name = "aster_yggdrasil_outbound"
-version = "0.1.0-beta.2"
+version = "0.1.0-beta.3"
 dependencies = [
  "aster_forge_http",
  "reqwest",
