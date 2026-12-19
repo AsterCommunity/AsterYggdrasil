@@ -28,14 +28,16 @@ fn backgrounds_read_aliases_and_hex_and_store_the_wire_form() {
 }
 
 #[test]
-fn engines_and_profiles_read_names_aliases_and_legacy_arrays() {
+fn engines_and_profiles_read_names_and_aliases() {
     assert_eq!("3D".parse(), Ok(TexturePreviewEngine::Skin3d));
-    assert_eq!(r#"["skin-2d"]"#.parse(), Ok(TexturePreviewEngine::Skin2d));
     assert_eq!(
         " Quality ".parse(),
         Ok(TexturePreviewQualityProfile::Quality)
     );
     assert!("skin-4d".parse::<TexturePreviewEngine>().is_err());
+    // Forge #890 dropped the one-item-array compat: every array shape is malformed now,
+    // single item or not.
+    assert!(r#"["skin-2d"]"#.parse::<TexturePreviewEngine>().is_err());
     assert!(r#"["fast","quality"]"#.parse::<TexturePreviewQualityProfile>().is_err());
 }
 
