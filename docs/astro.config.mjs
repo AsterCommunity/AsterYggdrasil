@@ -149,6 +149,12 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: "AsterYggdrasil",
+			logo: {
+				src: "./src/assets/asteryggdrasil-banner.svg",
+				alt: "AsterYggdrasil",
+				replacesTitle: true,
+				fetchPriority: "high",
+			},
 			disable404Route: true,
 			description: chineseDescription,
 			plugins: [

@@ -333,3 +333,11 @@ html body #scroll-to-top-button .scroll-progress-ring circle {
 :root[data-theme="dark"] .aster-diagram-zoom-canvas svg {
 	background: #111c1b;
 }
+
+/* The wordmark banner is wide (1240×320): give the header logo room to stay legible. */
+.site-header img,
+a[aria-label="AsterYggdrasil"] img,
+header img {
+	max-height: 44px;
+	width: auto;
+}
