@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
@@ -53,6 +55,7 @@ export function UserDetailSecuritySection({
 }) {
 	const { t } = useTranslation();
 	const proven = emailStanding === "proven";
+	const [confirmUnproveOpen, setConfirmUnproveOpen] = useState(false);
 	return (
 		<section className="rounded-lg border border-border/70 bg-background/55 p-4 dark:border-white/10 dark:bg-input/10">
 			<div className="mb-4">
@@ -63,7 +66,7 @@ export function UserDetailSecuritySection({
 					{t("admin.users.securitySectionDescription")}
 				</p>
 			</div>
-			<div className="mb-5 rounded-lg border border-border/70 bg-background/70 p-4 dark:border-white/10 dark:bg-input/10">
+			<div className="mb-5">
 				<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 					<div className="space-y-1">
 						<p className="font-medium text-sm">
@@ -97,9 +100,9 @@ export function UserDetailSecuritySection({
 						</Button>
 						<Button
 							type="button"
-							variant="outline"
+							variant="destructive"
 							disabled={savingStanding || !proven || isInitialAdmin}
-							onClick={() => onStandingAction("unprove")}
+							onClick={() => setConfirmUnproveOpen(true)}
 						>
 							<Icon
 								name={savingStanding ? "Spinner" : "LockOpen"}
@@ -110,6 +113,17 @@ export function UserDetailSecuritySection({
 					</div>
 				</div>
 			</div>
+			<ConfirmDialog
+				open={confirmUnproveOpen}
+				onOpenChange={setConfirmUnproveOpen}
+				title={t("admin.users.unproveConfirmTitle")}
+				description={t("admin.users.unproveConfirmDescription")}
+				confirmLabel={t("admin.users.unproveEmail")}
+				cancelLabel={t("common.cancel")}
+				variant="destructive"
+				loading={savingStanding}
+				onConfirm={() => onStandingAction("unprove")}
+			/>
 			{awaitingActivation ? (
 				<div className="mb-5 rounded-lg border border-border/70 bg-background/70 p-4 dark:border-white/10 dark:bg-input/10">
 					<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

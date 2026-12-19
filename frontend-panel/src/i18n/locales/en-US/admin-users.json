@@ -106,6 +106,8 @@
 			"proveEmail": "Confirm email",
 			"proveEmailDescription": "Assert the address is owner-controlled. An account waiting for its activation mail may sign in at once; sessions, links and everything else stay as they are.",
 			"unproveEmail": "Withdraw confirmation",
+			"unproveConfirmTitle": "Withdraw email confirmation?",
+			"unproveConfirmDescription": "This signs out every session of the account, invalidates pending password-reset and email-change links, and keeps login open. The address can be re-proven through a fresh mailed link.",
 			"unproveEmailDescription": "The address falls back to unchecked: every session and outstanding reset and email-change link ends. Sign-in stays open — to lock the account out, disable it instead.",
 			"initialAdminEmailStandingBlocked": "The initial administrator's confirmation cannot be withdrawn: it is the anchor for recovering the instance.",
 			"emailProven": "Email address confirmed",

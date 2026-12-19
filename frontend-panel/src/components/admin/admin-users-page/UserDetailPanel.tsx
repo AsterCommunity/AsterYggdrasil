@@ -231,6 +231,7 @@ export function UserDetailPanel({
 		(typeof MINECRAFT_PROFILE_PAGE_SIZE_OPTIONS)[number]
 	>(DEFAULT_MINECRAFT_PROFILE_PAGE_SIZE);
 	const previousMinecraftProfileUserIdRef = useRef(user.id);
+	const standingActionLockRef = useRef(false);
 	const [profilesLoading, setProfilesLoading] = useState(true);
 	const {
 		activating,
@@ -398,15 +399,23 @@ export function UserDetailPanel({
 	};
 
 	const handleStandingAction = async (action: "prove" | "unprove") => {
-		await runPanelAction(
-			"savingStanding",
-			async () => onUpdate(user.id, { email_standing: action }),
-			t(
-				action === "prove"
-					? "admin.users.emailProven"
-					: "admin.users.emailUnproven",
-			),
-		);
+		// Synchronous re-entry latch: `savingStanding` is React state and does
+		// not update until re-render, so a double click would submit twice.
+		if (standingActionLockRef.current) return;
+		standingActionLockRef.current = true;
+		try {
+			await runPanelAction(
+				"savingStanding",
+				async () => onUpdate(user.id, { email_standing: action }),
+				t(
+					action === "prove"
+						? "admin.users.emailProven"
+						: "admin.users.emailUnproven",
+				),
+			);
+		} finally {
+			standingActionLockRef.current = false;
+		}
 	};
 
 	const handleForcePasswordChangeToggle = async (value: boolean) => {
