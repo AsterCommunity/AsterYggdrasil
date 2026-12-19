@@ -11,8 +11,7 @@ import { useEffect, useRef, useState } from "react";
  *   seamlessly when it lands.
  */
 export type PollingPreviewState =
-	| { kind: "preview"; src: string }
-	| { kind: "source"; src: string };
+	{ kind: "preview"; src: string } | { kind: "source"; src: string };
 
 type UsePollingTexturePreviewOptions = {
 	/**

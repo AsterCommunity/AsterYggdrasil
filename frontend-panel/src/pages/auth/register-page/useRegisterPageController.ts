@@ -20,11 +20,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
 type RegisterField =
-	| "acceptedTerms"
-	| "confirmPassword"
-	| "email"
-	| "password"
-	| "username";
+	"acceptedTerms" | "confirmPassword" | "email" | "password" | "username";
 
 type RegisterFieldErrors = Partial<Record<RegisterField, string>>;
 
