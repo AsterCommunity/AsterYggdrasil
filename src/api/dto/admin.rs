@@ -303,7 +303,9 @@ pub struct AdminMinecraftProfileListQuery {
     ))]
     pub name: Option<String>,
     /// Optional exact profile UUID filter; 32-character unsigned hexadecimal.
-    #[validate(custom(function = "crate::api::dto::validation::validate_optional_unsigned_uuid"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_optional_unsigned_uuid"
+    ))]
     pub uuid: Option<String>,
     /// Optional search term matched case-insensitively against profile name
     /// and UUID; up to 64 characters.
@@ -323,7 +325,7 @@ pub struct CreateExternalAuthProviderReq {
     pub provider_kind: ExternalAuthProviderKind,
     /// Human-readable name shown on the login page; non-blank, up to 128
     /// bytes.
-    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
     #[validate(length(max = 128, message = "display_name must not exceed 128 bytes"))]
     pub display_name: String,
     /// Optional logo URL shown next to the provider button.
@@ -343,7 +345,7 @@ pub struct CreateExternalAuthProviderReq {
     /// endpoint configuration.
     pub userinfo_url: Option<String>,
     /// OAuth client id registered at the provider; non-blank, up to 255 bytes.
-    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
     #[validate(length(max = 255, message = "client_id must not exceed 255 bytes"))]
     pub client_id: String,
     /// OAuth client secret stored server-side; never echoed back in full.
@@ -555,7 +557,7 @@ pub struct ExternalAuthProviderTestParamsReq {
     /// Manual userinfo endpoint for kinds that support it.
     pub userinfo_url: Option<String>,
     /// OAuth client id registered at the provider; non-blank, up to 255 bytes.
-    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
     #[validate(length(max = 255, message = "client_id must not exceed 255 bytes"))]
     pub client_id: String,
     /// OAuth client secret used for this test call only.
@@ -622,12 +624,12 @@ impl AdminYggdrasilSessionForwardServerListQuery {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct CreateYggdrasilSessionForwardServerReq {
     /// Human-readable name; non-blank, up to 128 bytes.
-    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
     #[validate(length(max = 128, message = "display_name must not exceed 128 bytes"))]
     pub display_name: String,
     /// Base URL of the upstream Yggdrasil API; non-blank and unique across
     /// servers.
-    #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
     pub base_url: String,
     /// Upstream endpoint layout; defaults to authlib-injector when omitted.
     pub endpoint_kind: Option<YggdrasilSessionForwardEndpointKind>,
