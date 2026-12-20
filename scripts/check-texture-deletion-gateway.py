@@ -21,6 +21,9 @@ import unittest
 
 ALLOWED = {
     "src/db/repository/minecraft_texture_repo.rs",
+    # The repository split (#246) moved the gateway primitive's definition into the
+    # create submodule; the parent keeps only the re-export.
+    "src/db/repository/minecraft_texture_repo/create.rs",
     "src/services/texture/asset/deletion.rs",
 }
 # Match the identifier itself, not path or line layout: grouped imports,
