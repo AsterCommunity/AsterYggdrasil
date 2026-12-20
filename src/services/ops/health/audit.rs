@@ -33,6 +33,9 @@ impl AuditWriterHealthComponent {
 
 impl RuntimeComponentBundle for AuditWriterHealthComponent {
     fn register(self, registry: &mut RuntimeComponentRegistry, _: Registration) {
+        // One baseline per registration, shared by every check run: the
+        // comparison is against the previous check, not the process start.
+        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
         registry
             .component(AUDIT_HEALTH_CHECK)
             .kind(RuntimeComponentKind::Product)
@@ -42,26 +45,61 @@ impl RuntimeComponentBundle for AuditWriterHealthComponent {
                     .with_scopes(HealthCheckScopes::diagnostics()),
                 move || {
                     let writer = Arc::clone(&self.writer);
-                    async move { audit_writer_health_report(&writer) }
+                    let baseline = Arc::clone(&baseline);
+                    async move { audit_writer_health_report(&writer, &baseline) }
                 },
             );
     }
 }
 
-/// Builds the `audit` component report from the writer's own counters: any
-/// dropped record (queue full, writer stopped) or a failing write lane degrades
-/// the component, and the counters are always named in the message.
-fn audit_writer_health_report(writer: &AuditWriter) -> HealthComponentReport {
+/// The refusal counters the previous check saw. Forge's counters are
+/// cumulative, so the component degrades on the *increase* since the last
+/// check: a drop that already happened once must not latch the component
+/// degraded forever, while drops that keep happening degrade every check.
+#[derive(Default)]
+struct RefusalBaseline {
+    full: u64,
+    not_running: u64,
+    invalid: u64,
+    clock: u64,
+}
+
+impl RefusalBaseline {
+    /// Whether any refusal counter grew since `self` was recorded, updating
+    /// `self` to the new values.
+    fn grew_since(&mut self, full: u64, not_running: u64, invalid: u64, clock: u64) -> bool {
+        let grew = full > self.full
+            || not_running > self.not_running
+            || invalid > self.invalid
+            || clock > self.clock;
+        *self = Self {
+            full,
+            not_running,
+            invalid,
+            clock,
+        };
+        grew
+    }
+}
+
+/// Builds the `audit` component report from the writer's own counters. The
+/// component degrades while drops keep happening (a refusal counter grows
+/// between checks, the writer stopped, or either write lane is failing) and
+/// recovers once they stop; the cumulative counters stay named in the message
+/// either way.
+fn audit_writer_health_report(
+    writer: &AuditWriter,
+    baseline: &std::sync::Mutex<RefusalBaseline>,
+) -> HealthComponentReport {
     let snapshot = writer.snapshot();
     let buffered = &snapshot.writer;
-    let refused_full = buffered.refused.full;
-    let refused_not_running = buffered.refused.not_running;
 
     let message = format!(
-        "persisted {}, queued {}, refused_full {refused_full}, refused_not_running \
-         {refused_not_running}{}{}",
+        "persisted {}, queued {}, refused_full {}, refused_not_running {}{}{}",
         buffered.persisted,
         buffered.queued,
+        buffered.refused.full,
+        buffered.refused.not_running,
         if snapshot.refused_invalid > 0 {
             format!(", refused_invalid {}", snapshot.refused_invalid)
         } else {
@@ -74,10 +112,23 @@ fn audit_writer_health_report(writer: &AuditWriter) -> HealthComponentReport {
         },
     );
 
+    // `snapshot()` reads atomics without blocking, so the mutex is held only
+    // for this comparison and never across an await.
+    let refusals_grew = {
+        let mut baseline = baseline
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        baseline.grew_since(
+            buffered.refused.full,
+            buffered.refused.not_running,
+            snapshot.refused_invalid,
+            snapshot.refused_clock,
+        )
+    };
     let degraded = buffered.state == BufferedWriterState::Stopped
-        || refused_full > 0
-        || refused_not_running > 0
-        || buffered.batch_failure.is_some();
+        || refusals_grew
+        || buffered.batch_failure.is_some()
+        || buffered.direct_failure.is_some();
     if degraded {
         return HealthComponentReport::degraded(AUDIT_HEALTH_CHECK, message);
     }
@@ -87,38 +138,32 @@ fn audit_writer_health_report(writer: &AuditWriter) -> HealthComponentReport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aster_forge_audit::{AuditLogBufferConfig, AuditLogCreate, AuditLogStore};
+    use aster_forge_audit::{AuditLogCreate, AuditLogStore};
     use aster_forge_db::schema::ForgeStore as _;
     use aster_forge_runtime::HealthStatus;
     use aster_forge_utils::idempotency_key::IdempotencyKey;
     use aster_yggdrasil_model::types::audit::AuditEntityType;
 
-    /// A started writer on a store whose table is gone, holding one
-    /// unconfirmed record: the next admission refuses as Full.
-    async fn full_writer() -> Arc<AuditWriter> {
+    /// A started writer whose admission was closed with `begin_drain`: the
+    /// product-visible surface alone, no Forge-table surgery, so every further
+    /// record is refused as NotRunning and counted.
+    async fn draining_writer() -> Arc<AuditWriter> {
         let database = crate::runtime::test_support::connect_in_memory().await;
         let store = AuditLogStore::connect(
             &database.ready,
             aster_forge_db::DbHandles::single(database.db.clone()),
         )
         .expect("the test audit store should connect");
-        aster_forge_db::ExecuteSql::execute_sql(&database.db, "DROP TABLE aster_forge_audit_logs")
-            .await
-            .expect("the audit table should drop");
-        let writer = Arc::new(AuditWriter::with_config(
-            store,
-            AuditLogBufferConfig::new(1, 1, Duration::from_millis(50)),
-            aster_forge_runtime::OverflowPolicy::DirectWrite,
-            None,
-        ));
+        let writer = Arc::new(AuditWriter::new(store));
         writer
             .start()
             .await
             .expect("the test audit writer should start");
+        writer.begin_drain();
         writer
-            .record(record("full-writer-held"))
+            .record(record("draining-writer-refused"))
             .await
-            .expect("the first record should be accepted");
+            .expect_err("a record after begin_drain should be refused as NotRunning");
         writer
     }
 
@@ -137,24 +182,25 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refused_records_show_in_the_report_as_degraded_with_counts() {
-        let writer = full_writer().await;
-        // Capacity 1 with a broken store: the first record holds the batch
-        // lane, the second takes the overflow slot, and only then is a record
-        // refused as Full.
-        let _ = writer.record(record("full-writer-overflow")).await;
-        writer
-            .record(record("full-writer-refused"))
-            .await
-            .expect_err(
-                "the third record should be refused: the queue is full and the store is broken",
-            );
+    async fn a_drop_degrades_the_report_and_it_recovers_when_drops_stop() {
+        let writer = draining_writer().await;
+        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
 
-        let report = audit_writer_health_report(&writer);
+        let report = audit_writer_health_report(&writer, &baseline);
         assert_eq!(report.status, HealthStatus::Degraded);
         assert!(
-            report.message.contains("refused_full 1"),
+            report.message.contains("refused_not_running 1"),
             "the drop counter must be visible: {}",
+            report.message
+        );
+
+        // The refusal counter is cumulative: once no further drop happens, the
+        // component returns to healthy instead of latching degraded forever.
+        let report = audit_writer_health_report(&writer, &baseline);
+        assert_eq!(report.status, HealthStatus::Healthy);
+        assert!(
+            report.message.contains("refused_not_running 1"),
+            "the historical count stays readable: {}",
             report.message
         );
     }
@@ -172,8 +218,9 @@ mod tests {
             .start()
             .await
             .expect("the test audit writer should start");
+        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
 
-        let report = audit_writer_health_report(&writer);
+        let report = audit_writer_health_report(&writer, &baseline);
         assert_eq!(report.status, HealthStatus::Healthy);
         assert!(
             report.message.contains("refused_full 0"),
