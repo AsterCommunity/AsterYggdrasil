@@ -10,7 +10,7 @@
 mod collision;
 mod database;
 mod external;
-mod legacy;
+
 mod operator_scopes;
 mod player_names;
 mod restart;
@@ -21,7 +21,7 @@ mod state;
 mod upgrade;
 
 /// The first adoption migration: a run stopped before it leaves the legacy shape.
-const FIRST: &str = "m20261211_000001_lowercase_usernames";
+const FIRST: &str = crate::adoption_fixture::FIRST_ADOPTION_MIGRATION;
 /// The account import.
 const IMPORT: &str = "m20261211_000002_import_accounts";
 /// The discard of the short-lived auth state.
