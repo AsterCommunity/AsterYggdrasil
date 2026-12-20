@@ -278,6 +278,20 @@ pub async fn update_review<C: ConnectionTrait>(
     Ok(updated)
 }
 
+/// Whether the texture's latest round is `Withdrawn` — the state a takedown
+/// or self-withdrawal leaves behind. New profile bindings of such a texture
+/// are refused (the content lost its public grant by a moderation verdict or
+/// an explicit departure), while existing bindings keep wearing; resubmission
+/// opens a fresh round and lifts the refusal. One indexed read.
+pub async fn latest_round_is_withdrawn<C: ConnectionTrait>(
+    db: &C,
+    texture_id: i64,
+) -> Result<bool> {
+    Ok(find_latest_by_texture(db, texture_id)
+        .await?
+        .is_some_and(|latest| latest.status == MinecraftTextureLibraryRoundStatus::Withdrawn))
+}
+
 /// Removes every round for a texture entirely: the texture returns to the
 /// never-submitted state (used when a wardrobe texture is hard-deleted).
 pub async fn delete_for_texture<C: ConnectionTrait>(db: &C, texture_id: i64) -> Result<()> {

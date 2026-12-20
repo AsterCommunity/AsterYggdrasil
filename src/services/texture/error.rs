@@ -26,6 +26,10 @@ pub enum TextureErrorKind {
     InvalidDimensions,
     /// Wardrobe display name failed validation.
     InvalidDisplayName,
+    /// The texture's latest library round is `Withdrawn`: a takedown or
+    /// self-withdrawal removed its public grant, so new profile bindings are
+    /// refused until it is resubmitted. Existing bindings keep wearing.
+    LibraryWithdrawn,
     /// Object storage or the local upload staging files failed; details stay
     /// server-side.
     Storage,
@@ -106,7 +110,8 @@ impl TextureError {
             TextureErrorKind::InvalidToken => actix_web::http::StatusCode::UNAUTHORIZED,
             TextureErrorKind::ForbiddenProfile
             | TextureErrorKind::UploadDisabled
-            | TextureErrorKind::UserBanForbidden => actix_web::http::StatusCode::FORBIDDEN,
+            | TextureErrorKind::UserBanForbidden
+            | TextureErrorKind::LibraryWithdrawn => actix_web::http::StatusCode::FORBIDDEN,
             TextureErrorKind::NotFound => actix_web::http::StatusCode::NOT_FOUND,
             TextureErrorKind::InvalidTextureType
             | TextureErrorKind::InvalidContentType
@@ -127,7 +132,8 @@ impl TextureError {
             TextureErrorKind::InvalidToken
             | TextureErrorKind::ForbiddenProfile
             | TextureErrorKind::UploadDisabled
-            | TextureErrorKind::UserBanForbidden => "ForbiddenOperationException",
+            | TextureErrorKind::UserBanForbidden
+            | TextureErrorKind::LibraryWithdrawn => "ForbiddenOperationException",
             TextureErrorKind::NotFound => "IllegalArgumentException",
             TextureErrorKind::InvalidTextureType
             | TextureErrorKind::InvalidContentType
@@ -152,6 +158,10 @@ impl TextureError {
             TextureErrorKind::InvalidToken => "Invalid token.".to_string(),
             TextureErrorKind::ForbiddenProfile => {
                 "Profile does not belong to this user.".to_string()
+            }
+            TextureErrorKind::LibraryWithdrawn => {
+                "This texture was withdrawn from the texture library and cannot be equipped until it is resubmitted."
+                    .to_string()
             }
             TextureErrorKind::NotFound => self
                 .detail
