@@ -68,8 +68,8 @@ mod m20261211_000008_drop_external_auth_operator_scope;
 mod m20261212_000001_mail_only_switches;
 mod m20261212_000002_stage_sealed_settings;
 mod m20261212_000003_player_name_keys;
-mod m20261220_000002_remove_texture_visibility;
 mod m20261220_000001_seal_client_tokens;
+mod m20261220_000002_remove_texture_visibility;
 mod player_names;
 pub mod secrets;
 #[cfg(test)]
