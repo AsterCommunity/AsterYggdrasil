@@ -51,7 +51,7 @@ Minecraft profile names support controlled renames through the user or administr
 
 Texture uploads accept PNG only. The server re-encodes uploads into sanitized PNG files and hashes the processed bytes. Raw uploads are not kept.
 
-Public texture URLs must be absolute URLs reachable by clients. In production, configure `public_site_url` or `yggdrasil_public_base_url`. Direct object-storage/CDN links are not supported (`yggdrasil_texture_public_base_url` is unsupported; any value rejects startup). Without a usable public URL, profile texture responses can fail because the service cannot build a public URL.
+Public texture URLs must be absolute URLs reachable by clients. In production, configure `public_site_url` or `yggdrasil_public_base_url`. Direct object-storage/CDN links are not supported (`yggdrasil_texture_public_base_url` is unsupported; any non-empty value rejects startup). Without a usable public URL, profile texture responses can fail because the service cannot build a public URL.
 
 Do not hand-edit the signing private key in the database. Use the admin config action to rotate it so the service generates and stores a matching RSA private/public key pair.
 

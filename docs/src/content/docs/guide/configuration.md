@@ -167,7 +167,13 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 如果 `yggdrasil_public_base_url` 和 `public_site_url` 都没有可用值，Yggdrasil profile textures 响应会返回配置错误；协议响应不会输出相对 texture URL。
 
-`yggdrasil_texture_public_base_url`（直链对象存储/CDN）已不受支持，必须保持为空：直链会绕过服务器并破坏材质撤回语义。配置任何非空值都会在启动时（以及设置写入时）被拒绝并说明原因；材质 URL 一律由服务端 Yggdrasil API 路由生成。从 beta.3 升级的实例请清空该设置。
+`yggdrasil_texture_public_base_url`（直链对象存储/CDN）已不受支持，必须保持为空：直链会绕过服务器并破坏材质撤回语义。配置任何非空值都会在启动时（以及设置写入时）被拒绝并说明原因；材质 URL 一律由服务端 Yggdrasil API 路由生成。
+
+从 beta.3 升级且配置过该设置的实例：在服务器停止状态下清空存储值后再启动（启动被拒期间设置页面不可用）：
+
+```sql
+UPDATE aster_forge_system_config SET value = '' WHERE key = 'yggdrasil_texture_public_base_url';
+```
 
 ## skinDomains
 

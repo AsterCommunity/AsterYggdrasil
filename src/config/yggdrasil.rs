@@ -87,8 +87,10 @@ aster_forge_config::define_config_group! {
         .in_category(CONFIG_CATEGORY_YGGDRASIL_TEXTURES)
         .described("Externally reachable base URL candidates used to build Yggdrasil texture URLs");
     /// Direct object-storage texture URLs are unsupported: the key stays registered so a beta.3
-    /// value stored before the removal refuses startup (and any write) with the reason, and the
-    /// operator can clear it from the settings UI. Only the empty value is accepted.
+    /// value stored before the removal refuses startup (and any write) with the reason. Only
+    /// the empty value is accepted; while a non-empty value is stored, the server stays down,
+    /// so the operator clears it offline (`UPDATE aster_forge_system_config SET value = ''`
+    /// for the key) before the next start.
     pub const YGGDRASIL_TEXTURE_PUBLIC_BASE_URL: TexturePublicBaseUrl = ("yggdrasil_texture_public_base_url", TexturePublicBaseUrl::default)
         .i18n("settings_item_yggdrasil_texture_public_base_url_label", "settings_item_yggdrasil_texture_public_base_url_desc")
         .in_category(CONFIG_CATEGORY_YGGDRASIL_TEXTURES)

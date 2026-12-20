@@ -72,7 +72,7 @@ yggdrasil_skin_domains = ["skin.example.com"]
 
 authlib-injector 会检查材质 URL host 是否在 `skinDomains` 中。public base URL 和 skinDomains 不一致时，启动器或服务端可能拒绝材质。
 
-不支持让已上传材质的 URL 直接指向公开读的对象存储/CDN：`yggdrasil_texture_public_base_url` 已不受支持，配置任何值都会拒绝启动；材质始终通过服务器的 Yggdrasil API 路由提供。
+不支持让已上传材质的 URL 直接指向公开读的对象存储/CDN：`yggdrasil_texture_public_base_url` 已不受支持，配置任何非空值都会拒绝启动；材质始终通过服务器的 Yggdrasil API 路由提供。
 
 ## ALI
 

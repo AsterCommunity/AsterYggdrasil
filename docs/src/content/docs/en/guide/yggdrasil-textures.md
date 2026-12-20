@@ -135,7 +135,7 @@ Minecraft/authlib-injector clients treat the URL filename as the texture identif
 
 The texture URL inside the `textures` property must be an absolute URL reachable by clients. For normal deployments, configure `public_site_url`; the server derives `{public_site_url}/api/yggdrasil/textures/{hash}`. If the advanced `yggdrasil_public_base_url` override is configured, the server uses the first valid http/https URL instead.
 
-Serving textures directly from object storage or a CDN is not supported: direct links bypass the server and break texture withdrawal semantics. The old `yggdrasil_texture_public_base_url` setting is unsupported and any value is rejected at startup with the reason; textures are always served from the Yggdrasil API routes.
+Serving textures directly from object storage or a CDN is not supported: direct links bypass the server and break texture withdrawal semantics. The old `yggdrasil_texture_public_base_url` setting is unsupported and any non-empty value is rejected at startup with the reason; textures are always served from the Yggdrasil API routes.
 
 authlib-injector validates that texture URL domains are included in metadata `skinDomains`. Metadata automatically includes Mojang's official domains `.minecraft.net` and `.mojang.com`, plus the current effective texture URL host. `yggdrasil_skin_domains` is only for additional CDN or external texture domains.
 

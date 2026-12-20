@@ -135,7 +135,7 @@ Minecraft/authlib-injector 客户端会把 URL 文件名当作材质标识缓存
 
 `textures` property 中的 URL 必须是客户端可访问的绝对 URL。普通部署只需要配置 `public_site_url`，服务端会派生出 `{public_site_url}/api/yggdrasil/textures/{hash}`。如果配置了高级覆盖项 `yggdrasil_public_base_url`，服务端会优先使用第一个可用的 http/https URL。
 
-不支持让对象存储/CDN 直链提供材质：直链绕过服务器，破坏材质撤回语义。旧配置项 `yggdrasil_texture_public_base_url` 已不受支持，配置任何值都会在启动时被拒绝并说明原因；材质一律走 Yggdrasil API 路由。
+不支持让对象存储/CDN 直链提供材质：直链绕过服务器，破坏材质撤回语义。旧配置项 `yggdrasil_texture_public_base_url` 已不受支持，配置任何非空值都会在启动时被拒绝并说明原因；材质一律走 Yggdrasil API 路由。
 
 authlib-injector 会校验材质 URL 的域名是否在 metadata 的 `skinDomains` 中。metadata 会自动包含 Mojang 官方域名 `.minecraft.net`、`.mojang.com`，以及当前有效 texture URL 的 host。`yggdrasil_skin_domains` 只用于额外允许 CDN 或外部材质域名。
 

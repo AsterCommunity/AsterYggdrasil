@@ -72,7 +72,7 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 未单独配置 `yggdrasil_public_base_url` 时，服务端会优先从 `public_site_url` 派生材质 URL。生产协议响应需要绝对 URL；如果公开 URL 配置都不可用，Yggdrasil profile textures 会返回配置错误。
 
-材质 URL 始终通过服务器自身的 Yggdrasil API 路由提供（`/api/yggdrasil/textures/{hash}`）。不支持让对象存储/CDN 直接对外提供材质：直链会绕过服务器，破坏材质撤回语义。对应的旧配置项 `yggdrasil_texture_public_base_url` 已不受支持——配置任何值都会在启动时（以及写入时）被拒绝并说明原因，只有空值被接受；从 beta.3 升级的实例需要清空该设置。
+材质 URL 始终通过服务器自身的 Yggdrasil API 路由提供（`/api/yggdrasil/textures/{hash}`）。不支持让对象存储/CDN 直接对外提供材质：直链会绕过服务器，破坏材质撤回语义。对应的旧配置项 `yggdrasil_texture_public_base_url` 已不受支持——配置任何非空值都会在启动时（以及写入时）被拒绝并说明原因，只有空值被接受；从 beta.3 升级的实例需要清空该设置（见配置指南的升级步骤）。
 
 ## 清理和一致性
 

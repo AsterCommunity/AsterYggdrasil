@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Direct object-storage texture links are unsupported and refused** — The `yggdrasil_texture_public_base_url` runtime setting (part of issue #245's surface) promised direct `{base}/{storage_key}` URLs for uploaded textures on a publicly readable S3 bucket or CDN. Direct links bypass the server, so a withdrawn texture would stay reachable: they break withdrawal semantics and are not supported. The setting now accepts only the empty value; configuring any URL is refused at startup and on write with an actionable error, and texture URLs are always served from the server's own Yggdrasil API routes. Instances upgrading from beta.3 with the setting configured must clear it before the server starts. (#245)
+- **Direct object-storage texture links are unsupported and refused** — The `yggdrasil_texture_public_base_url` runtime setting (part of issue #245's surface) promised direct `{base}/{storage_key}` URLs for uploaded textures on a publicly readable S3 bucket or CDN. Direct links bypass the server, so a withdrawn texture would stay reachable: they break withdrawal semantics and are not supported. The setting now accepts only the empty value; configuring any non-empty value is refused at startup and on write with an actionable error, and texture URLs are always served from the server's own Yggdrasil API routes. An instance upgrading from beta.3 with the setting configured must clear the stored value with the server stopped — `UPDATE aster_forge_system_config SET value = '' WHERE key = 'yggdrasil_texture_public_base_url'` — before it starts; the refusal names the key and this fix. (#245)
 
 ### Fixed
 

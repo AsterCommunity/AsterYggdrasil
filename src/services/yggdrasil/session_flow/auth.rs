@@ -197,6 +197,10 @@ where
         TokenUse::Refresh,
     )
     .await?;
+    // The echoed client token opens before the rotation: a stored envelope that does not
+    // open refuses the refresh while the old access token is still live, instead of ending
+    // it and answering nothing the launcher can use.
+    let client_token = session.client_token(&state.config().secrets.keys())?;
     let user_id = session.user_id();
     let selected_profile_id = if let Some(selected) = body.selected_profile.as_ref() {
         if session.selected_profile_id().is_some() {
@@ -265,7 +269,7 @@ where
 
     Ok(YggdrasilRefreshResp {
         access_token,
-        client_token: session.client_token(&state.config().secrets.keys())?,
+        client_token,
         selected_profile: selected_profile.as_ref().map(profile_summary),
         user: body.request_user.then(|| user_info(session.account())),
     })
