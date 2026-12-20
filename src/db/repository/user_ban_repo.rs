@@ -11,8 +11,8 @@ use aster_yggdrasil_model::types::{
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, IntoActiveModel,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, Set,
 };
 
 /// Input for creating a capability ban against a user.
@@ -237,55 +237,24 @@ pub async fn update<C: ConnectionTrait>(
 ) -> Result<Option<user_ban::Model>> {
     use sea_orm::sea_query::Expr;
     let ban_id = ban.id;
-    let mut active = ban.into_active_model();
-    if let Some(scopes) = input.scopes {
-        active.scopes = Set(scopes);
-    }
-    if let Some(reason) = input.reason {
-        active.reason = Set(reason);
-    }
-    if let Some(public_reason) = input.public_reason {
-        active.public_reason = Set(public_reason);
-    }
-    if let Some(admin_note) = input.admin_note {
-        active.admin_note = Set(admin_note);
-    }
-    if let Some(starts_at) = input.starts_at {
-        active.starts_at = Set(starts_at);
-    }
-    if let Some(expires_at) = input.expires_at {
-        active.expires_at = Set(expires_at);
-    }
-    active.updated_at = Set(now);
+    // Each column resolves once from the patch or the loaded snapshot, and no
+    // ActiveModel is built: an omitted field keeps the snapshot value, so
+    // extraction can never panic on an unset ActiveValue (review 2026-12-21
+    // m19; sea-orm's ActiveValue::unwrap is invisible to the unwrap_used deny).
+    let scopes = input.scopes.unwrap_or(ban.scopes);
+    let reason = input.reason.unwrap_or(ban.reason);
+    let public_reason = input.public_reason.unwrap_or(ban.public_reason);
+    let admin_note = input.admin_note.unwrap_or(ban.admin_note);
+    let starts_at = input.starts_at.unwrap_or(ban.starts_at);
+    let expires_at = input.expires_at.unwrap_or(ban.expires_at);
     let outcome = UserBan::update_many()
-        .col_expr(
-            user_ban::Column::Scopes,
-            Expr::value(active.scopes.unwrap()),
-        )
-        .col_expr(
-            user_ban::Column::Reason,
-            Expr::value(active.reason.unwrap()),
-        )
-        .col_expr(
-            user_ban::Column::PublicReason,
-            Expr::value(active.public_reason.unwrap()),
-        )
-        .col_expr(
-            user_ban::Column::AdminNote,
-            Expr::value(active.admin_note.unwrap()),
-        )
-        .col_expr(
-            user_ban::Column::StartsAt,
-            Expr::value(active.starts_at.unwrap()),
-        )
-        .col_expr(
-            user_ban::Column::ExpiresAt,
-            Expr::value(active.expires_at.unwrap()),
-        )
-        .col_expr(
-            user_ban::Column::UpdatedAt,
-            Expr::value(active.updated_at.unwrap()),
-        )
+        .col_expr(user_ban::Column::Scopes, Expr::value(scopes))
+        .col_expr(user_ban::Column::Reason, Expr::value(reason))
+        .col_expr(user_ban::Column::PublicReason, Expr::value(public_reason))
+        .col_expr(user_ban::Column::AdminNote, Expr::value(admin_note))
+        .col_expr(user_ban::Column::StartsAt, Expr::value(starts_at))
+        .col_expr(user_ban::Column::ExpiresAt, Expr::value(expires_at))
+        .col_expr(user_ban::Column::UpdatedAt, Expr::value(now))
         .filter(user_ban::Column::Id.eq(ban_id))
         .filter(user_ban::Column::Status.eq(UserBanStatus::Active))
         .exec(db)
