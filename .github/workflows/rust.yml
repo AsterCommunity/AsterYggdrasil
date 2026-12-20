@@ -14,6 +14,8 @@ on:
       - 'scripts/coverage-summary.mjs'
       - 'scripts/check-texture-deletion-gateway.py'
       - 'scripts/check-crates-alone.py'
+      - 'scripts/check-file-length.py'
+      - 'scripts/check-layering.py'
       - '.github/workflows/rust.yml'
     branches: [master]
   pull_request:
@@ -29,6 +31,8 @@ on:
       - 'scripts/coverage-summary.mjs'
       - 'scripts/check-texture-deletion-gateway.py'
       - 'scripts/check-crates-alone.py'
+      - 'scripts/check-file-length.py'
+      - 'scripts/check-layering.py'
       - '.github/workflows/rust.yml'
     branches: [master, develop]
 
@@ -77,6 +81,16 @@ jobs:
         run: |
           python3 scripts/check-texture-deletion-gateway.py --self-test
           python3 scripts/check-texture-deletion-gateway.py
+
+      - name: Guard file length
+        run: |
+          python3 scripts/check-file-length.py --self-test
+          python3 scripts/check-file-length.py
+
+      - name: Guard layering
+        run: |
+          python3 scripts/check-layering.py --self-test
+          python3 scripts/check-layering.py
 
   crates-alone:
     # `--workspace` unifies features across members, so a crate that forgets a feature it uses

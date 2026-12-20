@@ -33,13 +33,10 @@ import unittest
 
 ROOT_DIR_NAMES = ("src",)
 
-# Production offenders at guard-introduction time (internal review 2026-12-20).
-BASELINE = {
-    ("src/services/user/profile/minecraft.rs", "services-api"): (
-        "reaches api::dto::validation across the layering boundary; fixed by migrating to the "
-        "protocol crate originals (#247)"
-    ),
-}
+# Production offenders at guard-introduction time. Each entry names the tracking issue that
+# removes it; the entry goes away with the change that fixes the file. Empty when every
+# direction already holds.
+BASELINE = {}
 
 # Files whose `#[cfg(test)]` modules read runtime test support (connect_in_memory,
 # setup_state, secret_keys, system_clock): fixtures legitimately need the runtime state.
@@ -331,10 +328,11 @@ class ServicesApi(unittest.TestCase):
         self.assertIn("only crate::api::error_code", problems[0])
 
     def test_baseline_covers_the_known_offender_and_reports_stale_when_fixed(self):
-        offender = "src/services/user/profile/minecraft.rs"
+        offender = "src/services/covered.rs"
+        baseline = {(offender, "services-api"): "known offender (#247)"}
         source = "fn f() { crate::api::dto::validation::validate(uuid); }\n"
-        self.assertEqual(scan_file(offender, source), [])
-        clean = scan_file(offender, "fn g() { crate::api::error_code::AsterErrorCode::X; }\n")
+        self.assertEqual(scan_file(offender, source, baseline=baseline), [])
+        clean = scan_file(offender, "fn g() { crate::api::error_code::AsterErrorCode::X; }\n", baseline=baseline)
         self.assertEqual([p for p in clean if "stale BASELINE entry" in p], clean)
 
     def test_rule_only_applies_to_services(self):

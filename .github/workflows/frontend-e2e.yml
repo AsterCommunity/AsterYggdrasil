@@ -63,6 +63,14 @@ jobs:
         working-directory: frontend-panel
         run: PLAYWRIGHT_BROWSERS_PATH=.playwright ASTER_E2E_SKIP_BUILD=1 bun run test:e2e
 
+      # The protocol suite runs against its own standalone Playwright config
+      # (playwright.protocol.config.ts): same backend binary, its own port and
+      # runtime directory, no browser contexts. The UI run above leaves the
+      # built binary in target/e2e, so the server starts without a rebuild.
+      - name: Run protocol E2E tests
+        working-directory: frontend-panel
+        run: PLAYWRIGHT_BROWSERS_PATH=.playwright ASTER_E2E_SKIP_BUILD=1 bun run test:e2e:protocol
+
       - name: Upload Playwright artifacts
         if: failure()
         uses: actions/upload-artifact@v7
