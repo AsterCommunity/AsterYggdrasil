@@ -1093,7 +1093,7 @@ mod tests {
         user::UserRole,
         yggdrasil::{MinecraftTextureModel, MinecraftTextureType},
     };
-    use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 
     /// A migrated test state and the account that owns the textures.
     async fn state_and_owner() -> (crate::runtime::AppState, i64) {

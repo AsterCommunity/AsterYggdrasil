@@ -44,14 +44,13 @@ use serde_json::Value;
 /// Library state of a fixture texture.
 #[derive(Clone, Copy, Debug)]
 enum Listing {
-    /// Public and published: visible in the public library.
+    /// Published round: visible in the public library — publicness is the
+    /// round, nothing else.
     Published,
-    /// Public with a round in this non-published status.
-    Public(MinecraftTextureLibraryRoundStatus),
-    /// Public, never submitted.
-    PublicUnsubmitted,
-    /// Private, with a published round left over (must still stay hidden).
-    PrivateWithPublishedRound,
+    /// A round in this non-published status: collected, not public.
+    Round(MinecraftTextureLibraryRoundStatus),
+    /// Never submitted: collected, not public.
+    Unsubmitted,
 }
 
 struct Fixture {
@@ -157,11 +156,9 @@ impl Fixture {
         self.next_hash += 1;
         let hash = format!("{:064x}", self.next_hash);
         let round = match listing {
-            Listing::Published | Listing::PrivateWithPublishedRound => {
-                Some(MinecraftTextureLibraryRoundStatus::Published)
-            }
-            Listing::Public(status) => Some(status),
-            Listing::PublicUnsubmitted => None,
+            Listing::Published => Some(MinecraftTextureLibraryRoundStatus::Published),
+            Listing::Round(status) => Some(status),
+            Listing::Unsubmitted => None,
         };
         let txn = aster_forge_db::transaction::begin_write(self.state.writer_db())
             .await
@@ -603,22 +600,21 @@ async fn public_search_never_returns_hidden_textures() {
         .await;
     let mut hidden = Vec::new();
     for listing in [
-        Listing::PrivateWithPublishedRound,
-        Listing::PublicUnsubmitted,
-        Listing::Public(MinecraftTextureLibraryRoundStatus::PendingReview),
-        Listing::Public(MinecraftTextureLibraryRoundStatus::Rejected),
-        Listing::Public(MinecraftTextureLibraryRoundStatus::Withdrawn),
+        Listing::Unsubmitted,
+        Listing::Round(MinecraftTextureLibraryRoundStatus::PendingReview),
+        Listing::Round(MinecraftTextureLibraryRoundStatus::Rejected),
+        Listing::Round(MinecraftTextureLibraryRoundStatus::Withdrawn),
     ] {
         hidden.push(
             fx.texture(owner, Some("Shadow Hidden"), listing, &[], 1)
                 .await,
         );
     }
-    let foreign_private = fx
+    let foreign_hidden = fx
         .texture(
             other,
             Some("Shadow Foreign"),
-            Listing::PrivateWithPublishedRound,
+            Listing::Round(MinecraftTextureLibraryRoundStatus::Withdrawn),
             &[],
             2,
         )
@@ -632,7 +628,7 @@ async fn public_search_never_returns_hidden_textures() {
     expected_own.push(visible);
     expected_own.sort_unstable();
     assert_eq!(own, expected_own);
-    assert_eq!(fx.wardrobe(other, "shadow").await, vec![foreign_private]);
+    assert_eq!(fx.wardrobe(other, "shadow").await, vec![foreign_hidden]);
     // The admin listing covers every collected texture.
     assert_eq!(fx.admin("shadow").await.len(), hidden.len() + 2);
 }
@@ -646,20 +642,20 @@ async fn stale_sqlite_index_entries_cannot_leak_hidden_textures() {
         return;
     }
     let owner = fx.user("staleowner").await;
-    let private = fx
+    let hidden = fx
         .texture(
             owner,
             Some("Ocean"),
-            Listing::PrivateWithPublishedRound,
+            Listing::Round(MinecraftTextureLibraryRoundStatus::Withdrawn),
             &[],
             0,
         )
         .await;
-    let wardrobe = wardrobe_item_repo::find_by_texture(fx.state.writer_db(), private)
+    let wardrobe = wardrobe_item_repo::find_by_texture(fx.state.writer_db(), hidden)
         .await
         .unwrap()
         .unwrap();
-    // Corrupt the index on purpose: claim the private texture is named
+    // Corrupt the index on purpose: claim the hidden texture is named
     // "Volcano" and add an entry for a wardrobe row that does not exist.
     fx.state
         .writer_db()
@@ -682,7 +678,7 @@ async fn stale_sqlite_index_entries_cannot_leak_hidden_textures() {
         .unwrap();
 
     assert!(fx.public("volcano").await.is_empty());
-    assert_eq!(fx.wardrobe(owner, "volcano").await, vec![private]);
+    assert_eq!(fx.wardrobe(owner, "volcano").await, vec![hidden]);
 }
 
 #[actix_web::test]
@@ -803,16 +799,10 @@ async fn owner_and_admin_listings_rank_the_same_way() {
     let owner = fx.user("rankowner").await;
     let tag = fx.tag("Stormcall").await;
     let tagged = fx
-        .texture(owner, Some("Calm"), Listing::PublicUnsubmitted, &[tag], 0)
+        .texture(owner, Some("Calm"), Listing::Unsubmitted, &[tag], 0)
         .await;
     let named = fx
-        .texture(
-            owner,
-            Some("Storm Cloak"),
-            Listing::PublicUnsubmitted,
-            &[],
-            9,
-        )
+        .texture(owner, Some("Storm Cloak"), Listing::Unsubmitted, &[], 9)
         .await;
     assert_eq!(fx.wardrobe(owner, "storm").await, vec![named, tagged]);
     assert_eq!(fx.admin("storm").await, vec![named, tagged]);

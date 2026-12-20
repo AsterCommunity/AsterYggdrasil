@@ -7928,13 +7928,6 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    let req = crate::common::request::post()
-        .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
-        ))
-        .insert_header(common::bearer_header(&access))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let pending_body: Value = test::read_body_json(resp).await;
     assert_eq!(pending_body["data"]["library_status"], "pending_review");
