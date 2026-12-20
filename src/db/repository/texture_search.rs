@@ -52,6 +52,12 @@ pub struct TextureSearchExprs {
     /// True when any searched field matches.
     pub matched: Condition,
     /// The highest matching tier: display name, then tag, then uploader.
+    ///
+    /// This expression embeds FULLTEXT `MATCH` subqueries, which MySQL
+    /// evaluates per occurrence without promising equal results — never
+    /// repeat it inside one statement (seek plus select list). Ranked cursors
+    /// materialize it once in a derived table first; see
+    /// `minecraft_texture_repo::search` for the shape and the incident.
     pub rank: SimpleExpr,
 }
 

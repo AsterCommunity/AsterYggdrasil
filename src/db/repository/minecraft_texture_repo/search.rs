@@ -1,4 +1,14 @@
 //! Ranked search slices over filtered texture listings.
+//!
+//! Discipline for ranked cursors: a value the cursor seeks by must be a
+//! stored column before anything compares against it. Materialize the
+//! expression in a derived table (as `fetch_search_slice` does), then filter
+//! and order on that column. MySQL evaluates `MATCH ... AGAINST` per
+//! occurrence without promising the same value twice — even within one
+//! statement — so a seek that repeats the rank expression next to its select
+//! list can disagree with itself about the same row, silently skipping pages.
+//! PostgreSQL and SQLite happen to agree with themselves, which is exactly
+//! why the flat shape passed everywhere but MySQL for so long.
 
 use super::TextureAsset;
 use super::TextureListPosition;
