@@ -14,6 +14,12 @@
 
 pub use sea_orm_migration::prelude::*;
 
+/// Synthetic legacy-shape rows of the pre-adoption schema, for upgrade fixtures (this
+/// crate's adoption tests under `cfg(test)`, and the application's upgrade tests behind the
+/// `test-support` feature).
+#[cfg(any(test, feature = "test-support"))]
+pub mod adoption_fixture;
+
 #[cfg(test)]
 mod account_adoption_tests;
 mod coordination;

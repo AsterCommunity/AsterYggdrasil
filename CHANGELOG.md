@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: `.env` loading removed** — The process no longer loads a `.env` file at startup. Configuration has two supported channels: `config.toml` and the `ASTER__*` environment-variable overrides; `.env` was a third channel that bypassed the configuration system by mutating the process environment, and an unreadable `.env` could start the process with an environment the operator did not expect (internal review 2026-12). Move the entries into `config.toml` or the service environment (`ASTER__SERVER__PORT=…` and so on). The `dotenvy` crate is now denied at the dependency level (`cargo-deny`), so reintroducing a dotenv loader fails the build.
+
 ### Fixed
 
 - **Public texture bytes and previews now honor consumption and withdrawal** — `GET /api/yggdrasil/textures/{hash}` served the bytes of any uploaded texture by hash with a year of `immutable` caching, so a withdrawn texture stayed downloadable forever and Private, unpublished or rejected content leaked to anyone holding the hash. The byte layer now judges consumption semantics instead of raw visibility: the hash serves when an active profile binding references it (protocol consumption — uploads default to Private and launchers load Private-bound skins) or its library round is Published, judged per request before any cache is consulted; everything else answers a plain 404 without cacheable headers. The `/api/v1/texture-previews/{hash}/…` route runs the same judgment before serving or enqueueing a render; embedded default skins keep serving. Owner-facing wardrobe and admin paths keep their own scoping. (#245)

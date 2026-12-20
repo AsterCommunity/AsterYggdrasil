@@ -1238,7 +1238,6 @@ dependencies = [
  "clap",
  "config",
  "criterion",
- "dotenvy",
  "fs2",
  "futures",
  "getrandom 0.4.4",

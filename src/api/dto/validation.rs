@@ -7,22 +7,6 @@ pub(crate) fn validate_request<T: Validate>(value: &T) -> Result<()> {
     value.validate().map_err(validation_errors_to_aster)
 }
 
-pub(crate) fn validate_non_blank(value: &str) -> std::result::Result<(), ValidationError> {
-    if value.trim().is_empty() {
-        return Err(message_validation_error("value cannot be empty"));
-    }
-    Ok(())
-}
-
-pub(crate) fn validate_unsigned_uuid(value: &str) -> std::result::Result<(), ValidationError> {
-    if value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Ok(());
-    }
-    Err(message_validation_error(
-        "uuid must be a 32-character unsigned hexadecimal UUID",
-    ))
-}
-
 pub(crate) fn validate_auth_username(value: &str) -> std::result::Result<(), ValidationError> {
     crate::services::auth::local::validate_username(value).map_err(aster_to_validation_error)
 }
@@ -50,21 +34,9 @@ pub(crate) fn validate_optional_minecraft_profile_name(
     validate_minecraft_profile_name(value)
 }
 
-pub(crate) fn validate_optional_unsigned_uuid(
-    value: &str,
-) -> std::result::Result<(), ValidationError> {
-    validate_unsigned_uuid(value)
-}
-
 fn aster_to_validation_error(error: AsterError) -> ValidationError {
     let mut validation_error = ValidationError::new("invalid");
     validation_error.message = Some(Cow::Owned(error.message().to_string()));
-    validation_error
-}
-
-pub(crate) fn message_validation_error(message: impl Into<String>) -> ValidationError {
-    let mut validation_error = ValidationError::new("invalid");
-    validation_error.message = Some(Cow::Owned(message.into()));
     validation_error
 }
 
@@ -126,10 +98,11 @@ fn validation_error_message(field: Option<&str>, error: &ValidationError) -> Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aster_yggdrasil_protocol::validation::message_validation_error;
 
     #[derive(validator::Validate)]
     struct NonBlankReq {
-        #[validate(custom(function = "crate::api::dto::validation::validate_non_blank"))]
+        #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
         name: String,
     }
 

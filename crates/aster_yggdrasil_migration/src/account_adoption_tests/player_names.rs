@@ -13,7 +13,7 @@ use sea_orm_migration::sea_orm::{
 
 use super::FIRST;
 use super::database::{Database, migrate, migrations_error, recorded, scalar};
-use super::legacy::{self, NewUser};
+use crate::adoption_fixture::{self, NewUser};
 use crate::m20261212_000003_player_name_keys::Migration as PlayerNameKeys;
 use crate::test_support::migrate_until;
 
@@ -28,7 +28,7 @@ fn key(name: &str) -> Vec<u8> {
 async fn legacy_database(prefix: &str) -> Database {
     let database = Database::new(prefix).await;
     migrate_until(&database.db, ProductMigrationStop::Before(FIRST)).await;
-    legacy::user(&database.db, &NewUser::new(1, "owner")).await;
+    adoption_fixture::user(&database.db, &NewUser::new(1, "owner")).await;
     database
 }
 
@@ -391,7 +391,7 @@ async fn conflicting_database(prefix: &str) -> Database {
     migrate_until(db, ProductMigrationStop::Before(FIRST)).await;
     hold_case_only_duplicates(db).await;
     for user in [NewUser::new(1, "Alice"), NewUser::new(2, "alice")] {
-        legacy::user(db, &user).await;
+        adoption_fixture::user(db, &user).await;
     }
     for (id, name) in [(1, "Steve"), (2, "steve"), (3, "Notch")] {
         profile(db, id, name).await;

@@ -28,8 +28,6 @@ pub async fn bootstrap(
             .base_dir()
             .join(crate::utils::paths::DEFAULT_DATA_DIR),
     );
-    dotenvy::dotenv().ok();
-
     let (config, notes) = crate::config::init_config_at(location)?;
 
     // Notes the configuration file work produced reach the log once it runs.
