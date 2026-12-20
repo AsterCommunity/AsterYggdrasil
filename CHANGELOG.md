@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: `.env` loading removed** — The process no longer loads a `.env` file at startup. Configuration has two supported channels: `config.toml` and the `ASTER__*` environment-variable overrides; `.env` was a third channel that bypassed the configuration system by mutating the process environment, and an unreadable `.env` could start the process with an environment the operator did not expect (internal review 2026-12). Move the entries into `config.toml` or the service environment (`ASTER__SERVER__PORT=…` and so on). The `dotenvy` crate is now denied at the dependency level (`cargo-deny`), so reintroducing a dotenv loader fails the build.
+
 ### Fixed
 
 - **Admin PATCH explicit `null` now clears nullable provider fields as documented** — The sixteen nullable fields of the external auth provider update deserialized an explicit JSON `null` as "keep the stored value": serde's `Option` path intercepted the `null` before the three-state `NullablePatch` semantics ran (#236). Every nullable PATCH DTO — the provider update, the user ban update (`public_reason`, `admin_note`, `expires_at`) and the wardrobe texture display-name fields — now carries the bare `aster_forge_api::NullablePatch<T>` with `#[serde(default)]`, the one shape Forge kept after it removed `deserialize_nullable_patch_option` (AsterForge#897): a missing default fails loudly on `{}`, an explicit `null` reaches `NullablePatch::Null` (clear) and an omitted field stays `Absent` (keep). Wire-layer deserialization tests pin the three states for both admin request bodies.
