@@ -105,7 +105,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     let private_texture_id = private_upload_body["data"]["id"].as_i64().unwrap();
 
     let req = crate::common::request::post()
-        .uri(&format!("/api/v1/me/texture-reports"))
+        .uri("/api/v1/me/texture-reports")
         .set_json(serde_json::json!({
             "reason": "inappropriate",
             "message": "must sign in"
