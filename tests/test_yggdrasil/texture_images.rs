@@ -197,7 +197,7 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
 /// Asserts every preview task of this test ended `Succeeded`.
 async fn assert_preview_task_succeeded(state: &aster_yggdrasil::runtime::AppState) {
     use aster_forge_api::PageLimit;
-    use aster_forge_tasks::{TaskEntry, TaskFilter, TaskStatus, TaskView};
+    use aster_forge_tasks::{TaskEntry, TaskFilter, TaskStatus};
 
     let items = state
         .task_queue()
