@@ -112,7 +112,7 @@ pub(crate) fn blob_hash_condition(hash: &str) -> Condition {
 }
 
 /// Ids of the active blob generations holding `hash`.
-fn active_blob_ids_for_hash(hash: &str) -> sea_orm::sea_query::SelectStatement {
+pub(crate) fn active_blob_ids_for_hash(hash: &str) -> sea_orm::sea_query::SelectStatement {
     sea_orm::sea_query::Query::select()
         .column(texture_blob::Column::Id)
         .from(texture_blob::Entity)
@@ -462,19 +462,6 @@ pub async fn find_public_wardrobe_by_id<C: ConnectionTrait>(
         Some(texture) => Ok(Some(attach_blob(db, texture).await?)),
         None => Ok(None),
     }
-}
-
-/// Lists all wardrobe textures owned by a user, most recently updated first.
-pub async fn list_by_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<Vec<TextureAsset>> {
-    load_assets(
-        db,
-        MinecraftTexture::find()
-            .filter(minecraft_texture::Column::UserId.eq(user_id))
-            .filter(wardrobe_membership_condition())
-            .order_by_desc(minecraft_texture::Column::UpdatedAt)
-            .order_by_desc(minecraft_texture::Column::Id),
-    )
-    .await
 }
 
 /// Lists the ids of every asset the account owns, regardless of wardrobe

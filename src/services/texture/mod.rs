@@ -19,9 +19,10 @@ pub use asset::maintenance::{
 pub use asset::query::{
     admin_texture_library_metadata, admin_texture_library_metadata_by_texture_ids,
     admin_texture_library_metadata_from_rows, default_skin_metadata,
-    public_texture_library_metadata_for_published, read_texture_blob_bytes, texture_blob_by_hash,
-    texture_by_hash, texture_metadata, texture_metadata_for_profile, texture_tag_info,
-    textures_for_profile, wardrobe_texture_metadata, wardrobe_texture_metadata_by_texture_ids,
+    public_texture_library_metadata_for_published, read_texture_blob_bytes,
+    serving_texture_blob_by_hash, serving_texture_by_hash, texture_blob_by_hash, texture_by_hash,
+    texture_metadata, texture_metadata_for_profile, texture_tag_info, textures_for_profile,
+    wardrobe_texture_metadata, wardrobe_texture_metadata_by_texture_ids,
     wardrobe_texture_metadata_from_rows, wardrobe_texture_metadata_with_tags_on,
 };
 pub use builtin::{
@@ -82,6 +83,7 @@ pub use library::tags::{
 };
 pub use shared::DeletedTextureLibraryTexture;
 pub use shared::MinecraftTextureTagMutationResult;
+pub use shared::UnpublishedTextureLibraryTexture;
 pub use shared::{parse_skin_model, parse_texture_type};
 pub use upload::multipart::{
     ReceivedMultipartTextureUpload, TextureUploadFieldSet, receive_multipart_texture_upload,

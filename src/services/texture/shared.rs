@@ -13,7 +13,12 @@ use std::path::{Path, PathBuf};
 use crate::services::texture::*;
 
 pub(crate) const PNG_CONTENT_TYPE: &str = "image/png";
-pub(crate) const TEXTURE_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
+/// Hash URLs are content-addressed, so immutable caching is correct for the
+/// content itself; its only cost is withdrawal propagation latency. One day
+/// caps "withdrawn content lingering at CDN edges" at 24 hours (origin 404 →
+/// edge purge within a day), aligning the revocation horizon with the
+/// forwarded-ticket exp; the daily re-fetch per edge is negligible.
+pub(crate) const TEXTURE_CACHE_CONTROL: &str = "public, max-age=86400, immutable";
 
 /// Parses a texture type from a request path segment (`skin`/`cape`), mapping
 /// unknown values to [`TextureErrorKind::InvalidTextureType`].
@@ -97,6 +102,18 @@ pub struct DeletedTextureLibraryTexture {
     /// Number of profile texture bindings that referenced the deleted asset
     /// and were removed along with it.
     pub deleted_profile_binding_count: u64,
+}
+
+/// Result of taking a published library texture down administratively.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+pub struct UnpublishedTextureLibraryTexture {
+    /// The texture as it exists after the takedown.
+    pub texture: PublicTextureLibraryTextureMetadata,
+    /// Number of profile texture bindings released with the takedown: a
+    /// violating texture must not stay wearable, so admin unpublish unbinds
+    /// every profile still wearing it (user self-withdrawal keeps wearing).
+    pub released_profile_binding_count: u64,
 }
 
 pub(crate) fn ensure_upload_allowed(

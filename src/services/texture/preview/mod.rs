@@ -29,7 +29,9 @@ use aster_yggdrasil_model::types::yggdrasil::{MinecraftTextureModel, MinecraftTe
 
 /// `Cache-Control` for preview responses; previews are content-addressed by
 /// texture hash plus render fingerprint, so they never change once written.
-pub const TEXTURE_PREVIEW_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
+/// The one-day window matches the byte route's `TEXTURE_CACHE_CONTROL`
+/// withdrawal propagation horizon (see its comment there).
+pub const TEXTURE_PREVIEW_CACHE_CONTROL: &str = "public, max-age=86400, immutable";
 
 /// A rendered preview PNG together with the object-storage key it is cached
 /// under.
@@ -240,7 +242,11 @@ async fn resolve_preview_texture_model<S>(state: &S, hash: &str) -> Result<Minec
 where
     S: DatabaseRuntimeState,
 {
-    if let Some(texture) = crate::services::texture::texture_by_hash(state, hash).await? {
+    // TODO(#261): owner/staff preview entry points live there; remove when
+    // the authenticated image endpoints land. Until then the serving judgment
+    // below also gates this public entry, so owners see their unpublished
+    // textures' previews only through an authenticated route once it exists.
+    if let Some(texture) = crate::services::texture::serving_texture_by_hash(state, hash).await? {
         if texture.texture_type != MinecraftTextureType::Skin {
             return Err(texture_preview_not_found("non-skin texture"));
         }
@@ -255,6 +261,14 @@ async fn resolve_preview_source<S>(state: &S, hash: &str) -> Result<PreviewSourc
 where
     S: DatabaseRuntimeState + TextureStorageRuntimeState,
 {
+    // The worker executes what the public endpoint admitted: the endpoint
+    // resolves the texture through the serving judgment before enqueueing,
+    // and the serve path re-judges every request, so a hash that lost its
+    // grant mid-queue renders an object that is simply never served (the
+    // preview-object lifecycle is the tracked #251 blind spot). Judging
+    // here instead would fail the queued task permanently and leave a
+    // republished texture unable to regenerate its preview without manual
+    // intervention.
     if let Some(texture) = crate::services::texture::texture_by_hash(state, hash).await? {
         return preview_source_from_texture(state, texture).await;
     }
