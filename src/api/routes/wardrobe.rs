@@ -316,7 +316,7 @@ pub async fn update_wardrobe_texture(
     tracing::debug!(
         user_id = user.id(),
         texture_id,
-        display_name_present = body.display_name.is_some(),
+        display_name_present = body.display_name.is_present(),
         texture_model = ?body.texture_model,
         visibility_present = body.visibility.is_some(),
         "updating current user wardrobe texture metadata"

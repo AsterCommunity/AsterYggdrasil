@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Admin PATCH explicit `null` now clears nullable provider fields as documented** — The sixteen nullable fields of the external auth provider update deserialized an explicit JSON `null` as "keep the stored value": serde's `Option` path intercepted the `null` before the three-state `NullablePatch` semantics ran (#236). Every nullable PATCH DTO — the provider update, the user ban update (`public_reason`, `admin_note`, `expires_at`) and the wardrobe texture display-name fields — now carries the bare `aster_forge_api::NullablePatch<T>` with `#[serde(default)]`, the one shape Forge kept after it removed `deserialize_nullable_patch_option` (AsterForge#897): a missing default fails loudly on `{}`, an explicit `null` reaches `NullablePatch::Null` (clear) and an omitted field stays `Absent` (keep). Wire-layer deserialization tests pin the three states for both admin request bodies.
 - **Public provider list by kind no longer reports a total it does not show** — `GET /api/v1/auth/external-auth/{kind}/providers` applies the registered-driver restriction inside the query, so `total` and `items` come from one filter. Previously a provider kind without a registered driver (possible in builds compiled with fewer provider features) made the page report `total` counting its enabled providers while returning no items. (#237)
 
 ## [v0.1.0-beta.3] - 2026-12-19

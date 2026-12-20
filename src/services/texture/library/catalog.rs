@@ -96,7 +96,7 @@ pub async fn copy_public_texture_to_wardrobe<S>(
     state: &S,
     user_id: i64,
     texture_id: i64,
-    display_name: Option<NullablePatch<String>>,
+    display_name: NullablePatch<String>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
@@ -139,8 +139,8 @@ where
 
     let source_wardrobe = wardrobe_item_repo::find_by_texture(state.reader_db(), source.id).await?;
     let display_name = match display_name {
-        Some(value) => normalize_texture_display_name_patch(value)?,
-        None => source_wardrobe.and_then(|item| item.display_name.clone()),
+        NullablePatch::Absent => source_wardrobe.and_then(|item| item.display_name.clone()),
+        patch => normalize_texture_display_name_patch(patch)?,
     };
     if let Some(display_name) = display_name.as_deref()
         && minecraft_texture_repo::find_wardrobe_by_display_name(
