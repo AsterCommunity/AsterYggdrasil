@@ -12,6 +12,9 @@ use crate::api::dto::textures::{
 use crate::api::dto::validation::validate_request;
 use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
+use crate::api::routes::texture_images::{
+    serve_texture_image, serve_texture_preview, texture_preview_accepted,
+};
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::texture::{AdminTextureLibraryListFilter, AdminTextureReportListFilter};
@@ -792,4 +795,65 @@ pub async fn delete_texture_library_tag(
 ) -> Result<HttpResponse> {
     texture::delete_texture_library_tag(state.get_ref(), path.into_inner()).await?;
     Ok(HttpResponse::NoContent().finish())
+}
+
+#[aster_forge_api_docs_macros::path(
+    get,
+    path = "/api/v1/admin/textures/{texture_id}/image",
+    tag = "admin",
+    operation_id = "admin_get_texture_image",
+    params(("texture_id" = i64, Path, description = "Texture library texture ID")),
+    responses(
+        (status = 200, description = "Texture PNG bytes", content_type = "image/png"),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Forbidden"),
+        (status = 404, description = "Texture not found"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Serves the full PNG bytes of one texture library texture for moderation,
+/// whatever its review state: reviewers must see PendingReview, Rejected, and
+/// Withdrawn content exactly as they must see Published content. The admin
+/// panel's site-scoped image endpoint; responses are private and never
+/// shared-cacheable.
+pub async fn get_admin_texture_image(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<i64>,
+) -> Result<HttpResponse> {
+    let texture_id = path.into_inner();
+    tracing::debug!(texture_id, "admin loading texture image");
+    let image = texture::admin_texture_image(state.get_ref(), texture_id).await?;
+    serve_texture_image(&req, image)
+}
+
+#[aster_forge_api_docs_macros::path(
+    get,
+    path = "/api/v1/admin/textures/{texture_id}/preview",
+    tag = "admin",
+    operation_id = "admin_get_texture_preview",
+    params(("texture_id" = i64, Path, description = "Texture library texture ID")),
+    responses(
+        (status = 200, description = "Cached texture preview PNG bytes", content_type = "image/png"),
+        (status = 202, description = "Preview generation is queued or running; retry after the indicated delay"),
+        (status = 401, description = "Unauthorized"),
+        (status = 403, description = "Forbidden"),
+        (status = 404, description = "Texture not found, or the texture has no preview (capes)"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Serves the rendered preview PNG of one texture library texture for
+/// moderation, whatever its review state. Answers 202 with `Retry-After`
+/// while the preview render is still queued or running.
+pub async fn get_admin_texture_preview(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<i64>,
+) -> Result<HttpResponse> {
+    let texture_id = path.into_inner();
+    tracing::debug!(texture_id, "admin loading texture preview");
+    match texture::admin_texture_preview(state.get_ref(), texture_id).await? {
+        texture::TexturePreviewLookup::Ready(preview) => serve_texture_preview(&req, preview),
+        texture::TexturePreviewLookup::Accepted => Ok(texture_preview_accepted()),
+    }
 }

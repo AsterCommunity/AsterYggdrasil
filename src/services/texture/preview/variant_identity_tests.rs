@@ -28,9 +28,10 @@ fn expected_file_name(state: &crate::runtime::AppState, model: MinecraftTextureM
 #[tokio::test]
 async fn a_failed_variant_does_not_block_a_new_variant_after_a_spec_change() {
     let state = test_state().await;
-    // Steve is a default-model skin, so a slim render of it fails for good.
+    // A hash resolving to no texture and no embedded skin fails the render
+    // for good.
     let payload = TexturePreviewGenerateTaskPayload {
-        texture_hash: default_skin::STEVE_HASH.to_string(),
+        texture_hash: "4".repeat(64),
         texture_model: MinecraftTextureModel::Slim,
     };
 

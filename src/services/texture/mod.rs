@@ -12,10 +12,15 @@ mod upload;
 mod validation;
 mod wardrobe;
 
+pub use asset::image::{
+    TextureImage, admin_texture_image, admin_texture_preview, wardrobe_texture_image,
+    wardrobe_texture_preview,
+};
 pub use asset::maintenance::{
     OrphanTextureCleanupResult, TextureStoreConsistencyIssue, TextureStoreConsistencyIssueKind,
     TextureStoreConsistencyReport, check_texture_storage_consistency, cleanup_orphan_texture_blobs,
 };
+pub(in crate::services::texture) use asset::query::latest_round_texture_library_metadata_by_texture_ids;
 pub use asset::query::{
     admin_texture_library_metadata, admin_texture_library_metadata_by_texture_ids,
     admin_texture_library_metadata_from_rows, default_skin_metadata,
@@ -34,13 +39,14 @@ pub(crate) use preview::generate_preview_object;
 pub use preview::{
     TEXTURE_PREVIEW_CACHE_CONTROL, TexturePreviewBytes, TexturePreviewLookup,
     clear_texture_byte_caches_for_tests, current_texture_preview_url, texture_preview_by_hash,
+    texture_preview_for_texture,
 };
 pub use types::{
     DeletedMinecraftTexture, MinecraftTextureMetadata, MinecraftTextureMetadataSource,
     MinecraftTextureTagInfo, MinecraftTextureUploaderInfo, MinecraftWardrobeTextureMetadata,
     PublicTextureLibraryTextureMetadata, StoredTexture, StoredWardrobeTexture, TextureBlob,
-    TextureBlobBytes, TextureListCursor, TextureReportInfo, TextureReportUserInfo,
-    WardrobeRegistrationResult,
+    TextureBlobBytes, TextureImageUrlAudience, TextureListCursor, TextureReportInfo,
+    TextureReportUserInfo, WardrobeRegistrationResult,
 };
 pub use upload::processing::{TextureProcessingResult, process_texture_file, sanitize_png_texture};
 pub use validation::normalize_texture_display_name;
@@ -50,8 +56,8 @@ pub(crate) use asset::deletion::{
 };
 pub(crate) use asset::maintenance::cleanup_texture_blob_if_unreferenced;
 pub(crate) use shared::{
-    TEXTURE_CACHE_CONTROL, ensure_upload_allowed, invalidate_profile_texture_caches,
-    invalidate_texture_hash_caches, is_valid_texture_hash,
+    TEXTURE_CACHE_CONTROL, TEXTURE_IMAGE_CACHE_CONTROL, ensure_upload_allowed,
+    invalidate_profile_texture_caches, invalidate_texture_hash_caches, is_valid_texture_hash,
 };
 
 pub use crate::db::repository::minecraft_texture_repo::{

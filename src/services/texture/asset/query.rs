@@ -32,7 +32,8 @@ struct TextureDerivedRefs<'a> {
 use crate::services::texture::{
     MinecraftTextureMetadata, MinecraftTextureMetadataSource, MinecraftTextureTagInfo,
     MinecraftTextureUploaderInfo, MinecraftWardrobeTextureMetadata,
-    PublicTextureLibraryTextureMetadata, TextureBlob, TextureBlobBytes, is_valid_texture_hash,
+    PublicTextureLibraryTextureMetadata, TextureBlob, TextureBlobBytes, TextureImageUrlAudience,
+    is_valid_texture_hash,
 };
 
 /// Looks up a wardrobe texture asset by its SHA-256 hash; `None` for invalid
@@ -464,26 +465,23 @@ pub async fn wardrobe_texture_metadata_with_tags<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
 {
-    wardrobe_texture_metadata_with_tags_on(state, state.reader_db(), texture, tags).await
+    wardrobe_texture_metadata_with_tags_on(state.reader_db(), texture, tags).await
 }
 
 /// Same as `wardrobe_texture_metadata_with_tags`, but the derived rows
 /// (wardrobe entry, library entry) are read from the given connection, so a
 /// caller can project inside its own transaction.
-pub async fn wardrobe_texture_metadata_with_tags_on<S, C>(
-    state: &S,
+pub async fn wardrobe_texture_metadata_with_tags_on<C>(
     db: &C,
     texture: &minecraft_texture_repo::TextureAsset,
     tags: Vec<minecraft_texture_tag::Model>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
     C: sea_orm::ConnectionTrait,
 {
     let wardrobe = wardrobe_item_repo::find_by_texture(db, texture.id).await?;
     let entry = texture_library_round_repo::find_latest_by_texture(db, texture.id).await?;
     Ok(wardrobe_texture_metadata_from_parts(
-        state,
         texture,
         wardrobe.as_ref(),
         entry.as_ref(),
@@ -495,18 +493,13 @@ where
 /// responses that follow a write: every row was carried out of the write
 /// transaction, so no post-commit query can turn the committed write into an
 /// error or a view of a later concurrent change.
-pub async fn wardrobe_texture_metadata_from_rows<S>(
-    state: &S,
+pub async fn wardrobe_texture_metadata_from_rows(
     texture: &minecraft_texture_repo::TextureAsset,
     wardrobe: Option<&wardrobe_item::Model>,
     library_entry: Option<&texture_library_round::Model>,
     tags: Vec<minecraft_texture_tag::Model>,
-) -> Result<MinecraftWardrobeTextureMetadata>
-where
-    S: RuntimeConfigRuntimeState,
-{
+) -> Result<MinecraftWardrobeTextureMetadata> {
     Ok(wardrobe_texture_metadata_from_parts(
-        state,
         texture,
         wardrobe,
         library_entry,
@@ -518,17 +511,12 @@ where
 /// the explicit collection row (absent means the texture is not in a
 /// wardrobe); `entry` is the library participation row (absent means never
 /// submitted, `Withdrawn` records a prior departure).
-fn wardrobe_texture_metadata_from_parts<S>(
-    state: &S,
+fn wardrobe_texture_metadata_from_parts(
     texture: &minecraft_texture_repo::TextureAsset,
     wardrobe: Option<&wardrobe_item::Model>,
     entry: Option<&texture_library_round::Model>,
     tags: Vec<minecraft_texture_tag::Model>,
-) -> MinecraftWardrobeTextureMetadata
-where
-    S: RuntimeConfigRuntimeState,
-{
-    let policy = state.runtime_config().yggdrasil();
+) -> MinecraftWardrobeTextureMetadata {
     let library_status = match entry {
         Some(entry) => match entry.status {
             aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus::PendingReview => {
@@ -574,17 +562,26 @@ where
         height: texture.height,
         file_size: texture.file_size,
         mime_type: texture.mime_type.clone(),
-        url: crate::services::yggdrasil::signature::texture_object_url(
-            &policy,
-            &texture.hash,
-            &texture.storage_key,
-        ),
-        preview_url: crate::services::texture::current_texture_preview_url(
-            state.runtime_config(),
-            &texture.hash,
-            texture.texture_type,
-            texture.texture_model,
-        ),
+        // The panel reads its own textures through the authenticated
+        // site-scoped image endpoints (judged by ownership), never through
+        // the launcher protocol byte routes: a private unbound texture, a
+        // PendingReview or Rejected submission, and a Withdrawn round must
+        // all render for the owner.
+        url: format!("/api/v1/wardrobe/textures/{}/image", texture.id),
+        // The model query parameter is cache variation, not selection: the
+        // endpoint renders by the row's current model, and the parameter
+        // only gives a model switch a fresh request address so a private
+        // cache never keeps serving the previous posture (the avatar URLs'
+        // `?v=` role).
+        preview_url: (texture.texture_type
+            == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin)
+            .then(|| {
+                format!(
+                    "/api/v1/wardrobe/textures/{}/preview?model={}",
+                    texture.id,
+                    texture.texture_model.as_str()
+                )
+            }),
         created_at: texture.created_at,
         updated_at: texture.updated_at,
     }
@@ -624,7 +621,6 @@ where
             let wardrobe = derived.wardrobe_by_texture.get(&texture.id);
             let entry = derived.entry_by_texture.get(&texture.id);
             wardrobe_texture_metadata_from_parts(
-                state,
                 texture,
                 wardrobe,
                 entry,
@@ -662,7 +658,15 @@ where
         .filter(|texture| published.contains_key(&texture.id))
         .cloned()
         .collect::<Vec<_>>();
-    texture_library_metadata_by_texture_ids(state, db, &textures, published, None).await
+    texture_library_metadata_by_texture_ids(
+        state,
+        db,
+        &textures,
+        published,
+        None,
+        TextureImageUrlAudience::PublicLibrary,
+    )
+    .await
 }
 
 /// Batch admin projection rendering each texture's latest round; uploader
@@ -670,6 +674,29 @@ where
 pub async fn admin_texture_library_metadata_by_texture_ids<S>(
     state: &S,
     textures: &[minecraft_texture_repo::TextureAsset],
+) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
+where
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
+{
+    latest_round_texture_library_metadata_by_texture_ids(
+        state,
+        textures,
+        Some(AvatarAudience::AdminUser),
+        TextureImageUrlAudience::Admin,
+    )
+    .await
+}
+
+/// Batch projection of each texture's latest round without any published
+/// filter — the shape report snapshots need, since a report outlives the
+/// publication it targeted. `url_audience` decides whose URL pair the
+/// snapshots carry; the public reporter sees self-service avatars, the
+/// admin report view sees the admin ones.
+pub(in crate::services::texture) async fn latest_round_texture_library_metadata_by_texture_ids<S>(
+    state: &S,
+    textures: &[minecraft_texture_repo::TextureAsset],
+    avatar_audience: Option<AvatarAudience>,
+    url_audience: TextureImageUrlAudience,
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
@@ -686,7 +713,8 @@ where
         state.reader_db(),
         textures,
         latest,
-        Some(AvatarAudience::AdminUser),
+        avatar_audience,
+        url_audience,
     )
     .await
 }
@@ -697,6 +725,7 @@ async fn texture_library_metadata_by_texture_ids<S, C>(
     textures: &[minecraft_texture_repo::TextureAsset],
     entries_by_texture: HashMap<i64, texture_library_round::Model>,
     avatar_audience: Option<AvatarAudience>,
+    url_audience: TextureImageUrlAudience,
 ) -> Result<Vec<PublicTextureLibraryTextureMetadata>>
 where
     S: RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
@@ -730,6 +759,7 @@ where
                 tags_by_texture.remove(&texture.id).unwrap_or_default(),
                 users_by_id.get(&texture.user_id),
                 avatar_audience,
+                url_audience,
             )
         })
         .collect())
@@ -749,6 +779,7 @@ where
         state.writer_db(),
         texture,
         Some(AvatarAudience::AdminUser),
+        TextureImageUrlAudience::Admin,
     )
     .await
 }
@@ -779,6 +810,7 @@ where
         review_tags,
         Some(uploader),
         Some(AvatarAudience::AdminUser),
+        TextureImageUrlAudience::Admin,
     ))
 }
 
@@ -787,6 +819,7 @@ async fn texture_library_metadata_on<S, C>(
     db: &C,
     texture: &minecraft_texture_repo::TextureAsset,
     avatar_audience: Option<AvatarAudience>,
+    url_audience: TextureImageUrlAudience,
 ) -> Result<PublicTextureLibraryTextureMetadata>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
@@ -811,6 +844,7 @@ where
         tags,
         uploader.as_ref(),
         avatar_audience,
+        url_audience,
     ))
 }
 
@@ -821,6 +855,7 @@ fn public_texture_library_metadata_with_tags<S>(
     tags: Vec<minecraft_texture_tag::Model>,
     uploader: Option<&AccountUser>,
     avatar_audience: Option<AvatarAudience>,
+    url_audience: TextureImageUrlAudience,
 ) -> PublicTextureLibraryTextureMetadata
 where
     S: RuntimeConfigRuntimeState,
@@ -855,6 +890,36 @@ where
     // The publicly shown display name is the uploader's wardrobe label for
     // this texture (the explicit replacement for the old row-level column).
     let display_name = wardrobe.and_then(|item| item.display_name.clone());
+    // Public catalog entries describe published content, so the protocol pair
+    // launchers consume serves them; the admin panel must render textures in
+    // every review state, so it carries the site-scoped authenticated pair.
+    let skin =
+        texture.texture_type == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin;
+    let (url, preview_url) = match url_audience {
+        TextureImageUrlAudience::PublicLibrary => (
+            crate::services::yggdrasil::signature::texture_object_url(
+                &policy,
+                &texture.hash,
+                &texture.storage_key,
+            ),
+            crate::services::texture::current_texture_preview_url(
+                state.runtime_config(),
+                &texture.hash,
+                texture.texture_type,
+                texture.texture_model,
+            ),
+        ),
+        TextureImageUrlAudience::Admin => (
+            format!("/api/v1/admin/textures/{}/image", texture.id),
+            skin.then(|| {
+                format!(
+                    "/api/v1/admin/textures/{}/preview?model={}",
+                    texture.id,
+                    texture.texture_model.as_str()
+                )
+            }),
+        ),
+    };
     PublicTextureLibraryTextureMetadata {
         id: texture.id,
         name: texture_display_name(display_name.as_deref(), texture),
@@ -873,17 +938,8 @@ where
         height: texture.height,
         file_size: texture.file_size,
         mime_type: texture.mime_type.clone(),
-        url: crate::services::yggdrasil::signature::texture_object_url(
-            &policy,
-            &texture.hash,
-            &texture.storage_key,
-        ),
-        preview_url: crate::services::texture::current_texture_preview_url(
-            state.runtime_config(),
-            &texture.hash,
-            texture.texture_type,
-            texture.texture_model,
-        ),
+        url,
+        preview_url,
         created_at: texture.created_at,
         updated_at: texture.updated_at,
     }

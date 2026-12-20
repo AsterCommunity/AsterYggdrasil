@@ -84,6 +84,7 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
     common::set_task_column(&state, failed, &format!("subject = 'user:{creator}'")).await;
     let queued = common::queue_preview_task(
         &state,
+        common::STEVE_HASH,
         MinecraftTextureModel::Default,
         "queued.png",
         "Queued task",
@@ -174,8 +175,14 @@ async fn admin_tasks_page_by_id_newest_first() {
     let mut queued = Vec::new();
     for variant in ["a.png", "b.png", "c.png"] {
         queued.push(
-            common::queue_preview_task(&state, MinecraftTextureModel::Default, variant, variant)
-                .await,
+            common::queue_preview_task(
+                &state,
+                common::STEVE_HASH,
+                MinecraftTextureModel::Default,
+                variant,
+                variant,
+            )
+            .await,
         );
     }
     queued.reverse();
@@ -210,7 +217,14 @@ async fn an_undecodable_task_is_listed_by_id() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
     let token = setup_admin!(app);
-    let id = common::queue_preview_task(&state, MinecraftTextureModel::Default, "a.png", "a").await;
+    let id = common::queue_preview_task(
+        &state,
+        common::STEVE_HASH,
+        MinecraftTextureModel::Default,
+        "a.png",
+        "a",
+    )
+    .await;
     common::set_task_column(&state, id, "kind = 'retired_kind'").await;
 
     let req = crate::common::request::get()

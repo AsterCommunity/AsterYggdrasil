@@ -21,6 +21,12 @@ pub(crate) const PNG_CONTENT_TYPE: &str = "image/png";
 /// Copies already held under a longer-lived previous response keep their
 /// original TTL (RFC 9111) — edge eviction covers those.
 pub(crate) const TEXTURE_CACHE_CONTROL: &str = "public, max-age=86400, immutable";
+/// Cache policy for the authenticated site-scoped texture image endpoints
+/// (wardrobe owner reads and admin review reads). The response body follows
+/// from the caller's identity, so shared caches and CDNs must never store it;
+/// the private one-day window keeps panel image grids from re-fetching every
+/// navigation.
+pub(crate) const TEXTURE_IMAGE_CACHE_CONTROL: &str = "private, max-age=86400";
 
 /// Parses a texture type from a request path segment (`skin`/`cape`), mapping
 /// unknown values to [`TextureErrorKind::InvalidTextureType`].

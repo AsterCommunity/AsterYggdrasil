@@ -8,7 +8,7 @@ use sea_orm::{ConnectionTrait, Statement};
 
 use super::*;
 use crate::runtime::AppState;
-use crate::services::ops::task::test_support::{STEVE_HASH, run_due, tasks};
+use crate::services::ops::task::test_support::{MISSING_TEXTURE_HASH, STEVE_HASH, run_due, tasks};
 use crate::services::ops::task::texture_preview::ensure_texture_preview_task;
 use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
 
@@ -24,14 +24,14 @@ async fn state() -> AppState {
     .await
 }
 
-/// Queues a preview of the builtin Steve skin: a default-model one renders, a slim one fails
-/// for good when it runs.
-async fn queue(state: &AppState, model: MinecraftTextureModel, file_name: &str) {
+/// Queues a preview task of `texture_hash`: the builtin Steve skin renders, a texture that
+/// resolves to nothing fails for good when it runs.
+async fn queue(state: &AppState, texture_hash: &str, file_name: &str) {
     ensure_texture_preview_task(
         state,
         &TexturePreviewGenerateTaskPayload {
-            texture_hash: STEVE_HASH.to_owned(),
-            texture_model: model,
+            texture_hash: texture_hash.to_owned(),
+            texture_model: MinecraftTextureModel::Default,
         },
         file_name,
     )
@@ -66,10 +66,10 @@ fn task_ids(page: &CursorPage<AdminTaskEntry, IdCursor>) -> Vec<i64> {
 #[tokio::test]
 async fn the_list_pages_filters_and_keeps_undecodable_rows() {
     let state = state().await;
-    queue(&state, MinecraftTextureModel::Slim, "a.png").await;
+    queue(&state, MISSING_TEXTURE_HASH, "a.png").await;
     assert_eq!(run_due(&state).await, 1);
-    queue(&state, MinecraftTextureModel::Default, "b.png").await;
-    queue(&state, MinecraftTextureModel::Default, "c.png").await;
+    queue(&state, STEVE_HASH, "b.png").await;
+    queue(&state, STEVE_HASH, "c.png").await;
     let ids: Vec<i64> = tasks(&state).await.iter().map(TaskView::id).collect();
 
     let all = AdminTaskListFilters::default();
@@ -115,7 +115,7 @@ async fn the_list_pages_filters_and_keeps_undecodable_rows() {
 #[tokio::test]
 async fn a_user_subject_is_the_creator() {
     let state = state().await;
-    queue(&state, MinecraftTextureModel::Default, "a.png").await;
+    queue(&state, STEVE_HASH, "a.png").await;
     let id = tasks(&state).await[0].id();
     set_column(&state, id, "subject = 'user:7'").await;
     let page = list_tasks_paginated_for_admin(
@@ -137,10 +137,10 @@ async fn a_user_subject_is_the_creator() {
 async fn retry_requeues_only_a_retryable_failure() {
     let state = state().await;
     let audit = audit::AuditContext::system();
-    queue(&state, MinecraftTextureModel::Slim, "a.png").await;
-    queue(&state, MinecraftTextureModel::Default, "b.png").await;
+    queue(&state, MISSING_TEXTURE_HASH, "a.png").await;
+    queue(&state, STEVE_HASH, "b.png").await;
     assert_eq!(run_due(&state).await, 2);
-    queue(&state, MinecraftTextureModel::Default, "c.png").await;
+    queue(&state, STEVE_HASH, "c.png").await;
     let ids: Vec<i64> = tasks(&state).await.iter().map(TaskView::id).collect();
     let (pending, succeeded, failed) = (ids[0], ids[1], ids[2]);
 
@@ -177,10 +177,10 @@ async fn retry_requeues_only_a_retryable_failure() {
 #[tokio::test]
 async fn cleanup_deletes_finished_tasks_before_the_cutoff() {
     let state = state().await;
-    queue(&state, MinecraftTextureModel::Slim, "a.png").await;
-    queue(&state, MinecraftTextureModel::Default, "b.png").await;
+    queue(&state, MISSING_TEXTURE_HASH, "a.png").await;
+    queue(&state, STEVE_HASH, "b.png").await;
     assert_eq!(run_due(&state).await, 2);
-    queue(&state, MinecraftTextureModel::Default, "c.png").await;
+    queue(&state, STEVE_HASH, "c.png").await;
     let cutoff = crate::runtime::clock::system_clock()
         .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
         .expect("the system clock should read")
@@ -236,9 +236,9 @@ async fn cleanup_deletes_finished_tasks_before_the_cutoff() {
 async fn cancel_requests_a_queued_task_and_refuses_a_finished_one() {
     let state = state().await;
     let audit = audit::AuditContext::system();
-    queue(&state, MinecraftTextureModel::Default, "a.png").await;
+    queue(&state, STEVE_HASH, "a.png").await;
     assert_eq!(run_due(&state).await, 1);
-    queue(&state, MinecraftTextureModel::Default, "b.png").await;
+    queue(&state, STEVE_HASH, "b.png").await;
     let ids: Vec<i64> = tasks(&state).await.iter().map(TaskView::id).collect();
     let (queued, finished) = (ids[0], ids[1]);
 

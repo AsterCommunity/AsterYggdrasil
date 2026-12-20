@@ -95,20 +95,36 @@ async fn generate_renders_each_skin_model_under_its_own_file_name() {
 }
 
 #[tokio::test]
-async fn generate_skips_when_the_texture_model_drifted_after_enqueue() {
+async fn generate_renders_the_variant_the_task_declares_even_when_rows_drifted() {
     let state = test_state().await;
-    // Alex's embedded bytes resolve as `Slim`, so a `Default`-model payload
-    // mismatches the resolved source model and the run must refuse instead
-    // of publishing a preview under the wrong model's file name.
-    let mismatched = TexturePreviewGenerateTaskPayload {
+    // Alex's embedded bytes resolve as `Slim`, but the task's model is the
+    // variant contract: the run renders the declared posture under the
+    // declared file name instead of refusing — a refusal would mark the
+    // variant's task `Failed` terminally and a user switching back to the
+    // old model could never regenerate it.
+    let drifted = TexturePreviewGenerateTaskPayload {
         texture_hash: default_skin::ALEX_HASH.to_string(),
         texture_model: MinecraftTextureModel::Default,
     };
 
-    let outcome = generate_preview_object(&state, &mismatched).await;
+    let outcome = generate_preview_object(&state, &drifted)
+        .await
+        .expect("the task's declared variant must render");
     assert!(
-        outcome.is_err(),
-        "alex (slim) bytes must not render under a default-model payload"
+        outcome.file_name.contains("default"),
+        "the render follows the task's model, got {}",
+        outcome.file_name
+    );
+    assert!(
+        state
+            .texture_storage()
+            .exists(&preview_storage_key(
+                default_skin::ALEX_HASH,
+                &outcome.file_name
+            ))
+            .await
+            .expect("storage exists check should succeed"),
+        "the declared variant must be published"
     );
 }
 
@@ -179,11 +195,14 @@ async fn ensure_is_idempotent_and_refuses_after_failure() {
     let _cache_isolation = PREVIEW_LRU_ISOLATION.lock().await;
     preview_cache::clear_for_tests();
     let state = test_state().await;
-    // Steve is a default-model skin: a slim payload is a stale request whose render fails for
-    // good (the texture variant is gone), so the task ends failed.
+    // A hash that resolves to no texture and no embedded skin makes the
+    // render fail for good, so the task ends failed.
     let model = MinecraftTextureModel::Slim;
     let file_name = expected_file_name(&state, model);
-    let payload = steve_payload(model);
+    let payload = TexturePreviewGenerateTaskPayload {
+        texture_hash: "2".repeat(64),
+        texture_model: model,
+    };
 
     use crate::services::ops::task::texture_preview::{
         TexturePreviewTaskState, ensure_texture_preview_task,

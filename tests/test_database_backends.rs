@@ -149,6 +149,7 @@ async fn exercise_foundation_api_smoke(database_url: &str, backend: DbBackend) {
     );
     common::queue_preview_task(
         &state,
+        common::STEVE_HASH,
         aster_yggdrasil::types::yggdrasil::MinecraftTextureModel::Default,
         "smoke.png",
         "Smoke task",

@@ -42,9 +42,10 @@ pub use system_info::get_system_info;
 pub use tasks::{cancel_task, cleanup_tasks, list_tasks, retry_task};
 pub use texture_library::{
     accept_texture_library_report, approve_texture_library_texture, create_texture_library_tag,
-    delete_texture_library_tag, delete_texture_library_texture, get_texture_library_report,
-    get_texture_library_texture, list_texture_library_reports, list_texture_library_tags,
-    list_texture_library_textures, reject_texture_library_report, reject_texture_library_texture,
+    delete_texture_library_tag, delete_texture_library_texture, get_admin_texture_image,
+    get_admin_texture_preview, get_texture_library_report, get_texture_library_texture,
+    list_texture_library_reports, list_texture_library_tags, list_texture_library_textures,
+    reject_texture_library_report, reject_texture_library_texture,
     unpublish_texture_library_texture, update_texture_library_tag,
 };
 pub use user_bans::{
@@ -152,6 +153,24 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
                     .route(
                         "/tags/{tag_id}",
                         web::delete().to(delete_texture_library_tag),
+                    ),
+            )
+            .service(
+                // Texture bytes and previews for the moderation surfaces.
+                // Texture-library operator scope: reviewers must render what
+                // they review — PendingReview, Rejected, and Withdrawn
+                // content included — so these routes are judged by the
+                // capability, not by the public serving judgment. Responses
+                // are private and never shared-cacheable.
+                web::scope("/textures")
+                    .wrap(RequireAdminOrScope::new(permission::admin::TEXTURE_LIBRARY))
+                    .route(
+                        "/{texture_id}/image",
+                        web::get().to(get_admin_texture_image),
+                    )
+                    .route(
+                        "/{texture_id}/preview",
+                        web::get().to(get_admin_texture_preview),
                     ),
             )
             .service(
@@ -343,6 +362,14 @@ mod tests {
                 "/admin/texture-library/rounds/1/unpublish",
                 "/admin/texture-library/rounds/{round_id}/unpublish",
             ),
+            (
+                "/admin/textures/1/image",
+                "/admin/textures/{texture_id}/image",
+            ),
+            (
+                "/admin/textures/1/preview",
+                "/admin/textures/{texture_id}/preview",
+            ),
             ("/admin/users", "/admin/users"),
             ("/admin/users/invitations", "/admin/users/invitations"),
             ("/admin/users/1", "/admin/users/{id}"),
@@ -386,6 +413,7 @@ mod tests {
             // Retired pre-round moderation path.
             "/admin/texture-library/textures/1/approve",
             "/admin/texture-library/rounds/1",
+            "/admin/textures/1",
             "/admin/users/1/unknown",
         ];
         let resolved = resolved_patterns(&paths).await;
