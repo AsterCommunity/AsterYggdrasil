@@ -43,7 +43,7 @@ BASELINE = {}
 TEST_RUNTIME_ALLOW = {
     "src/db/texture_search.rs": "cfg(test) fixture connects through runtime test support",
     "src/db/runtime.rs": "cfg(test) migration fixtures read the runtime clock and secret keys",
-    "src/db/repository/minecraft_texture_repo.rs": "cfg(test) fixtures build runtime AppState",
+    "src/db/repository/minecraft_texture_repo/tests.rs": "cfg(test) fixtures build runtime AppState",
     "src/db/repository/minecraft_profile_texture_repo.rs": "cfg(test) fixtures build runtime AppState",
 }
 

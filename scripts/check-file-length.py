@@ -27,9 +27,7 @@ HOW = "split it"
 # Known offenders at guard-introduction time (internal review 2026-12-20). Each entry names
 # the tracking issue that removes it; the entry goes away with the split that fixes the file.
 BASELINE = {
-    "tests/test_yggdrasil.rs": "9413 lines; split by domain (#246)",
     "tests/test_auth.rs": "2962 lines; split by domain (#246)",
-    "src/db/repository/minecraft_texture_repo.rs": "1352 lines; split by responsibility (#246)",
     # Exempt (decided in #246): a frozen released migration entry (beta.3). One frozen module
     # per Migration impl is the convention; splitting shipped history aids nothing.
     "crates/aster_yggdrasil_migration/src/m20260606_000001_foundation_schema.rs": (

@@ -213,7 +213,7 @@ async fn test_entity_columns_match_migrated_database_schema() {
         .tables()
         .unwrap_or_else(|err| panic!("the forge migration tables should assemble: {err}"));
     expected_tables.extend(forge_tables.into_iter().map(str::to_string));
-    expected_tables.extend(known_migration_artifact_tables());
+    expected_tables.extend(known_migration_artifact_tables(db.get_database_backend()));
 
     let actual_tables = database_tables(db)
         .await
@@ -305,7 +305,7 @@ async fn test_client_token_column_has_the_envelope_size_class() {
 /// (derived from the search table constants, never hardcoded), and the backfill marker
 /// m20261129 persists so an interrupted import can resume (the CLI migration plan
 /// allowlists the same marker). A genuinely orphaned table still fails the assertion.
-fn known_migration_artifact_tables() -> BTreeSet<String> {
+fn known_migration_artifact_tables(backend: DbBackend) -> BTreeSet<String> {
     let mut known: BTreeSet<String> = [
         "seaql_migrations",
         aster_forge_db_migration::FORGE_MIGRATION_TABLE,
@@ -316,15 +316,18 @@ fn known_migration_artifact_tables() -> BTreeSet<String> {
     .collect();
 
     // FTS5 spawns the virtual table itself plus one shadow table per suffix for each
-    // search index; all six appear in sqlite_master as type='table' on SQLite only, and
-    // listing them here is what keeps the guard honest about them.
-    for base in [
-        aster_yggdrasil_migration::texture_search::SQLITE_WARDROBE_DISPLAY_NAME.virtual_table,
-        aster_yggdrasil_migration::texture_search::SQLITE_TEXTURE_TAG_NAME.virtual_table,
-    ] {
-        known.insert(base.to_owned());
-        for suffix in ["_config", "_content", "_data", "_docsize", "_idx"] {
-            known.insert(format!("{base}{suffix}"));
+    // search index; all six appear in sqlite_master as type='table' on SQLite and only
+    // there — a PostgreSQL/MySQL migration run never sees them, so the expectation is
+    // declared per backend. Listing them here is what keeps the guard honest about them.
+    if backend == DbBackend::Sqlite {
+        for base in [
+            aster_yggdrasil_migration::texture_search::SQLITE_WARDROBE_DISPLAY_NAME.virtual_table,
+            aster_yggdrasil_migration::texture_search::SQLITE_TEXTURE_TAG_NAME.virtual_table,
+        ] {
+            known.insert(base.to_owned());
+            for suffix in ["_config", "_content", "_data", "_docsize", "_idx"] {
+                known.insert(format!("{base}{suffix}"));
+            }
         }
     }
     known
