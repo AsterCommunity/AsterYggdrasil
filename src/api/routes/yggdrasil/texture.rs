@@ -46,7 +46,7 @@ pub async fn upload_texture(
         texture_type_raw = %texture_type_raw,
         "received yggdrasil texture upload request"
     );
-    if let Err(error) = crate::api::dto::validation::validate_unsigned_uuid(&uuid) {
+    if let Err(error) = aster_yggdrasil_protocol::validation::validate_unsigned_uuid(&uuid) {
         tracing::debug!(
             profile_uuid = %uuid,
             "yggdrasil texture upload rejected invalid profile uuid"
@@ -181,7 +181,7 @@ pub async fn delete_texture(
         texture_type_raw = %texture_type_raw,
         "received yggdrasil texture delete request"
     );
-    if let Err(error) = crate::api::dto::validation::validate_unsigned_uuid(&uuid) {
+    if let Err(error) = aster_yggdrasil_protocol::validation::validate_unsigned_uuid(&uuid) {
         tracing::debug!(
             profile_uuid = %uuid,
             "yggdrasil texture delete rejected invalid profile uuid"

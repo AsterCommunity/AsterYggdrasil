@@ -1,23 +1,46 @@
 //! Legacy rows, written in the shape the last release left them, before the adoption migrations.
+//!
+//! The synthetic fixtures of this crate's adoption tests and the application's upgrade tests
+//! write the same shape, so the module is `pub` behind the `test-support` feature (the crate's
+//! own tests reach it under `cfg(test)`). A fixture migrates a fresh database up to
+//! [`FIRST_ADOPTION_MIGRATION`], writes these rows, and hands the database to the production
+//! migration run.
+#![expect(
+    clippy::panic,
+    clippy::expect_used,
+    reason = "Test-only fixture rows behind the test-support feature (build.rs refuses a release-profile build with it): a write that fails must panic the seeding test with the offending table and error, and the clock is the system clock whose read cannot fail in a fixture."
+)]
 
 use sea_orm_migration::prelude::{Alias, Expr, Query};
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection};
 
+/// The first adoption migration: a run stopped before it leaves the legacy shape a fixture
+/// writes its rows into.
+pub const FIRST_ADOPTION_MIGRATION: &str = "m20261211_000001_lowercase_usernames";
+
 /// One legacy account to write.
-pub(super) struct NewUser {
-    pub(super) id: i64,
-    pub(super) username: &'static str,
-    pub(super) role: &'static str,
-    pub(super) status: &'static str,
-    pub(super) verified: bool,
-    pub(super) must_change_password: bool,
-    pub(super) session_version: i64,
-    pub(super) pending_email: Option<&'static str>,
+pub struct NewUser {
+    /// The legacy primary key; also drives the derived email and public id.
+    pub id: i64,
+    /// The legacy username, spelled as the legacy table stored it (mixed case included).
+    pub username: &'static str,
+    /// The legacy `role` value: `user`, `admin` or `operator`.
+    pub role: &'static str,
+    /// The legacy `status` value: `active` or `disabled`.
+    pub status: &'static str,
+    /// Whether the legacy address counts as verified.
+    pub verified: bool,
+    /// Whether the next sign-in must change the password.
+    pub must_change_password: bool,
+    /// The session version the legacy launcher tokens carry.
+    pub session_version: i64,
+    /// An address awaiting confirmation through the legacy activation flow.
+    pub pending_email: Option<&'static str>,
 }
 
 impl NewUser {
     /// An active, verified user at session version 1.
-    pub(super) const fn new(id: i64, username: &'static str) -> Self {
+    pub const fn new(id: i64, username: &'static str) -> Self {
         Self {
             id,
             username,
@@ -32,8 +55,51 @@ impl NewUser {
 }
 
 /// A canonical public id for `id`: 32 lowercase hex digits, version 4, RFC 4122 variant.
-pub(super) fn public_uuid(id: i64) -> String {
+pub fn public_uuid(id: i64) -> String {
     format!("{id:012x}4000a000{id:012x}")
+}
+
+/// The synthetic legacy accounts of the upgrade fixture: every state the legacy table can
+/// hold (an admin, a plain user, an unverified account, a disabled one at session version 2,
+/// a must-change-password account and an operator with a pending email).
+pub fn upgrade_users() -> [NewUser; 6] {
+    [
+        NewUser {
+            role: "admin",
+            ..NewUser::new(1, "Alice_Admin")
+        },
+        NewUser::new(2, "BobBuilder"),
+        NewUser {
+            verified: false,
+            ..NewUser::new(3, "FrankPending")
+        },
+        NewUser {
+            status: "disabled",
+            session_version: 2,
+            ..NewUser::new(4, "EveDisabled")
+        },
+        NewUser {
+            must_change_password: true,
+            ..NewUser::new(5, "henry_temp")
+        },
+        NewUser {
+            role: "operator",
+            pending_email: Some("ivy.new@example.org"),
+            ..NewUser::new(6, "IvyOperator")
+        },
+    ]
+}
+
+/// Writes the complete upgrade fixture onto a database already in the legacy shape (a run
+/// stopped before [`FIRST_ADOPTION_MIGRATION`]): the [`upgrade_users`], Bob's profile, and
+/// the state around the accounts (an operator scope, a panel session, an activation token
+/// and two invitations).
+pub async fn write_upgrade_fixture(db: &DatabaseConnection) {
+    for entry in upgrade_users() {
+        user(db, &entry).await;
+    }
+    profile(db, 2, "Bob the Builder").await;
+    around(db, 6, 3, 1).await;
 }
 
 /// Inserts one row of `values` into `table`.
@@ -50,7 +116,7 @@ async fn insert(db: &DatabaseConnection, table: &str, values: Vec<(&str, Expr)>)
 }
 
 /// Writes the legacy account.
-pub(super) async fn user(db: &DatabaseConnection, user: &NewUser) {
+pub async fn user(db: &DatabaseConnection, user: &NewUser) {
     let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
         aster_forge_utils::time::SystemClock,
     ))
@@ -92,7 +158,7 @@ pub(super) async fn user(db: &DatabaseConnection, user: &NewUser) {
 }
 
 /// The legacy profile row of `user`.
-pub(super) async fn profile(db: &DatabaseConnection, user: i64, display_name: &str) {
+pub async fn profile(db: &DatabaseConnection, user: i64, display_name: &str) {
     let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
         aster_forge_utils::time::SystemClock,
     ))
@@ -115,7 +181,7 @@ pub(super) async fn profile(db: &DatabaseConnection, user: i64, display_name: &s
 
 /// The legacy state around the accounts: an operator scope, a panel session, an activation
 /// token and two invitations (one accepted, one pending).
-pub(super) async fn around(db: &DatabaseConnection, operator: i64, unverified: i64, admin: i64) {
+pub async fn around(db: &DatabaseConnection, operator: i64, unverified: i64, admin: i64) {
     let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
         aster_forge_utils::time::SystemClock,
     ))
@@ -182,18 +248,25 @@ pub(super) async fn around(db: &DatabaseConnection, operator: i64, unverified: i
 }
 
 /// One legacy external sign-in provider to write.
-pub(super) struct NewProvider {
-    pub(super) id: i64,
-    pub(super) kind: &'static str,
-    pub(super) enabled: bool,
-    pub(super) auto_provision: bool,
-    pub(super) auto_link: bool,
-    pub(super) client_secret: Option<&'static str>,
-    pub(super) subject_claim: Option<&'static str>,
+pub struct NewProvider {
+    /// The legacy primary key; also drives the derived key, client id and display name.
+    pub id: i64,
+    /// The legacy `provider_kind` value (for example `github` or `oauth2`).
+    pub kind: &'static str,
+    /// Whether the provider accepts sign-ins in the legacy build.
+    pub enabled: bool,
+    /// Whether a first sign-in may create the local account.
+    pub auto_provision: bool,
+    /// Whether a verified address may auto-link an existing account.
+    pub auto_link: bool,
+    /// The legacy plaintext client secret; `None` writes a NULL column.
+    pub client_secret: Option<&'static str>,
+    /// The claim naming the upstream subject; `None` leaves the legacy column NULL.
+    pub subject_claim: Option<&'static str>,
 }
 
 /// Writes the legacy provider: client id `client-<id>`, the rest at the admin form's defaults.
-pub(super) async fn provider(db: &DatabaseConnection, provider: &NewProvider) {
+pub async fn provider(db: &DatabaseConnection, provider: &NewProvider) {
     let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
         aster_forge_utils::time::SystemClock,
     ))
@@ -235,7 +308,7 @@ pub(super) async fn provider(db: &DatabaseConnection, provider: &NewProvider) {
 }
 
 /// Writes a legacy identity `id` linking `user` to `provider`, subject `subject-<id>`.
-pub(super) async fn identity(db: &DatabaseConnection, id: i64, user: i64, provider: i64) {
+pub async fn identity(db: &DatabaseConnection, id: i64, user: i64, provider: i64) {
     let now = aster_forge_db::clock::Clock::new(std::sync::Arc::new(
         aster_forge_utils::time::SystemClock,
     ))

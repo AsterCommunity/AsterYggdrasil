@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: `.env` loading removed** — The process no longer loads a `.env` file at startup. Configuration has two supported channels: `config.toml` and the `ASTER__*` environment-variable overrides; `.env` was a third channel that bypassed the configuration system by mutating the process environment, and an unreadable `.env` could start the process with an environment the operator did not expect (internal review 2026-12). Move the entries into `config.toml` or the service environment (`ASTER__SERVER__PORT=…` and so on). The `dotenvy` crate is now denied at the dependency level (`cargo-deny`), so reintroducing a dotenv loader fails the build.
+
 ### Fixed
 
 - **Forwarded-texture tickets expire** — The signed tickets in forwarded texture URLs (`/sessionserver/session/minecraft/forwardedTextures/...`) carried no `exp` claim and the decoder disabled expiry validation, so a leaked ticket authenticated proxy fetches forever. Tickets now expire one day after signing — launchers fetch the texture right after the profile response and the fetched PNG response is cached long-term, so the ticket only has to cover the first fetch — and the claim is required on validation, which also retires tickets issued before this change. (#251)

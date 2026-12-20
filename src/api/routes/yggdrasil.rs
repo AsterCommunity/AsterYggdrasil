@@ -571,7 +571,7 @@ pub async fn profile_by_uuid(
         unsigned = query.unsigned,
         "received yggdrasil profile by uuid request"
     );
-    if let Err(error) = crate::api::dto::validation::validate_unsigned_uuid(&uuid) {
+    if let Err(error) = aster_yggdrasil_protocol::validation::validate_unsigned_uuid(&uuid) {
         tracing::debug!(
             profile_uuid = %uuid,
             "yggdrasil profile by uuid path validation failed"
