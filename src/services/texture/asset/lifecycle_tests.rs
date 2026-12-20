@@ -7,6 +7,7 @@
 use super::tests::{png, test_state};
 use crate::db::repository::{minecraft_texture_repo, texture_blob_repo};
 use crate::services::texture::*;
+use aster_forge_api::NullablePatch;
 use aster_forge_api::PageLimit;
 use aster_yggdrasil_model::entities::texture_blob;
 use aster_yggdrasil_model::types::{
@@ -348,7 +349,7 @@ async fn old_report_and_stale_review_cannot_mutate_a_new_round() {
         &state,
         owner,
         stored.texture.id,
-        None,
+        NullablePatch::Absent,
         None,
         Some(MinecraftTextureVisibility::Public),
     )
@@ -426,7 +427,7 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
         &state,
         owner,
         stored.texture.id,
-        None,
+        NullablePatch::Absent,
         None,
         Some(MinecraftTextureVisibility::Public),
     )
@@ -496,7 +497,7 @@ pub(super) async fn publish_public_texture(
         state,
         owner,
         stored.texture.id,
-        None,
+        NullablePatch::Absent,
         None,
         Some(MinecraftTextureVisibility::Public),
     )

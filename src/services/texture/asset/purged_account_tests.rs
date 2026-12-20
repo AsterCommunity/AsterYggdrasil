@@ -2,6 +2,7 @@
 //! while the request is under way, so the request's transaction finds no profile row to lock. It
 //! answers as an ended session does, not with a server error or a foreign-key failure.
 
+use aster_forge_api::NullablePatch;
 use aster_forge_auth::sessions::Actor;
 use aster_yggdrasil_model::types::user::UserRole;
 use aster_yggdrasil_model::types::yggdrasil::{
@@ -72,9 +73,14 @@ async fn a_library_copy_for_a_purged_account_answers_as_an_ended_session() {
     let (published, _) = publish_public_texture(&state, owner, &root).await;
     let purged = purged_account(&state).await;
 
-    let error = copy_public_texture_to_wardrobe(&state, purged, published.texture.id, None)
-        .await
-        .expect_err("a purged account has no wardrobe to copy into");
+    let error = copy_public_texture_to_wardrobe(
+        &state,
+        purged,
+        published.texture.id,
+        NullablePatch::Absent,
+    )
+    .await
+    .expect_err("a purged account has no wardrobe to copy into");
     assert_eq!(error.api_error_code(), AsterErrorCode::AuthTokenInvalid);
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
