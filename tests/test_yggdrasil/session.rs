@@ -554,8 +554,9 @@ async fn yggdrasil_signout_revokes_all_tokens_and_records_audit() {
     }
     let entry = audit_entry(&state, audit::AuditAction::YggdrasilSignout).await;
     assert_eq!(entry.entity_type, audit::AuditEntityType::User);
-    // The revocation audit carries the caller's address (review 2026-12-20 m6).
-    assert_eq!(entry.ip_address.as_deref(), Some("198.51.100.20"));
+    // The revocation audit carries the request's peer address (review
+    // 2026-12-20 m6); this test's signout request pins 127.0.0.1.
+    assert_eq!(entry.ip_address.as_deref(), Some("127.0.0.1"));
     let details: Value = serde_json::from_str(entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["identifier"], "admin@example.com");
 }
