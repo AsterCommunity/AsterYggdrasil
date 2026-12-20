@@ -132,7 +132,7 @@ where
         // The reuse branch may have just backfilled the wardrobe entry on
         // the writer; the response derives from the writer so it reflects
         // that.
-        return wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &existing, tags)
+        return wardrobe_texture_metadata_with_tags_on(state.writer_db(), &existing, tags)
             .await;
     }
 
@@ -226,5 +226,5 @@ where
         "copied public texture to current user wardrobe"
     );
     // Post-write response: derived rows come from the writer.
-    wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &copied, source_tags).await
+    wardrobe_texture_metadata_with_tags_on(state.writer_db(), &copied, source_tags).await
 }

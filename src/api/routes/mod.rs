@@ -8,6 +8,7 @@ pub mod health;
 pub mod permissions;
 pub mod profiles;
 pub mod public;
+pub mod texture_images;
 pub mod texture_library;
 pub mod texture_preview;
 pub mod wardrobe;

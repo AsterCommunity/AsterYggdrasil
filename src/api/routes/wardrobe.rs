@@ -1,6 +1,7 @@
 //! Current-user Minecraft wardrobe texture routes.
 
 use crate::api::middleware::rate_limit::IpRateLimits;
+use crate::api::routes::texture_images::{serve_texture_image, serve_texture_preview, texture_preview_accepted};
 use actix_multipart::Multipart;
 use actix_web::{HttpRequest, HttpResponse, web};
 use chrono::{DateTime, Utc};
@@ -109,6 +110,14 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
             .route(
                 "/textures/{texture_type}",
                 web::post().to(upload_wardrobe_texture),
+            )
+            .route(
+                "/textures/{texture_id}/image",
+                web::get().to(get_wardrobe_texture_image),
+            )
+            .route(
+                "/textures/{texture_id}/preview",
+                web::get().to(get_wardrobe_texture_preview),
             )
             .route(
                 "/textures/{texture_id}",
@@ -670,6 +679,74 @@ pub async fn delete_wardrobe_texture(
 
 async fn cleanup_upload_file(path: &std::path::Path) {
     aster_forge_utils::fs::cleanup_temp_file(path).await;
+}
+
+#[aster_forge_api_docs_macros::path(
+    get,
+    path = "/api/v1/wardrobe/textures/{texture_id}/image",
+    tag = "profiles",
+    operation_id = "get_current_user_wardrobe_texture_image",
+    params(("texture_id" = i64, Path, description = "Wardrobe texture ID")),
+    responses(
+        (status = 200, description = "Texture PNG bytes", content_type = "image/png"),
+        (status = 401, description = "Unauthorized"),
+        (status = 404, description = "Wardrobe texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Serves the full PNG bytes of one wardrobe texture owned by the current
+/// user, whatever its visibility or library state, with conditional-request
+/// support. The panel's site-scoped image endpoint: responses are private and
+/// never shared-cacheable.
+pub async fn get_wardrobe_texture_image(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<i64>,
+) -> Result<HttpResponse> {
+    let texture_id = path.into_inner();
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
+    let image = texture::wardrobe_texture_image(state.get_ref(), user.id(), texture_id).await?;
+    serve_texture_image(&req, image)
+}
+
+#[aster_forge_api_docs_macros::path(
+    get,
+    path = "/api/v1/wardrobe/textures/{texture_id}/preview",
+    tag = "profiles",
+    operation_id = "get_current_user_wardrobe_texture_preview",
+    params(("texture_id" = i64, Path, description = "Wardrobe texture ID")),
+    responses(
+        (status = 200, description = "Cached texture preview PNG bytes", content_type = "image/png"),
+        (status = 202, description = "Preview generation is queued or running; retry after the indicated delay"),
+        (status = 401, description = "Unauthorized"),
+        (status = 404, description = "Wardrobe texture not found, or the texture has no preview (capes)"),
+        (status = 429, description = "Per-IP api rate limit"),
+    ),
+    security(("bearer" = [])),
+)]
+/// Serves the rendered preview PNG of one wardrobe texture owned by the
+/// current user, whatever its visibility or library state. Answers 202 with
+/// `Retry-After` while the preview render is still queued or running.
+pub async fn get_wardrobe_texture_preview(
+    state: web::Data<AppState>,
+    req: HttpRequest,
+    path: web::Path<i64>,
+) -> Result<HttpResponse> {
+    let texture_id = path.into_inner();
+    let user = local::current_user(state.get_ref(), &req)
+        .await?
+        .into_user();
+    let (asset, lookup) =
+        texture::wardrobe_texture_preview(state.get_ref(), user.id(), texture_id).await?;
+    match lookup {
+        texture::TexturePreviewLookup::Ready(preview) => {
+            serve_texture_preview(&req, &asset.hash, preview)
+        }
+        texture::TexturePreviewLookup::Accepted => Ok(texture_preview_accepted()),
+    }
 }
 
 fn parse_texture_type(value: &str) -> Result<MinecraftTextureType> {

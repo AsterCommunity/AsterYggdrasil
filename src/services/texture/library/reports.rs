@@ -102,7 +102,7 @@ where
         },
     )
     .await?;
-    texture_report_info(state, &report).await
+    texture_report_info(state, &report, TextureImageUrlAudience::PublicLibrary).await
 }
 
 /// Admin cursor listing over texture reports, filtered by the given filter
@@ -118,7 +118,9 @@ where
 {
     let page = minecraft_texture_report_repo::list_cursor(state.reader_db(), limit, filter, cursor)
         .await?;
-    let items = texture_report_infos_by_reports(state, &page.items).await?;
+    let items =
+        texture_report_infos_by_reports(state, &page.items, TextureImageUrlAudience::Admin)
+            .await?;
     Ok(CursorPage::new(
         items,
         page.total,
@@ -136,7 +138,7 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     let report = admin_texture_report(state, report_id).await?;
-    texture_report_info(state, &report).await
+    texture_report_info(state, &report, TextureImageUrlAudience::Admin).await
 }
 
 /// Upholds a pending report: unpublishes the reported texture (resetting it
@@ -264,7 +266,7 @@ where
             },
         )
         .await?;
-    texture_report_info(state, &report).await
+    texture_report_info(state, &report, TextureImageUrlAudience::Admin).await
 }
 
 /// Marks a pending public-library texture report as rejected on behalf of the
@@ -303,5 +305,5 @@ where
             "texture report was resolved concurrently",
         )
     })?;
-    texture_report_info(state, &report).await
+    texture_report_info(state, &report, TextureImageUrlAudience::Admin).await
 }

@@ -159,7 +159,7 @@ where
         )
     })?;
     let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), updated.id).await?;
-    wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &updated, tags).await
+    wardrobe_texture_metadata_with_tags_on(state.writer_db(), &updated, tags).await
 }
 
 /// Replaces the full set of library tags on a wardrobe texture with the given
@@ -216,7 +216,7 @@ where
     )
     .await?;
     // Post-write response: derived rows come from the writer.
-    wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), &texture, tags).await
+    wardrobe_texture_metadata_with_tags_on(state.writer_db(), &texture, tags).await
 }
 
 /// Cursor page over one user's wardrobe textures with tags included.
@@ -314,7 +314,7 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     let tags = minecraft_texture_tag_repo::list_for_texture(state.writer_db(), texture.id).await?;
-    wardrobe_texture_metadata_with_tags_on(state, state.writer_db(), texture, tags).await
+    wardrobe_texture_metadata_with_tags_on(state.writer_db(), texture, tags).await
 }
 
 /// Loads a wardrobe texture's display label for a response that just touched

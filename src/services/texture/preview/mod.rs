@@ -89,10 +89,14 @@ pub fn clear_texture_byte_caches_for_tests() {
     crate::services::texture::cache::bytes::clear_for_tests();
 }
 
-/// Endpoint-side preview lookup: serves cached previews and routes cache
-/// misses into the `texture_preview_generate` background task. Rendering
-/// never happens inline — the api process stays render-free and the worker
-/// process owns GPU-free projection work.
+/// Endpoint-side preview lookup for the public hash-keyed route: serves cached
+/// previews and routes cache misses into the `texture_preview_generate`
+/// background task. Rendering never happens inline — the api process stays
+/// render-free and the worker process owns GPU-free projection work.
+///
+/// The texture identity passes through the public serving judgment; owner and
+/// staff reads of unpublished textures go through
+/// [`texture_preview_for_texture`], which serves the same objects without it.
 pub async fn texture_preview_by_hash<S>(
     state: &S,
     hash: &str,
@@ -124,7 +128,45 @@ where
         );
         return Err(texture_preview_not_found("texture preview variant"));
     }
+    texture_preview_lookup(state, hash, texture_model).await
+}
 
+/// Endpoint-side preview lookup for the authenticated site routes: the caller
+/// (wardrobe owner or admin reviewer) has already judged access by texture id,
+/// so the texture row alone supplies the identity and no serving grant applies.
+/// Skins render previews; other texture types have none.
+pub async fn texture_preview_for_texture<S>(
+    state: &S,
+    texture: &minecraft_texture_repo::TextureAsset,
+) -> Result<TexturePreviewLookup>
+where
+    S: RuntimeConfigRuntimeState
+        + TextureStorageRuntimeState
+        + AppConfigRuntimeState
+        + TaskQueueRuntimeState,
+{
+    if texture.texture_type != MinecraftTextureType::Skin {
+        return Err(texture_preview_not_found("non-skin texture"));
+    }
+    texture_preview_lookup(state, &texture.hash, texture.texture_model).await
+}
+
+/// The shared preview serving pipeline behind both entry points: derive the
+/// current variant file name, answer from the in-process cache or object
+/// storage, and enqueue the render task on a miss.
+async fn texture_preview_lookup<S>(
+    state: &S,
+    hash: &str,
+    texture_model: MinecraftTextureModel,
+) -> Result<TexturePreviewLookup>
+where
+    S: RuntimeConfigRuntimeState
+        + TextureStorageRuntimeState
+        + AppConfigRuntimeState
+        + TaskQueueRuntimeState,
+{
+    let policy = state.runtime_config().texture_preview();
+    let expected_file_name = preview_file_name(&policy.spec, texture_model);
     let storage_key = preview_storage_key(hash, &expected_file_name);
     if let Some(cached_bytes) = preview_cache::get_preview_bytes(&storage_key) {
         tracing::debug!(
@@ -242,10 +284,10 @@ async fn resolve_preview_texture_model<S>(state: &S, hash: &str) -> Result<Minec
 where
     S: DatabaseRuntimeState,
 {
-    // TODO(#261): owner/staff preview entry points live there; remove when
-    // the authenticated image endpoints land. Until then the serving judgment
-    // below also gates this public entry, so owners see their unpublished
-    // textures' previews only through an authenticated route once it exists.
+    // Owner and staff preview reads go through `texture_preview_for_texture`,
+    // keyed by texture id behind their own auth checks. This public entry
+    // keeps the serving judgment: a hash is only resolvable here while a
+    // protocol grant applies.
     if let Some(texture) = crate::services::texture::serving_texture_by_hash(state, hash).await? {
         if texture.texture_type != MinecraftTextureType::Skin {
             return Err(texture_preview_not_found("non-skin texture"));

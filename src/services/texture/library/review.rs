@@ -162,14 +162,8 @@ where
             Ok((texture, entry, Some(wardrobe), tags))
         })
         .await?;
-    wardrobe_texture_metadata_from_rows(
-        state,
-        &texture,
-        wardrobe.as_ref(),
-        Some(&entry),
-        submit_tags,
-    )
-    .await
+    wardrobe_texture_metadata_from_rows(&texture, wardrobe.as_ref(), Some(&entry), submit_tags)
+        .await
 }
 
 /// Pulls a submitted texture back out of the public library, resetting its
@@ -250,7 +244,6 @@ where
         })
         .await?;
     wardrobe_texture_metadata_from_rows(
-        state,
         &texture,
         Some(&wardrobe),
         Some(&withdrawn_round),

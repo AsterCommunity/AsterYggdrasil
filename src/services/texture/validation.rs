@@ -114,11 +114,13 @@ pub(in crate::services::texture) async fn replace_library_texture_tags_on<
 pub(in crate::services::texture) async fn texture_report_info<S>(
     state: &S,
     report: &minecraft_texture_report::Model,
+    url_audience: TextureImageUrlAudience,
 ) -> Result<TextureReportInfo>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
-    let infos = texture_report_infos_by_reports(state, std::slice::from_ref(report)).await?;
+    let infos = texture_report_infos_by_reports(state, std::slice::from_ref(report), url_audience)
+        .await?;
     infos.into_iter().next().ok_or_else(|| {
         AsterError::record_not_found_code(
             crate::api::error_code::AsterErrorCode::TextureReportNotFound,
@@ -130,6 +132,7 @@ where
 pub(in crate::services::texture) async fn texture_report_infos_by_reports<S>(
     state: &S,
     reports: &[minecraft_texture_report::Model],
+    url_audience: TextureImageUrlAudience,
 ) -> Result<Vec<TextureReportInfo>>
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
@@ -178,8 +181,30 @@ where
         .iter()
         .filter_map(|report| textures_by_id.get(&report.texture_id).cloned())
         .collect::<Vec<_>>();
-    let texture_metadata =
-        admin_texture_library_metadata_by_texture_ids(state, &existing_textures).await?;
+    // The admin report view renders snapshots in every review state through
+    // the site-scoped image endpoints; the reporter's own create response
+    // keeps the public pair (the reported texture was Published when the
+    // report was filed) and self-service uploader avatars.
+    let texture_metadata = match url_audience {
+        TextureImageUrlAudience::PublicLibrary => {
+            latest_round_texture_library_metadata_by_texture_ids(
+                state,
+                &existing_textures,
+                None,
+                TextureImageUrlAudience::PublicLibrary,
+            )
+            .await?
+        }
+        TextureImageUrlAudience::Admin => {
+            latest_round_texture_library_metadata_by_texture_ids(
+                state,
+                &existing_textures,
+                Some(crate::services::user::profile::AvatarAudience::AdminUser),
+                TextureImageUrlAudience::Admin,
+            )
+            .await?
+        }
+    };
     let texture_metadata_by_id = texture_metadata
         .into_iter()
         .map(|texture| (texture.id, texture))

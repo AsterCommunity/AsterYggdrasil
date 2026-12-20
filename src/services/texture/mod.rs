@@ -25,6 +25,11 @@ pub use asset::query::{
     wardrobe_texture_metadata, wardrobe_texture_metadata_by_texture_ids,
     wardrobe_texture_metadata_from_rows, wardrobe_texture_metadata_with_tags_on,
 };
+pub(in crate::services::texture) use asset::query::latest_round_texture_library_metadata_by_texture_ids;
+pub use asset::image::{
+    TextureImage, admin_texture_image, admin_texture_preview, wardrobe_texture_image,
+    wardrobe_texture_preview,
+};
 pub use builtin::{
     DefaultSkin as EmbeddedDefaultSkin, by_hash as embedded_default_skin_by_hash,
     for_profile_uuid as default_skin_for_profile_uuid,
@@ -34,13 +39,14 @@ pub(crate) use preview::generate_preview_object;
 pub use preview::{
     TEXTURE_PREVIEW_CACHE_CONTROL, TexturePreviewBytes, TexturePreviewLookup,
     clear_texture_byte_caches_for_tests, current_texture_preview_url, texture_preview_by_hash,
+    texture_preview_for_texture,
 };
 pub use types::{
     DeletedMinecraftTexture, MinecraftTextureMetadata, MinecraftTextureMetadataSource,
     MinecraftTextureTagInfo, MinecraftTextureUploaderInfo, MinecraftWardrobeTextureMetadata,
     PublicTextureLibraryTextureMetadata, StoredTexture, StoredWardrobeTexture, TextureBlob,
-    TextureBlobBytes, TextureListCursor, TextureReportInfo, TextureReportUserInfo,
-    WardrobeRegistrationResult,
+    TextureBlobBytes, TextureImageUrlAudience, TextureListCursor, TextureReportInfo,
+    TextureReportUserInfo, WardrobeRegistrationResult,
 };
 pub use upload::processing::{TextureProcessingResult, process_texture_file, sanitize_png_texture};
 pub use validation::normalize_texture_display_name;
@@ -50,7 +56,8 @@ pub(crate) use asset::deletion::{
 };
 pub(crate) use asset::maintenance::cleanup_texture_blob_if_unreferenced;
 pub(crate) use shared::{
-    TEXTURE_CACHE_CONTROL, ensure_upload_allowed, invalidate_profile_texture_caches,
+    TEXTURE_CACHE_CONTROL, TEXTURE_IMAGE_CACHE_CONTROL, ensure_upload_allowed,
+    invalidate_profile_texture_caches,
     invalidate_texture_hash_caches, is_valid_texture_hash,
 };
 

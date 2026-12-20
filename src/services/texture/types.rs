@@ -114,6 +114,22 @@ pub struct StoredWardrobeTexture {
     pub texture: minecraft_texture_repo::TextureAsset,
 }
 
+/// Which texture byte and preview URLs a metadata projection carries.
+///
+/// The public catalog describes published textures and keeps the protocol
+/// pair launchers consume; the admin projection must render textures in every
+/// review state, so it carries the site-scoped authenticated pair judged by
+/// the admin capability instead of the public serving judgment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextureImageUrlAudience {
+    /// The public texture library: protocol byte/preview URLs (`/api/yggdrasil/…`,
+    /// `/api/v1/texture-previews/…`).
+    PublicLibrary,
+    /// The admin texture library: site-scoped authenticated URLs
+    /// (`/api/v1/admin/textures/{id}/image|preview`).
+    Admin,
+}
+
 /// Serialized metadata for the texture currently bound to a profile slot.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
