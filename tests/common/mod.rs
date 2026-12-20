@@ -621,14 +621,19 @@ pub async fn run_due_tasks(state: &AppState) -> usize {
         .expect("the due tasks should run")
 }
 
-/// The builtin Steve skin's hash: a preview of it renders without an upload under the default
-/// model, and fails for good under the slim model, a variant that does not exist.
+/// The builtin Steve skin's hash: a preview of it renders without an upload.
 pub const STEVE_HASH: &str = "082fdbe1403d09fcf030464bf754439ee79e9287bb15efbe2f54d02f60108133";
 
-/// Queues a preview of the builtin Steve skin under `model` for the render variant `variant`,
-/// named `display_name`, and returns the task's id.
+/// A hash that resolves to nothing: its preview fails for good (a record-not-found render never
+/// retries), which is how the task tests obtain a terminally failed task.
+pub const MISSING_TEXTURE_HASH: &str =
+    "0000000000000000000000000000000000000000000000000000000000000000";
+
+/// Queues a preview of `texture_hash` under `model` for the render variant `variant`, named
+/// `display_name`, and returns the task's id.
 pub async fn queue_preview_task(
     state: &AppState,
+    texture_hash: &str,
     model: aster_yggdrasil::types::yggdrasil::MinecraftTextureModel,
     variant: &str,
     display_name: &str,
@@ -638,11 +643,11 @@ pub async fn queue_preview_task(
     let task = aster_forge_tasks::NewTask::<TexturePreview>::new(
         display_name,
         TexturePreviewGenerateTaskPayload {
-            texture_hash: STEVE_HASH.to_owned(),
+            texture_hash: texture_hash.to_owned(),
             texture_model: model,
         },
     )
-    .target(format!("{STEVE_HASH}/{variant}"));
+    .target(format!("{texture_hash}/{variant}"));
     state
         .task_queue()
         .ensure(task)
@@ -669,7 +674,8 @@ pub async fn set_task_column(state: &AppState, id: i64, assignment: &str) {
 pub async fn failed_retryable_task(state: &AppState, display_name: &str, attempts: u32) -> i64 {
     let id = queue_preview_task(
         state,
-        aster_yggdrasil::types::yggdrasil::MinecraftTextureModel::Slim,
+        MISSING_TEXTURE_HASH,
+        aster_yggdrasil::types::yggdrasil::MinecraftTextureModel::Default,
         display_name,
         display_name,
     )

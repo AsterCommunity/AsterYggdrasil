@@ -29,10 +29,14 @@ pub(crate) async fn run_due(state: &AppState) -> usize {
         .expect("the due tasks should run")
 }
 
-/// The builtin Steve skin's hash: a preview of it renders without an upload (default model), and
-/// fails for good under the slim model, whose variant does not exist.
+/// The builtin Steve skin's hash: a preview of it renders without an upload.
 pub(crate) const STEVE_HASH: &str =
     "082fdbe1403d09fcf030464bf754439ee79e9287bb15efbe2f54d02f60108133";
+
+/// A hash that resolves to nothing: its preview fails for good (a record-not-found render never
+/// retries), which is how the admin tests obtain a terminally failed task.
+pub(crate) const MISSING_TEXTURE_HASH: &str =
+    "0000000000000000000000000000000000000000000000000000000000000000";
 
 #[test]
 fn steve_is_a_builtin_default_skin() {
