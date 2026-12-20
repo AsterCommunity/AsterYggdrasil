@@ -17,7 +17,7 @@ use image::{ImageBuffer, Rgba, RgbaImage};
 
 use crate::{
     decoded::decode_skin_png,
-    engine::validate_skin_dimensions,
+    engine::{validate_output_budget, validate_skin_dimensions},
     error::RenderError,
     geometry::{Camera, DrawFace, EPSILON, ProjectedPoint, UvRect, Vec2},
     options::{SkinModel, SkinPreviewOptions},
@@ -172,27 +172,18 @@ fn render_skin_preview_rgba_into(
 }
 
 fn validate_output_size(options: &SkinPreviewOptions) -> Result<(), RenderError> {
-    if options.output_width == 0 || options.output_height == 0 {
-        return Err(RenderError::InvalidOutputSize {
-            width: options.output_width,
-            height: options.output_height,
-        });
-    }
     if options.supersampling == 0 || options.supersampling > MAX_SUPERSAMPLING {
         return Err(RenderError::InvalidSupersampling {
             supersampling: options.supersampling,
         });
     }
-    let supersampling = u32::from(options.supersampling);
-    if options.output_width.checked_mul(supersampling).is_none()
-        || options.output_height.checked_mul(supersampling).is_none()
-    {
-        return Err(RenderError::InvalidOutputSize {
-            width: options.output_width,
-            height: options.output_height,
-        });
-    }
-    Ok(())
+    // The shared budget rejects an empty canvas and bounds both the final and
+    // the supersampled pixel allocation in one place (`MAX_RENDER_PIXELS`).
+    validate_output_budget(
+        options.output_width,
+        options.output_height,
+        u32::from(options.supersampling),
+    )
 }
 
 fn scaled_options(options: &SkinPreviewOptions) -> Result<SkinPreviewOptions, RenderError> {

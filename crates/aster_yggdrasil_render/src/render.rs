@@ -244,6 +244,47 @@ mod tests {
 
     use super::*;
 
+    /// Any canvas whose final or supersampled pixel count exceeds the budget
+    /// is refused before allocation, on both engines (review 2026-12-20 m9).
+    #[test]
+    fn an_output_over_the_pixel_budget_is_rejected() {
+        let skin = fixture_skin();
+        // 4096x4096 is over the budget outright, on both engines.
+        let oversized_3d = TexturePreviewOptions::Skin3d(SkinPreviewOptions {
+            output_width: 4096,
+            output_height: 4096,
+            ..SkinPreviewOptions::default()
+        });
+        let error = render_preview(&skin, SkinModel::Slim, &oversized_3d).unwrap_err();
+        assert!(
+            matches!(error, RenderError::OutputBudgetExceeded { .. }),
+            "unexpected 3d error: {error}"
+        );
+        // 2048x2048 stays under the budget on the final canvas but exceeds it
+        // on the 8192x8192 supersampled internal one.
+        let supersampled = TexturePreviewOptions::Skin3d(SkinPreviewOptions {
+            output_width: 2048,
+            output_height: 2048,
+            supersampling: 4,
+            ..SkinPreviewOptions::default()
+        });
+        let error = render_preview(&skin, SkinModel::Slim, &supersampled).unwrap_err();
+        assert!(
+            matches!(error, RenderError::OutputBudgetExceeded { .. }),
+            "unexpected supersampled error: {error}"
+        );
+        let oversized_2d = TexturePreviewOptions::Skin2d(Skin2dPreviewOptions {
+            output_width: 4096,
+            output_height: 4096,
+            ..Skin2dPreviewOptions::default()
+        });
+        let error = render_preview(&skin, SkinModel::Slim, &oversized_2d).unwrap_err();
+        assert!(
+            matches!(error, RenderError::OutputBudgetExceeded { .. }),
+            "unexpected 2d error: {error}"
+        );
+    }
+
     #[test]
     fn workspace_preview_api_reuses_image_buffers() {
         let skin = fixture_skin();

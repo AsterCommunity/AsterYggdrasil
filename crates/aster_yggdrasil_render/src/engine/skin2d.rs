@@ -14,7 +14,7 @@ use image::{ImageBuffer, Rgba, RgbaImage};
 
 use crate::{
     decoded::decode_skin_png,
-    engine::validate_skin_dimensions,
+    engine::{validate_output_budget, validate_skin_dimensions},
     error::RenderError,
     options::{Skin2dPreviewOptions, SkinModel},
     render::blend_pixel,
@@ -85,12 +85,10 @@ pub(crate) fn render_skin_2d_preview_image_with_workspace<'a>(
 }
 
 fn validate_output_size(options: &Skin2dPreviewOptions) -> Result<(), RenderError> {
-    if options.output_width == 0 || options.output_height == 0 {
-        return Err(RenderError::InvalidOutputSize {
-            width: options.output_width,
-            height: options.output_height,
-        });
-    }
+    // The shared budget rejects an empty canvas and bounds the pixel
+    // allocation in one place (`MAX_RENDER_PIXELS`); the 2D engine never
+    // supersamples.
+    validate_output_budget(options.output_width, options.output_height, 1)?;
     if options.padding.saturating_mul(2) >= options.output_width
         || options.padding.saturating_mul(2) >= options.output_height
     {

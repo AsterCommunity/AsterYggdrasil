@@ -31,6 +31,17 @@ pub enum RenderError {
         /// Requested output height in pixels.
         height: u32,
     },
+    /// The requested render's final or supersampled canvas exceeds the crate's
+    /// pixel budget.
+    #[error("preview render exceeds the {max_pixels}-pixel budget: {width}x{height}")]
+    OutputBudgetExceeded {
+        /// Requested output width in pixels.
+        width: u32,
+        /// Requested output height in pixels.
+        height: u32,
+        /// The crate-wide pixel budget the request exceeded.
+        max_pixels: u64,
+    },
     /// The 2D engine padding leaves no drawable area.
     #[error("invalid preview padding: {padding}")]
     InvalidPadding {
