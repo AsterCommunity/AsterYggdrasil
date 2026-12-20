@@ -130,7 +130,7 @@ Proxy URLs look like:
 https://skin.example.com/api/yggdrasil/sessionserver/session/minecraft/forwardedTextures/{upstream_id}/{texture_hash}/{ticket}
 ```
 
-`ticket` is a signed AY forwarding credential that contains the original texture URL. It does not depend on a short TTL cache, so long online sessions and later clients can still load the skin.
+`ticket` is a signed AY forwarding credential that contains the original texture URL and is valid for one day. It does not depend on a short TTL cache, so long online sessions and later clients can still load the skin; only a ticket older than a day needs the client to fetch the profile again for a fresh URL.
 :::caution[Texture forwarding requires clients to trust AY metadata]
 After AY rewrites a texture URL, AY must re-sign the texture property. The client must use AY metadata so it trusts AY's `signaturePublickey` and `skinDomains`.
 :::

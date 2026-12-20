@@ -130,7 +130,7 @@ AY -> 兼容站点 hasJoined
 https://skin.example.com/api/yggdrasil/sessionserver/session/minecraft/forwardedTextures/{upstream_id}/{texture_hash}/{ticket}
 ```
 
-`ticket` 是 AY 签出的转发凭据，里面包含原始材质 URL。它不依赖短期缓存，所以玩家在线很久、后来者重新拉皮肤，也不会因为 30 秒或几分钟 TTL 过期而 404。
+`ticket` 是 AY 签出的转发凭据，里面包含原始材质 URL，有效期一天。它不依赖短期缓存，玩家在线很久、后来者重新拉皮肤都不会 404；只有票据签出超过一天后才需要客户端重新拿一次档案换取新 URL。
 :::caution[材质转发依赖客户端信任 AY metadata]
 AY 改写材质 URL 后必须用 AY 私钥重新签名。客户端只有在使用 AY metadata 时，才会信任 AY 的 `signaturePublickey` 和 `skinDomains`。
 :::

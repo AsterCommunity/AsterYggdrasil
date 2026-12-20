@@ -85,6 +85,9 @@ pub use shared::DeletedTextureLibraryTexture;
 pub use shared::MinecraftTextureTagMutationResult;
 pub use shared::UnpublishedTextureLibraryTexture;
 pub use shared::{parse_skin_model, parse_texture_type};
+pub use upload::multipart::{
+    ReceivedMultipartTextureUpload, TextureUploadFieldSet, receive_multipart_texture_upload,
+};
 pub use upload::{
     authenticate_texture_access, register_bound_textures_in_wardrobe, store_texture,
     store_wardrobe_texture, write_multipart_texture_field_to_file,
