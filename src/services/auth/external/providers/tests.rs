@@ -198,3 +198,81 @@ async fn only_scans_microsoft_rows() {
     );
     assert_eq!(stored_tenant(&row), None);
 }
+
+fn oidc_row(key: &'static str) -> external_auth_provider::ActiveModel {
+    let now = crate::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
+    external_auth_provider::ActiveModel {
+        id: sea_orm::ActiveValue::NotSet,
+        key: Set(key.to_string()),
+        display_name: Set(key.to_string()),
+        icon_url: Set(None),
+        provider_kind: Set(ExternalAuthProviderKind::Oidc),
+        protocol: Set(ExternalAuthProtocol::Oidc),
+        options: Set(StoredExternalAuthProviderOptions(NO_OPTIONS.to_string())),
+        issuer_url: Set(None),
+        authorization_url: Set(None),
+        token_url: Set(None),
+        userinfo_url: Set(None),
+        client_id: Set("client".to_string()),
+        sealed_client_secret: Set(None),
+        scopes: Set("openid".to_string()),
+        enabled: Set(true),
+        account_creation: Set(ExternalAuthAccountCreation::AfterMailConfirmation),
+        subject_claim: Set(None),
+        username_claim: Set(None),
+        display_name_claim: Set(None),
+        email_claim: Set(None),
+        email_verified_claim: Set(None),
+        groups_claim: Set(None),
+        avatar_url_claim: Set(None),
+        allowed_domains: Set(None),
+        authoritative_domains: Set(None),
+        trusted_tenant: Set(None),
+        created_at: Set(now),
+        updated_at: Set(now),
+    }
+}
+
+#[tokio::test]
+async fn the_by_kind_page_counts_and_items_come_from_one_filter() {
+    use aster_forge_api::PageLimit;
+
+    let db = migrated_test_db().await;
+    oidc_row("oidc")
+        .insert(&db)
+        .await
+        .expect("the oidc provider row should insert");
+
+    // A kind outside the supported set yields an empty page: the SQL count and the items
+    // share one filter, so `total` never counts rows the service would hide (#237).
+    let page = external_auth_provider_repo::find_enabled_by_kind_cursor(
+        &db,
+        ExternalAuthProviderKind::Oidc,
+        PageLimit::new(10, 100),
+        None,
+        std::iter::empty::<ExternalAuthProviderKind>(),
+    )
+    .await
+    .expect("the restricted page should query");
+    assert!(page.items.is_empty());
+    assert_eq!(page.total, 0);
+    assert_eq!(page.next_cursor, None);
+
+    let page = external_auth_provider_repo::find_enabled_by_kind_cursor(
+        &db,
+        ExternalAuthProviderKind::Oidc,
+        PageLimit::new(10, 100),
+        None,
+        [ExternalAuthProviderKind::Oidc],
+    )
+    .await
+    .expect("the supported page should query");
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.total, 1);
+    assert!(
+        page.items.iter().any(|provider| provider.key == "oidc"),
+        "the supported page should carry the enabled provider"
+    );
+}

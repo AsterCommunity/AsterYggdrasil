@@ -158,16 +158,21 @@ pub async fn find_enabled_by_kind(
         .map_err(AsterError::from)
 }
 
-/// Paginates enabled providers of one kind, with the same cursor semantics as [`find_cursor`].
+/// Paginates enabled providers of one kind restricted to the registry's supported kinds, with
+/// the same cursor semantics as [`find_cursor`]. A kind outside `supported_kinds` yields an
+/// empty page with `total` 0: the count and the items come from the same SQL filter, so the
+/// page never reports rows the service would hide.
 pub async fn find_enabled_by_kind_cursor(
     db: &DatabaseConnection,
     kind: ExternalAuthProviderKind,
     limit: PageLimit,
     after: Option<(String, i64)>,
+    supported_kinds: impl IntoIterator<Item = ExternalAuthProviderKind>,
 ) -> Result<ProviderPage> {
     let base = ExternalAuthProvider::find()
         .filter(external_auth_provider::Column::Enabled.eq(true))
-        .filter(external_auth_provider::Column::ProviderKind.eq(kind));
+        .filter(external_auth_provider::Column::ProviderKind.eq(kind))
+        .filter(external_auth_provider::Column::ProviderKind.is_in(supported_kinds));
     fetch_display_name_cursor(db, base, limit, after).await
 }
 

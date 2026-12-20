@@ -494,7 +494,8 @@ pub async fn list_public_providers_by_kind(
 }
 
 /// Cursor-paginated variant of [`list_public_providers_by_kind`], ordered by
-/// `(display_name, id)`; `limit` is the handler's page size.
+/// `(display_name, id)`; `limit` is the handler's page size. Kinds without a registered
+/// driver are excluded from the query itself, so `total` never counts rows the page hides.
 pub async fn list_public_providers_by_kind_paginated(
     state: &impl SharedRuntimeState,
     provider_kind: ExternalAuthProviderKind,
@@ -506,14 +507,10 @@ pub async fn list_public_providers_by_kind_paginated(
         provider_kind,
         limit,
         after,
+        default_registry().supported_kinds().map(Into::into),
     )
     .await?;
-    let items = page
-        .items
-        .into_iter()
-        .filter(|provider| default_registry().contains(provider.provider_kind.into()))
-        .map(provider_to_public)
-        .collect();
+    let items = page.items.into_iter().map(provider_to_public).collect();
     Ok(CursorPage::new(
         items,
         page.total,
