@@ -109,6 +109,71 @@ where
     Ok(blob)
 }
 
+/// Whether `hash` may be served through the public, unauthenticated Yggdrasil
+/// texture routes (`/textures/{hash}` and the previews rendered from it).
+///
+/// The byte layer judges **consumption semantics**, not raw visibility; at
+/// least one grant must hold:
+///
+/// - an active profile binding references the hash (protocol consumption:
+///   protocol uploads default to `Private` and launchers constantly load
+///   Private-bound skins), or
+/// - the texture's library round is `Published`.
+///
+/// Owner-facing paths (wardrobe, admin review) keep their own scoping and do
+/// not go through this judgment.
+///
+/// Judged **per request, before any cache is consulted** — including byte-LRU
+/// hits — following the `texture_blob_by_hash` rule that the cache is a hint
+/// for content lookup while the database is the truth for serving permission.
+/// Invalidation-on-write was rejected: the grant's inputs span profile
+/// binds/unbinds, review decisions, withdrawals, and visibility switches
+/// across many write paths, so a missed hook would silently resurrect
+/// revoked content, while the per-request cost is one indexed existence
+/// statement on the bound hot path (the common launcher case) and two on the
+/// published-only path.
+async fn texture_serving_granted<C: sea_orm::ConnectionTrait>(db: &C, hash: &str) -> Result<bool> {
+    if minecraft_profile_texture_repo::hash_has_active_binding(db, hash).await? {
+        return Ok(true);
+    }
+    texture_library_round_repo::hash_has_published_round(db, hash).await
+}
+
+/// [`texture_blob_by_hash`] gated by the public serving judgment: `None` when
+/// no active generation holds the hash or when no consumption grant applies
+/// (the caller answers 404 without cacheable headers).
+pub async fn serving_texture_blob_by_hash<S>(state: &S, hash: &str) -> Result<Option<TextureBlob>>
+where
+    S: CacheRuntimeState + DatabaseRuntimeState,
+{
+    let Some(blob) = texture_blob_by_hash(state, hash).await? else {
+        return Ok(None);
+    };
+    if !texture_serving_granted(state.reader_db(), hash).await? {
+        tracing::debug!(hash, "texture serving judgment rejected the hash");
+        return Ok(None);
+    }
+    Ok(Some(blob))
+}
+
+/// [`texture_by_hash`] gated by the public serving judgment, for callers that
+/// need the full asset (preview resolution needs the texture type and model);
+/// `None` under the same conditions as
+/// [`serving_texture_blob_by_hash`].
+pub async fn serving_texture_by_hash<S: DatabaseRuntimeState>(
+    state: &S,
+    hash: &str,
+) -> Result<Option<minecraft_texture_repo::TextureAsset>> {
+    let Some(texture) = texture_by_hash(state, hash).await? else {
+        return Ok(None);
+    };
+    if !texture_serving_granted(state.reader_db(), &texture.hash).await? {
+        tracing::debug!(hash, "texture serving judgment rejected the hash");
+        return Ok(None);
+    }
+    Ok(Some(texture))
+}
+
 /// Reads a texture blob's bytes for serving, through the in-process LRU.
 ///
 /// Hits return the resident copy without touching object storage; misses read

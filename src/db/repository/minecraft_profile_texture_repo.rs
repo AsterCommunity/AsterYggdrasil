@@ -183,6 +183,22 @@ pub async fn list_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Vec<
     .await
 }
 
+/// Whether any profile currently binds a texture backed by an active blob
+/// generation of `hash`: the protocol-consumption grant of the Yggdrasil byte
+/// route's serving judgment (see
+/// [`crate::services::texture::serving_texture_blob_by_hash`]). Bindings are
+/// judged regardless of the texture's visibility, because protocol uploads
+/// default to `Private` and launchers constantly load Private-bound skins.
+/// One indexed statement so a per-request judgment stays cheap.
+pub async fn hash_has_active_binding<C: ConnectionTrait>(db: &C, hash: &str) -> Result<bool> {
+    MinecraftProfileTexture::find()
+        .filter(minecraft_texture_repo::blob_hash_condition(hash))
+        .one(db)
+        .await
+        .map_aster_err(AsterError::database_operation)
+        .map(|binding| binding.is_some())
+}
+
 /// Counts how many profiles currently bind the given texture.
 pub async fn count_by_texture_id<C: ConnectionTrait>(db: &C, texture_id: i64) -> Result<u64> {
     MinecraftProfileTexture::find()

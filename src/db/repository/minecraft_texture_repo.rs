@@ -464,19 +464,6 @@ pub async fn find_public_wardrobe_by_id<C: ConnectionTrait>(
     }
 }
 
-/// Lists all wardrobe textures owned by a user, most recently updated first.
-pub async fn list_by_user<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<Vec<TextureAsset>> {
-    load_assets(
-        db,
-        MinecraftTexture::find()
-            .filter(minecraft_texture::Column::UserId.eq(user_id))
-            .filter(wardrobe_membership_condition())
-            .order_by_desc(minecraft_texture::Column::UpdatedAt)
-            .order_by_desc(minecraft_texture::Column::Id),
-    )
-    .await
-}
-
 /// Lists the ids of every asset the account owns, regardless of wardrobe
 /// membership or bindings, in id order. Account deletion routes each one
 /// through the deletion gateway.

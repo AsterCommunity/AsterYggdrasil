@@ -99,6 +99,18 @@ pub struct DeletedTextureLibraryTexture {
     pub deleted_profile_binding_count: u64,
 }
 
+/// Result of taking a published library texture down administratively.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+pub struct UnpublishedTextureLibraryTexture {
+    /// The texture as it exists after the takedown.
+    pub texture: PublicTextureLibraryTextureMetadata,
+    /// Number of profile texture bindings released with the takedown: a
+    /// violating texture must not stay wearable, so admin unpublish unbinds
+    /// every profile still wearing it (user self-withdrawal keeps wearing).
+    pub released_profile_binding_count: u64,
+}
+
 pub(crate) fn ensure_upload_allowed(
     profile: &minecraft_profile::Model,
     texture_type: MinecraftTextureType,

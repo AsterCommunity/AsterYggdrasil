@@ -9197,6 +9197,290 @@ async fn wardrobe_texture_binding_enforces_owner_profile_and_type_boundaries() {
     assert_eq!(resp.status(), 400);
 }
 
+#[actix_web::test]
+async fn yggdrasil_texture_by_hash_judges_binding_and_publication_not_visibility() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let access = setup_admin!(app);
+    let profile_id = create_profile!(app, &access, "ByteJudge");
+    let login = ygg_login!(app, "admin@example.com", "byte-judge-client");
+
+    // Protocol uploads default to Private and bind immediately: the bound
+    // private hash serves despite its Private visibility.
+    let bound_png = png_texture_with_color(64, 64, image::Rgba([91, 0, 10, 255]));
+    let resp = upload_texture_req!(
+        app,
+        &login.access_token,
+        &profile_id,
+        "skin",
+        None,
+        &bound_png
+    );
+    assert_eq!(resp.status(), 204);
+    let textures = profile_textures!(app, &profile_id);
+    let bound_hash = texture_hash_from_property(&textures, "SKIN").to_string();
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{bound_hash}"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // A private texture with no binding and no publication is not served:
+    // plain 404 without cacheable headers.
+    let unbound_png = png_texture_with_color(64, 64, image::Rgba([92, 0, 11, 255]));
+    let resp = upload_wardrobe_texture_req!(app, &access, "skin", Some("default"), &unbound_png);
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    let unbound_hash = body["data"]["hash"].as_str().unwrap().to_string();
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{unbound_hash}"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    assert!(
+        resp.headers().get(header::CACHE_CONTROL).is_none(),
+        "rejected textures must not carry cacheable headers"
+    );
+
+    // The judgment runs per request, so unbinding the slot revokes the only
+    // grant of the hash that a moment ago served from a warm byte cache.
+    let req = crate::common::request::delete()
+        .uri(&format!(
+            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+        ))
+        .insert_header(common::bearer_header(&access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{bound_hash}"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
+}
+
+#[actix_web::test]
+async fn user_library_withdrawal_keeps_the_texture_wearable() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let admin_access = setup_admin!(app);
+    let publisher_access =
+        register_user!(app, "wearpub", "wear-publisher@example.com", "password1234");
+
+    // The same file dedupes onto the published wardrobe texture, so the
+    // library texture ends up bound to the publisher's profile.
+    let (texture_id, _) = publish_test_library_texture(
+        &app,
+        &admin_access,
+        &publisher_access,
+        "Wear Target",
+        image::Rgba([93, 0, 12, 255]),
+    )
+    .await;
+    let wear_png = png_texture_with_color(64, 64, image::Rgba([93, 0, 12, 255]));
+    let profile_id = create_profile!(app, &publisher_access, "Wearer");
+    let publisher_login = ygg_login!(app, "wear-publisher@example.com", "wear-client");
+    let resp = upload_texture_req!(
+        app,
+        &publisher_login.access_token,
+        &profile_id,
+        "skin",
+        None,
+        &wear_png
+    );
+    assert_eq!(resp.status(), 204);
+    let textures = profile_textures!(app, &profile_id);
+    let worn_hash = texture_hash_from_property(&textures, "SKIN").to_string();
+
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{worn_hash}"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // Self-withdrawal only leaves the library; the binding — and with it the
+    // protocol consumption grant — stays intact.
+    let req = crate::common::request::delete()
+        .uri(&format!(
+            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+        ))
+        .insert_header(common::bearer_header(&publisher_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{worn_hash}"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200, "wearing must survive self-withdrawal");
+}
+
+#[actix_web::test]
+async fn admin_unpublish_releases_profile_bindings_and_audits_the_count() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let admin_access = setup_admin!(app);
+    let publisher_access = register_user!(
+        app,
+        "unpubwear",
+        "unpublish-wear@example.com",
+        "password1234"
+    );
+
+    let (texture_id, round_id) = publish_test_library_texture(
+        &app,
+        &admin_access,
+        &publisher_access,
+        "Unpublish Wear Target",
+        image::Rgba([203, 43, 84, 255]),
+    )
+    .await;
+    let worn_png = png_texture_with_color(64, 64, image::Rgba([203, 43, 84, 255]));
+    let profile_id = create_profile!(app, &publisher_access, "UnpublishWearer");
+    let publisher_login = ygg_login!(app, "unpublish-wear@example.com", "unpublish-wear-client");
+    let resp = upload_texture_req!(
+        app,
+        &publisher_login.access_token,
+        &profile_id,
+        "skin",
+        None,
+        &worn_png
+    );
+    assert_eq!(resp.status(), 204);
+    let textures = profile_textures!(app, &profile_id);
+    let worn_hash = texture_hash_from_property(&textures, "SKIN").to_string();
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{worn_hash}"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // Admin unpublish closes the loop: the takedown releases the binding in
+    // the same transaction, so the hash stops being served even though the
+    // byte cache was just warmed by the 200 above.
+    let req = crate::common::request::post()
+        .uri(&format!(
+            "/api/v1/admin/texture-library/rounds/{round_id}/unpublish"
+        ))
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(serde_json::json!({ "review_note": "violating content" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{worn_hash}"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
+
+    // The takedown is a moderation action, not a wardrobe deletion: the
+    // texture stays collected, only unwearable.
+    let resp = list_wardrobe_textures_req!(
+        app,
+        &publisher_access,
+        "/api/v1/wardrobe/textures?limit=100"
+    );
+    assert_eq!(resp.status(), 200);
+    let wardrobe_body: Value = test::read_body_json(resp).await;
+    let item = wardrobe_body["data"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == texture_id)
+        .expect("publisher wardrobe should still include the unpublished texture");
+    assert_eq!(item["library_status"], "private");
+
+    {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        state
+            .audit_writer()
+            .flush(deadline)
+            .await
+            .expect("audit writer flush should succeed");
+    }
+    let entry = audit_entry(&state, audit::AuditAction::MinecraftTextureLibraryUnpublish).await;
+    let details: Value = serde_json::from_str(entry.details.as_ref().unwrap())
+        .expect("unpublish audit details should be json");
+    assert_eq!(details["released_profile_binding_count"], 1);
+}
+
+#[actix_web::test]
+async fn texture_preview_by_hash_follows_the_serving_judgment() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let admin_access = setup_admin!(app);
+    let publisher_access = register_user!(
+        app,
+        "prevpub",
+        "preview-publisher@example.com",
+        "password1234"
+    );
+
+    let resp = upload_wardrobe_texture_req!(
+        app,
+        &publisher_access,
+        "skin",
+        Some("default"),
+        &png_texture_with_color(64, 64, image::Rgba([94, 0, 13, 255]))
+    );
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    let texture_id = body["data"]["id"].as_i64().unwrap();
+    let hash = body["data"]["hash"].as_str().unwrap().to_string();
+    let preview_url = aster_yggdrasil::services::texture::current_texture_preview_url(
+        state.runtime_config(),
+        &hash,
+        aster_yggdrasil::types::yggdrasil::MinecraftTextureType::Skin,
+        aster_yggdrasil::types::yggdrasil::MinecraftTextureModel::Default,
+    )
+    .expect("skin hash must map to a preview url");
+
+    // Private and unbound: no preview is generated or served.
+    let req = crate::common::request::get().uri(&preview_url).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+
+    // Publication grants consumption: the preview flow runs end to end.
+    let req = crate::common::request::patch()
+        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .insert_header(common::bearer_header(&publisher_access))
+        .set_json(serde_json::json!({ "visibility": "public" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let req = crate::common::request::post()
+        .uri(&format!(
+            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+        ))
+        .insert_header(common::bearer_header(&publisher_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    let round_id = body["data"]["library_round_id"].as_i64().unwrap();
+    let req = crate::common::request::post()
+        .uri(&format!(
+            "/api/v1/admin/texture-library/rounds/{round_id}/approve"
+        ))
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(serde_json::json!({ "review_note": "publish for preview" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    let req = crate::common::request::get().uri(&preview_url).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 202, "cache miss must enqueue the render");
+    assert_eq!(common::run_due_tasks(&state).await, 1);
+    let req = crate::common::request::get().uri(&preview_url).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body = test::read_body(resp).await;
+    assert!(body.starts_with(b"\x89PNG"), "preview must be a PNG");
+}
+
 fn texture_multipart_body(model: Option<&str>, png: &[u8]) -> (String, Vec<u8>) {
     texture_multipart_body_with_options(model, None, png, "image/png")
 }

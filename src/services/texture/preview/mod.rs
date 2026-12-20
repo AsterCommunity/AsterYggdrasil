@@ -240,7 +240,7 @@ async fn resolve_preview_texture_model<S>(state: &S, hash: &str) -> Result<Minec
 where
     S: DatabaseRuntimeState,
 {
-    if let Some(texture) = crate::services::texture::texture_by_hash(state, hash).await? {
+    if let Some(texture) = crate::services::texture::serving_texture_by_hash(state, hash).await? {
         if texture.texture_type != MinecraftTextureType::Skin {
             return Err(texture_preview_not_found("non-skin texture"));
         }
@@ -255,7 +255,7 @@ async fn resolve_preview_source<S>(state: &S, hash: &str) -> Result<PreviewSourc
 where
     S: DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    if let Some(texture) = crate::services::texture::texture_by_hash(state, hash).await? {
+    if let Some(texture) = crate::services::texture::serving_texture_by_hash(state, hash).await? {
         return preview_source_from_texture(state, texture).await;
     }
     if let Some(default_skin) = default_skin::by_hash(hash) {

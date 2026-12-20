@@ -279,7 +279,7 @@ pub async fn texture_by_hash(
     let hash = path.into_inner();
     tracing::debug!(hash, "received yggdrasil texture by hash request");
     let etag = weak_etag_for_sha256_hash(&hash);
-    let Some(texture) = (match texture::texture_blob_by_hash(state.get_ref(), &hash).await {
+    let Some(texture) = (match texture::serving_texture_blob_by_hash(state.get_ref(), &hash).await {
         Ok(texture) => texture,
         Err(error) => return error.error_response(),
     }) else {
