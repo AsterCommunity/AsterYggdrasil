@@ -5,6 +5,11 @@
 //! own tests reach it under `cfg(test)`). A fixture migrates a fresh database up to
 //! [`FIRST_ADOPTION_MIGRATION`], writes these rows, and hands the database to the production
 //! migration run.
+#![expect(
+    clippy::panic,
+    clippy::expect_used,
+    reason = "Test-only fixture rows behind the test-support feature (build.rs refuses a release-profile build with it): a write that fails must panic the seeding test with the offending table and error, and the clock is the system clock whose read cannot fail in a fixture."
+)]
 
 use sea_orm_migration::prelude::{Alias, Expr, Query};
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection};
@@ -15,13 +20,21 @@ pub const FIRST_ADOPTION_MIGRATION: &str = "m20261211_000001_lowercase_usernames
 
 /// One legacy account to write.
 pub struct NewUser {
+    /// The legacy primary key; also drives the derived email and public id.
     pub id: i64,
+    /// The legacy username, spelled as the legacy table stored it (mixed case included).
     pub username: &'static str,
+    /// The legacy `role` value: `user`, `admin` or `operator`.
     pub role: &'static str,
+    /// The legacy `status` value: `active` or `disabled`.
     pub status: &'static str,
+    /// Whether the legacy address counts as verified.
     pub verified: bool,
+    /// Whether the next sign-in must change the password.
     pub must_change_password: bool,
+    /// The session version the legacy launcher tokens carry.
     pub session_version: i64,
+    /// An address awaiting confirmation through the legacy activation flow.
     pub pending_email: Option<&'static str>,
 }
 
@@ -236,12 +249,19 @@ pub async fn around(db: &DatabaseConnection, operator: i64, unverified: i64, adm
 
 /// One legacy external sign-in provider to write.
 pub struct NewProvider {
+    /// The legacy primary key; also drives the derived key, client id and display name.
     pub id: i64,
+    /// The legacy `provider_kind` value (for example `github` or `oauth2`).
     pub kind: &'static str,
+    /// Whether the provider accepts sign-ins in the legacy build.
     pub enabled: bool,
+    /// Whether a first sign-in may create the local account.
     pub auto_provision: bool,
+    /// Whether a verified address may auto-link an existing account.
     pub auto_link: bool,
+    /// The legacy plaintext client secret; `None` writes a NULL column.
     pub client_secret: Option<&'static str>,
+    /// The claim naming the upstream subject; `None` leaves the legacy column NULL.
     pub subject_claim: Option<&'static str>,
 }
 
