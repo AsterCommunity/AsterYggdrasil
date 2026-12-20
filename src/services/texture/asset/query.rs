@@ -882,8 +882,8 @@ where
     // Public catalog entries describe published content, so the protocol pair
     // launchers consume serves them; the admin panel must render textures in
     // every review state, so it carries the site-scoped authenticated pair.
-    let skin = texture.texture_type
-        == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin;
+    let skin =
+        texture.texture_type == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin;
     let (url, preview_url) = match url_audience {
         TextureImageUrlAudience::PublicLibrary => (
             crate::services::yggdrasil::signature::texture_object_url(

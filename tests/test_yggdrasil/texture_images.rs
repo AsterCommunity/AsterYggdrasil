@@ -12,10 +12,10 @@ use serde_json::Value;
 async fn upload_wardrobe_skin<S, B>(app: &S, owner_access: &str, color: image::Rgba<u8>) -> i64
 where
     S: actix_web::dev::Service<
-        actix_http::Request,
-        Response = actix_web::dev::ServiceResponse<B>,
-        Error = actix_web::Error,
-    >,
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = actix_web::Error,
+        >,
     B: actix_web::body::MessageBody,
 {
     let png = png_texture_with_color(64, 64, color);
@@ -54,12 +54,7 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
     // shared local storage from an earlier run of the same case.
     let (state, _storage_guard) = setup_yggdrasil_with_isolated_storage().await;
     let app = create_test_app!(state.clone());
-    let owner_access = register_user!(
-        app,
-        "imgown",
-        "img-owner@example.com",
-        "password1234"
-    );
+    let owner_access = register_user!(app, "imgown", "img-owner@example.com", "password1234");
     let color = image::Rgba([91, 17, 133, 255]);
     let png = png_texture_with_color(64, 64, color);
     let texture_id = upload_wardrobe_skin(&app, &owner_access, color).await;
@@ -129,19 +124,10 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
 async fn wardrobe_texture_image_rejects_non_owner_and_anonymous() {
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state.clone());
-    let owner_access = register_user!(
-        app,
-        "imgalice",
-        "img-alice@example.com",
-        "password1234"
-    );
-    let other_access = register_user!(
-        app,
-        "imgbob",
-        "img-bob@example.com",
-        "password1234"
-    );
-    let texture_id = upload_wardrobe_skin(&app, &owner_access, image::Rgba([12, 200, 77, 255])).await;
+    let owner_access = register_user!(app, "imgalice", "img-alice@example.com", "password1234");
+    let other_access = register_user!(app, "imgbob", "img-bob@example.com", "password1234");
+    let texture_id =
+        upload_wardrobe_skin(&app, &owner_access, image::Rgba([12, 200, 77, 255])).await;
 
     for uri in [
         format!("/api/v1/wardrobe/textures/{texture_id}/image"),
@@ -166,12 +152,7 @@ async fn admin_reads_pending_review_and_withdrawn_texture_images() {
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state.clone());
     let admin_access = setup_admin!(app);
-    let owner_access = register_user!(
-        app,
-        "imgrev",
-        "img-review@example.com",
-        "password1234"
-    );
+    let owner_access = register_user!(app, "imgrev", "img-review@example.com", "password1234");
 
     let color = image::Rgba([240, 9, 61, 255]);
     let png = png_texture_with_color(64, 64, color);
@@ -252,11 +233,19 @@ async fn admin_reads_pending_review_and_withdrawn_texture_images() {
         assert_eq!(resp.status(), 200);
         test::read_body_json(resp).await
     };
-    let hash = body["data"]["items"][0]["hash"].as_str().expect("hash").to_string();
+    let hash = body["data"]["items"][0]["hash"]
+        .as_str()
+        .expect("hash")
+        .to_string();
     let req = common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{hash}"))
         .to_request();
-    assert_service_status!(app, req, 404, "the protocol route must not serve a withdrawn texture");
+    assert_service_status!(
+        app,
+        req,
+        404,
+        "the protocol route must not serve a withdrawn texture"
+    );
 }
 
 /// The admin image endpoints sit behind the texture-library operator scope:
@@ -275,12 +264,7 @@ async fn admin_texture_image_requires_authentication_and_scope() {
         &["com.astercosm.yggdrasil.permission.admin.texture_library"],
     )
     .await;
-    let plain_access = register_user!(
-        app,
-        "imgplain",
-        "img-plain@example.com",
-        "password1234"
-    );
+    let plain_access = register_user!(app, "imgplain", "img-plain@example.com", "password1234");
     let plain_texture_id =
         upload_wardrobe_skin(&app, &plain_access, image::Rgba([7, 88, 145, 255])).await;
     let uri = format!("/api/v1/admin/textures/{plain_texture_id}/image");
@@ -311,18 +295,8 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state.clone());
     let admin_access = setup_admin!(app);
-    let owner_access = register_user!(
-        app,
-        "imgproj",
-        "img-proj@example.com",
-        "password1234"
-    );
-    let reporter_access = register_user!(
-        app,
-        "imgrept",
-        "img-rept@example.com",
-        "password1234"
-    );
+    let owner_access = register_user!(app, "imgproj", "img-proj@example.com", "password1234");
+    let reporter_access = register_user!(app, "imgrept", "img-rept@example.com", "password1234");
 
     let skin_id = upload_wardrobe_skin(&app, &owner_access, image::Rgba([230, 120, 3, 255])).await;
     // A cape, to pin the preview_url absence for non-skin textures.
@@ -338,7 +312,8 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(
-        body["data"]["preview_url"], Value::Null,
+        body["data"]["preview_url"],
+        Value::Null,
         "capes have no preview"
     );
 
@@ -480,7 +455,9 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
-    let items = body["data"]["items"].as_array().expect("admin report items");
+    let items = body["data"]["items"]
+        .as_array()
+        .expect("admin report items");
     let report = items
         .iter()
         .find(|item| item["id"].as_i64() == Some(report_id))
@@ -501,7 +478,10 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
-    let profile_uuid = body["data"]["id"].as_str().expect("profile uuid").to_string();
+    let profile_uuid = body["data"]["id"]
+        .as_str()
+        .expect("profile uuid")
+        .to_string();
 
     let req = common::request::put()
         .uri(&format!(

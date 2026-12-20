@@ -119,8 +119,7 @@ where
     let page = minecraft_texture_report_repo::list_cursor(state.reader_db(), limit, filter, cursor)
         .await?;
     let items =
-        texture_report_infos_by_reports(state, &page.items, TextureImageUrlAudience::Admin)
-            .await?;
+        texture_report_infos_by_reports(state, &page.items, TextureImageUrlAudience::Admin).await?;
     Ok(CursorPage::new(
         items,
         page.total,

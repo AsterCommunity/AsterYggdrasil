@@ -38,9 +38,13 @@ where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
     let texture = wardrobe_owned_texture(state, user_id, texture_id).await?;
-    let bytes = read_texture_blob_bytes(state, &texture.hash, &TextureBlob {
-        storage_key: texture.storage_key.clone(),
-    })
+    let bytes = read_texture_blob_bytes(
+        state,
+        &texture.hash,
+        &TextureBlob {
+            storage_key: texture.storage_key.clone(),
+        },
+    )
     .await?;
     Ok(TextureImage { texture, bytes })
 }
@@ -57,9 +61,13 @@ where
     let texture = minecraft_texture_repo::find_by_id(state.reader_db(), texture_id)
         .await?
         .ok_or_else(|| admin_texture_not_found(texture_id))?;
-    let bytes = read_texture_blob_bytes(state, &texture.hash, &TextureBlob {
-        storage_key: texture.storage_key.clone(),
-    })
+    let bytes = read_texture_blob_bytes(
+        state,
+        &texture.hash,
+        &TextureBlob {
+            storage_key: texture.storage_key.clone(),
+        },
+    )
     .await?;
     Ok(TextureImage { texture, bytes })
 }

@@ -10,7 +10,7 @@
 
 use crate::api::cache::{not_modified_response, request_etag_matches, weak_etag_for_sha256_hash};
 use crate::errors::Result;
-use crate::services::texture::{TextureImage, TexturePreviewBytes, TEXTURE_IMAGE_CACHE_CONTROL};
+use crate::services::texture::{TEXTURE_IMAGE_CACHE_CONTROL, TextureImage, TexturePreviewBytes};
 use actix_web::{HttpRequest, HttpResponse, http::header};
 
 /// 200/304 serving of full texture bytes.
@@ -30,10 +30,7 @@ pub(crate) fn serve_texture_image(req: &HttpRequest, image: TextureImage) -> Res
         .insert_header((header::CONTENT_TYPE, image.bytes.content_type))
         .insert_header((header::CACHE_CONTROL, TEXTURE_IMAGE_CACHE_CONTROL))
         .insert_header((header::ETAG, etag))
-        .insert_header((
-            header::CONTENT_LENGTH,
-            image.bytes.bytes.len().to_string(),
-        ))
+        .insert_header((header::CONTENT_LENGTH, image.bytes.bytes.len().to_string()))
         .body(image.bytes.bytes))
 }
 

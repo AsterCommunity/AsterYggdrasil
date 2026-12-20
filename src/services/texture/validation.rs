@@ -119,8 +119,8 @@ pub(in crate::services::texture) async fn texture_report_info<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
-    let infos = texture_report_infos_by_reports(state, std::slice::from_ref(report), url_audience)
-        .await?;
+    let infos =
+        texture_report_infos_by_reports(state, std::slice::from_ref(report), url_audience).await?;
     infos.into_iter().next().ok_or_else(|| {
         AsterError::record_not_found_code(
             crate::api::error_code::AsterErrorCode::TextureReportNotFound,

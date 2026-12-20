@@ -1,7 +1,9 @@
 //! Current-user Minecraft wardrobe texture routes.
 
 use crate::api::middleware::rate_limit::IpRateLimits;
-use crate::api::routes::texture_images::{serve_texture_image, serve_texture_preview, texture_preview_accepted};
+use crate::api::routes::texture_images::{
+    serve_texture_image, serve_texture_preview, texture_preview_accepted,
+};
 use actix_multipart::Multipart;
 use actix_web::{HttpRequest, HttpResponse, web};
 use chrono::{DateTime, Utc};

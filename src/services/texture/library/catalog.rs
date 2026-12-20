@@ -132,8 +132,7 @@ where
         // The reuse branch may have just backfilled the wardrobe entry on
         // the writer; the response derives from the writer so it reflects
         // that.
-        return wardrobe_texture_metadata_with_tags_on(state.writer_db(), &existing, tags)
-            .await;
+        return wardrobe_texture_metadata_with_tags_on(state.writer_db(), &existing, tags).await;
     }
 
     let source_wardrobe = wardrobe_item_repo::find_by_texture(state.reader_db(), source.id).await?;

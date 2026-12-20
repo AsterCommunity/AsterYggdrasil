@@ -12,7 +12,9 @@ use crate::api::dto::textures::{
 use crate::api::dto::validation::validate_request;
 use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
-use crate::api::routes::texture_images::{serve_texture_image, serve_texture_preview, texture_preview_accepted};
+use crate::api::routes::texture_images::{
+    serve_texture_image, serve_texture_preview, texture_preview_accepted,
+};
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
 use crate::services::texture::{AdminTextureLibraryListFilter, AdminTextureReportListFilter};

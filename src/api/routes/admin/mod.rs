@@ -362,7 +362,10 @@ mod tests {
                 "/admin/texture-library/rounds/1/unpublish",
                 "/admin/texture-library/rounds/{round_id}/unpublish",
             ),
-            ("/admin/textures/1/image", "/admin/textures/{texture_id}/image"),
+            (
+                "/admin/textures/1/image",
+                "/admin/textures/{texture_id}/image",
+            ),
             (
                 "/admin/textures/1/preview",
                 "/admin/textures/{texture_id}/preview",
