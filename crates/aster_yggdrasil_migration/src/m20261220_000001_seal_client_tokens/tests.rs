@@ -84,7 +84,8 @@ async fn insert_extras(db: &DatabaseConnection, index: usize, client_token: &str
             now.clone(),
             now.clone(),
             "bearer".into(),
-            "c".repeat(64).into(),
+            // 64 characters, unique per row: the column is unique.
+            format!("{index:064}").into(),
         ])
         .to_owned();
     db.execute(&session).await.unwrap();

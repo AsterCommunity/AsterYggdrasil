@@ -61,8 +61,9 @@ macro_rules! authenticate {
     }};
 }
 
-/// `refresh` with `access` and `client_token` (`None` sends none); returns the status, and
-/// asserts a successful answer echoes the original plaintext.
+/// `refresh` with `access` and `client_token` (`None` sends none); returns `(status, the
+/// rotated access token on success)`, and asserts a successful answer echoes the original
+/// plaintext.
 macro_rules! refresh_status {
     ($app:expr, $access:expr, $client_token:expr) => {{
         let mut body = serde_json::json!({ "accessToken": $access });
@@ -75,15 +76,18 @@ macro_rules! refresh_status {
             .to_request();
         let resp = test::call_service(&$app, req).await;
         let status = resp.status().as_u16();
-        if status == 200 {
+        let rotated = if status == 200 {
             let body: Value = test::read_body_json(resp).await;
             assert_eq!(
                 body["clientToken"].as_str().unwrap(),
                 $client_token.expect("an echoed refresh sends the client token"),
                 "refresh echoes the original plaintext"
             );
-        }
-        status
+            Some(body["accessToken"].as_str().unwrap().to_string())
+        } else {
+            None
+        };
+        (status, rotated)
     }};
 }
 
@@ -94,29 +98,35 @@ async fn client_token_is_stored_sealed_and_the_protocol_is_unchanged() {
     setup_admin!(app);
 
     let plaintext = "launcher-client";
-    let (mut access, echoed) = authenticate!(app, Some(plaintext));
+    let (access, echoed) = authenticate!(app, Some(plaintext));
     assert_eq!(echoed, plaintext);
 
     let (envelope, opened) = stored_client_token!(state, &access);
     assert_ne!(envelope, plaintext, "no plaintext client token at rest");
     assert_eq!(opened, plaintext);
 
-    // A refresh under the original token renews and echoes; a mismatching token is refused.
-    assert_eq!(refresh_status!(app, &access, Some(plaintext)), 200);
-    let (rotated_access, echoed) = authenticate!(app, Some(plaintext));
-    assert_eq!(echoed, plaintext);
-    assert_eq!(
-        refresh_status!(app, &rotated_access, Some("another-client")),
-        403
+    // A refresh under the original token renews and echoes; the rotated token is the live one.
+    let (status, rotated) = refresh_status!(app, &access, Some(plaintext));
+    assert_eq!(status, 200);
+    let rotated = rotated.expect("the refresh rotated the token");
+    let (envelope, opened) = stored_client_token!(state, &rotated);
+    assert_ne!(
+        envelope, plaintext,
+        "no plaintext client token after refresh"
     );
-    assert_eq!(refresh_status!(app, &rotated_access, Some(plaintext)), 200);
-
-    // The live session's stored value stays sealed and opens to the original.
-    let (envelope, opened) = stored_client_token!(state, &rotated_access);
-    assert_ne!(envelope, plaintext);
     assert_eq!(opened, plaintext);
-    access = rotated_access;
 
+    // A second session: a mismatching client token is refused, the right one is echoed.
+    let (other, echoed) = authenticate!(app, Some(plaintext));
+    assert_eq!(echoed, plaintext);
+    let (status, rotated_other) = refresh_status!(app, &other, Some("another-client"));
+    assert_eq!(status, 403);
+    assert!(rotated_other.is_none());
+    let (status, rotated_other) = refresh_status!(app, &other, Some(plaintext));
+    assert_eq!(status, 200);
+
+    // The live session invalidates as before.
+    let access = rotated_other.expect("the second refresh rotated the token");
     let req = common::request::post()
         .uri("/api/yggdrasil/authserver/invalidate")
         .set_json(serde_json::json!({ "accessToken": access }))
@@ -138,5 +148,7 @@ async fn a_generated_client_token_is_sealed_and_echoed() {
     assert_ne!(envelope, generated, "no plaintext client token at rest");
     assert_eq!(opened, generated);
 
-    assert_eq!(refresh_status!(app, &access, Some(&generated)), 200);
+    let (status, rotated) = refresh_status!(app, &access, Some(&generated));
+    assert_eq!(status, 200);
+    assert!(rotated.is_some());
 }
