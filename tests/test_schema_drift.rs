@@ -160,7 +160,9 @@ async fn database_tables(db: &DatabaseConnection) -> Result<BTreeSet<String>, se
             .to_owned(),
         other => panic!("unsupported test database backend for schema drift check: {other:?}"),
     };
-    let rows = db.query_all_raw(Statement::from_string(backend, sql)).await?;
+    let rows = db
+        .query_all_raw(Statement::from_string(backend, sql))
+        .await?;
     rows.into_iter()
         .map(|row| row.try_get_by_index::<String>(0))
         .collect()
