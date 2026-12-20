@@ -402,19 +402,21 @@ async fn run_yggdrasil_texture_cleanup(state: web::Data<AppState>) -> ScheduledR
                 deleted = result.deleted,
                 skipped = result.skipped,
                 failed = result.failed,
+                preview_deleted = result.preview_deleted,
                 "Yggdrasil texture blob cleanup finished with failures"
             );
             ScheduledRunOutcome::Failed {
                 code: "texture_cleanup",
                 text: format!(
-                    "registered {} bound textures, rebound {}, removed {} duplicates; scanned {}, deleted {}, skipped {}, failed {} texture blobs",
+                    "registered {} bound textures, rebound {}, removed {} duplicates; scanned {}, deleted {}, skipped {}, failed {} texture blobs, removed {} orphaned previews",
                     registration.converted_textures,
                     registration.rebound_bindings,
                     registration.removed_duplicate_textures,
                     result.scanned,
                     result.deleted,
                     result.skipped,
-                    result.failed
+                    result.failed,
+                    result.preview_deleted
                 ),
             }
         }
@@ -422,7 +424,8 @@ async fn run_yggdrasil_texture_cleanup(state: web::Data<AppState>) -> ScheduledR
             if registration.converted_textures > 0
                 || registration.rebound_bindings > 0
                 || registration.removed_duplicate_textures > 0
-                || result.deleted > 0 =>
+                || result.deleted > 0
+                || result.preview_deleted > 0 =>
         {
             tracing::info!(
                 scanned_bindings = registration.scanned_bindings,
@@ -432,17 +435,19 @@ async fn run_yggdrasil_texture_cleanup(state: web::Data<AppState>) -> ScheduledR
                 scanned = result.scanned,
                 deleted = result.deleted,
                 skipped = result.skipped,
+                preview_deleted = result.preview_deleted,
                 "cleaned up orphan Yggdrasil texture blobs"
             );
             ScheduledRunOutcome::Worked {
                 summary: format!(
-                    "registered {} bound textures, rebound {}, removed {} duplicates; scanned {}, deleted {}, skipped {} texture blobs",
+                    "registered {} bound textures, rebound {}, removed {} duplicates; scanned {}, deleted {}, skipped {} texture blobs, removed {} orphaned previews",
                     registration.converted_textures,
                     registration.rebound_bindings,
                     registration.removed_duplicate_textures,
                     result.scanned,
                     result.deleted,
-                    result.skipped
+                    result.skipped,
+                    result.preview_deleted
                 ),
             }
         }

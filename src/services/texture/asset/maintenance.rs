@@ -2,6 +2,7 @@ use crate::db::repository::{minecraft_texture_repo, texture_blob_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::services::texture::TEXTURE_TRANSACTIONS;
+use crate::services::texture::preview::TEXTURE_PREVIEW_STORAGE_PREFIX;
 use aster_forge_db::clock::WaitBound;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureBlobState;
 use std::collections::{HashMap, HashSet};
@@ -19,6 +20,10 @@ pub struct OrphanTextureCleanupResult {
     /// Objects or generations whose cleanup failed in this sweep. They stay
     /// recorded (claimed or untracked) and are retried by the next sweep.
     pub failed: u64,
+    /// Preview objects deleted because their texture hash has no live
+    /// `minecraft_texture` row (the `texture-previews/…` prefix; review
+    /// 2026-12-20 m8).
+    pub preview_deleted: u64,
 }
 
 /// One texture row whose stored object failed a consistency check.
@@ -64,9 +69,12 @@ where
     S: DatabaseRuntimeState + TextureStorageRuntimeState,
 {
     let storage_keys = state.texture_storage().list_keys("").await?;
-    let texture_storage_keys = storage_keys
+    let (texture_storage_keys, other_storage_keys): (Vec<_>, Vec<_>) = storage_keys
         .into_iter()
-        .filter(|storage_key| is_texture_blob_storage_key(storage_key))
+        .partition(|storage_key| is_texture_blob_storage_key(storage_key));
+    let preview_storage_keys = other_storage_keys
+        .into_iter()
+        .filter(|storage_key| is_texture_preview_storage_key(storage_key))
         .collect::<Vec<_>>();
     let mut result = OrphanTextureCleanupResult {
         scanned: aster_forge_utils::numbers::usize_to_u64(
@@ -76,6 +84,7 @@ where
         deleted: 0,
         skipped: 0,
         failed: 0,
+        preview_deleted: 0,
     };
     // Generations already handled in the first phase, and whether the first
     // phase counted them as skipped (an upload still in flight).
@@ -131,6 +140,20 @@ where
             }
         }
     }
+    // Preview objects: the blob-shaped filter above never matched the
+    // `texture-previews/…` prefix, so previews of deleted textures used to
+    // leak one PNG per preview, unbounded (review 2026-12-20 m8). One
+    // failing object must not stop the sweep.
+    for storage_key in preview_storage_keys {
+        match sweep_preview_storage_key(state, &storage_key).await {
+            Ok(true) => result.preview_deleted = result.preview_deleted.saturating_add(1),
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(%error, storage_key, "orphan texture preview cleanup failed");
+                result.failed = result.failed.saturating_add(1);
+            }
+        }
+    }
     Ok(result)
 }
 
@@ -164,6 +187,44 @@ where
         return Ok(false);
     }
     cleanup_blob_generation(state, blob.id).await
+}
+
+/// Sweep phase for one listed preview object. Returns `true` when the object
+/// was deleted and `false` when its hash is still live. A preview is servable
+/// only while some `minecraft_texture` row carries its hash (or the hash is
+/// an embedded default skin); once the last row for a hash is gone, every
+/// preview object under it is unreachable.
+async fn sweep_preview_storage_key<S>(state: &S, storage_key: &str) -> Result<bool>
+where
+    S: DatabaseRuntimeState + TextureStorageRuntimeState,
+{
+    let Some(hash) = texture_preview_hash(storage_key) else {
+        return Ok(false);
+    };
+    if crate::services::texture::texture_by_hash(state, &hash)
+        .await?
+        .is_some()
+    {
+        return Ok(false);
+    }
+    if crate::services::texture::builtin::by_hash(&hash).is_some() {
+        return Ok(false);
+    }
+    state.texture_storage().delete(storage_key).await?;
+    Ok(true)
+}
+
+fn is_texture_preview_storage_key(storage_key: &str) -> bool {
+    texture_preview_hash(storage_key).is_some()
+}
+
+fn texture_preview_hash(storage_key: &str) -> Option<String> {
+    let rest = storage_key.strip_prefix(TEXTURE_PREVIEW_STORAGE_PREFIX)?;
+    let (hash, file_name) = rest.split_once('/')?;
+    let valid = hash.len() == 64
+        && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && !file_name.is_empty();
+    valid.then(|| hash.to_string())
 }
 
 /// Second phase for one recorded generation: unreferenced generations are

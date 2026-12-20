@@ -427,8 +427,13 @@ fn preview_file_name(spec: &TexturePreviewSpec, model: MinecraftTextureModel) ->
     )
 }
 
+/// Object-storage prefix every rendered preview object lives under
+/// (`{prefix}{hash}/{file_name}`). The maintenance sweep matches orphaned
+/// previews against it (review 2026-12-20 m8).
+pub(crate) const TEXTURE_PREVIEW_STORAGE_PREFIX: &str = "texture-previews/";
+
 fn preview_storage_key(hash: &str, file_name: &str) -> String {
-    format!("texture-previews/{hash}/{file_name}")
+    format!("{TEXTURE_PREVIEW_STORAGE_PREFIX}{hash}/{file_name}")
 }
 
 fn preview_fingerprint(spec: &TexturePreviewSpec, model: MinecraftTextureModel) -> String {
