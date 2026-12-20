@@ -59,9 +59,6 @@ pub enum SettingValueProblem {
         /// The entry's position.
         index: usize,
     },
-    /// The value is not an http(s) URL without query and fragment.
-    #[error("must be an http(s) base URL without query or fragment")]
-    InvalidBaseUrl,
     /// A CORS origin entry is not an http(s) origin.
     #[error("entry {index} must be an http(s) origin or '*'")]
     InvalidOrigin {

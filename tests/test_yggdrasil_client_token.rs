@@ -131,7 +131,7 @@ async fn a_generated_client_token_is_sealed_and_echoed() {
     let app = create_test_app!(state.clone());
     setup_admin!(app);
 
-    let (access, generated) = authenticate!(app, None);
+    let (access, generated) = authenticate!(app, None::<&str>);
     assert!(!generated.is_empty());
 
     let (envelope, opened) = stored_client_token!(state, &access);

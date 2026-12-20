@@ -170,7 +170,9 @@ async fn plaintext_tokens_are_staged_emptied_and_sealed_by_the_next_run() {
         ("session-0", "launcher-client-token".to_owned()),
         ("session-1", long_token),
     ] {
-        let envelope = &sealed[session_id];
+        let envelope = sealed
+            .get(session_id)
+            .expect("the session's extras row is stored");
         assert!(!envelope.contains(&plaintext), "plaintext is stored");
         assert_eq!(opened(session_id, envelope), plaintext);
     }
