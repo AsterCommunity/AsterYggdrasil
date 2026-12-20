@@ -13,7 +13,10 @@ pub(super) fn manual_clock() -> (
     aster_forge_db::clock::Clock,
     aster_forge_utils::time::ManualClock,
 ) {
-    let manual = aster_forge_utils::time::ManualClock::new(chrono::Utc::now());
+    let start = system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
+    let manual = aster_forge_utils::time::ManualClock::new(start);
     (
         aster_forge_db::clock::Clock::new(std::sync::Arc::new(manual.clone())),
         manual,

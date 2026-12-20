@@ -569,7 +569,10 @@ async fn captcha_budget_period_survives_a_policy_ttl_tightening() {
         .clock()
         .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
         .expect("the manual clock should read");
-    manual.set(now + chrono::TimeDelta::seconds(15));
+    let later = now
+        .checked_add_signed(chrono::TimeDelta::seconds(15))
+        .expect("the advanced time should be representable");
+    manual.set(later);
 
     // The pinned 120-second period granted no refill across those 15
     // seconds, so the third wrong answer spends the budget's last slot and
