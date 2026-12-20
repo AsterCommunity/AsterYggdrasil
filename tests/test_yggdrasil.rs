@@ -3578,6 +3578,19 @@ async fn yggdrasil_texture_blob_cache_invalidates_after_wardrobe_delete() {
     let texture_id = body["data"]["id"].as_i64().unwrap();
     let texture_hash = body["data"]["hash"].as_str().unwrap().to_string();
 
+    // Bind first: an unbound private hash would be refused outright, and this
+    // test pins the serving-to-gone transition of a worn texture.
+    let profile_id = create_profile!(app, &access, "CacheDelWearer");
+    let req = crate::common::request::put()
+        .uri(&format!(
+            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+        ))
+        .insert_header(common::bearer_header(&access))
+        .set_json(serde_json::json!({ "texture_id": texture_id }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
     let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{texture_hash}"))
         .to_request();
@@ -3796,11 +3809,14 @@ async fn yggdrasil_texture_cape_and_reupload_upsert_edges() {
         .unwrap();
     assert_eq!(profile_texture_count, 2);
 
+    // The slot moved to the reupload: the previous skin stays collected but
+    // loses its binding, so its hash is no longer served.
     let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{first_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
 
     let req = crate::common::request::delete()
         .uri(&format!(
@@ -3901,11 +3917,14 @@ async fn yggdrasil_shared_texture_blob_cleanup_keeps_referenced_hashes() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
+    // The second profile's unbind released the shared hash's last binding:
+    // the content stays collected but is no longer served.
     let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{shared_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
 
     let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{replacement_hash}"))
@@ -3925,11 +3944,14 @@ async fn yggdrasil_shared_texture_blob_cleanup_keeps_referenced_hashes() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
+    // With the first profile's skin gone too, the replacement hash has no
+    // consumption grant left either.
     let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{replacement_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
 }
 
 #[actix_web::test]
@@ -7069,11 +7091,14 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     assert_eq!(list_body["data"]["items"][0]["id"], wardrobe_texture_id);
     assert_eq!(list_body["data"]["items"][0]["visibility"], "private");
 
+    // Private and not yet bound: the byte route refuses the hash until the
+    // wardrobe texture is bound to the profile below.
     let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{wardrobe_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
 
     let req = crate::common::request::get()
         .uri(&format!(
@@ -7245,11 +7270,14 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
+    // The unbind released the slot's binding, and with it the hash's last
+    // consumption grant: the texture stays collected but is no longer served.
     let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{replacement_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
 }
 
 #[actix_web::test]
@@ -9082,11 +9110,14 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
 
+    // The user's texture is private and unbound: the byte route refuses the
+    // hash to everyone, including the admin.
     let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{user_texture_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
 
     let req = crate::common::request::delete()
         .uri(&format!("/api/v1/wardrobe/textures/{user_texture_id}"))

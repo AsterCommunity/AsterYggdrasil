@@ -255,7 +255,15 @@ async fn resolve_preview_source<S>(state: &S, hash: &str) -> Result<PreviewSourc
 where
     S: DatabaseRuntimeState + TextureStorageRuntimeState,
 {
-    if let Some(texture) = crate::services::texture::serving_texture_by_hash(state, hash).await? {
+    // The worker executes what the public endpoint admitted: the endpoint
+    // resolves the texture through the serving judgment before enqueueing,
+    // and the serve path re-judges every request, so a hash that lost its
+    // grant mid-queue renders an object that is simply never served (the
+    // preview-object lifecycle is the tracked #251 blind spot). Judging
+    // here instead would fail the queued task permanently and leave a
+    // republished texture unable to regenerate its preview without manual
+    // intervention.
+    if let Some(texture) = crate::services::texture::texture_by_hash(state, hash).await? {
         return preview_source_from_texture(state, texture).await;
     }
     if let Some(default_skin) = default_skin::by_hash(hash) {
