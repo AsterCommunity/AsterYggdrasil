@@ -705,6 +705,10 @@ fn texture_error_to_api_error(error: texture::TextureError) -> AsterError {
             AsterErrorCode::UserBanForbidden,
             error.protocol_message(),
         ),
+        texture::TextureErrorKind::LibraryWithdrawn => AsterError::auth_forbidden_code(
+            AsterErrorCode::WardrobeTextureLibraryWithdrawn,
+            error.protocol_message(),
+        ),
         texture::TextureErrorKind::NotFound => AsterError::record_not_found_code(
             AsterErrorCode::WardrobeTextureNotFound,
             error.protocol_message(),

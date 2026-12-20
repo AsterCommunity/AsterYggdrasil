@@ -6,7 +6,7 @@ pub(super) mod processing;
 #[cfg(test)]
 mod tests;
 
-use crate::db::repository::wardrobe_item_repo;
+use crate::db::repository::{texture_library_round_repo, wardrobe_item_repo};
 use crate::services::texture::asset::deletion;
 use crate::services::texture::shared::{object_storage_key, temporary_processed_path};
 use aster_forge_db::clock::WaitBound;
@@ -202,6 +202,19 @@ where
         },
     )
     .await?;
+    // Same rule as the wardrobe bind path: identical content reuses the
+    // existing texture row, so re-uploading a library-withdrawn texture would
+    // re-arm the serving grant a takedown removed. New bindings stay refused
+    // until resubmission; already-bound slots keep wearing.
+    if texture_library_round_repo::latest_round_is_withdrawn(state.reader_db(), wardrobe_texture.id)
+        .await
+        .map_err(TextureError::from)?
+    {
+        return Err(TextureError::with_detail(
+            TextureErrorKind::LibraryWithdrawn,
+            format!("wardrobe texture #{}", wardrobe_texture.id),
+        ));
+    }
     let previous = minecraft_profile_texture_repo::find_by_profile_and_type(
         state.reader_db(),
         profile.id,

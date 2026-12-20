@@ -9407,6 +9407,39 @@ async fn admin_unpublish_releases_profile_bindings_and_audits_the_count() {
         .expect("publisher wardrobe should still include the unpublished texture");
     assert_eq!(item["library_status"], "private");
 
+    // The withdrawal blocks new bindings: a straight rebind attempt and a
+    // same-PNG re-upload (which would reuse the withdrawn texture row) are
+    // both refused, so the takedown cannot be undone by equipping again.
+    let req = crate::common::request::put()
+        .uri(&format!(
+            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+        ))
+        .insert_header(common::bearer_header(&publisher_access))
+        .set_json(serde_json::json!({ "texture_id": texture_id }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 403);
+    let rebind_body: Value = test::read_body_json(resp).await;
+    assert_eq!(rebind_body["code"], "wardrobe.texture_library_withdrawn");
+
+    let resp = upload_texture_req!(
+        app,
+        &publisher_login.access_token,
+        &profile_id,
+        "skin",
+        None,
+        &worn_png
+    );
+    assert_eq!(resp.status(), 403);
+    let reupload_body: Value = test::read_body_json(resp).await;
+    assert_eq!(reupload_body["error"], "ForbiddenOperationException");
+
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{worn_hash}"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404, "the hash must stay unserved");
+
     {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         state
