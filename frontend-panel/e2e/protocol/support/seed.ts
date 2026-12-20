@@ -129,16 +129,19 @@ export async function seedProtocolFixtures(
 		const profileUuid = profileBody.data?.id;
 		expect(profileUuid, "profile uuid").toBeTruthy();
 
-		const uploadResponse = await player.post("/api/v1/me/wardrobe/textures/skin", {
-			headers: await csrfHeadersFor(player),
-			multipart: {
-				file: {
-					buffer: createSkinPng(),
-					mimeType: "image/png",
-					name: "protocol-seed.png",
+		const uploadResponse = await player.post(
+			"/api/v1/me/wardrobe/textures/skin",
+			{
+				headers: await csrfHeadersFor(player),
+				multipart: {
+					file: {
+						buffer: createSkinPng(),
+						mimeType: "image/png",
+						name: "protocol-seed.png",
+					},
 				},
 			},
-		});
+		);
 		const uploadBody = (await uploadResponse.json()) as {
 			data?: { id?: number };
 		};
