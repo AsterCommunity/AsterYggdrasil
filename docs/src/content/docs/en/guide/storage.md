@@ -72,7 +72,7 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 When `yggdrasil_public_base_url` is not configured, the server derives texture URLs from `public_site_url`. Production protocol responses require absolute URLs; if public URL settings are unusable, Yggdrasil profile texture responses return a configuration error.
 
-For a publicly readable, privately writable S3 bucket or CDN, set the runtime config `yggdrasil_texture_public_base_url` to return object-storage/CDN URLs for uploaded textures:
+For a publicly readable, privately writable S3 bucket or CDN, set the runtime config `yggdrasil_texture_public_base_url` to return object-storage/CDN URLs for uploaded textures (this is a bandwidth-offload tradeoff: direct links bypass the server — withdrawal, visibility and moderation apply only to server-served URLs, not to the bucket's content; do not configure it if you need origin-level revocation. See [Config and Keys](/en/guide/configuration/)):
 
 ```text
 https://cdn.example.com/env/production/textures

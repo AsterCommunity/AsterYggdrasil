@@ -30,7 +30,7 @@ pub async fn insert_provider(
     };
     let sealed = common::secret_keys()
         .seal(
-            aster_yggdrasil_migration::secrets::SealedSecretSubject::ProviderClientSecret {
+            &aster_yggdrasil_migration::secrets::SealedSecretSubject::ProviderClientSecret {
                 provider_id: provider.id,
             },
             secret,

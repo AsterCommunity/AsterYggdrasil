@@ -233,6 +233,73 @@ async fn test_entity_columns_match_migrated_database_schema() {
     );
 }
 
+/// The sealed storage shape of `yggdrasil_session_extras.client_token` (#244): the column takes
+/// the envelope's size class (`large_text`) on the backends that enforce a length, so a sealing
+/// regression that shrank it back fails here; that stored values are envelopes, not plaintext,
+/// is pinned by the upgrade test in the migration crate and the client-token integration test.
+#[actix_web::test]
+async fn test_client_token_column_has_the_envelope_size_class() {
+    let state = common::setup().await;
+    let db = state.writer_db();
+    let backend = db.get_database_backend();
+    let declared = match backend {
+        sea_orm::DbBackend::Sqlite => {
+            let rows = db
+                .query_all_raw(sea_orm::Statement::from_string(
+                    backend,
+                    "PRAGMA table_info(yggdrasil_session_extras)".to_owned(),
+                ))
+                .await
+                .unwrap();
+            rows.into_iter()
+                .map(|row| {
+                    // PRAGMA table_info: (cid, name, type, notnull, dflt_value, pk).
+                    (
+                        row.try_get_by_index::<String>(1).unwrap(),
+                        row.try_get_by_index::<String>(2).unwrap(),
+                    )
+                })
+                .find(|(name, _)| name == "client_token")
+                .map(|(_, declared)| declared)
+                .expect("the client_token column exists")
+        }
+        sea_orm::DbBackend::Postgres | sea_orm::DbBackend::MySql => {
+            let qualified = if backend == sea_orm::DbBackend::Postgres {
+                "table_schema = 'public'"
+            } else {
+                "table_schema = DATABASE()"
+            };
+            let rows = db
+                .query_all_raw(sea_orm::Statement::from_string(
+                    backend,
+                    format!(
+                        "SELECT data_type FROM information_schema.columns \
+                         WHERE {qualified} AND table_name = 'yggdrasil_session_extras' \
+                         AND column_name = 'client_token'"
+                    ),
+                ))
+                .await
+                .unwrap();
+            rows.into_iter()
+                .next()
+                .expect("the client_token column exists")
+                .try_get_by_index::<String>(0)
+                .unwrap()
+        }
+        other => panic!("unsupported test database backend: {other:?}"),
+    };
+    let expected = match backend {
+        sea_orm::DbBackend::Sqlite => "varchar(255)", // declared, never enforced there
+        sea_orm::DbBackend::Postgres => "text",
+        sea_orm::DbBackend::MySql => "mediumtext",
+        other => unreachable!("unsupported test database backend: {other:?}"),
+    };
+    assert_eq!(
+        declared, expected,
+        "the client token column must keep the sealed envelope's size class"
+    );
+}
+
 /// Tables a released migration legitimately leaves behind: the two migration histories
 /// the run itself writes, the SQLite FTS5 shadow tables the texture search indexes spawn
 /// (derived from the search table constants, never hardcoded), and the backfill marker

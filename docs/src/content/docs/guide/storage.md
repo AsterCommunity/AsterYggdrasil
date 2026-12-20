@@ -72,7 +72,7 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 未单独配置 `yggdrasil_public_base_url` 时，服务端会优先从 `public_site_url` 派生材质 URL。生产协议响应需要绝对 URL；如果公开 URL 配置都不可用，Yggdrasil profile textures 会返回配置错误。
 
-如果 S3 bucket 或前置 CDN 是公开读、私有写，可以额外设置运行时配置 `yggdrasil_texture_public_base_url`，让已上传材质的 Yggdrasil `textures` property 直接返回对象存储/CDN URL：
+如果 S3 bucket 或前置 CDN 是公开读、私有写，可以额外设置运行时配置 `yggdrasil_texture_public_base_url`，让已上传材质的 Yggdrasil `textures` property 直接返回对象存储/CDN URL（这是带宽卸载的取舍：直链绕过服务器，撤回/可见性/审核只作用于服务器路由的 URL，桶上的内容不受其约束；需要源站级撤回的部署不要配置。详见[配置和密钥](/guide/configuration/)）：
 
 ```text
 https://cdn.example.com/env/production/textures

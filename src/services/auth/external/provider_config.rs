@@ -97,7 +97,7 @@ pub(super) fn stored_options(
 
 fn open_client_secret(keys: &SecretKeys, provider_id: i64, envelope: &str) -> Result<String> {
     keys.open(
-        SealedSecretSubject::ProviderClientSecret { provider_id },
+        &SealedSecretSubject::ProviderClientSecret { provider_id },
         envelope,
     )
     .map_err(|error| {

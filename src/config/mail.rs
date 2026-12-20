@@ -498,7 +498,7 @@ impl MailSettings {
         let mut settings = self.sender.clone();
         if let Some(envelope) = self.smtp_password.envelope() {
             settings.smtp_password = keys.open(
-                SealedSecretSubject::Setting(SealedSetting::SmtpPassword),
+                &SealedSecretSubject::Setting(SealedSetting::SmtpPassword),
                 envelope.as_str(),
             )?;
         }

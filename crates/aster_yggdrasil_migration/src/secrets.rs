@@ -7,13 +7,15 @@
 //! | an external sign-in provider's client secret | `external_auth_providers.sealed_client_secret` | `com.astercosm.yggdrasil.external-auth/client-secret/v1` |
 //! | the SMTP password | the `mail_smtp_password` setting | `com.astercosm.yggdrasil.mail/smtp-password/v1` |
 //! | the Yggdrasil signing key | the `yggdrasil_signature_private_key` setting | `com.astercosm.yggdrasil.yggdrasil/signature-private-key/v1` |
+//! | a launcher session's client token | `yggdrasil_session_extras.client_token` | `com.astercosm.yggdrasil.yggdrasil/client-token/v1` |
 //!
 //! The upgrade from plaintext takes two steps, because a migration has no master key:
 //!
 //! 1. A migration moves every non-empty plaintext secret into [`STAGED`] (the explicit state
 //!    "awaiting its seal": one row per subject) and removes the plaintext:
 //!    `m20261211_000007_external_auth_provider_policy` for the client secrets,
-//!    `m20261212_000002_stage_sealed_settings` for the settings.
+//!    `m20261212_000002_stage_sealed_settings` for the settings,
+//!    `m20261220_000001_seal_client_tokens` for the launcher client tokens.
 //! 2. `seal_staged_secrets`, which [`crate::Migrator::run`] runs right after the migrations
 //!    with the configured key, seals each staged secret into its row and drops the staging table,
 //!    under the migration lock. Its only transition is staged → sealed; with no staging table it
@@ -44,6 +46,9 @@ pub(crate) const SEALED_CLIENT_SECRET: &str = "sealed_client_secret";
 pub(crate) const SETTINGS: &str = "aster_forge_system_config";
 pub(crate) const SETTING_KEY: &str = "key";
 pub(crate) const SETTING_VALUE: &str = "value";
+/// The launcher session extras table and its sealed client token column.
+pub(crate) const YGGDRASIL_SESSION_EXTRAS: &str = "yggdrasil_session_extras";
+pub(crate) const CLIENT_TOKEN: &str = "client_token";
 
 /// The plaintext secrets awaiting their seal: `purpose`, `subject`, `secret`. It exists only
 /// between the two steps of one [`crate::Migrator::run`]; the database-migrate command refuses a
@@ -86,7 +91,7 @@ impl SealedSetting {
 /// A sealed secret: its purpose and the row it belongs to. The purpose picks the
 /// `SecretContext`, the row is the authenticated data, so an envelope opens only as the secret it
 /// was sealed as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SealedSecretSubject {
     /// The client secret of the external sign-in provider with this id.
     ProviderClientSecret {
@@ -95,12 +100,17 @@ pub enum SealedSecretSubject {
     },
     /// A sealed runtime setting.
     Setting(SealedSetting),
+    /// A launcher session's `clientToken`, sealed into its extras row.
+    ClientToken {
+        /// The bearer session's `sid`, the extras row's key.
+        session_id: String,
+    },
 }
 
 impl SealedSecretSubject {
     /// The sealing purpose; a persistence contract: changing it makes existing envelopes
     /// unreadable.
-    const fn context(self) -> SecretContext {
+    const fn context(&self) -> SecretContext {
         match self {
             Self::ProviderClientSecret { .. } => {
                 SecretContext::new("com.astercosm.yggdrasil.external-auth/client-secret/v1")
@@ -111,24 +121,29 @@ impl SealedSecretSubject {
             Self::Setting(SealedSetting::SignaturePrivateKey) => {
                 SecretContext::new("com.astercosm.yggdrasil.yggdrasil/signature-private-key/v1")
             }
+            Self::ClientToken { .. } => {
+                SecretContext::new("com.astercosm.yggdrasil.yggdrasil/client-token/v1")
+            }
         }
     }
 
     /// The authenticated data binding an envelope to its row.
-    fn aad(self) -> String {
+    fn aad(&self) -> String {
         match self {
             Self::ProviderClientSecret { provider_id } => format!("{PROVIDERS}:{provider_id}"),
             Self::Setting(setting) => format!("{SETTINGS}:{}", setting.key()),
+            Self::ClientToken { session_id } => format!("{YGGDRASIL_SESSION_EXTRAS}:{session_id}"),
         }
     }
 
     /// The staging row's `(purpose, subject)`.
-    fn staged_key(self) -> (&'static str, String) {
+    fn staged_key(&self) -> (&'static str, String) {
         match self {
             Self::ProviderClientSecret { provider_id } => {
                 ("provider_client_secret", provider_id.to_string())
             }
             Self::Setting(setting) => ("setting", setting.key().to_owned()),
+            Self::ClientToken { session_id } => ("client_token", session_id.clone()),
         }
     }
 
@@ -139,6 +154,9 @@ impl SealedSecretSubject {
                 .ok()
                 .map(|provider_id| Self::ProviderClientSecret { provider_id }),
             "setting" => SealedSetting::from_key(subject).map(Self::Setting),
+            "client_token" => Some(Self::ClientToken {
+                session_id: subject.to_owned(),
+            }),
             _ => None,
         }
     }
@@ -152,6 +170,9 @@ impl fmt::Display for SealedSecretSubject {
                 "client secret of external sign-in provider {provider_id}"
             ),
             Self::Setting(setting) => write!(formatter, "setting `{}`", setting.key()),
+            Self::ClientToken { session_id } => {
+                write!(formatter, "client token of launcher session {session_id}")
+            }
         }
     }
 }
@@ -189,11 +210,11 @@ pub enum OpenSecretError {
 impl OpenSecretError {
     /// The secret that did not open.
     #[must_use]
-    pub const fn subject(&self) -> SealedSecretSubject {
+    pub const fn subject(&self) -> &SealedSecretSubject {
         match self {
             Self::WrongMasterKey { subject }
             | Self::Unreadable { subject, .. }
-            | Self::NotText { subject } => *subject,
+            | Self::NotText { subject } => subject,
         }
     }
 }
@@ -212,7 +233,7 @@ impl SecretKeys {
         Self { master }
     }
 
-    fn sealer(&self, subject: SealedSecretSubject) -> SecretSealer {
+    fn sealer(&self, subject: &SealedSecretSubject) -> SecretSealer {
         SecretSealer::new(subject.context(), self.master.clone())
     }
 
@@ -221,7 +242,7 @@ impl SecretKeys {
     /// # Errors
     ///
     /// The classified error when key derivation or encryption fails.
-    pub fn seal(&self, subject: SealedSecretSubject, secret: &str) -> Result<String, CryptoError> {
+    pub fn seal(&self, subject: &SealedSecretSubject, secret: &str) -> Result<String, CryptoError> {
         self.sealer(subject)
             .seal(subject.aad().as_bytes(), secret.as_bytes())
     }
@@ -235,20 +256,24 @@ impl SecretKeys {
     /// [`OpenSecretError::NotText`] for an envelope of bytes.
     pub fn open(
         &self,
-        subject: SealedSecretSubject,
+        subject: &SealedSecretSubject,
         envelope: &str,
     ) -> Result<String, OpenSecretError> {
         let opened = self
             .sealer(subject)
             .open(subject.aad().as_bytes(), envelope)
             .map_err(|source| match source {
-                CryptoError::SecretEnvelopeAuthentication => {
-                    OpenSecretError::WrongMasterKey { subject }
-                }
-                source => OpenSecretError::Unreadable { subject, source },
+                CryptoError::SecretEnvelopeAuthentication => OpenSecretError::WrongMasterKey {
+                    subject: subject.clone(),
+                },
+                source => OpenSecretError::Unreadable {
+                    subject: subject.clone(),
+                    source,
+                },
             })?;
-        String::from_utf8(opened.into_plaintext().to_vec())
-            .map_err(|_| OpenSecretError::NotText { subject })
+        String::from_utf8(opened.into_plaintext().to_vec()).map_err(|_| OpenSecretError::NotText {
+            subject: subject.clone(),
+        })
     }
 }
 
@@ -291,15 +316,18 @@ pub(crate) async fn stage(
         .await?;
     let db = manager.get_connection();
     for (subject, secret) in secrets {
-        let (purpose, subject) = subject.staged_key();
-        let staged = Query::select()
+        let (purpose, staged) = subject.staged_key();
+        let staged_row = Query::select()
             .expr(Func::count(Expr::col(Alias::new(PURPOSE))))
             .from(Alias::new(STAGED))
             .and_where(Expr::col(Alias::new(PURPOSE)).eq(purpose))
-            .and_where(Expr::col(Alias::new(SUBJECT)).eq(subject.as_str()))
+            .and_where(Expr::col(Alias::new(SUBJECT)).eq(staged.as_str()))
             .to_owned();
         let count: i64 = db
-            .query_one_raw(StatementBuilder::build(&staged, &db.get_database_backend()))
+            .query_one_raw(StatementBuilder::build(
+                &staged_row,
+                &db.get_database_backend(),
+            ))
             .await?
             .map_or(Ok(0), |row| row.try_get_by_index(0))?;
         if count > 0 {
@@ -308,7 +336,7 @@ pub(crate) async fn stage(
         let insert = Query::insert()
             .into_table(Alias::new(STAGED))
             .columns([Alias::new(PURPOSE), Alias::new(SUBJECT), Alias::new(SECRET)])
-            .values([purpose.into(), subject.into(), secret.as_str().into()])
+            .values([purpose.into(), staged.into(), secret.as_str().into()])
             .map_err(|error| DbErr::Custom(error.to_string()))?
             .to_owned();
         db.execute(&insert).await?;
@@ -394,7 +422,7 @@ async fn seal_in(
                 subject: staged_subject,
             }));
         };
-        let envelope = match keys.seal(subject, &secret) {
+        let envelope = match keys.seal(&subject, &secret) {
             Ok(envelope) => envelope,
             Err(source) => return Ok(Err(SealStagedSecretsError::Seal { subject, source })),
         };
@@ -410,6 +438,12 @@ async fn seal_in(
                 .value(Alias::new(SETTING_VALUE), envelope)
                 .and_where(Expr::col(Alias::new(SETTING_KEY)).eq(setting.key()))
                 .and_where(Expr::col(Alias::new(SETTING_VALUE)).eq(""))
+                .to_owned(),
+            SealedSecretSubject::ClientToken { session_id } => Query::update()
+                .table(Alias::new(YGGDRASIL_SESSION_EXTRAS))
+                .value(Alias::new(CLIENT_TOKEN), envelope)
+                .and_where(Expr::col(Alias::new("session_id")).eq(session_id.as_str()))
+                .and_where(Expr::col(Alias::new(CLIENT_TOKEN)).eq(""))
                 .to_owned(),
         };
         executor.execute(&seal).await?;

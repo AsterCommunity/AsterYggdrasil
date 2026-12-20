@@ -70,7 +70,7 @@ fn the_smtp_password_opens_only_with_its_key() {
     let keys = SecretKeys::new(MasterKey::generate());
     let envelope = keys
         .seal(
-            SealedSecretSubject::Setting(SealedSetting::SmtpPassword),
+            &SealedSecretSubject::Setting(SealedSetting::SmtpPassword),
             "pw",
         )
         .unwrap();

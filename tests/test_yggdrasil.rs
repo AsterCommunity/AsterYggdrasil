@@ -2815,6 +2815,9 @@ async fn yggdrasil_profile_textures_invalid_runtime_key_returns_protocol_error()
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
+    // The unusable signing key is an internal error: #257 redacts its detail from the
+    // protocol body (the operator reads it in the server log), so the launcher sees the
+    // canonical text.
     assert_ygg_error(resp, 500, "InternalServerError", "Internal server error.").await;
 }
 
@@ -2900,6 +2903,9 @@ async fn yggdrasil_profile_textures_require_public_url_configuration() {
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
+    // The missing-public-URL refusal is an internal error: #257 redacts its detail from the
+    // protocol body (the operator reads it in the server log), so the launcher sees the
+    // canonical text.
     assert_ygg_error(resp, 500, "InternalServerError", "Internal server error.").await;
 }
 
@@ -3613,6 +3619,7 @@ async fn yggdrasil_default_skin_property_requires_public_texture_url_configurati
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
+    // Same redaction as the uploaded-texture path above: the canonical internal text only.
     assert_ygg_error(resp, 500, "InternalServerError", "Internal server error.").await;
 }
 

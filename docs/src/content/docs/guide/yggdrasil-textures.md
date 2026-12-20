@@ -133,7 +133,7 @@ Minecraft/authlib-injector 客户端会把 URL 文件名当作材质标识缓存
 
 ## Public URL 和 skinDomains
 
-`textures` property 中的 URL 必须是客户端可访问的绝对 URL。普通部署只需要配置 `public_site_url`，服务端会派生出 `{public_site_url}/api/yggdrasil/textures/{hash}`。如果配置了高级覆盖项 `yggdrasil_public_base_url`，服务端会优先使用第一个可用的 http/https URL。公开读对象存储/CDN 可以额外配置 `yggdrasil_texture_public_base_url`，让已上传材质使用 `{base}/{storage_key}`；默认皮肤仍走 Yggdrasil API。
+`textures` property 中的 URL 必须是客户端可访问的绝对 URL。普通部署只需要配置 `public_site_url`，服务端会派生出 `{public_site_url}/api/yggdrasil/textures/{hash}`。如果配置了高级覆盖项 `yggdrasil_public_base_url`，服务端会优先使用第一个可用的 http/https URL。公开读对象存储/CDN 可以额外配置 `yggdrasil_texture_public_base_url`，让已上传材质使用 `{base}/{storage_key}`；默认皮肤仍走 Yggdrasil API。直链绕过服务器：撤回、可见性和审核决定对桶上的内容不再生效，需要源站级撤回能力的部署不应配置（启动时会有警告说明）。
 
 配置 `yggdrasil_texture_public_base_url` 后，管理前端和用户前端的材质预览也会直接加载该对象存储/CDN URL。桶或 CDN 必须允许对外服务站点来源的匿名 `GET`/`HEAD` CORS 读取。上传不需要浏览器 CORS，AsterYggdrasil 始终由服务端 streaming 上传。
 

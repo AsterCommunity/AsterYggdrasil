@@ -74,7 +74,7 @@ async fn has_staged(db: &DatabaseConnection) -> bool {
 
 fn opened(setting: SealedSetting, envelope: &str) -> String {
     secret_keys()
-        .open(SealedSecretSubject::Setting(setting), envelope)
+        .open(&SealedSecretSubject::Setting(setting), envelope)
         .unwrap()
 }
 

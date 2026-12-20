@@ -510,7 +510,7 @@ fn sealed_storage_value(
             .config()
             .secrets
             .keys()
-            .seal(SealedSecretSubject::Setting(setting), plaintext)
+            .seal(&SealedSecretSubject::Setting(setting), plaintext)
             .map_err(|error| {
                 AsterError::internal_error(format!(
                     "sealing config key '{}' failed: {error}",

@@ -140,7 +140,7 @@ pub(super) async fn opened_secrets(
         let envelope: Option<String> = row.try_get_by_index(1).unwrap();
         let secret = envelope.map(|envelope| {
             keys.open(
-                SealedSecretSubject::ProviderClientSecret { provider_id: id },
+                &SealedSecretSubject::ProviderClientSecret { provider_id: id },
                 &envelope,
             )
             .unwrap()
@@ -276,7 +276,7 @@ async fn a_seal_stopped_halfway_continues() {
     let keys = secret_keys();
     let first = keys
         .seal(
-            SealedSecretSubject::ProviderClientSecret { provider_id: 1 },
+            &SealedSecretSubject::ProviderClientSecret { provider_id: 1 },
             "github-client-secret",
         )
         .unwrap();

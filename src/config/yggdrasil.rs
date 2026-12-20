@@ -7,7 +7,8 @@ use std::str::FromStr;
 use aster_forge_auth::sessions::BearerSessions;
 use aster_forge_auth::tokens::TokenLifetime;
 use aster_forge_config::system::{
-    ConfigReadError, ConfigValueType, SealedSecret, SettingValue, StringList, SyncConfigSnapshot,
+    ConfigReadError, ConfigValueLookup, ConfigValueType, SealedSecret, SettingValue, StringList,
+    SyncConfigSnapshot,
 };
 use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, Positive, SettingError, Switch};
 use aster_forge_utils::url::HttpBaseUrlOptions;
@@ -468,6 +469,34 @@ impl fmt::Display for SignaturePublicKeyPem {
 
 impl SettingValue for SignaturePublicKeyPem {
     const VALUE_TYPE: ConfigValueType = ConfigValueType::Multiline;
+}
+
+/// States the direct-link tradeoff while `yggdrasil_texture_public_base_url` is configured:
+/// texture URLs then leave the server's control, so withdrawal, visibility and moderation
+/// decisions stop applying to the bucket's content. A warning, not a refusal — bandwidth
+/// offload is a legitimate operator choice (#245), and the tradeoff is the operator's to make.
+pub fn log_direct_texture_links(values: &dyn ConfigValueLookup<Product>) {
+    let TexturePublicBaseUrl(base_url) = match YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.read(values) {
+        Ok(base_url) => base_url,
+        // The refusal of a stored value is startup's business (`load_at_startup`'s write-as-read
+        // check); this warning must not shadow it.
+        Err(error) => {
+            tracing::debug!(
+                %error,
+                "not warning about direct texture links: the setting did not read"
+            );
+            return;
+        }
+    };
+    if base_url.is_some() {
+        tracing::warn!(
+            setting = YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key(),
+            "direct texture object links are configured: uploaded texture URLs bypass the \
+             server, so withdrawal, visibility and moderation decisions do not apply to \
+             content served from the bucket; deployments that need origin-level revocation \
+             must not configure this setting"
+        );
+    }
 }
 
 #[cfg(test)]

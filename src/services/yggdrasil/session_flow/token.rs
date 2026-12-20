@@ -13,17 +13,34 @@ use aster_forge_auth::sign_in::{FirstFactor, SecondFactorInput, SignInLock};
 use aster_forge_auth::tokens::TokenLifetime;
 use aster_forge_auth::{AccountId, AuthConnection, SessionId};
 use aster_forge_db::transaction::with_transaction;
+use aster_yggdrasil_migration::secrets::{SealedSecretSubject, SecretKeys};
 use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_session_extra};
 use aster_yggdrasil_model::types::permission::capability;
 
 use super::error::{YggdrasilError, YggdrasilErrorKind};
 use crate::config::yggdrasil::{RuntimeYggdrasilPolicy, launcher_token_lifetime};
 use crate::db::repository::minecraft_profile_repo;
-use crate::db::repository::yggdrasil_session_repo::{self, NewYggdrasilSession};
+use crate::db::repository::yggdrasil_session_repo::{self, NewYggdrasilSession, SealedClientToken};
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::services::auth::local::RequestClient;
 use crate::services::user;
+
+/// The plaintext a stored client-token envelope holds.
+///
+/// # Errors
+///
+/// A configuration error when the stored envelope does not open with `keys` (a master key the
+/// database was not sealed with), naming the fix.
+fn open_client_token(keys: &SecretKeys, session_id: &str, envelope: &str) -> Result<String> {
+    keys.open(
+        &SealedSecretSubject::ClientToken {
+            session_id: session_id.to_owned(),
+        },
+        envelope,
+    )
+    .map_err(|error| AsterError::config_error(error.to_string()))
+}
 
 /// A live launcher session: the account as read with it, its `sid` and its protocol state.
 pub struct LauncherSession {
@@ -57,10 +74,13 @@ impl LauncherSession {
         self.extras.selected_profile_id
     }
 
-    /// The launcher's `clientToken`.
-    #[must_use]
-    pub fn client_token(&self) -> &str {
-        &self.extras.client_token
+    /// The launcher's `clientToken`, opened from its sealed storage with `keys`.
+    ///
+    /// # Errors
+    ///
+    /// A configuration error when the stored envelope does not open with `keys`.
+    pub fn client_token(&self, keys: &SecretKeys) -> Result<String> {
+        open_client_token(keys, self.session.as_str(), &self.extras.client_token)
     }
 }
 
@@ -135,11 +155,15 @@ pub(super) async fn issue<S: SharedRuntimeState>(
                 .await?
             {
                 BearerIssue::Issued(held, issued) => {
+                    let sealed_client_token = SealedClientToken::seal(
+                        &state.config().secrets.keys(),
+                        issued.session().as_str(),
+                        client_token,
+                    )?;
                     yggdrasil_session_repo::create(
                         &held.auth().transaction(),
                         NewYggdrasilSession {
-                            session_id: issued.session().as_str(),
-                            client_token,
+                            sealed_client_token,
                             selected_profile_id,
                             user_agent: client.user_agent(),
                             ip_address: Some(&address),
@@ -192,9 +216,17 @@ pub(super) async fn live<S: SharedRuntimeState>(
         tracing::debug!("yggdrasil token refused: temporarily invalid");
         return Err(invalid());
     }
-    if client_token.is_some_and(|client_token| client_token != extras.client_token) {
-        tracing::debug!("yggdrasil token refused: another client's token");
-        return Err(invalid());
+    if let Some(client_token) = client_token {
+        let stored = open_client_token(
+            &state.config().secrets.keys(),
+            request.session().as_str(),
+            &extras.client_token,
+        )
+        .map_err(YggdrasilError::from)?;
+        if client_token != stored {
+            tracing::debug!("yggdrasil token refused: another client's token");
+            return Err(invalid());
+        }
     }
     let session = LauncherSession {
         account: request.account().clone(),

@@ -177,6 +177,8 @@ https://cdn.example.com/env/production/textures
 
 如果这个 URL 指向 S3 bucket 或 CDN，前端材质预览会从该域名直接加载图片。bucket/CDN 必须允许 `public_site_url` 中对外服务的站点来源执行匿名 `GET`/`HEAD` CORS 读取。这里不需要开放浏览器上传 CORS，因为上传始终由服务端 streaming 到对象存储。
 
+> **直链的取舍。** 配置直链后，已上传材质直接从桶/CDN 提供，绕过服务器：撤回、可见性和审核决定只作用于服务器路由的 URL（`/api/yggdrasil/textures/{hash}`），对桶上的内容不再生效——内容在对象寻址下不可变，被"撤回"的材质只要对象还在就仍然可达。配置生效时启动会输出 `tracing` 警告说明这一点。需要源站级撤回能力的部署不应配置此项。
+
 ## skinDomains
 
 `yggdrasil_skin_domains` 也是 JSON 字符串数组，表示额外材质域名白名单。authlib-injector 会校验材质 URL 的 host 是否在 metadata `skinDomains` 中。

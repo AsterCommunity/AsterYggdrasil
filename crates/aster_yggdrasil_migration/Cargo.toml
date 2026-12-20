@@ -50,6 +50,9 @@ tracing = { workspace = true }
 [dev-dependencies]
 # The released statements of `m20261201_000001` are checked on a mock connection.
 sea-orm = { workspace = true, features = ["mock"] }
+# The upgrade test's fixture accounts are made through Forge's own test seam
+# (`accounts::test_support`); the sessions-side mint helper is AsterForge#920.
+aster_forge_auth = { workspace = true, features = ["test-support"] }
 aster_forge_db_migration = { workspace = true, features = ["test-support"] }
 aster_forge_test = { workspace = true, features = ["mysql", "postgres"] }
 

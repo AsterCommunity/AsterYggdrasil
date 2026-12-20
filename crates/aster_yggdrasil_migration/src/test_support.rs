@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use aster_forge_db::clock::Clock;
+use aster_forge_db::schema::ForgeReady;
 use aster_forge_db_migration::testing::{ProductMigrationStop, run_product_migrations_until};
 use sea_orm_migration::sea_orm::DatabaseConnection;
 
@@ -23,7 +24,12 @@ pub(crate) fn system_clock() -> Clock {
 
 /// The production migration run (Forge's stepper), stopped before or through one product
 /// migration: an upgrade test writes rows in the old shape, then runs the migration it tests.
-pub(crate) async fn migrate_until(db: &DatabaseConnection, stop: ProductMigrationStop) {
+/// Returns the ready proof the Forge stores connect from, for a fixture that mints real rows
+/// through Forge's public APIs.
+pub(crate) async fn migrate_until(
+    db: &DatabaseConnection,
+    stop: ProductMigrationStop,
+) -> ForgeReady {
     run_product_migrations_until::<crate::Migrator>(
         db,
         crate::forge_migrations(),
@@ -32,7 +38,7 @@ pub(crate) async fn migrate_until(db: &DatabaseConnection, stop: ProductMigratio
         system_clock(),
     )
     .await
-    .unwrap_or_else(|error| panic!("migrating until {stop:?}: {error}"));
+    .unwrap_or_else(|error| panic!("migrating until {stop:?}: {error}"))
 }
 
 /// The backend a backend-aware test runs on, from `ASTER_TEST_DATABASE_BACKEND`
