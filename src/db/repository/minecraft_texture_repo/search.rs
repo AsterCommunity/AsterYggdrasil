@@ -1,4 +1,14 @@
 //! Ranked search slices over filtered texture listings.
+//!
+//! Discipline for ranked cursors: a value the cursor seeks by must be a
+//! stored column before anything compares against it. Materialize the
+//! expression in a derived table (as `fetch_search_slice` does), then filter
+//! and order on that column. MySQL evaluates `MATCH ... AGAINST` per
+//! occurrence without promising the same value twice — even within one
+//! statement — so a seek that repeats the rank expression next to its select
+//! list can disagree with itself about the same row, silently skipping pages.
+//! PostgreSQL and SQLite happen to agree with themselves, which is exactly
+//! why the flat shape passed everywhere but MySQL for so long.
 
 use super::TextureAsset;
 use super::TextureListPosition;
@@ -7,9 +17,10 @@ use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::{CursorPage, PageLimit};
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
 use chrono::{DateTime, Utc};
+use sea_orm::sea_query::{Alias, Expr, Query};
 use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, ExprTrait, Order, PaginatorTrait, QueryFilter,
-    QueryOrder, QuerySelect, Select,
+    QuerySelect, QueryTrait, Select,
 };
 
 /// Loads the assets of `ids` in that order through the listing's own filtered
@@ -37,6 +48,14 @@ pub(super) async fn load_ranked_assets<C: ConnectionTrait>(
 /// Search page ordered by `(rank, updated_at, id)` descending. Ids and ranks
 /// are selected first (the rank is a SQL expression the next position must
 /// carry), then the assets are loaded and returned in that order.
+///
+/// The rank expression is evaluated exactly once per row, inside a derived
+/// table; the seek filter and the ordering read that stored value. Repeating
+/// the expression in the seek (as the flat query used to) makes MySQL
+/// evaluate its embedded `MATCH ... AGAINST` subqueries per occurrence, and
+/// different occurrences of the same expression disagree on the same row —
+/// a row ranked 2 in one copy evaluates 0 in another, so the cursor seek
+/// drops or reorders rows and a page walk loses entries.
 pub(super) async fn fetch_search_slice<C: ConnectionTrait>(
     db: &C,
     base: Select<MinecraftTexture>,
@@ -58,47 +77,69 @@ pub(super) async fn fetch_search_slice<C: ConnectionTrait>(
     // evaluated it, and re-running MySQL FULLTEXT searches inside a
     // differently planned second query is what we must not depend on.
     let listing = base.clone();
-    let base = base.filter(exprs.matched);
-    let total = base
+    // The ranking read: the listing's filters plus the match, each row once.
+    let matched = base.filter(exprs.matched.clone());
+    let total = matched
         .clone()
         .count(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
-
-    let mut query = base.clone();
-    if let Some(after) = after {
-        let rank = after.rank.ok_or_else(|| {
-            AsterError::validation_error("a search cursor must carry the relevance rank")
-        })?;
-        query = query.filter(
-            Condition::any()
-                .add(exprs.rank.clone().lt(rank))
-                .add(
-                    Condition::all()
-                        .add(exprs.rank.clone().eq(rank))
-                        .add(minecraft_texture::Column::UpdatedAt.lt(after.updated_at)),
-                )
-                .add(
-                    Condition::all()
-                        .add(exprs.rank.clone().eq(rank))
-                        .add(minecraft_texture::Column::UpdatedAt.eq(after.updated_at))
-                        .add(minecraft_texture::Column::Id.lt(after.id)),
-                ),
-        );
-    }
-    let ranked = query
+    let inner = matched
         .select_only()
         .column(minecraft_texture::Column::Id)
         .column(minecraft_texture::Column::UpdatedAt)
-        .expr(exprs.rank.clone())
-        .order_by(exprs.rank, Order::Desc)
-        .order_by_desc(minecraft_texture::Column::UpdatedAt)
-        .order_by_desc(minecraft_texture::Column::Id)
-        .limit(limit.overfetch())
-        .into_tuple::<(i64, DateTime<Utc>, i64)>()
-        .all(db)
+        .expr_as(exprs.rank, "texture_rank")
+        .into_query();
+
+    let ranked = Alias::new("texture_search_ranked");
+    let rank = Expr::col((ranked.clone(), Alias::new("texture_rank")));
+    let updated_at = Expr::col((ranked.clone(), Alias::new("updated_at")));
+    let id = Expr::col((ranked.clone(), Alias::new("id")));
+    let mut query = Query::select();
+    query
+        .from_subquery(inner, ranked)
+        .expr(id.clone())
+        .expr(updated_at.clone())
+        .expr(rank.clone());
+    if let Some(after) = after {
+        let rank_value = after.rank.ok_or_else(|| {
+            AsterError::validation_error("a search cursor must carry the relevance rank")
+        })?;
+        query.cond_where(
+            Condition::any()
+                .add(rank.clone().lt(rank_value))
+                .add(
+                    Condition::all()
+                        .add(rank.clone().eq(rank_value))
+                        .add(updated_at.clone().lt(after.updated_at)),
+                )
+                .add(
+                    Condition::all()
+                        .add(rank.clone().eq(rank_value))
+                        .add(updated_at.clone().eq(after.updated_at))
+                        .add(id.clone().lt(after.id)),
+                ),
+        );
+    }
+    query
+        .order_by_expr(rank, Order::Desc)
+        .order_by_expr(updated_at, Order::Desc)
+        .order_by_expr(id, Order::Desc)
+        .limit(limit.overfetch());
+    let rows = db
+        .query_all(&query)
         .await
         .map_aster_err(AsterError::database_operation)?;
+    let ranked = rows
+        .into_iter()
+        .map(|row| {
+            Ok((
+                row.try_get_by_index(0)?,
+                row.try_get_by_index(1)?,
+                row.try_get_by_index(2)?,
+            ))
+        })
+        .collect::<Result<Vec<(i64, DateTime<Utc>, i64)>>>()?;
     let ranked = CursorPage::from_overfetch(ranked, total, limit, |(id, updated_at, rank)| {
         TextureListPosition {
             updated_at: *updated_at,
