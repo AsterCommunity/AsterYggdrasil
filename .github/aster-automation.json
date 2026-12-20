@@ -320,8 +320,7 @@
       "name": "Rust CI",
       "paths": [
         "**/*.rs",
-        "tests/fixtures/cli_terminal.py",
-        "tests/fixtures/database_migration.sql",
+        "tests/fixtures/**",
         "Cargo.toml",
         "Cargo.lock",
         ".config/nextest.toml",
