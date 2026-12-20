@@ -706,7 +706,7 @@ async fn site_image_route_serves_active_binding() {
 
     let req = common::request::get()
         .uri(&url)
-        .insert_header((header::IF_NONE_MATCH, etag))
+        .insert_header((header::IF_NONE_MATCH, etag.as_str()))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 304);
@@ -725,6 +725,17 @@ async fn site_image_route_serves_active_binding() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
     assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
+
+    // A stale conditional request meets the same judgment: revoked answers
+    // 404, never a 304, and holds nothing cacheable.
+    let req = common::request::get()
+        .uri(&url)
+        .insert_header((header::IF_NONE_MATCH, etag.as_str()))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
+    assert!(resp.headers().get(header::ETAG).is_none());
 }
 
 /// The public site image route serves a published library round even after
