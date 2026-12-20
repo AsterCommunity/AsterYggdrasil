@@ -185,7 +185,7 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
                         web::post().to(revoke_user_invitation),
                     )
                     .route("/{id}", web::get().to(get_user))
-                    .route("/{id}/bans", web::post().to(create_user_ban))
+                    .route("/{user_id}/bans", web::post().to(create_user_ban))
                     .route("/{id}", web::patch().to(update_user))
                     .route("/{id}", web::delete().to(delete_user))
                     .route(

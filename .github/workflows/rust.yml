@@ -16,6 +16,7 @@ on:
       - 'scripts/check-crates-alone.py'
       - 'scripts/check-file-length.py'
       - 'scripts/check-layering.py'
+      - 'scripts/check-route-doc-paths.py'
       - '.github/workflows/rust.yml'
     branches: [master]
   pull_request:
@@ -33,6 +34,7 @@ on:
       - 'scripts/check-crates-alone.py'
       - 'scripts/check-file-length.py'
       - 'scripts/check-layering.py'
+      - 'scripts/check-route-doc-paths.py'
       - '.github/workflows/rust.yml'
     branches: [master, develop]
 
@@ -91,6 +93,11 @@ jobs:
         run: |
           python3 scripts/check-layering.py --self-test
           python3 scripts/check-layering.py
+
+      - name: Guard route doc paths
+        run: |
+          python3 scripts/check-route-doc-paths.py --self-test
+          python3 scripts/check-route-doc-paths.py
 
   crates-alone:
     # `--workspace` unifies features across members, so a crate that forgets a feature it uses

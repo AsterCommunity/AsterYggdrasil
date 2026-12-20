@@ -331,6 +331,7 @@
         "scripts/check-crates-alone.py",
         "scripts/check-file-length.py",
         "scripts/check-layering.py",
+        "scripts/check-route-doc-paths.py",
         ".github/workflows/rust.yml"
       ]
     },
