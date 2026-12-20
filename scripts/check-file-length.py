@@ -34,7 +34,6 @@ BASELINE = {
     ),
     "src/errors.rs": "1105 lines; split by family (#246)",
     "crates/aster_yggdrasil_model/src/types/permission.rs": "1091 lines; split (#246)",
-    "tests/test_audit.rs": "1008 lines; split (#246)",
 }
 
 
