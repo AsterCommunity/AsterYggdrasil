@@ -314,6 +314,7 @@ pub async fn validate(
 /// even when the token is already unusable.
 pub async fn invalidate(
     state: web::Data<AppState>,
+    req: HttpRequest,
     body: web::Json<YggdrasilTokenReq>,
 ) -> HttpResponse {
     let body = body.into_inner();
@@ -334,7 +335,7 @@ pub async fn invalidate(
             error.message(),
         ));
     }
-    match session_flow::invalidate(state.get_ref(), body).await {
+    match session_flow::invalidate(state.get_ref(), body, &req).await {
         Ok(()) => {
             tracing::debug!("yggdrasil invalidate request completed");
             HttpResponse::NoContent().finish()

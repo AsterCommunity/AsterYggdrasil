@@ -126,6 +126,11 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
         invalidate_entry.entity_type,
         audit::AuditEntityType::YggdrasilToken
     );
+    // The revocation audit carries the caller's address (review 2026-12-20 m6).
+    assert_eq!(
+        invalidate_entry.ip_address.as_deref(),
+        Some("198.51.100.20")
+    );
     let details: Value =
         serde_json::from_str(invalidate_entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["profile_uuid"], profile_id);

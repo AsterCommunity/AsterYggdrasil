@@ -554,6 +554,8 @@ async fn yggdrasil_signout_revokes_all_tokens_and_records_audit() {
     }
     let entry = audit_entry(&state, audit::AuditAction::YggdrasilSignout).await;
     assert_eq!(entry.entity_type, audit::AuditEntityType::User);
+    // The revocation audit carries the caller's address (review 2026-12-20 m6).
+    assert_eq!(entry.ip_address.as_deref(), Some("198.51.100.20"));
     let details: Value = serde_json::from_str(entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["identifier"], "admin@example.com");
 }
@@ -603,6 +605,8 @@ async fn yggdrasil_signout_accepts_profile_name_when_profile_name_login_is_enabl
             .expect("audit writer flush should succeed");
     }
     let entry = audit_entry(&state, audit::AuditAction::YggdrasilSignout).await;
+    // This request's peer address is the one the audit entry must carry.
+    assert_eq!(entry.ip_address.as_deref(), Some("127.0.0.1"));
     let details: Value = serde_json::from_str(entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["identifier"], "SignoutProfile");
 }
