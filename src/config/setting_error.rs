@@ -71,9 +71,6 @@ pub enum SettingValueProblem {
     /// `*` and explicit origins in one list.
     #[error("cannot mix '*' with explicit origins")]
     WildcardWithOrigins,
-    /// Credentials allowed with every origin (`*`).
-    #[error("cannot allow credentials while every origin ('*') is allowed")]
-    CredentialsWithWildcard,
     /// Not an RSA public key in PEM (SPKI or PKCS#1).
     #[error("must be an RSA public key PEM (SPKI or PKCS#1)")]
     NotRsaPublicKey,
