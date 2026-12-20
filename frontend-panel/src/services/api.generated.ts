@@ -2217,6 +2217,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/texture-images/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Serves a stored texture PNG by its SHA-256 hash through the site surface,
+         *     with the protocol route's serving judgment and cache semantics.
+         * @description This is the panel's image source: the public library catalog and the
+         *     profile metadata point here instead of the launcher protocol pair under
+         *     `/api/yggdrasil`, whose routes belong to launchers. Served for a hash with
+         *     an active profile binding or a published library round, and for the
+         *     embedded default skins; a denied hash answers 404 without cacheable
+         *     headers so a withdrawn or private texture is never cached.
+         */
+        get: operations["texture_image_by_hash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/texture-library/tags": {
         parameters: {
             query?: never;
@@ -4901,7 +4927,10 @@ export interface components {
                 texture_type: components["schemas"]["MinecraftTextureType"];
                 /** @description When the asset was last updated (UTC). */
                 updated_at: string;
-                /** @description Public URL the texture bytes can be fetched from. */
+                /**
+                 * @description Site-scoped authenticated image URL for the texture bytes
+                 *     (`/api/v1/wardrobe/textures/{id}/image`).
+                 */
                 url: string;
                 /**
                  * Format: int32
@@ -5043,7 +5072,10 @@ export interface components {
                 /** @description When the asset was last updated (UTC). */
                 updated_at: string;
                 uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
-                /** @description Public URL the texture bytes can be fetched from. */
+                /**
+                 * @description Site-scoped public image URL for the texture bytes
+                 *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+                 */
                 url: string;
                 /**
                  * Format: int32
@@ -5994,7 +6026,10 @@ export interface components {
             texture_type: components["schemas"]["MinecraftTextureType"];
             /** @description When the binding was last updated (UTC). */
             updated_at: string;
-            /** @description Public URL the texture bytes can be fetched from. */
+            /**
+             * @description Site-scoped public image URL for the texture bytes
+             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+             */
             url: string;
             /**
              * Format: int32
@@ -6210,7 +6245,10 @@ export interface components {
             texture_type: components["schemas"]["MinecraftTextureType"];
             /** @description When the asset was last updated (UTC). */
             updated_at: string;
-            /** @description Public URL the texture bytes can be fetched from. */
+            /**
+             * @description Site-scoped authenticated image URL for the texture bytes
+             *     (`/api/v1/wardrobe/textures/{id}/image`).
+             */
             url: string;
             /**
              * Format: int32
@@ -6620,7 +6658,10 @@ export interface components {
             /** @description When the asset was last updated (UTC). */
             updated_at: string;
             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
-            /** @description Public URL the texture bytes can be fetched from. */
+            /**
+             * @description Site-scoped public image URL for the texture bytes
+             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+             */
             url: string;
             /**
              * Format: int32
@@ -9676,7 +9717,10 @@ export interface operations {
                             texture_type: components["schemas"]["MinecraftTextureType"];
                             /** @description When the binding was last updated (UTC). */
                             updated_at: string;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped public image URL for the texture bytes
+                             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -10723,7 +10767,10 @@ export interface operations {
                             /** @description When the asset was last updated (UTC). */
                             updated_at: string;
                             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped public image URL for the texture bytes
+                             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -10845,7 +10892,10 @@ export interface operations {
                             /** @description When the asset was last updated (UTC). */
                             updated_at: string;
                             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped public image URL for the texture bytes
+                             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -10967,7 +11017,10 @@ export interface operations {
                             /** @description When the asset was last updated (UTC). */
                             updated_at: string;
                             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped public image URL for the texture bytes
+                             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -11454,7 +11507,10 @@ export interface operations {
                             /** @description When the asset was last updated (UTC). */
                             updated_at: string;
                             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped public image URL for the texture bytes
+                             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -16749,7 +16805,10 @@ export interface operations {
                             texture_type: components["schemas"]["MinecraftTextureType"];
                             /** @description When the binding was last updated (UTC). */
                             updated_at: string;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped public image URL for the texture bytes
+                             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -16878,7 +16937,10 @@ export interface operations {
                             texture_type: components["schemas"]["MinecraftTextureType"];
                             /** @description When the binding was last updated (UTC). */
                             updated_at: string;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped public image URL for the texture bytes
+                             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -17034,6 +17096,36 @@ export interface operations {
             };
             /** @description Per-IP public rate limit */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    texture_image_by_hash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Texture SHA-256 hash */
+                hash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Texture PNG bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Texture not found or not served: the hash has no active profile binding and no published library round */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17284,7 +17376,10 @@ export interface operations {
                             /** @description When the asset was last updated (UTC). */
                             updated_at: string;
                             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped public image URL for the texture bytes
+                             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -17394,7 +17489,10 @@ export interface operations {
                             texture_type: components["schemas"]["MinecraftTextureType"];
                             /** @description When the asset was last updated (UTC). */
                             updated_at: string;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped authenticated image URL for the texture bytes
+                             *     (`/api/v1/wardrobe/textures/{id}/image`).
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -17878,7 +17976,10 @@ export interface operations {
                             texture_type: components["schemas"]["MinecraftTextureType"];
                             /** @description When the asset was last updated (UTC). */
                             updated_at: string;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped authenticated image URL for the texture bytes
+                             *     (`/api/v1/wardrobe/textures/{id}/image`).
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -18042,7 +18143,10 @@ export interface operations {
                             texture_type: components["schemas"]["MinecraftTextureType"];
                             /** @description When the asset was last updated (UTC). */
                             updated_at: string;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped authenticated image URL for the texture bytes
+                             *     (`/api/v1/wardrobe/textures/{id}/image`).
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -18162,7 +18266,10 @@ export interface operations {
                             texture_type: components["schemas"]["MinecraftTextureType"];
                             /** @description When the asset was last updated (UTC). */
                             updated_at: string;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped authenticated image URL for the texture bytes
+                             *     (`/api/v1/wardrobe/textures/{id}/image`).
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -18330,7 +18437,10 @@ export interface operations {
                             texture_type: components["schemas"]["MinecraftTextureType"];
                             /** @description When the asset was last updated (UTC). */
                             updated_at: string;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped authenticated image URL for the texture bytes
+                             *     (`/api/v1/wardrobe/textures/{id}/image`).
+                             */
                             url: string;
                             /**
                              * Format: int32
@@ -18455,7 +18565,10 @@ export interface operations {
                             texture_type: components["schemas"]["MinecraftTextureType"];
                             /** @description When the asset was last updated (UTC). */
                             updated_at: string;
-                            /** @description Public URL the texture bytes can be fetched from. */
+                            /**
+                             * @description Site-scoped authenticated image URL for the texture bytes
+                             *     (`/api/v1/wardrobe/textures/{id}/image`).
+                             */
                             url: string;
                             /**
                              * Format: int32

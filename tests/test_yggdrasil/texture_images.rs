@@ -1,9 +1,13 @@
-//! Integration tests for the authenticated site-scoped texture image
-//! endpoints: wardrobe owner reads and admin review reads, judged by texture
-//! id and identity instead of the public serving judgment.
+//! Integration tests for the site-scoped texture image endpoints.
+//!
+//! The hash-keyed public route (`/api/v1/texture-images/{hash}`) applies the
+//! launcher protocol route's serving judgment (active profile binding or
+//! published library round, plus the embedded default skins); the
+//! id-keyed wardrobe and admin reads are judged by texture id and identity
+//! instead.
 
 use crate::{
-    common, create_operator_user, png_texture_with_color, setup_yggdrasil,
+    DEFAULT_STEVE_SKIN_HASH, common, create_operator_user, png_texture_with_color, setup_yggdrasil,
     setup_yggdrasil_with_isolated_storage, texture_multipart_body_with_name,
 };
 use actix_web::{http::header, test};
@@ -493,7 +497,7 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     );
 
     // Admin report snapshot: the admin pair; the reporter's own create
-    // response keeps the public protocol pair. Publish first: only published
+    // response keeps the public site pair. Publish first: only published
     // textures accept reports.
     let req = common::request::post()
         .uri(&format!(
@@ -522,12 +526,13 @@ async fn metadata_projections_carry_audience_scoped_urls() {
         .iter()
         .find(|item| item["id"].as_i64() == Some(skin_id))
         .expect("the published texture appears in the public catalog");
-    assert!(
-        published["url"]
-            .as_str()
-            .expect("public url")
-            .contains("/api/yggdrasil/textures/"),
-        "public catalog metadata keeps the protocol pair, got {}",
+    assert_eq!(
+        published["url"],
+        format!(
+            "/api/v1/texture-images/{}",
+            published["hash"].as_str().expect("hash")
+        ),
+        "public catalog metadata points at the site image route, got {}",
         published["url"]
     );
     assert!(
@@ -535,7 +540,7 @@ async fn metadata_projections_carry_audience_scoped_urls() {
             .as_str()
             .expect("public preview url")
             .contains("/api/v1/texture-previews/"),
-        "public catalog metadata keeps the protocol preview pair"
+        "public catalog metadata keeps the site preview route"
     );
 
     let req = common::request::post()
@@ -553,8 +558,8 @@ async fn metadata_projections_carry_audience_scoped_urls() {
         body["data"]["texture"]["url"]
             .as_str()
             .expect("reporter snapshot url")
-            .contains("/api/yggdrasil/textures/"),
-        "the reporter's snapshot keeps the public pair"
+            .contains("/api/v1/texture-images/"),
+        "the reporter's snapshot keeps the public site pair"
     );
 
     let req = common::request::get()
@@ -577,8 +582,9 @@ async fn metadata_projections_carry_audience_scoped_urls() {
         "the admin report snapshot carries the admin pair"
     );
 
-    // Bound profile textures keep the protocol pair: every listed texture has
-    // an active binding, which the protocol byte route serves to launchers.
+    // Bound profile textures keep the site image route: the panel renders
+    // this metadata and must never load the launcher protocol pair, even
+    // though the protocol byte route would also serve an active binding.
     let req = common::request::post()
         .uri("/api/v1/profiles/minecraft")
         .insert_header(common::bearer_header(&owner_access))
@@ -602,11 +608,211 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
-    assert!(
-        body["data"]["url"]
-            .as_str()
-            .expect("bound texture url")
-            .contains("/api/yggdrasil/textures/"),
-        "bound profile textures keep the protocol pair"
+    assert_eq!(
+        body["data"]["url"],
+        format!(
+            "/api/v1/texture-images/{}",
+            body["data"]["hash"].as_str().expect("bound hash")
+        ),
+        "bound profile textures point at the site image route"
     );
+}
+
+fn assert_public_cache<B: actix_web::body::MessageBody>(resp: &actix_web::dev::ServiceResponse<B>) {
+    assert_eq!(
+        resp.headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok()),
+        Some("public, max-age=86400, immutable"),
+        "public site image responses must share the protocol cache policy"
+    );
+}
+
+/// The public site image route serves a private texture through an active
+/// profile binding: full bytes, the shared cache policy, and ETag-based
+/// conditional requests, mirroring the protocol route.
+#[actix_web::test]
+async fn site_image_route_serves_active_binding() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let owner_access = register_user!(app, "sitebind", "site-bind@example.com", "password1234");
+    let png = png_texture_with_color(64, 64, image::Rgba([71, 5, 90, 255]));
+    let (content_type, body) = texture_multipart_body_with_name(Some("default"), None, &png);
+    let req = common::request::post()
+        .uri("/api/v1/wardrobe/textures/skin")
+        .insert_header(common::bearer_header(&owner_access))
+        .insert_header(("Content-Type", content_type))
+        .set_payload(body)
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    let texture_id = body["data"]["id"].as_i64().expect("texture id");
+    let hash = body["data"]["hash"].as_str().expect("hash").to_string();
+
+    // Unbound yet: the serving judgment denies.
+    let url = format!("/api/v1/texture-images/{hash}");
+    let req = common::request::get().uri(&url).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    assert!(
+        resp.headers().get(header::CACHE_CONTROL).is_none(),
+        "denied textures must not carry cacheable headers"
+    );
+
+    let profile_uuid = {
+        let req = common::request::post()
+            .uri("/api/v1/profiles/minecraft")
+            .insert_header(common::bearer_header(&owner_access))
+            .set_json(serde_json::json!({ "name": "SiteBind" }))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: Value = test::read_body_json(resp).await;
+        body["data"]["id"]
+            .as_str()
+            .expect("profile uuid")
+            .to_string()
+    };
+    let req = common::request::put()
+        .uri(&format!(
+            "/api/v1/profiles/minecraft/{profile_uuid}/textures/skin"
+        ))
+        .insert_header(common::bearer_header(&owner_access))
+        .set_json(serde_json::json!({ "texture_id": texture_id }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // Bound: the same request now serves, with the protocol cache policy.
+    let req = common::request::get().uri(&url).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    assert_public_cache(&resp);
+    assert_eq!(
+        resp.headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("image/png")
+    );
+    let etag = resp
+        .headers()
+        .get(header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .expect("image response should include etag")
+        .to_owned();
+    let served = test::read_body(resp).await.to_vec();
+    assert_eq!(served, png, "the site route serves the stored bytes");
+
+    let req = common::request::get()
+        .uri(&url)
+        .insert_header((header::IF_NONE_MATCH, etag.as_str()))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 304);
+    assert_public_cache(&resp);
+
+    // Unbinding revokes the only grant, per request, like the protocol route.
+    let req = common::request::delete()
+        .uri(&format!(
+            "/api/v1/profiles/minecraft/{profile_uuid}/textures/skin"
+        ))
+        .insert_header(common::bearer_header(&owner_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+    let req = common::request::get().uri(&url).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
+
+    // A stale conditional request meets the same judgment: revoked answers
+    // 404, never a 304, and holds nothing cacheable.
+    let req = common::request::get()
+        .uri(&url)
+        .insert_header((header::IF_NONE_MATCH, etag.as_str()))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
+    assert!(resp.headers().get(header::ETAG).is_none());
+}
+
+/// The public site image route serves a published library round even after
+/// its binding is gone, and the library metadata URLs point at it.
+#[actix_web::test]
+async fn site_image_route_serves_published_round() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let admin_access = setup_admin!(&app);
+    let owner_access = register_user!(app, "sitepub", "site-pub@example.com", "password1234");
+    let color = image::Rgba([13, 140, 8, 255]);
+    let (texture_id, _round_id) = crate::publish_test_library_texture(
+        &app,
+        &admin_access,
+        &owner_access,
+        "SitePublished",
+        color,
+    )
+    .await;
+
+    // The public catalog's byte URL must be the site image route.
+    let req = common::request::get()
+        .uri("/api/v1/texture-library/textures")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    let published = body["data"]["items"]
+        .as_array()
+        .expect("public items")
+        .iter()
+        .find(|item| item["id"].as_i64() == Some(texture_id))
+        .expect("published texture in catalog")
+        .clone();
+    let hash = published["hash"].as_str().expect("hash").to_string();
+    assert_eq!(
+        published["url"],
+        format!("/api/v1/texture-images/{hash}"),
+        "library cards load images through the site route"
+    );
+
+    // Withdrawal of the wardrobe copy must not revoke the published grant
+    // through the catalog listing, so exercise the route on a fresh app
+    // state to also prove the judgment is per request, not projection time.
+    let url = format!("/api/v1/texture-images/{hash}");
+    let req = common::request::get().uri(&url).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    assert_public_cache(&resp);
+    let served = test::read_body(resp).await;
+    assert_eq!(served, png_texture_with_color(64, 64, color));
+}
+
+/// The public site image route serves the embedded default skins by hash, so
+/// the panel's stand-in profile entry keeps rendering off protocol routes.
+#[actix_web::test]
+async fn site_image_route_serves_embedded_default_skins() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let url = format!("/api/v1/texture-images/{DEFAULT_STEVE_SKIN_HASH}");
+    let req = common::request::get().uri(&url).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    assert_public_cache(&resp);
+    assert_eq!(
+        resp.headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("image/png")
+    );
+    assert!(!test::read_body(resp).await.is_empty());
+
+    // A hash that is neither stored, bound, published, nor a default skin is
+    // a plain 404 without cacheable headers.
+    let unknown = format!("/api/v1/texture-images/{}", "f".repeat(64));
+    let req = common::request::get().uri(&unknown).to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
 }

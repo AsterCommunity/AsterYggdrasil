@@ -95,6 +95,7 @@ use utoipa::{Modify, OpenApi};
         crate::api::routes::texture_library::copy_public_texture,
         crate::api::routes::texture_library::create_texture_report,
         crate::api::routes::texture_preview::texture_preview_by_hash,
+        crate::api::routes::texture_images::texture_image_by_hash,
 
         crate::api::routes::public::frontend_config,
 

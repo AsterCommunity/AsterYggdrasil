@@ -60,6 +60,8 @@ pub(crate) use shared::{
     invalidate_profile_texture_caches, invalidate_texture_hash_caches, is_valid_texture_hash,
 };
 
+pub use shared::texture_site_image_url;
+
 pub use crate::db::repository::minecraft_texture_repo::{
     AdminTextureLibraryListFilter, TextureListPosition,
 };

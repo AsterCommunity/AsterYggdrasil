@@ -345,7 +345,6 @@ pub fn texture_metadata<S>(
 where
     S: RuntimeConfigRuntimeState,
 {
-    let policy = state.runtime_config().yggdrasil();
     MinecraftTextureMetadata {
         id: texture.binding.id,
         texture_id: texture.texture.id,
@@ -361,11 +360,9 @@ where
         height: texture.texture.height,
         file_size: texture.texture.file_size,
         mime_type: texture.texture.mime_type.clone(),
-        url: crate::services::yggdrasil::signature::texture_object_url(
-            &policy,
-            &texture.texture.hash,
-            &texture.texture.storage_key,
-        ),
+        // Site-scoped public image route: the panel renders this DTO and must
+        // never load the launcher protocol pair under `/api/yggdrasil`.
+        url: crate::services::texture::texture_site_image_url(&texture.texture.hash),
         preview_url: crate::services::texture::current_texture_preview_url(
             state.runtime_config(),
             &texture.texture.hash,
@@ -388,7 +385,6 @@ where
     S: RuntimeConfigRuntimeState,
 {
     let skin = default_skin::for_profile_uuid(&profile.uuid);
-    let policy = state.runtime_config().yggdrasil();
     Ok(MinecraftTextureMetadata {
         id: 0,
         texture_id: 0,
@@ -404,7 +400,10 @@ where
         height: skin.height,
         file_size: skin.file_size,
         mime_type: "image/png".to_string(),
-        url: crate::services::yggdrasil::signature::texture_base_url(&policy, skin.hash),
+        // Same site-scoped public image route as bound textures; the route
+        // serves the embedded default skins by hash, so the panel's stand-in
+        // entry keeps rendering without touching a protocol route.
+        url: crate::services::texture::texture_site_image_url(skin.hash),
         preview_url: crate::services::texture::current_texture_preview_url(
             state.runtime_config(),
             skin.hash,
@@ -863,7 +862,6 @@ where
     use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundStatus;
     let wardrobe = derived.wardrobe;
     let entry = derived.library_entry;
-    let policy = state.runtime_config().yggdrasil();
     let library_status = match entry {
         Some(entry) => match entry.status {
             MinecraftTextureLibraryRoundStatus::PendingReview => {
@@ -890,18 +888,19 @@ where
     // The publicly shown display name is the uploader's wardrobe label for
     // this texture (the explicit replacement for the old row-level column).
     let display_name = wardrobe.and_then(|item| item.display_name.clone());
-    // Public catalog entries describe published content, so the protocol pair
-    // launchers consume serves them; the admin panel must render textures in
-    // every review state, so it carries the site-scoped authenticated pair.
+    // The public library and the profile views are panel surfaces: both carry
+    // site-scoped URLs and never the launcher protocol pair. The admin panel
+    // must render textures in every review state, so it carries the
+    // site-scoped authenticated pair judged by the admin capability.
     let skin =
         texture.texture_type == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin;
     let (url, preview_url) = match url_audience {
+        // The public library is rendered by the panel, which must never load
+        // the launcher protocol pair under `/api/yggdrasil`; library cards
+        // point at the site-scoped public image route instead (the same
+        // per-request serving judgment the protocol route applies).
         TextureImageUrlAudience::PublicLibrary => (
-            crate::services::yggdrasil::signature::texture_object_url(
-                &policy,
-                &texture.hash,
-                &texture.storage_key,
-            ),
+            crate::services::texture::texture_site_image_url(&texture.hash),
             crate::services::texture::current_texture_preview_url(
                 state.runtime_config(),
                 &texture.hash,
