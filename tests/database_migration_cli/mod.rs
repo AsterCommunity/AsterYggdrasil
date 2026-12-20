@@ -300,7 +300,7 @@ pub(crate) async fn seed_database(url: &str, user_count: usize) -> DatabaseConne
         .await
         .expect("texture blob fixture should insert");
         db.execute_unprepared_sql(&format!(
-            "INSERT INTO minecraft_textures (id, user_id, blob_id, texture_type, width, height, texture_model, visibility, created_at, updated_at) VALUES (11, 1, 1, 'skin', 64, 64, 'default', 'private', '{now}', '{now}')"
+            "INSERT INTO minecraft_textures (id, user_id, blob_id, texture_type, width, height, texture_model, created_at, updated_at) VALUES (11, 1, 1, 'skin', 64, 64, 'default', '{now}', '{now}')"
         ), None)
         .await
         .expect("texture metadata fixture should insert");
