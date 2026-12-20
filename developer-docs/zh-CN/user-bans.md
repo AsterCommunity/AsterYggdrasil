@@ -84,7 +84,7 @@ GET    /api/v1/admin/user-bans/{ban_id}/events
 当前用户自查 API 在 `src/api/routes/account.rs`：
 
 ```text
-GET /api/v1/account/bans
+GET /api/v1/me/bans
 ```
 
 DTO 在：

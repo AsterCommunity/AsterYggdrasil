@@ -16,10 +16,10 @@ GET    /api/yggdrasil/textures/{hash}
 For site users, use wardrobe plus profile binding:
 
 ```text
-GET    /api/v1/wardrobe/textures
-POST   /api/v1/wardrobe/textures/{skin|cape}
-PUT    /api/v1/profiles/minecraft/{uuid}/textures/{skin|cape}
-DELETE /api/v1/profiles/minecraft/{uuid}/textures/{skin|cape}
+GET    /api/v1/me/wardrobe/textures
+POST   /api/v1/me/wardrobe/textures/{skin|cape}
+PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
+DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
 ```
 
 Yggdrasil protocol endpoints return the protocol response shape and do not use the project API envelope. `/api/v1/...` site and admin APIs continue to use the standard envelope.
@@ -46,13 +46,13 @@ The public texture library only lists published public textures. Private texture
 Public texture library site APIs:
 
 ```text
-GET    /api/v1/texture-library/tags
-GET    /api/v1/texture-library/textures
-GET    /api/v1/texture-library/textures/{texture_id}
-POST   /api/v1/texture-library/textures/{texture_id}/copy
-POST   /api/v1/texture-library/textures/{texture_id}/reports
-POST   /api/v1/wardrobe/textures/{texture_id}/library-submission
-DELETE /api/v1/wardrobe/textures/{texture_id}/library-submission
+GET    /api/v1/pub/texture-library/tags
+GET    /api/v1/pub/texture-library/textures
+GET    /api/v1/pub/texture-library/textures/{texture_id}
+POST   /api/v1/me/wardrobe/textures/{texture_id}/copy
+POST   /api/v1/me/texture-reports
+POST   /api/v1/me/wardrobe/textures/{texture_id}/library-submission
+DELETE /api/v1/me/wardrobe/textures/{texture_id}/library-submission
 ```
 
 Copying a public texture requires sign-in. The copied texture is created or reused in the current user's wardrobe and stays private by default; it is not automatically republished.

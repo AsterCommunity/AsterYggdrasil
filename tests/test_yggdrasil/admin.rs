@@ -25,7 +25,9 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
     let profile_id = create_profile!(&app, &access, "MetaSkin");
 
     let req = crate::common::request::get()
-        .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/textures"))
+        .uri(&format!(
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures"
+        ))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -48,7 +50,7 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
         &png_texture(64, 64),
     );
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -61,7 +63,7 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures/skin"
         ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "texture_id": wardrobe_texture_id }))
@@ -79,7 +81,7 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
     assert_eq!(texture_hash_from_property(&textures, "SKIN"), texture_hash);
 
     for uri in [
-        format!("/api/v1/profiles/minecraft/{profile_id}/textures"),
+        format!("/api/v1/me/minecraft-profiles/{profile_id}/textures"),
         format!("/api/v1/admin/minecraft-profiles/{profile_id}/textures"),
     ] {
         let req = crate::common::request::get()
@@ -124,7 +126,7 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures/skin"
         ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "texture_id": unnamed_texture_id }))
@@ -138,7 +140,7 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
     assert_eq!(unnamed_bind_body["data"]["name"], unnamed_hash[..16]);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/profiles/minecraft/not-a-uuid/textures")
+        .uri("/api/v1/me/minecraft-profiles/not-a-uuid/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;

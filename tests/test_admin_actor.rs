@@ -372,7 +372,7 @@ where
     body.extend_from_slice(&skin(shade));
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     let req = common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(access))
         .insert_header((
             "Content-Type",
@@ -405,7 +405,7 @@ where
         app,
         access,
         "POST",
-        "/api/v1/profiles/minecraft",
+        "/api/v1/me/minecraft-profiles",
         Some(json!({ "name": name })),
     )
     .await;
@@ -419,7 +419,7 @@ where
         app,
         access,
         "PUT",
-        &format!("/api/v1/profiles/minecraft/{profile}/textures/skin"),
+        &format!("/api/v1/me/minecraft-profiles/{profile}/textures/skin"),
         Some(json!({ "texture_id": skin.id })),
     )
     .await;

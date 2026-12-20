@@ -95,7 +95,7 @@ async fn yggdrasil_launcher_upload_registers_and_deduplicates_wardrobe_textures(
     assert_eq!(resp.status(), 204);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures")
+        .uri("/api/v1/me/wardrobe/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -128,7 +128,7 @@ async fn yggdrasil_launcher_upload_registers_and_deduplicates_wardrobe_textures(
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures")
+        .uri("/api/v1/me/wardrobe/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -185,7 +185,7 @@ async fn yggdrasil_launcher_upload_registers_and_deduplicates_wardrobe_textures(
     assert_eq!(resp.status(), 200);
 
     let req = crate::common::request::delete()
-        .uri(&format!("/api/v1/wardrobe/textures/{wardrobe_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{wardrobe_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -243,7 +243,7 @@ async fn launcher_upload_wardrobe_dedupe_keeps_model_and_user_boundaries() {
     assert_eq!(resp.status(), 204);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures")
+        .uri("/api/v1/me/wardrobe/textures")
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -265,7 +265,7 @@ async fn launcher_upload_wardrobe_dedupe_keeps_model_and_user_boundaries() {
     assert!(admin_items.iter().all(|item| item["hash"] == shared_hash));
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures?limit=1")
+        .uri("/api/v1/me/wardrobe/textures?limit=1")
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -283,7 +283,7 @@ async fn launcher_upload_wardrobe_dedupe_keeps_model_and_user_boundaries() {
     let cursor_id = cursor["id"].as_i64().unwrap();
 
     let cursor_uri = format!(
-        "/api/v1/wardrobe/textures?limit=1&after_updated_at={}&after_id={}",
+        "/api/v1/me/wardrobe/textures?limit=1&after_updated_at={}&after_id={}",
         urlencoding::encode(cursor_value),
         cursor_id
     );
@@ -303,7 +303,7 @@ async fn launcher_upload_wardrobe_dedupe_keeps_model_and_user_boundaries() {
     assert!(second_cursor_page_body["data"]["next_cursor"].is_null());
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures")
+        .uri("/api/v1/me/wardrobe/textures")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -356,7 +356,7 @@ async fn wardrobe_texture_upload_name_falls_back_when_missing_or_blank() {
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("   "), &blank_named_skin);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -382,7 +382,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
         &png_texture(64, 64),
     );
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -398,7 +398,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     assert_eq!(upload_body["data"]["texture_model"], "slim");
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures")
+        .uri("/api/v1/me/wardrobe/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -429,7 +429,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures/skin"
         ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "texture_id": wardrobe_texture_id }))
@@ -514,14 +514,16 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     );
 
     let req = crate::common::request::delete()
-        .uri(&format!("/api/v1/wardrobe/textures/{wardrobe_texture_id}"))
+        .uri(&format!(
+            "/api/v1/me/wardrobe/textures/{wardrobe_texture_id}"
+        ))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures")
+        .uri("/api/v1/me/wardrobe/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -559,7 +561,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures/skin"
         ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "texture_id": replacement_id }))
@@ -579,7 +581,7 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
 
     let req = crate::common::request::delete()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures/skin"
         ))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -608,7 +610,7 @@ async fn wardrobe_upload_drains_unknown_multipart_fields() {
     let (content_type, body) =
         texture_multipart_body_with_visibility(Some("default"), Some("public"), &skin);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -622,7 +624,7 @@ async fn wardrobe_upload_drains_unknown_multipart_fields() {
         &png_texture(64, 64),
     );
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -648,7 +650,7 @@ async fn wardrobe_upload_rejects_streams_over_runtime_size_limit() {
 
     let (content_type, body) = texture_multipart_body(None, &png);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -695,20 +697,20 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
     let profile_id = create_profile!(&app, &access, "WardrobeEdges");
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures")
+        .uri("/api/v1/me/wardrobe/textures")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 
     let req = crate::common::request::delete()
-        .uri("/api/v1/wardrobe/textures/1")
+        .uri("/api/v1/me/wardrobe/textures/1")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401);
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(64, 64));
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
         .to_request();
@@ -717,7 +719,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(64, 64));
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/elytra")
+        .uri("/api/v1/me/wardrobe/textures/elytra")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -727,7 +729,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(63, 64));
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -737,7 +739,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
 
     let (content_type, body) = texture_multipart_body_without_file();
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -748,7 +750,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
     let (content_type, body) =
         texture_multipart_body_with_file_content_type(None, &png_texture(64, 64), "text/plain");
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -757,14 +759,14 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
     assert_eq!(resp.status(), 400);
 
     let req = crate::common::request::delete()
-        .uri("/api/v1/wardrobe/textures/-1")
+        .uri("/api/v1/me/wardrobe/textures/-1")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
     let req = crate::common::request::delete()
-        .uri("/api/v1/wardrobe/textures/999999")
+        .uri("/api/v1/me/wardrobe/textures/999999")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -772,7 +774,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures/skin"
         ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "texture_id": 0 }))
@@ -797,7 +799,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
         .to_string();
 
     let req = crate::common::request::delete()
-        .uri(&format!("/api/v1/wardrobe/textures/{user_texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{user_texture_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -813,7 +815,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
     assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
 
     let req = crate::common::request::delete()
-        .uri(&format!("/api/v1/wardrobe/textures/{user_texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{user_texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -826,7 +828,7 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
     assert_eq!(resp.status(), 404);
 
     let req = crate::common::request::delete()
-        .uri(&format!("/api/v1/wardrobe/textures/{user_texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{user_texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -860,7 +862,7 @@ async fn wardrobe_texture_binding_enforces_owner_profile_and_type_boundaries() {
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{admin_profile}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{admin_profile}/textures/skin"
         ))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "texture_id": other_user_texture_id }))
@@ -882,7 +884,7 @@ async fn wardrobe_texture_binding_enforces_owner_profile_and_type_boundaries() {
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{admin_profile}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{admin_profile}/textures/skin"
         ))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "texture_id": admin_cape_id }))
@@ -892,7 +894,7 @@ async fn wardrobe_texture_binding_enforces_owner_profile_and_type_boundaries() {
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{user_profile}/textures/cape"
+            "/api/v1/me/minecraft-profiles/{user_profile}/textures/cape"
         ))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "texture_id": admin_cape_id }))
@@ -902,7 +904,7 @@ async fn wardrobe_texture_binding_enforces_owner_profile_and_type_boundaries() {
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{admin_profile}/textures/elytra"
+            "/api/v1/me/minecraft-profiles/{admin_profile}/textures/elytra"
         ))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "texture_id": admin_cape_id }))

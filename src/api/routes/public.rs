@@ -8,19 +8,19 @@ use crate::services::ops::config;
 use actix_web::{HttpRequest, HttpResponse, http::header, web};
 use aster_forge_middleware::browser::BrowserHeaders;
 
-/// Registers the unauthenticated `/public` scope with the frontend bootstrap config endpoint,
-/// behind the per-IP `public` tier.
+/// Registers the unauthenticated frontend bootstrap config endpoint under
+/// `/pub/frontend-config`, behind the per-IP `public` tier.
 pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
-        web::scope("/public")
+        web::resource("/frontend-config")
             .wrap(rate_limits.public())
-            .route("/frontend-config", web::get().to(frontend_config)),
+            .route(web::get().to(frontend_config)),
     );
 }
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/public/frontend-config",
+    path = "/api/v1/pub/frontend-config",
     tag = "public",
     operation_id = "get_public_frontend_config",
     responses(

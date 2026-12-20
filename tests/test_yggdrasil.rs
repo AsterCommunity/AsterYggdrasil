@@ -99,7 +99,7 @@ where
     let skin = png_texture_with_color(64, 64, color);
     let (content_type, body) = texture_multipart_body_with_name(Some("default"), Some(name), &skin);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(owner_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -111,7 +111,7 @@ where
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(owner_access))
         .to_request();
@@ -139,7 +139,7 @@ where
 macro_rules! create_profile {
     ($app:expr, $access:expr, $name:expr) => {{
         let req = crate::common::request::post()
-            .uri("/api/v1/profiles/minecraft")
+            .uri("/api/v1/me/minecraft-profiles")
             .insert_header(common::bearer_header($access))
             .set_json(serde_json::json!({ "name": $name }))
             .to_request();
@@ -259,7 +259,7 @@ macro_rules! upload_wardrobe_texture_req {
     ($app:expr, $access_token:expr, $texture_type:expr, $model:expr, $png:expr) => {{
         let (content_type, body) = texture_multipart_body($model, $png);
         let req = crate::common::request::post()
-            .uri(&format!("/api/v1/wardrobe/textures/{}", $texture_type))
+            .uri(&format!("/api/v1/me/wardrobe/textures/{}", $texture_type))
             .insert_header(common::bearer_header($access_token))
             .insert_header(("Content-Type", content_type))
             .set_payload(body)
@@ -281,12 +281,10 @@ macro_rules! list_wardrobe_textures_req {
 macro_rules! post_texture_report_req {
     ($app:expr, $access_token:expr, $texture_id:expr, $reason:expr, $message:expr) => {{
         let req = crate::common::request::post()
-            .uri(&format!(
-                "/api/v1/texture-library/textures/{}/reports",
-                $texture_id
-            ))
+            .uri("/api/v1/me/texture-reports")
             .insert_header(common::bearer_header($access_token))
             .set_json(serde_json::json!({
+                "texture_id": $texture_id,
                 "reason": $reason,
                 "message": $message
             }))

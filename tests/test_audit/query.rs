@@ -45,12 +45,12 @@ async fn account_audit_logs_are_limited_to_current_user() {
     audit::flush_audit_writer(&audit_writer).await;
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/audit-logs")
+        .uri("/api/v1/me/audit-logs")
         .to_request();
     assert_service_status!(app, req, 401);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/audit-logs?limit=20")
+        .uri("/api/v1/me/audit-logs?limit=20")
         .insert_header(common::bearer_header(&alice_token))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -68,7 +68,7 @@ async fn account_audit_logs_are_limited_to_current_user() {
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/audit-logs?limit=20")
+        .uri("/api/v1/me/audit-logs?limit=20")
         .insert_header(common::bearer_header(&bob_token))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -126,7 +126,7 @@ async fn account_audit_logs_clamp_limit_and_apply_offset() {
     }
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/audit-logs?action=minecraft_profile_create&limit=9999")
+        .uri("/api/v1/me/audit-logs?action=minecraft_profile_create&limit=9999")
         .insert_header(common::bearer_header(&token))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -147,7 +147,7 @@ async fn account_audit_logs_clamp_limit_and_apply_offset() {
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/account/audit-logs?action=minecraft_profile_create&limit=9999&after_created_at={cursor_value}&after_id={cursor_id}",
+            "/api/v1/me/audit-logs?action=minecraft_profile_create&limit=9999&after_created_at={cursor_value}&after_id={cursor_id}",
         ))
         .insert_header(common::bearer_header(token))
         .to_request();
@@ -246,7 +246,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     .await;
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/audit-logs?action=minecraft_texture_upload&entity_type=minecraft_texture&after=2035-02-01T00:01:00Z&before=2035-02-01T00:02:00Z&limit=20")
+        .uri("/api/v1/me/audit-logs?action=minecraft_texture_upload&entity_type=minecraft_texture&after=2035-02-01T00:01:00Z&before=2035-02-01T00:02:00Z&limit=20")
         .insert_header(common::bearer_header(&token))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -266,7 +266,7 @@ async fn account_audit_logs_filter_by_rfc3339_bounds_and_entity_fields() {
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/audit-logs?action=minecraft_texture_upload&entity_type=minecraft_texture&entity_id=20002&limit=20")
+        .uri("/api/v1/me/audit-logs?action=minecraft_texture_upload&entity_type=minecraft_texture&entity_id=20002&limit=20")
         .insert_header(common::bearer_header(token))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -344,7 +344,7 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
     .await;
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/audit-logs?limit=20")
+        .uri("/api/v1/me/audit-logs?limit=20")
         .insert_header(common::bearer_header(&token))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -368,7 +368,7 @@ async fn account_audit_logs_accept_admin_shape_sort_query() {
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/audit-logs?limit=20")
+        .uri("/api/v1/me/audit-logs?limit=20")
         .insert_header(common::bearer_header(other_token))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -391,7 +391,7 @@ async fn account_overview_returns_recent_current_user_activity() {
 
     for name in ["OverviewOne", "OverviewTwo"] {
         let req = crate::common::request::post()
-            .uri("/api/v1/profiles/minecraft")
+            .uri("/api/v1/me/minecraft-profiles")
             .insert_header(common::bearer_header(&token))
             .set_json(serde_json::json!({ "name": name }))
             .to_request();
@@ -405,7 +405,7 @@ async fn account_overview_returns_recent_current_user_activity() {
     audit::flush_audit_writer(&audit_writer).await;
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/overview")
+        .uri("/api/v1/me/overview")
         .insert_header(common::bearer_header(&token))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -489,7 +489,7 @@ async fn account_overview_returns_latest_five_current_user_activities() {
     .await;
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/overview")
+        .uri("/api/v1/me/overview")
         .insert_header(common::bearer_header(&token))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -514,7 +514,7 @@ async fn account_overview_returns_latest_five_current_user_activities() {
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/overview")
+        .uri("/api/v1/me/overview")
         .insert_header(common::bearer_header(other_token))
         .to_request();
     let resp = test::call_service(&app, req).await;

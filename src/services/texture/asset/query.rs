@@ -566,7 +566,7 @@ fn wardrobe_texture_metadata_from_parts(
         // the launcher protocol byte routes: a private unbound texture, a
         // PendingReview or Rejected submission, and a Withdrawn round must
         // all render for the owner.
-        url: format!("/api/v1/wardrobe/textures/{}/image", texture.id),
+        url: format!("/api/v1/me/wardrobe/textures/{}/image", texture.id),
         // The model query parameter is cache variation, not selection: the
         // endpoint renders by the row's current model, and the parameter
         // only gives a model switch a fresh request address so a private
@@ -576,7 +576,7 @@ fn wardrobe_texture_metadata_from_parts(
             == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin)
             .then(|| {
                 format!(
-                    "/api/v1/wardrobe/textures/{}/preview?model={}",
+                    "/api/v1/me/wardrobe/textures/{}/preview?model={}",
                     texture.id,
                     texture.texture_model.as_str()
                 )

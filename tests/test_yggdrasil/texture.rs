@@ -604,7 +604,9 @@ async fn yggdrasil_texture_cape_and_reupload_upsert_edges() {
     let cape_hash = texture_hash_from_property(&textures, "CAPE").to_string();
 
     let req = crate::common::request::get()
-        .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/textures"))
+        .uri(&format!(
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures"
+        ))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -924,7 +926,7 @@ async fn yggdrasil_texture_by_hash_judges_binding_and_publication_not_visibility
     // grant of the hash that a moment ago served from a warm byte cache.
     let req = crate::common::request::delete()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures/skin"
         ))
         .insert_header(common::bearer_header(&access))
         .to_request();

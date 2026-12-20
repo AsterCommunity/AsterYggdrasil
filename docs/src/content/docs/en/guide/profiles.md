@@ -12,13 +12,13 @@ AsterYggdrasil models profiles separately instead of mixing them into the user t
 Current-user APIs:
 
 ```text
-GET    /api/v1/profiles/minecraft
-POST   /api/v1/profiles/minecraft
-PUT    /api/v1/profiles/minecraft/{uuid}/name
-GET    /api/v1/profiles/minecraft/{uuid}/textures
-PUT    /api/v1/profiles/minecraft/{uuid}/textures/{skin|cape}
-DELETE /api/v1/profiles/minecraft/{uuid}/textures/{skin|cape}
-DELETE /api/v1/profiles/minecraft/{uuid}
+GET    /api/v1/me/minecraft-profiles
+POST   /api/v1/me/minecraft-profiles
+PUT    /api/v1/me/minecraft-profiles/{uuid}/name
+GET    /api/v1/me/minecraft-profiles/{uuid}/textures
+PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
+DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
+DELETE /api/v1/me/minecraft-profiles/{uuid}
 ```
 
 Admin APIs:
@@ -41,9 +41,9 @@ The admin list supports filtering by name, uuid, and user-related conditions.
 Users can upload skin/cape files to their wardrobe first:
 
 ```text
-GET    /api/v1/wardrobe/textures
-POST   /api/v1/wardrobe/textures/{skin|cape}
-DELETE /api/v1/wardrobe/textures/{texture_id}
+GET    /api/v1/me/wardrobe/textures
+POST   /api/v1/me/wardrobe/textures/{skin|cape}
+DELETE /api/v1/me/wardrobe/textures/{texture_id}
 ```
 
 Then they can bind one wardrobe texture to a profile's skin or cape slot.

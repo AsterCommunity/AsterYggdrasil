@@ -83,10 +83,10 @@ These anonymous endpoints are a stable contract:
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/v1/public/frontend-config` | Site title, description, icons, registration switch, texture library switch, Yggdrasil settings |
+| `GET /api/v1/pub/frontend-config` | Site title, description, icons, registration switch, texture library switch, Yggdrasil settings |
 | `GET /api/v1/auth/check` | Whether the site has been initialized |
-| `GET /api/v1/texture-library/tags`, `/textures`, `/textures/{id}` | Public texture library: tags, the published textures, one texture |
-| `GET /api/v1/texture-previews/{hash}/{file}` | Server-rendered texture previews |
+| `GET /api/v1/pub/texture-library/tags`, `/textures`, `/textures/{id}` | Public texture library: tags, the published textures, one texture |
+| `GET /api/v1/pub/texture-previews/{hash}/{file}` | Server-rendered texture previews |
 | `GET /api/yggdrasil/textures/{hash}` | Texture image bytes (a library texture's `url`) |
 | `/api/yggdrasil/**` | The Yggdrasil / authlib-injector protocol |
 

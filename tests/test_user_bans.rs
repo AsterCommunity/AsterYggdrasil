@@ -703,7 +703,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     let other_access = login_user!(app, "otherbanuser", "password1234");
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/bans")
+        .uri("/api/v1/me/bans")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
@@ -754,7 +754,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     .await;
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/bans?limit=1")
+        .uri("/api/v1/me/bans?limit=1")
         .insert_header(common::bearer_header(&target_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -779,7 +779,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     let next_cursor = first_page["data"]["next_cursor"].as_object().unwrap();
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/account/bans?limit=10&after_created_at={}&after_id={}",
+            "/api/v1/me/bans?limit=10&after_created_at={}&after_id={}",
             urlencoding::encode(next_cursor["value"].as_str().unwrap()),
             next_cursor["id"].as_i64().unwrap()
         ))
@@ -791,7 +791,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     assert_eq!(second_page["data"]["items"].as_array().unwrap().len(), 1);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/bans?effective_only=true")
+        .uri("/api/v1/me/bans?effective_only=true")
         .insert_header(common::bearer_header(&target_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -806,7 +806,9 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/bans?status=active&scope=com.astercosm.yggdrasil.capability.profile.manage")
+        .uri(
+            "/api/v1/me/bans?status=active&scope=com.astercosm.yggdrasil.capability.profile.manage",
+        )
         .insert_header(common::bearer_header(&target_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -820,7 +822,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/account/bans")
+        .uri("/api/v1/me/bans")
         .insert_header(common::bearer_header(&other_access))
         .to_request();
     let resp = test::call_service(&app, req).await;

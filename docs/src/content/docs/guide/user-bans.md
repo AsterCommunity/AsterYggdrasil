@@ -102,7 +102,7 @@ GET /api/v1/admin/user-bans?user_id=123&scope=texture_upload&effective_only=true
 用户自查 API：
 
 ```text
-GET /api/v1/account/bans?effective_only=true
+GET /api/v1/me/bans?effective_only=true
 ```
 
 ## 错误码

@@ -20,7 +20,7 @@ async fn user_ban_yggdrasil_join_scope_blocks_join_without_invalidating_login() 
     let admin_access = setup_admin!(app);
 
     let req = crate::common::request::post()
-        .uri("/api/v1/profiles/minecraft")
+        .uri("/api/v1/me/minecraft-profiles")
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "name": "BanJoinUser" }))
         .to_request();
@@ -142,7 +142,7 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures/skin"
         ))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({ "texture_id": existing_texture_id }))
@@ -151,7 +151,9 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
     assert_user_ban_api_error(resp).await;
 
     let req = crate::common::request::delete()
-        .uri(&format!("/api/v1/wardrobe/textures/{existing_texture_id}"))
+        .uri(&format!(
+            "/api/v1/me/wardrobe/textures/{existing_texture_id}"
+        ))
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -159,7 +161,7 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
 
     let (content_type, body) = texture_multipart_body(Some("default"), &png_texture(64, 64));
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&admin_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -174,7 +176,7 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
     assert_eq!(texture_count, 1);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures")
+        .uri("/api/v1/me/wardrobe/textures")
         .insert_header(common::bearer_header(&admin_access))
         .to_request();
     let resp = test::call_service(&app, req).await;

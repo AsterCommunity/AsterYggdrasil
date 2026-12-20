@@ -1,17 +1,19 @@
-//! Public texture library routes.
+//! Texture library routes: anonymous browsing under `/pub/texture-library`
+//! and the current user's report filing at `/me/texture-reports`.
 
 use actix_web::{HttpRequest, HttpResponse, web};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer};
 use validator::Validate;
 
-use crate::api::dto::{CopyPublicTextureReq, CreateTextureReportReq, validate_request};
+use crate::api::dto::{CreateTextureReportReq, validate_request};
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
+use crate::services::auth::local::AuthUserInfo;
 use crate::services::texture::WardrobeTextureListFilter;
-use crate::services::{auth::local, ops::audit, texture};
+use crate::services::{ops::audit, texture};
 use aster_forge_api::{LimitQuery, parse_sort_order_name_id_cursor};
 use aster_yggdrasil_model::types::yggdrasil::{MinecraftTextureType, TextureTagSearchMethod};
 
@@ -92,43 +94,24 @@ where
         .collect()
 }
 
-/// Registers the `/texture-library` scope: anonymous browsing of published textures
-/// and tags behind the per-IP `public` tier, plus authenticated copy-to-wardrobe and
-/// report endpoints behind the `api` tier.
+/// Registers the public `/texture-library` browsing scope (under `/pub`):
+/// anonymous reads of published textures and tags, all behind the per-IP
+/// `public` tier wrapped once at this scope. The library's authenticated
+/// actions live elsewhere: copy-to-wardrobe at `/me/wardrobe/textures/{id}/copy`
+/// and report filing at `/me/texture-reports` (both in the current-user tree).
 pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/texture-library")
-            .service(
-                web::resource("/tags")
-                    .wrap(rate_limits.public())
-                    .route(web::get().to(list_public_texture_library_tags)),
-            )
-            .service(
-                web::resource("/textures")
-                    .wrap(rate_limits.public())
-                    .route(web::get().to(list_public_textures)),
-            )
-            .service(
-                web::resource("/textures/{texture_id}")
-                    .wrap(rate_limits.public())
-                    .route(web::get().to(get_public_texture)),
-            )
-            .service(
-                web::resource("/textures/{texture_id}/copy")
-                    .wrap(rate_limits.api())
-                    .route(web::post().to(copy_public_texture)),
-            )
-            .service(
-                web::resource("/textures/{texture_id}/reports")
-                    .wrap(rate_limits.api())
-                    .route(web::post().to(create_texture_report)),
-            ),
+            .wrap(rate_limits.public())
+            .route("/tags", web::get().to(list_public_texture_library_tags))
+            .route("/textures", web::get().to(list_public_textures))
+            .route("/textures/{texture_id}", web::get().to(get_public_texture)),
     );
 }
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/texture-library/tags",
+    path = "/api/v1/pub/texture-library/tags",
     tag = "texture-library",
     operation_id = "list_public_texture_library_tags",
     params(LimitQuery, PublicTextureLibraryTagQuery),
@@ -165,7 +148,7 @@ pub async fn list_public_texture_library_tags(
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/texture-library/textures",
+    path = "/api/v1/pub/texture-library/textures",
     tag = "texture-library",
     operation_id = "list_public_texture_library_textures",
     params(LimitQuery, PublicTextureLibraryQuery),
@@ -241,7 +224,7 @@ fn normalize_tag_filter_ids(tag_ids: &[i64]) -> Result<Vec<i64>> {
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/texture-library/textures/{texture_id}",
+    path = "/api/v1/pub/texture-library/textures/{texture_id}",
     tag = "texture-library",
     operation_id = "get_public_texture_library_texture",
     params(("texture_id" = i64, Path, description = "Public texture ID")),
@@ -262,62 +245,15 @@ pub async fn get_public_texture(
     Ok(HttpResponse::Ok().json(ApiResponse::ok(texture)))
 }
 
+/// Files a report against a published library texture on behalf of the current user
+/// (texture ID in the body, reason plus optional message) and records a report audit
+/// event.
 #[aster_forge_api_docs_macros::path(
     post,
-    path = "/api/v1/texture-library/textures/{texture_id}/copy",
-    tag = "texture-library",
-    operation_id = "copy_public_texture_library_texture_to_wardrobe",
-    request_body = CopyPublicTextureReq,
-    params(("texture_id" = i64, Path, description = "Public texture ID")),
-    responses(
-        (status = 200, description = "Copied texture in current user's wardrobe", body = inline(ApiResponse<texture::MinecraftWardrobeTextureMetadata>)),
-        (status = 400, description = "Invalid copy request"),
-        (status = 401, description = "Unauthorized"),
-        (status = 404, description = "Public texture not found"),
-        (status = 429, description = "Per-IP api rate limit"),
-    ),
-    security(("bearer" = [])),
-)]
-/// Copies a published library texture into the current user's wardrobe, optionally
-/// renaming it; the request body may be empty to accept the defaults.
-pub async fn copy_public_texture(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-    path: web::Path<i64>,
-    body: web::Bytes,
-) -> Result<HttpResponse> {
-    let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
-    let body = if body.is_empty() {
-        CopyPublicTextureReq::default()
-    } else {
-        serde_json::from_slice::<CopyPublicTextureReq>(&body).map_err(|_| {
-            AsterError::validation_error_code(
-                crate::api::error_code::AsterErrorCode::RequestMalformed,
-                "malformed copy texture request body",
-            )
-        })?
-    };
-    validate_request(&body)?;
-    let texture = texture::copy_public_texture_to_wardrobe(
-        state.get_ref(),
-        user.id(),
-        texture_id,
-        body.display_name,
-    )
-    .await?;
-    Ok(HttpResponse::Ok().json(ApiResponse::ok(texture)))
-}
-
-#[aster_forge_api_docs_macros::path(
-    post,
-    path = "/api/v1/texture-library/textures/{texture_id}/reports",
+    path = "/api/v1/me/texture-reports",
     tag = "texture-library",
     operation_id = "create_public_texture_library_texture_report",
     request_body = CreateTextureReportReq,
-    params(("texture_id" = i64, Path, description = "Public texture ID")),
     responses(
         (status = 200, description = "Created texture report", body = inline(ApiResponse<texture::TextureReportInfo>)),
         (status = 400, description = "Invalid report request"),
@@ -327,23 +263,18 @@ pub async fn copy_public_texture(
     ),
     security(("bearer" = [])),
 )]
-/// Files a report against a published library texture on behalf of the current user
-/// (reason plus optional message) and records a report audit event.
 pub async fn create_texture_report(
     state: web::Data<AppState>,
     req: HttpRequest,
-    path: web::Path<i64>,
     body: web::Json<CreateTextureReportReq>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
+    let user_id = user.id;
     let report = texture::create_texture_library_report(
         state.get_ref(),
-        user.id(),
-        texture_id,
+        user_id,
+        body.texture_id,
         body.reason,
         body.message.clone(),
     )
@@ -351,7 +282,7 @@ pub async fn create_texture_report(
     log_texture_report_audit(
         state.get_ref(),
         &req,
-        user.id(),
+        user_id,
         audit::AuditAction::MinecraftTextureReportCreate,
         &report,
     )

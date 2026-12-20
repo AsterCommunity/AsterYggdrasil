@@ -285,11 +285,11 @@ export type MinecraftWardrobeTextureQuery =
 export type MinecraftWardrobeTexturePage =
 	OperationData<"list_current_user_wardrobe_textures">;
 export type MinecraftTextureTagList =
-	OperationData<"list_current_user_texture_library_tags">["items"];
+	OperationData<"list_current_user_wardrobe_library_tags">["items"];
 export type MinecraftTextureTagPage =
-	OperationData<"list_current_user_texture_library_tags">;
+	OperationData<"list_current_user_wardrobe_library_tags">;
 export type MinecraftTextureTagQuery =
-	OperationQuery<"list_current_user_texture_library_tags">;
+	OperationQuery<"list_current_user_wardrobe_library_tags">;
 export type PublicTextureLibraryTagPage =
 	OperationData<"list_public_texture_library_tags">;
 export type PublicTextureLibraryTagQuery =

@@ -57,7 +57,7 @@ pub fn current_texture_preview_url(
     }
     let policy = runtime_config.texture_preview();
     Some(format!(
-        "/api/v1/texture-previews/{hash}/{}",
+        "/api/v1/pub/texture-previews/{hash}/{}",
         preview_file_name(&policy.spec, texture_model)
     ))
 }

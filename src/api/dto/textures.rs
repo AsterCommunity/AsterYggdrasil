@@ -109,6 +109,8 @@ pub struct ReviewTextureLibraryTextureReq {
 #[derive(Debug, Clone, Deserialize, Validate)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct CreateTextureReportReq {
+    /// ID of the published library texture being reported.
+    pub texture_id: i64,
     /// Report reason category (e.g. inappropriate, broken, copyright).
     pub reason: MinecraftTextureReportReason,
     /// Optional free-text detail; up to 1000 characters.

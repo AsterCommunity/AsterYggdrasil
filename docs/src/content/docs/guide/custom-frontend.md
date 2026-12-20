@@ -83,10 +83,10 @@ landing_csp = ""            # dir/redirect 模式首页的 Content-Security-Poli
 
 | 接口 | 用途 |
 | --- | --- |
-| `GET /api/v1/public/frontend-config` | 站点标题、描述、图标、是否开放注册、材质库开关、Yggdrasil 配置 |
+| `GET /api/v1/pub/frontend-config` | 站点标题、描述、图标、是否开放注册、材质库开关、Yggdrasil 配置 |
 | `GET /api/v1/auth/check` | 站点是否已完成初始化 |
-| `GET /api/v1/texture-library/tags`、`/textures`、`/textures/{id}` | 公开材质库：标签、已发布的材质列表、单个材质 |
-| `GET /api/v1/texture-previews/{hash}/{file}` | 后端渲染的材质预览图 |
+| `GET /api/v1/pub/texture-library/tags`、`/textures`、`/textures/{id}` | 公开材质库：标签、已发布的材质列表、单个材质 |
+| `GET /api/v1/pub/texture-previews/{hash}/{file}` | 后端渲染的材质预览图 |
 | `GET /api/yggdrasil/textures/{hash}` | 材质图片字节(即材质库条目的 `url`) |
 | `/api/yggdrasil/**` | Yggdrasil / authlib-injector 协议 |
 

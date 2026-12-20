@@ -57,7 +57,7 @@ async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
     let (reader_token, _, _) = login_session!(app, "perm-reader", "password1234");
 
     let req = crate::common::request::get()
-        .uri("/api/v1/permissions")
+        .uri("/api/v1/me/permissions")
         .insert_header(common::bearer_header(&reader_token))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -78,7 +78,7 @@ async fn permissions_dictionary_is_readable_by_any_authenticated_account() {
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/permissions")
+        .uri("/api/v1/me/permissions")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401, "anonymous access must be rejected");
@@ -106,8 +106,8 @@ where
     E: std::fmt::Debug,
 {
     let uri = match locale {
-        Some(locale) => format!("/api/v1/permissions/localizations?locale={locale}"),
-        None => "/api/v1/permissions/localizations".to_string(),
+        Some(locale) => format!("/api/v1/me/permissions/localizations?locale={locale}"),
+        None => "/api/v1/me/permissions/localizations".to_string(),
     };
     let mut req = crate::common::request::get()
         .uri(&uri)
@@ -145,7 +145,7 @@ async fn permission_localizations_resolve_locales_and_cover_every_descriptor() {
     let (token, _, _) = login_session!(app, "perm-l10n", "password1234");
 
     let req = crate::common::request::get()
-        .uri("/api/v1/permissions")
+        .uri("/api/v1/me/permissions")
         .insert_header(common::bearer_header(&token))
         .to_request();
     let body: Value = test::read_body_json(test::call_service(&app, req).await).await;
@@ -295,7 +295,7 @@ async fn permission_localizations_reject_malformed_locale_and_anonymous_access()
     }
 
     let req = crate::common::request::get()
-        .uri("/api/v1/permissions/localizations?locale=zh-CN")
+        .uri("/api/v1/me/permissions/localizations?locale=zh-CN")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401, "anonymous access must be rejected");

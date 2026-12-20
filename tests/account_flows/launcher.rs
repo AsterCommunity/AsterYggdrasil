@@ -48,7 +48,7 @@ where
     let profile_name = format!("{}mc", name.replace(['_', '-'], ""));
     let profile = post(
         app,
-        "/api/v1/profiles/minecraft",
+        "/api/v1/me/minecraft-profiles",
         Some(&site),
         json!({ "name": profile_name }),
     )

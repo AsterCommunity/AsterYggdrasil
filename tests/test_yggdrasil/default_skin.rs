@@ -68,7 +68,7 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
 
         let req = crate::common::request::get()
             .uri(&format!(
-                "/api/v1/profiles/minecraft/{}/textures",
+                "/api/v1/me/minecraft-profiles/{}/textures",
                 profile.uuid
             ))
             .insert_header(common::bearer_header(&access))
@@ -115,7 +115,9 @@ async fn yggdrasil_existing_skin_is_not_overwritten_by_default_skin() {
     assert_eq!(textures["textures"].as_object().unwrap().len(), 1);
 
     let req = crate::common::request::get()
-        .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/textures"))
+        .uri(&format!(
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures"
+        ))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -147,7 +149,9 @@ async fn yggdrasil_cape_only_profile_keeps_cape_and_adds_default_skin() {
     assert_eq!(textures["textures"].as_object().unwrap().len(), 2);
 
     let req = crate::common::request::get()
-        .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/textures"))
+        .uri(&format!(
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures"
+        ))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;

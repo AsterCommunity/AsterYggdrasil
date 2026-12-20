@@ -883,7 +883,7 @@ async fn http_search_pages_with_rank_cursor_and_validates_parameters() {
         .texture(owner, Some("Moon"), Listing::Published, &[], 2)
         .await;
     let app = create_test_app!(fx.state.clone());
-    let base = "/api/v1/texture-library/textures";
+    let base = "/api/v1/pub/texture-library/textures";
 
     let (status, body) = get_json(&app, &format!("{base}?q=lantern&limit=1")).await;
     assert_eq!(status, StatusCode::OK, "{body}");

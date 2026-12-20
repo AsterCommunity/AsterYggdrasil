@@ -4,11 +4,9 @@
 
 use crate::api::cache::{not_modified_response, request_etag_matches, strong_etag_for_bytes};
 use crate::api::dto::PermissionLocalizationQuery;
-use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::errors::Result;
 use crate::runtime::AppState;
-use crate::services::auth::local;
 use actix_web::http::header;
 use actix_web::{HttpRequest, HttpResponse, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -29,7 +27,7 @@ pub struct AdminPermissionInfo {
     /// Semantic class (`admin_area` or `capability`).
     pub kind: PermissionKind,
     /// Message key of the label; translations are served by
-    /// `GET /api/v1/permissions/localizations`.
+    /// `GET /api/v1/me/permissions/localizations`.
     pub label_i18n_key: String,
     /// Default-locale (English) label, used when no translation is loaded.
     pub label: String,
@@ -47,7 +45,7 @@ pub struct AdminPermissionListResp {
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/permissions",
+    path = "/api/v1/me/permissions",
     tag = "permissions",
     operation_id = "list_admin_permissions",
     responses(
@@ -60,11 +58,7 @@ pub struct AdminPermissionListResp {
 /// Lists every registered permission descriptor, so permission editors and
 /// player-facing capability badges can render labels without hardcoding an
 /// identifier-to-display mapping.
-pub async fn list_permissions(
-    state: web::Data<AppState>,
-    req: HttpRequest,
-) -> Result<HttpResponse> {
-    local::current_user(state.get_ref(), &req).await?;
+pub async fn list_permissions(state: web::Data<AppState>) -> Result<HttpResponse> {
     let registry = state.permission_registry();
     let permissions = registry
         .labeled()
@@ -81,7 +75,7 @@ pub async fn list_permissions(
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/permissions/localizations",
+    path = "/api/v1/me/permissions/localizations",
     tag = "permissions",
     operation_id = "list_permission_localizations",
     params(PermissionLocalizationQuery),
@@ -103,7 +97,6 @@ pub async fn list_permission_localizations(
     req: HttpRequest,
     query: web::Query<PermissionLocalizationQuery>,
 ) -> Result<HttpResponse> {
-    local::current_user(state.get_ref(), &req).await?;
     let localization = state.permission_registry().localization();
     let requested = query
         .into_inner()
@@ -150,11 +143,11 @@ fn permission_localization_etag(
 }
 
 /// Registers the `/permissions` descriptor dictionary and label translation
-/// routes.
-pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
+/// routes under `/me`. The `/me` scope carries the `JwtAuth` and `api`-tier
+/// wraps; this scope adds none of its own.
+pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/permissions")
-            .wrap(rate_limits.api())
             .route("", web::get().to(list_permissions))
             .route(
                 "/localizations",

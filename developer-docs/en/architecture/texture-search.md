@@ -1,6 +1,6 @@
 # Texture Search
 
-Text search (`q`) on the texture listings: the public library (`GET /api/v1/texture-library/textures`), the owner's wardrobe (`GET /api/v1/wardrobe/textures`) and the admin library listing (`GET /api/v1/admin/texture-library/textures`). It matches the wardrobe display name, tag names, and the uploader's username and profile display name. E-mail addresses are never searched.
+Text search (`q`) on the texture listings: the public library (`GET /api/v1/pub/texture-library/textures`), the owner's wardrobe (`GET /api/v1/me/wardrobe/textures`) and the admin library listing (`GET /api/v1/admin/texture-library/textures`). It matches the wardrobe display name, tag names, and the uploader's username and profile display name. E-mail addresses are never searched.
 
 ## Indexes Are Database-Maintained
 

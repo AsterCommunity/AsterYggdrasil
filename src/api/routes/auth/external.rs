@@ -32,9 +32,10 @@ const EXTERNAL_MAIL_STEP_PAGE: &str = "/external-auth/confirm-email";
 /// The app page where a signed-in account links a pending sign-in.
 const EXTERNAL_LINK_PAGE: &str = "/external-auth/link";
 
-/// Configures the external identity endpoints under `/auth/external-auth`:
-/// provider discovery, the sign-in (start, callback, mail step, link page),
-/// and link management for the signed-in user.
+/// Builds the external identity endpoints scope nested inside the `/auth`
+/// scope (served at `/api/v1/auth/external-auth`): provider discovery, the
+/// sign-in (start, callback, mail step, link page), and link management for
+/// the signed-in user.
 ///
 /// The per-IP `auth` tier (shared with the `/auth` credential endpoints)
 /// wraps the flow endpoints: login start and the provider callback (it
@@ -43,58 +44,63 @@ const EXTERNAL_LINK_PAGE: &str = "/external-auth/link";
 /// `public` tier and the session-authenticated link management the `api`
 /// tier, which runs before `JwtAuth` so an over-limit client is rejected
 /// before its token is verified.
-pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
-    cfg.service(
-        web::scope("/auth/external-auth")
-            .service(
-                web::resource("/providers")
-                    .wrap(rate_limits.public())
-                    .route(web::get().to(list_providers)),
-            )
-            .service(
-                web::resource("/{kind}/providers")
-                    .wrap(rate_limits.public())
-                    .route(web::get().to(list_providers_by_kind)),
-            )
-            .service(
-                web::resource("/email-verification/start")
-                    .wrap(rate_limits.auth())
-                    .route(web::post().to(start_email_verification)),
-            )
-            .service(
-                web::resource("/email-verification/confirm")
-                    .wrap(rate_limits.auth())
-                    .route(web::post().to(confirm_email_verification)),
-            )
-            .service(
-                web::resource("/link")
-                    .wrap(rate_limits.auth())
-                    .route(web::get().to(describe_link))
-                    .route(web::post().to(complete_link)),
-            )
-            .service(
-                web::resource("/link/decline")
-                    .wrap(rate_limits.auth())
-                    .route(web::post().to(decline_link)),
-            )
-            .service(
-                web::scope("/links")
-                    .wrap(JwtAuth)
-                    .wrap(rate_limits.api())
-                    .route("", web::get().to(list_links))
-                    .route("/{id}", web::delete().to(delete_link)),
-            )
-            .service(
-                web::resource("/{kind}/{provider}/start")
-                    .wrap(rate_limits.auth())
-                    .route(web::post().to(start_login)),
-            )
-            .service(
-                web::resource("/callback")
-                    .wrap(rate_limits.auth())
-                    .route(web::get().to(finish_login)),
-            ),
-    );
+///
+/// Nesting this scope inside [`super::configure`] instead of registering it
+/// as a sibling of `/auth` keeps every URL identical while removing the
+/// registration-order hazard: actix matches scope prefixes first and never
+/// backtracks, so a `/auth` scope registered before a sibling
+/// `/auth/external-auth` would swallow the subtree's requests into its own
+/// 404.
+pub(super) fn scope(rate_limits: &IpRateLimits) -> actix_web::Scope {
+    web::scope("/external-auth")
+        .service(
+            web::resource("/providers")
+                .wrap(rate_limits.public())
+                .route(web::get().to(list_providers)),
+        )
+        .service(
+            web::resource("/{kind}/providers")
+                .wrap(rate_limits.public())
+                .route(web::get().to(list_providers_by_kind)),
+        )
+        .service(
+            web::resource("/email-verification/start")
+                .wrap(rate_limits.auth())
+                .route(web::post().to(start_email_verification)),
+        )
+        .service(
+            web::resource("/email-verification/confirm")
+                .wrap(rate_limits.auth())
+                .route(web::post().to(confirm_email_verification)),
+        )
+        .service(
+            web::resource("/link")
+                .wrap(rate_limits.auth())
+                .route(web::get().to(describe_link))
+                .route(web::post().to(complete_link)),
+        )
+        .service(
+            web::resource("/link/decline")
+                .wrap(rate_limits.auth())
+                .route(web::post().to(decline_link)),
+        )
+        .service(
+            web::scope("/links")
+                .wrap(JwtAuth)
+                .wrap(rate_limits.api())
+                .route("", web::get().to(list_links))
+                .route("/{id}", web::delete().to(delete_link)),
+        )
+        .service(
+            web::resource("/{kind}/{provider}/start")
+                .wrap(rate_limits.auth())
+                .route(web::post().to(start_login)),
+        )
+        .service(
+            web::resource("/callback")
+                .wrap(rate_limits.auth())
+                .route(web::get().to(finish_login)),
+        )
 }
 
 fn parse_kind(value: &str) -> Result<ExternalAuthProviderKind> {

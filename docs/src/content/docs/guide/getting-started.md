@@ -95,9 +95,9 @@ X-Authlib-Injector-API-Location: /api/yggdrasil/
 登录站点账号后，用户可以创建自己的 Minecraft profile。profile 才是启动器和服务端看到的玩家身份：
 
 ```text
-POST /api/v1/profiles/minecraft
-GET  /api/v1/profiles/minecraft
-PUT  /api/v1/profiles/minecraft/{uuid}/name
+POST /api/v1/me/minecraft-profiles
+GET  /api/v1/me/minecraft-profiles
+PUT  /api/v1/me/minecraft-profiles/{uuid}/name
 ```
 
 profile name 支持通过用户或管理员 API 受控改名。改名会保留 UUID、材质绑定和审计链路，并临时失效已绑定该 profile 的 Yggdrasil token，让启动器通过 refresh 获取新名称。不要直接改数据库。
@@ -107,11 +107,11 @@ profile name 支持通过用户或管理员 API 受控改名。改名会保留 U
 当前用户可以把材质先放进 wardrobe，再绑定到某个 profile：
 
 ```text
-GET    /api/v1/wardrobe/textures
-POST   /api/v1/wardrobe/textures/skin
-POST   /api/v1/wardrobe/textures/cape
-PUT    /api/v1/profiles/minecraft/{uuid}/textures/skin
-PUT    /api/v1/profiles/minecraft/{uuid}/textures/cape
+GET    /api/v1/me/wardrobe/textures
+POST   /api/v1/me/wardrobe/textures/skin
+POST   /api/v1/me/wardrobe/textures/cape
+PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/skin
+PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/cape
 ```
 
 启动器或兼容工具也可以走 Yggdrasil 材质上传端点，直接把材质写到 profile 上：

@@ -94,7 +94,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Private Target"), &private_skin);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&publisher_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -105,9 +105,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     let private_texture_id = private_upload_body["data"]["id"].as_i64().unwrap();
 
     let req = crate::common::request::post()
-        .uri(&format!(
-            "/api/v1/texture-library/textures/{reported_texture_id}/reports"
-        ))
+        .uri(&format!("/api/v1/me/texture-reports"))
         .set_json(serde_json::json!({
             "reason": "inappropriate",
             "message": "must sign in"
@@ -229,7 +227,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     let resp = list_wardrobe_textures_req!(
         app,
         &publisher_access,
-        "/api/v1/wardrobe/textures?limit=100"
+        "/api/v1/me/wardrobe/textures?limit=100"
     );
     assert_eq!(resp.status(), 200);
     let wardrobe_body: Value = test::read_body_json(resp).await;
@@ -244,7 +242,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{reported_texture_id}"
+            "/api/v1/pub/texture-library/textures/{reported_texture_id}"
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -304,7 +302,7 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{reject_texture_id}"
+            "/api/v1/pub/texture-library/textures/{reject_texture_id}"
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -453,7 +451,7 @@ async fn admin_unpublish_releases_profile_bindings_and_audits_the_count() {
     let resp = list_wardrobe_textures_req!(
         app,
         &publisher_access,
-        "/api/v1/wardrobe/textures?limit=100"
+        "/api/v1/me/wardrobe/textures?limit=100"
     );
     assert_eq!(resp.status(), 200);
     let wardrobe_body: Value = test::read_body_json(resp).await;
@@ -470,7 +468,7 @@ async fn admin_unpublish_releases_profile_bindings_and_audits_the_count() {
     // both refused, so the takedown cannot be undone by equipping again.
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures/skin"
         ))
         .insert_header(common::bearer_header(&publisher_access))
         .set_json(serde_json::json!({ "texture_id": texture_id }))
@@ -579,7 +577,7 @@ async fn accepted_report_releases_bindings_of_self_withdrawn_texture() {
 
     let req = crate::common::request::delete()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&publisher_access))
         .to_request();

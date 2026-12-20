@@ -66,7 +66,7 @@ async fn yggdrasil_profile_property_cache_refreshes_after_bound_wardrobe_model_u
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures/skin"
         ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "texture_id": wardrobe_texture_id }))
@@ -85,7 +85,9 @@ async fn yggdrasil_profile_property_cache_refreshes_after_bound_wardrobe_model_u
     );
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{wardrobe_texture_id}"))
+        .uri(&format!(
+            "/api/v1/me/wardrobe/textures/{wardrobe_texture_id}"
+        ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "texture_model": "default" }))
         .to_request();
@@ -129,7 +131,9 @@ async fn texture_preview_responses_support_etag_revalidation() {
     assert_eq!(resp.status(), 204);
 
     let req = crate::common::request::get()
-        .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/textures"))
+        .uri(&format!(
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures"
+        ))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -139,7 +143,7 @@ async fn texture_preview_responses_support_etag_revalidation() {
         .as_str()
         .expect("skin metadata should include preview url")
         .to_string();
-    assert!(preview_url.starts_with("/api/v1/texture-previews/"));
+    assert!(preview_url.starts_with("/api/v1/pub/texture-previews/"));
 
     // Cold cache: the preview generation is enqueued and the endpoint answers
     // 202 with Retry-After; the worker-side dispatch renders it.
@@ -215,7 +219,7 @@ async fn yggdrasil_texture_blob_cache_invalidates_after_wardrobe_delete() {
     let profile_id = create_profile!(app, &access, "CacheDelWearer");
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_id}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_id}/textures/skin"
         ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "texture_id": texture_id }))
@@ -231,7 +235,7 @@ async fn yggdrasil_texture_blob_cache_invalidates_after_wardrobe_delete() {
     assert_eq!(sha256_hex(&test::read_body(resp).await), texture_hash);
 
     let req = crate::common::request::delete()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -286,7 +290,7 @@ async fn texture_preview_by_hash_follows_the_serving_judgment() {
     // Publication grants consumption: the preview flow runs end to end.
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&publisher_access))
         .to_request();
