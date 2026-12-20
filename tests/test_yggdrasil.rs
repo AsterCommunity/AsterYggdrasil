@@ -1861,24 +1861,14 @@ async fn minecraft_profile_delete_unbinds_textures_keeps_wardrobe_revokes_tokens
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
+    // The binding left with the profile: the texture stays in the wardrobe
+    // (unbound and private), so the public byte route now refuses it.
     let req = crate::common::request::get()
         .uri(&format!("/api/yggdrasil/textures/{texture_hash}"))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let etag = resp
-        .headers()
-        .get(header::ETAG)
-        .and_then(|value| value.to_str().ok())
-        .expect("texture response should include etag")
-        .to_owned();
-
-    let req = crate::common::request::get()
-        .uri(&format!("/api/yggdrasil/textures/{texture_hash}"))
-        .insert_header((header::IF_NONE_MATCH, etag))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 304);
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
 
     let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
@@ -9224,6 +9214,18 @@ async fn yggdrasil_texture_by_hash_judges_binding_and_publication_not_visibility
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
+    let etag = resp
+        .headers()
+        .get(header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .expect("texture response should include etag")
+        .to_owned();
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{bound_hash}"))
+        .insert_header((header::IF_NONE_MATCH, etag))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 304);
 
     // A private texture with no binding and no publication is not served:
     // plain 404 without cacheable headers.
@@ -9408,7 +9410,10 @@ async fn admin_unpublish_releases_profile_bindings_and_audits_the_count() {
 
 #[actix_web::test]
 async fn texture_preview_by_hash_follows_the_serving_judgment() {
-    let state = setup_yggdrasil().await;
+    // Isolated storage, as in `texture_preview_responses_support_etag_revalidation`:
+    // preview objects are shared by hash across processes, so the 202
+    // cold-cache start must not see an object another process wrote.
+    let (state, _storage_guard) = setup_yggdrasil_with_isolated_storage().await;
     let app = create_test_app!(state.clone());
     let admin_access = setup_admin!(app);
     let publisher_access = register_user!(

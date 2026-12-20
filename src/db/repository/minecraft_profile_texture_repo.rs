@@ -4,7 +4,7 @@ use crate::db::repository::minecraft_texture_repo::{self, TextureAsset};
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_yggdrasil_model::entities::{
     minecraft_profile_texture::{self, Entity as MinecraftProfileTexture},
-    minecraft_texture::Entity as MinecraftTexture,
+    minecraft_texture::{self, Entity as MinecraftTexture},
     texture_blob,
 };
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType;
@@ -192,7 +192,18 @@ pub async fn list_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Vec<
 /// One indexed statement so a per-request judgment stays cheap.
 pub async fn hash_has_active_binding<C: ConnectionTrait>(db: &C, hash: &str) -> Result<bool> {
     MinecraftProfileTexture::find()
-        .filter(minecraft_texture_repo::blob_hash_condition(hash))
+        .filter(
+            minecraft_profile_texture::Column::TextureId.in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(minecraft_texture::Column::Id)
+                    .from(minecraft_texture::Entity)
+                    .and_where(
+                        minecraft_texture::Column::BlobId
+                            .in_subquery(minecraft_texture_repo::active_blob_ids_for_hash(hash)),
+                    )
+                    .to_owned(),
+            ),
+        )
         .one(db)
         .await
         .map_aster_err(AsterError::database_operation)

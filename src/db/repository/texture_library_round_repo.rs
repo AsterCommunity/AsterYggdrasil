@@ -85,10 +85,11 @@ pub async fn hash_has_published_round<C: ConnectionTrait>(db: &C, hash: &str) ->
                 sea_orm::sea_query::Query::select()
                     .column(minecraft_texture::Column::Id)
                     .from(minecraft_texture::Entity)
-                    .and_where(
-                        crate::db::repository::minecraft_texture_repo::blob_hash_condition(hash)
-                            .into(),
-                    )
+                    .and_where(minecraft_texture::Column::BlobId.in_subquery(
+                        crate::db::repository::minecraft_texture_repo::active_blob_ids_for_hash(
+                            hash,
+                        ),
+                    ))
                     .to_owned(),
             ),
         )

@@ -112,7 +112,7 @@ pub(crate) fn blob_hash_condition(hash: &str) -> Condition {
 }
 
 /// Ids of the active blob generations holding `hash`.
-fn active_blob_ids_for_hash(hash: &str) -> sea_orm::sea_query::SelectStatement {
+pub(crate) fn active_blob_ids_for_hash(hash: &str) -> sea_orm::sea_query::SelectStatement {
     sea_orm::sea_query::Query::select()
         .column(texture_blob::Column::Id)
         .from(texture_blob::Entity)
