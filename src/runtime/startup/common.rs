@@ -38,6 +38,14 @@ pub async fn prepare_common_state(config: Arc<Config>) -> Result<PreparedState> 
     // runs again at the runtime entry.
     aster_forge_config::ValidatableConfig::validate(config.as_ref())?;
 
+    // The mail template registry is process-constant data, so an inconsistency
+    // is a build defect: refuse startup instead of failing per mail later.
+    crate::services::mail::template::validate_template_registry().map_err(|error| {
+        AsterError::config_error(format!(
+            "the mail template registry is inconsistent: {error}"
+        ))
+    })?;
+
     let config_sync = aster_forge_config::system::build_config_sync_runtime(
         &config.config_sync,
         crate::config::PRODUCT_NAMESPACE,
