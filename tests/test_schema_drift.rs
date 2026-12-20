@@ -248,14 +248,16 @@ fn known_migration_artifact_tables() -> BTreeSet<String> {
     .map(str::to_owned)
     .collect();
 
-    // FTS5 spawns one shadow table per suffix for each search index; they exist on
-    // SQLite only, and listing them here is what keeps the guard honest about them.
-    for suffix in ["_config", "_content", "_data", "_docsize", "_idx"] {
-        for table in [
-            aster_yggdrasil_migration::texture_search::SQLITE_WARDROBE_DISPLAY_NAME.virtual_table,
-            aster_yggdrasil_migration::texture_search::SQLITE_TEXTURE_TAG_NAME.virtual_table,
-        ] {
-            known.insert(format!("{table}{suffix}"));
+    // FTS5 spawns the virtual table itself plus one shadow table per suffix for each
+    // search index; all six appear in sqlite_master as type='table' on SQLite only, and
+    // listing them here is what keeps the guard honest about them.
+    for base in [
+        aster_yggdrasil_migration::texture_search::SQLITE_WARDROBE_DISPLAY_NAME.virtual_table,
+        aster_yggdrasil_migration::texture_search::SQLITE_TEXTURE_TAG_NAME.virtual_table,
+    ] {
+        known.insert(base.to_owned());
+        for suffix in ["_config", "_content", "_data", "_docsize", "_idx"] {
+            known.insert(format!("{base}{suffix}"));
         }
     }
     known
