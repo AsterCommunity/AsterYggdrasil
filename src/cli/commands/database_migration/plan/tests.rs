@@ -64,26 +64,24 @@ fn the_product_table_plan_covers_the_entity_surface_exactly() {
     // The migration that creates the table is already covered by
     // `tests/test_schema_drift.rs`; this list only pins the copy plan to the entity surface.
     let entity_tables: std::collections::BTreeSet<&str> = [
-        account_profile::Entity.default().table_name(),
-        auth_session_extra::Entity.default().table_name(),
-        external_auth_provider::Entity.default().table_name(),
-        minecraft_profile::Entity.default().table_name(),
-        minecraft_profile_texture::Entity.default().table_name(),
-        minecraft_texture::Entity.default().table_name(),
-        minecraft_texture_report::Entity.default().table_name(),
-        minecraft_texture_tag::Entity.default().table_name(),
-        minecraft_texture_tag_binding::Entity.default().table_name(),
-        passkey::Entity.default().table_name(),
-        texture_blob::Entity.default().table_name(),
-        texture_library_round::Entity.default().table_name(),
-        user_ban::Entity.default().table_name(),
-        user_ban_event::Entity.default().table_name(),
-        user_operator_scope::Entity.default().table_name(),
-        wardrobe_item::Entity.default().table_name(),
-        yggdrasil_session_extra::Entity.default().table_name(),
-        yggdrasil_session_forward_server::Entity
-            .default()
-            .table_name(),
+        account_profile::Entity::default().table_name(),
+        auth_session_extra::Entity::default().table_name(),
+        external_auth_provider::Entity::default().table_name(),
+        minecraft_profile::Entity::default().table_name(),
+        minecraft_profile_texture::Entity::default().table_name(),
+        minecraft_texture::Entity::default().table_name(),
+        minecraft_texture_report::Entity::default().table_name(),
+        minecraft_texture_tag::Entity::default().table_name(),
+        minecraft_texture_tag_binding::Entity::default().table_name(),
+        passkey::Entity::default().table_name(),
+        texture_blob::Entity::default().table_name(),
+        texture_library_round::Entity::default().table_name(),
+        user_ban::Entity::default().table_name(),
+        user_ban_event::Entity::default().table_name(),
+        user_operator_scope::Entity::default().table_name(),
+        wardrobe_item::Entity::default().table_name(),
+        yggdrasil_session_extra::Entity::default().table_name(),
+        yggdrasil_session_forward_server::Entity::default().table_name(),
     ]
     .into_iter()
     .collect();
