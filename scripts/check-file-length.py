@@ -29,7 +29,6 @@ HOW = "split it"
 BASELINE = {
     "tests/test_yggdrasil.rs": "9413 lines; split by domain (#246)",
     "tests/test_auth.rs": "2962 lines; split by domain (#246)",
-    "src/db/repository/minecraft_texture_repo.rs": "1352 lines; split by responsibility (#246)",
     # Exempt (decided in #246): a frozen released migration entry (beta.3). One frozen module
     # per Migration impl is the convention; splitting shipped history aids nothing.
     "crates/aster_yggdrasil_migration/src/m20260606_000001_foundation_schema.rs": (
