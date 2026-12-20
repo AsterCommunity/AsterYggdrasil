@@ -29,7 +29,7 @@ pub async fn set_foreign_key_checks(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum TestDatabaseBackend {
+pub enum TestDatabaseBackend {
     Sqlite,
     Postgres,
     MySql,
@@ -143,7 +143,7 @@ fn configured_database_backend_env_value() -> Option<String> {
         .or_else(|| std::env::var(TEST_DATABASE_BACKEND_ALIAS_ENV).ok())
 }
 
-pub(super) fn configured_test_database_backend() -> TestDatabaseBackend {
+pub fn configured_test_database_backend() -> TestDatabaseBackend {
     match configured_database_backend_env_value()
         .map(|value| value.trim().to_ascii_lowercase())
         .as_deref()

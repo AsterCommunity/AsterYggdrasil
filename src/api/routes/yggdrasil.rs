@@ -621,9 +621,17 @@ fn yggdrasil_error_response(error: YggdrasilError) -> HttpResponse {
         return HttpResponse::NoContent().finish();
     }
     if code.is_server_error() {
-        tracing::error!(kind = ?error.kind(), "yggdrasil request failed");
+        tracing::error!(
+            kind = ?error.kind(),
+            error_message = %error.protocol_message(),
+            "yggdrasil request failed"
+        );
     } else {
-        tracing::warn!(kind = ?error.kind(), "yggdrasil request failed");
+        tracing::warn!(
+            kind = ?error.kind(),
+            error_message = %error.protocol_message(),
+            "yggdrasil request failed"
+        );
     }
     HttpResponse::build(code).json(YggdrasilErrorBody {
         error: error.protocol_error_name(),

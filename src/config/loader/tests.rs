@@ -177,6 +177,19 @@ fn load_creates_default_config_under_data_dir() {
     );
     assert!(dir.join(DEFAULT_CONFIG_PATH).exists());
     assert!(generated.contains("# AsterYggdrasil configuration file"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.join(DEFAULT_CONFIG_PATH))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(
+            mode & 0o777,
+            0o600,
+            "the generated config holds secrets and must stay owner-only"
+        );
+    }
     assert!(generated.contains("[server]"));
     let document = generated.parse::<toml_edit::DocumentMut>().unwrap();
     assert!(
@@ -198,6 +211,30 @@ fn load_creates_default_config_under_data_dir() {
         "password_hash_max_concurrency = {default_concurrency}"
     )));
     assert_eq!(cfg.auth.password_hash_max_concurrency, default_concurrency);
+
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The write-back path must never leave a file that holds generated secrets
+/// open to group or other users: a permissive mode is tightened again.
+#[test]
+#[cfg(unix)]
+fn load_tightens_a_permissive_config_that_holds_generated_secrets() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = make_temp_dir("tighten-permissive");
+    let path = dir.join(DEFAULT_CONFIG_PATH);
+    load_from_dir(&dir, None, false).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+    load_from_dir(&dir, None, false).unwrap();
+
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(
+        mode & 0o777,
+        0o600,
+        "group and other access must be stripped"
+    );
 
     let _ = std::fs::remove_dir_all(dir);
 }

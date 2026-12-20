@@ -4,7 +4,6 @@ use crate::api::middleware::rate_limit::IpRateLimits;
 use actix_multipart::Multipart;
 use actix_web::{HttpRequest, HttpResponse, web};
 use chrono::{DateTime, Utc};
-use futures::StreamExt;
 use serde::{Deserialize, Deserializer};
 use validator::Validate;
 
@@ -19,8 +18,7 @@ use crate::services::{auth::local, ops::audit, texture, user};
 use aster_forge_api::{LimitQuery, parse_sort_order_name_id_cursor};
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
-    yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
-    yggdrasil::MinecraftTextureVisibility, yggdrasil::TextureTagSearchMethod,
+    yggdrasil::MinecraftTextureType, yggdrasil::TextureTagSearchMethod,
 };
 
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -532,9 +530,14 @@ pub async fn upload_wardrobe_texture(
     );
     user::ban::ensure_user_not_banned(state.get_ref(), user.id(), capability::texture::UPLOAD)
         .await?;
-    let upload = receive_texture_upload(&state, payload, texture_type)
-        .await
-        .map_err(texture_error_to_api_error)?;
+    let upload = texture::receive_multipart_texture_upload(
+        state.get_ref(),
+        payload,
+        texture_type,
+        texture::TextureUploadFieldSet::Wardrobe,
+    )
+    .await
+    .map_err(texture_error_to_api_error)?;
     let stored = texture::store_wardrobe_texture(
         state.get_ref(),
         user.id(),
@@ -668,192 +671,8 @@ pub async fn delete_wardrobe_texture(
     Ok(HttpResponse::NoContent().finish())
 }
 
-struct ReceivedTextureUpload {
-    texture_model: MinecraftTextureModel,
-    visibility: MinecraftTextureVisibility,
-    display_name: Option<String>,
-    file_path: std::path::PathBuf,
-}
-
-async fn receive_texture_upload(
-    state: &AppState,
-    mut payload: Multipart,
-    texture_type: MinecraftTextureType,
-) -> std::result::Result<ReceivedTextureUpload, texture::TextureError> {
-    let policy = state.runtime_config().yggdrasil();
-    let mut texture_model = MinecraftTextureModel::Default;
-    let mut visibility = MinecraftTextureVisibility::Private;
-    let mut display_name = None;
-    let mut file_path = None;
-    let mut field_count = 0_u64;
-    tracing::debug!(
-        texture_type = ?texture_type,
-        max_texture_upload_bytes = policy.max_texture_upload_bytes,
-        "receiving wardrobe texture multipart payload"
-    );
-
-    while let Some(field) = payload.next().await {
-        field_count = field_count.saturating_add(1);
-        let mut field = field.map_err(|error| {
-            texture::TextureError::with_detail(
-                texture::TextureErrorKind::InvalidPng,
-                format!("Invalid multipart payload: {error}"),
-            )
-        })?;
-        match field.name() {
-            Some("model") => {
-                tracing::debug!(field_count, "reading wardrobe texture model field");
-                let text = read_small_text_field(&mut field).await?;
-                texture_model = texture::parse_skin_model(Some(&text))?;
-                tracing::debug!(
-                    field_count,
-                    texture_model = ?texture_model,
-                    "parsed wardrobe texture model field"
-                );
-            }
-            Some("visibility") => {
-                tracing::debug!(field_count, "reading wardrobe texture visibility field");
-                let text = read_small_text_field(&mut field).await?;
-                visibility =
-                    MinecraftTextureVisibility::parse_form_value(&text).ok_or_else(|| {
-                        texture::TextureError::with_detail(
-                            texture::TextureErrorKind::InvalidDimensions,
-                            "Invalid texture visibility.",
-                        )
-                    })?;
-                tracing::debug!(
-                    field_count,
-                    visibility = ?visibility,
-                    "parsed wardrobe texture visibility field"
-                );
-            }
-            Some("name") | Some("display_name") => {
-                tracing::debug!(field_count, "reading wardrobe texture display name field");
-                display_name = Some(read_small_text_field(&mut field).await?);
-            }
-            Some("file") => {
-                if !is_png_field(&field) {
-                    tracing::debug!(
-                        field_count,
-                        "wardrobe texture upload rejected non-png file field"
-                    );
-                    return Err(texture::TextureError::new(
-                        texture::TextureErrorKind::InvalidContentType,
-                    ));
-                }
-                let path = texture_upload_temp_path(state);
-                tracing::debug!(field_count, "writing wardrobe texture file field");
-                texture::write_multipart_texture_field_to_file(
-                    &mut field,
-                    &path,
-                    policy.max_texture_upload_bytes,
-                )
-                .await?;
-                file_path = Some(path);
-            }
-            _ => {
-                tracing::debug!(
-                    field_count,
-                    "draining ignored wardrobe texture multipart field"
-                );
-                drain_field(&mut field).await?
-            }
-        }
-    }
-
-    if texture_type == MinecraftTextureType::Cape {
-        texture_model = MinecraftTextureModel::Default;
-    }
-
-    let Some(file_path) = file_path else {
-        tracing::debug!(
-            field_count,
-            "wardrobe texture upload rejected because file field is missing"
-        );
-        return Err(texture::TextureError::new(
-            texture::TextureErrorKind::MissingFile,
-        ));
-    };
-    tracing::debug!(
-        field_count,
-        texture_type = ?texture_type,
-        texture_model = ?texture_model,
-        visibility = ?visibility,
-        has_display_name = display_name.is_some(),
-        "received wardrobe texture multipart payload"
-    );
-    Ok(ReceivedTextureUpload {
-        texture_model,
-        visibility,
-        display_name,
-        file_path,
-    })
-}
-
-async fn read_small_text_field(
-    field: &mut actix_multipart::Field,
-) -> std::result::Result<String, texture::TextureError> {
-    let bytes = field.bytes(128).await.map_err(|_| {
-        texture::TextureError::with_detail(
-            texture::TextureErrorKind::InvalidDimensions,
-            "Multipart text field is too large.",
-        )
-    })?;
-    let bytes = bytes.map_err(|error| {
-        texture::TextureError::with_detail(
-            texture::TextureErrorKind::InvalidPng,
-            format!("Invalid multipart text field: {error}"),
-        )
-    })?;
-    let text = String::from_utf8(bytes.to_vec()).map_err(|error| {
-        texture::TextureError::with_detail(
-            texture::TextureErrorKind::InvalidDimensions,
-            format!("Multipart text field is not UTF-8: {error}"),
-        )
-    })?;
-    tracing::debug!(
-        len = text.len(),
-        "read wardrobe texture text multipart field"
-    );
-    Ok(text)
-}
-
-async fn drain_field(
-    field: &mut actix_multipart::Field,
-) -> std::result::Result<(), texture::TextureError> {
-    let mut chunk_count = 0_u64;
-    while let Some(chunk) = field.next().await {
-        chunk.map_err(|error| {
-            texture::TextureError::with_detail(
-                texture::TextureErrorKind::InvalidPng,
-                format!("Invalid multipart field: {error}"),
-            )
-        })?;
-        chunk_count = chunk_count.saturating_add(1);
-    }
-    tracing::debug!(chunk_count, "drained wardrobe texture multipart field");
-    Ok(())
-}
-
 async fn cleanup_upload_file(path: &std::path::Path) {
     aster_forge_utils::fs::cleanup_temp_file(path).await;
-}
-
-fn texture_upload_temp_path(state: &AppState) -> std::path::PathBuf {
-    std::path::PathBuf::from(aster_forge_utils::paths::runtime_temp_file_path(
-        &state.config().server.temp_dir,
-        &format!(
-            "wardrobe-texture-upload-{}.png",
-            uuid::Uuid::new_v4().simple()
-        ),
-    ))
-}
-
-fn is_png_field(field: &actix_multipart::Field) -> bool {
-    field
-        .content_type()
-        .map(|mime| mime.type_().as_str() == "image" && mime.subtype().as_str() == "png")
-        .unwrap_or(false)
 }
 
 fn parse_texture_type(value: &str) -> Result<MinecraftTextureType> {

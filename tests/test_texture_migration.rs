@@ -253,38 +253,48 @@ async fn exercise_upgrade(url: &str) {
     db.close().await.unwrap();
 }
 
-#[tokio::test]
-async fn sqlite_texture_upgrade_preserves_duplicates_bindings_and_history() {
-    let path = format!("/tmp/ygg-texture-migration-{}.sqlite", uuid::Uuid::new_v4());
-    exercise_upgrade(&format!("sqlite://{path}?mode=rwc")).await;
-    tokio::fs::remove_file(path).await.unwrap();
-}
+/// Removes the scratch SQLite file even when the test panics mid-exercise:
+/// the failure path must not leak `/tmp` databases.
+struct ScratchSqliteFile(std::path::PathBuf);
 
-#[tokio::test]
-async fn postgres_texture_upgrade_preserves_duplicates_bindings_and_history() {
-    if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("postgres") {
-        return;
+impl Drop for ScratchSqliteFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
-    exercise_upgrade(&common::database::empty_postgres_test_database_url().await).await;
 }
 
+/// One test per backend selection: the configured backend's upgrade path runs
+/// for real on every invocation, so a pg/mysql-named body can never pass green
+/// without running just because sqlite was selected.
 #[tokio::test]
-async fn mysql_texture_upgrade_preserves_duplicates_bindings_and_history() {
-    if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("mysql") {
-        return;
+async fn texture_upgrade_preserves_duplicates_bindings_and_history_on_the_configured_backend() {
+    match common::database::configured_test_database_backend() {
+        common::database::TestDatabaseBackend::Sqlite => {
+            let scratch = ScratchSqliteFile(std::path::PathBuf::from(format!(
+                "/tmp/ygg-texture-migration-{}.sqlite",
+                uuid::Uuid::new_v4()
+            )));
+            exercise_upgrade(&format!("sqlite://{}?mode=rwc", scratch.0.display())).await;
+        }
+        common::database::TestDatabaseBackend::Postgres => {
+            exercise_upgrade(&common::database::empty_postgres_test_database_url().await).await;
+        }
+        common::database::TestDatabaseBackend::MySql => {
+            exercise_upgrade(&common::database::empty_mysql_test_database_url().await).await;
+        }
     }
-    exercise_upgrade(&common::database::empty_mysql_test_database_url().await).await;
 }
 
-async fn exercise_migration_lock_contention(url: &str) {
+async fn exercise_migration_lock_contention(
+    holder: sea_orm::DatabaseConnection,
+    waiter: sea_orm::DatabaseConnection,
+) {
     use std::time::Duration;
 
     use aster_forge_db_migration::{MigrationLockOptions, with_migration_lock};
     use tokio::sync::oneshot;
     use tokio::time::timeout;
 
-    let holder = sea_orm::Database::connect(url).await.unwrap();
-    let waiter = sea_orm::Database::connect(url).await.unwrap();
     let (acquired_tx, acquired_rx) = oneshot::channel();
     let (release_tx, release_rx) = oneshot::channel();
     // Reproduce the previously released runtime's lock, not a private test
@@ -384,22 +394,38 @@ async fn exercise_migration_lock_contention(url: &str) {
     database.close().await.unwrap();
 }
 
+/// One test per backend selection: the configured backend's lock contention
+/// path runs for real on every invocation instead of passing green untouched.
 #[tokio::test]
-async fn postgres_product_migrator_waits_on_existing_runtime_lock() {
-    if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("postgres") {
-        return;
+async fn product_migrator_waits_on_existing_runtime_lock_on_the_configured_backend() {
+    async fn connect(url: &str) -> sea_orm::DatabaseConnection {
+        sea_orm::Database::connect(url).await.unwrap()
     }
-    exercise_migration_lock_contention(&common::database::empty_postgres_test_database_url().await)
-        .await;
-}
 
-#[tokio::test]
-async fn mysql_product_migrator_waits_on_existing_runtime_lock() {
-    if std::env::var("ASTER_TEST_DATABASE_BACKEND").as_deref() != Ok("mysql") {
-        return;
+    match common::database::configured_test_database_backend() {
+        common::database::TestDatabaseBackend::Sqlite => {
+            // The product migrator refuses a SQLite writer pool above one
+            // connection, so each side of the contention opens a pool of one.
+            let scratch = ScratchSqliteFile(std::path::PathBuf::from(format!(
+                "/tmp/ygg-migration-lock-{}.sqlite",
+                uuid::Uuid::new_v4()
+            )));
+            let mut options =
+                sea_orm::ConnectOptions::new(format!("sqlite://{}?mode=rwc", scratch.0.display()));
+            options.max_connections(1);
+            let holder = sea_orm::Database::connect(options.clone()).await.unwrap();
+            let waiter = sea_orm::Database::connect(options).await.unwrap();
+            exercise_migration_lock_contention(holder, waiter).await;
+        }
+        common::database::TestDatabaseBackend::Postgres => {
+            let url = common::database::empty_postgres_test_database_url().await;
+            exercise_migration_lock_contention(connect(&url).await, connect(&url).await).await;
+        }
+        common::database::TestDatabaseBackend::MySql => {
+            let url = common::database::empty_mysql_test_database_url().await;
+            exercise_migration_lock_contention(connect(&url).await, connect(&url).await).await;
+        }
     }
-    exercise_migration_lock_contention(&common::database::empty_mysql_test_database_url().await)
-        .await;
 }
 
 #[tokio::test]
