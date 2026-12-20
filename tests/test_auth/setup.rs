@@ -300,13 +300,17 @@ async fn captcha_attempt_budget_is_enforced_atomically() {
             .collect::<Vec<_>>(),
     )
     .await;
-    let mut invalid = 0;
-    let mut expired = 0;
+    let mut invalid = 0_u32;
+    let mut expired = 0_u32;
     for response in responses {
         let body: Value = test::read_body_json(response).await;
         match body["code"].as_str() {
-            Some(code) if code == AsterErrorCode::AuthCaptchaInvalid.as_str() => invalid += 1,
-            Some(code) if code == AsterErrorCode::AuthCaptchaExpired.as_str() => expired += 1,
+            Some(code) if code == AsterErrorCode::AuthCaptchaInvalid.as_str() => {
+                invalid = invalid.saturating_add(1);
+            }
+            Some(code) if code == AsterErrorCode::AuthCaptchaExpired.as_str() => {
+                expired = expired.saturating_add(1);
+            }
             other => panic!("unexpected captcha answer code: {other:?}"),
         }
     }
