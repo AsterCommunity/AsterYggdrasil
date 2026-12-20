@@ -213,11 +213,7 @@ async fn test_entity_columns_match_migrated_database_schema() {
         .tables()
         .unwrap_or_else(|err| panic!("the forge migration tables should assemble: {err}"));
     expected_tables.extend(forge_tables.into_iter().map(str::to_string));
-    expected_tables.extend([
-        // The migration histories the run itself writes.
-        "seaql_migrations".to_owned(),
-        aster_forge_db_migration::FORGE_MIGRATION_TABLE.to_owned(),
-    ]);
+    expected_tables.extend(known_migration_artifact_tables());
 
     let actual_tables = database_tables(db)
         .await
@@ -235,4 +231,32 @@ async fn test_entity_columns_match_migrated_database_schema() {
         format_set(missing),
         format_set(unexpected)
     );
+}
+
+/// Tables a released migration legitimately leaves behind: the two migration histories
+/// the run itself writes, the SQLite FTS5 shadow tables the texture search indexes spawn
+/// (derived from the search table constants, never hardcoded), and the backfill marker
+/// m20261129 persists so an interrupted import can resume (the CLI migration plan
+/// allowlists the same marker). A genuinely orphaned table still fails the assertion.
+fn known_migration_artifact_tables() -> BTreeSet<String> {
+    let mut known: BTreeSet<String> = [
+        "seaql_migrations",
+        aster_forge_db_migration::FORGE_MIGRATION_TABLE,
+        "m20261129_stage",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+
+    // FTS5 spawns one shadow table per suffix for each search index; they exist on
+    // SQLite only, and listing them here is what keeps the guard honest about them.
+    for suffix in ["_config", "_content", "_data", "_docsize", "_idx"] {
+        for table in [
+            aster_yggdrasil_migration::texture_search::SQLITE_WARDROBE_DISPLAY_NAME.virtual_table,
+            aster_yggdrasil_migration::texture_search::SQLITE_TEXTURE_TAG_NAME.virtual_table,
+        ] {
+            known.insert(format!("{table}{suffix}"));
+        }
+    }
+    known
 }
