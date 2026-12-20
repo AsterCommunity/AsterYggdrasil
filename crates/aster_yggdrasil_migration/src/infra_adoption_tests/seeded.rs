@@ -159,7 +159,7 @@ async fn seeded_database_imports_the_infrastructure_tables() {
     assert!(!sealed.contains("PRIVATE KEY"));
     let opened = secret_keys()
         .open(
-            SealedSecretSubject::Setting(SealedSetting::SignaturePrivateKey),
+            &SealedSecretSubject::Setting(SealedSetting::SignaturePrivateKey),
             &sealed,
         )
         .unwrap();

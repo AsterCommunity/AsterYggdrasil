@@ -1,6 +1,8 @@
 //! Repository of `yggdrasil_session_extras`: a launcher session's Yggdrasil protocol state
 //! (`clientToken`, selected profile, temporary invalidation), keyed by the `sid` of its bearer
-//! session in Forge's session table and deleted with it.
+//! session in Forge's session table and deleted with it. The `clientToken` is stored sealed
+//! (`aster_yggdrasil_migration::secrets`), so no plaintext secret is at rest beside the hashed
+//! access token.
 //!
 //! The `accessToken` is Forge's bearer token (`Sessions::issue_bearer_in`, `bearer`,
 //! `rotate_bearer_in`, `revoke_bearer_in`, `revoke_bearers_in`), stored only as its hash; whether
@@ -23,8 +25,9 @@ use sea_orm::{
 pub struct NewYggdrasilSession<'a> {
     /// The bearer session's `sid`.
     pub session_id: &'a str,
-    /// The launcher's `clientToken`.
-    pub client_token: &'a str,
+    /// The launcher's `clientToken`, sealed with the product master key and bound to
+    /// `session_id` (`SecretKeys::seal`): the column stores envelopes only.
+    pub sealed_client_token: &'a str,
     /// The profile selected at `authenticate` (the only one the account has), if any.
     pub selected_profile_id: Option<i64>,
     /// The launcher's user agent.
@@ -40,7 +43,7 @@ pub async fn create<T: InTransaction>(
 ) -> Result<yggdrasil_session_extra::Model> {
     yggdrasil_session_extra::ActiveModel {
         session_id: Set(session.session_id.to_owned()),
-        client_token: Set(session.client_token.to_owned()),
+        client_token: Set(session.sealed_client_token.to_owned()),
         selected_profile_id: Set(session.selected_profile_id),
         temporarily_invalidated_at: Set(None),
         user_agent: Set(session.user_agent.map(str::to_owned)),

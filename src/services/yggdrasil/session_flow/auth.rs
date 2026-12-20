@@ -265,7 +265,7 @@ where
 
     Ok(YggdrasilRefreshResp {
         access_token,
-        client_token: session.client_token().to_owned(),
+        client_token: session.client_token(&state.config().secrets.keys())?,
         selected_profile: selected_profile.as_ref().map(profile_summary),
         user: body.request_user.then(|| user_info(session.account())),
     })

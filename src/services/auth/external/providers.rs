@@ -715,7 +715,7 @@ fn seal(
     secret: &str,
 ) -> Result<String> {
     keys.seal(
-        aster_yggdrasil_migration::secrets::SealedSecretSubject::ProviderClientSecret {
+        &aster_yggdrasil_migration::secrets::SealedSecretSubject::ProviderClientSecret {
             provider_id,
         },
         secret,
