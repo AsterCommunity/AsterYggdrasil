@@ -326,7 +326,7 @@ async fn captcha_attempt_budget_is_enforced_atomically() {
 /// racing answers produce.
 #[actix_web::test]
 async fn captcha_budget_spent_while_challenge_is_cached_answers_expired() {
-    use aster_forge_cache::{CacheExt as _, GcraFallback, GcraLimit};
+    use aster_forge_cache::{GcraFallback, GcraLimit};
     use std::num::NonZeroU32;
     use std::time::Duration;
 
@@ -359,7 +359,7 @@ async fn captcha_budget_spent_while_challenge_is_cached_answers_expired() {
     for _ in 0..3 {
         let outcome = state
             .rate_limiter()
-            .acquire(&bucket_key, limit.clone(), GcraFallback::Local)
+            .acquire(&bucket_key, limit, GcraFallback::Local)
             .await
             .expect("the bucket acquire should decide");
         assert!(
