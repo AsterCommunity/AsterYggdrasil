@@ -256,8 +256,8 @@ async fn the_by_kind_page_counts_and_items_come_from_one_filter() {
     )
     .await
     .expect("the restricted page should query");
-    assert!(page.items.is_empty());
     assert_eq!(page.total, 0);
+    assert!(page.items.is_empty());
     assert!(page.next_cursor.is_none());
 
     let page = external_auth_provider_repo::find_enabled_by_kind_cursor(
