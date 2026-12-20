@@ -1,5 +1,4 @@
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
 import { MinecraftPreviewPanel } from "@/components/yggdrasil/MinecraftPreviewPanel";
 import { TextureTagChips } from "@/components/yggdrasil/TextureTagList";
 import { formatBytes } from "@/lib/numberUnit";
@@ -54,19 +53,6 @@ export function PublicTextureDetail({
 					label={t("library.uploader")}
 					value={texture.uploader?.name ?? t("library.unknownUploader")}
 				/>
-				<div className="grid gap-1.5">
-					<div className="text-xs font-medium text-muted-foreground">
-						{t("wardrobe.visibility.label")}
-					</div>
-					<div>
-						<Badge
-							variant="outline"
-							className="rounded-md border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-400/10 dark:text-emerald-300"
-						>
-							{t("wardrobe.visibility.public")}
-						</Badge>
-					</div>
-				</div>
 				<div className="grid grid-cols-2 gap-2">
 					<DetailRow
 						label={t("wardrobe.dimensions")}

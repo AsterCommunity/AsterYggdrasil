@@ -62,7 +62,7 @@ export function AdminTextureDetailContent({
 	// a texture that never joined the library has no round to act on.
 	const hasReviewRound = texture?.library_round_id != null;
 	const canApprove =
-		texture?.visibility === "public" &&
+		texture != null &&
 		texture.library_status === "pending_review" &&
 		hasReviewRound;
 	const canUnpublish =
@@ -183,9 +183,6 @@ function TextureDetailHeader({ texture }: { texture: LibraryTexture }) {
 								{texture.texture_model}
 							</Badge>
 						) : null}
-						<Badge variant="outline" className="rounded-md">
-							{t(`wardrobe.visibility.${texture.visibility}`)}
-						</Badge>
 					</div>
 				</div>
 			</div>
@@ -355,9 +352,6 @@ function TextureReviewActions({
 	return (
 		<div className="grid gap-3 rounded-lg border border-border/70 bg-card/95 p-4 shadow-xs dark:border-white/10">
 			<div className="flex min-w-0 flex-wrap items-center gap-2">
-				<Badge variant="outline" className="rounded-md">
-					{t(`wardrobe.visibility.${texture.visibility}`)}
-				</Badge>
 				<LibraryStatusBadge status={texture.library_status} />
 			</div>
 			<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">

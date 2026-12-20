@@ -7,7 +7,7 @@ use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureLibraryStatus, yggdrasil::MinecraftTextureModel,
     yggdrasil::MinecraftTextureReportReason, yggdrasil::MinecraftTextureReportStatus,
-    yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
+    yggdrasil::MinecraftTextureType,
 };
 
 /// Cursor of texture listings and searches: the last item of the previous
@@ -140,8 +140,6 @@ pub struct MinecraftTextureMetadata {
     pub texture_type: MinecraftTextureType,
     /// Skin arm model (`default`/`slim`); irrelevant for capes.
     pub texture_model: MinecraftTextureModel,
-    /// Whether the asset is private to the owner or shared in the wardrobe.
-    pub visibility: MinecraftTextureVisibility,
     /// Image width in pixels.
     pub width: i32,
     /// Image height in pixels.
@@ -182,8 +180,6 @@ pub struct MinecraftWardrobeTextureMetadata {
     pub texture_type: MinecraftTextureType,
     /// Skin arm model (`default`/`slim`); irrelevant for capes.
     pub texture_model: MinecraftTextureModel,
-    /// Whether the asset is private to the owner or publicly visible.
-    pub visibility: MinecraftTextureVisibility,
     /// Lifecycle state of the asset's submission to the public texture library.
     pub library_status: MinecraftTextureLibraryStatus,
     /// Latest review round for this texture; review decisions address this
@@ -254,8 +250,6 @@ pub struct PublicTextureLibraryTextureMetadata {
     pub texture_type: MinecraftTextureType,
     /// Skin arm model (`default`/`slim`); irrelevant for capes.
     pub texture_model: MinecraftTextureModel,
-    /// Whether the asset is private to the owner or publicly visible.
-    pub visibility: MinecraftTextureVisibility,
     /// Lifecycle state of the asset's submission to the public texture library.
     pub library_status: MinecraftTextureLibraryStatus,
     /// Latest review round for this texture; review decisions address this

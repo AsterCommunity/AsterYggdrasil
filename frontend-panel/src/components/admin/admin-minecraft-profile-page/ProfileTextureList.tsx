@@ -64,7 +64,7 @@ export function ProfileTextureList({
 											variant="outline"
 											className="rounded-md font-mono text-xs"
 										>
-											{isDefaultTexture ? texture.source : texture.visibility}
+											{isDefaultTexture ? texture.source : null}
 										</Badge>
 									</div>
 									<p className="mt-1 break-all font-mono text-xs text-muted-foreground">

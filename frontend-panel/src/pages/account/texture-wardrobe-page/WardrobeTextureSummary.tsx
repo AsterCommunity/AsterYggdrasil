@@ -55,15 +55,6 @@ export function TextureSummary({
 				<Badge variant="outline" className="rounded-md">
 					{formatBytes(texture.file_size)}
 				</Badge>
-				<Badge
-					variant="outline"
-					className={cn(
-						"rounded-md",
-						textureVisibilityBadgeClass(texture.visibility),
-					)}
-				>
-					{t(`wardrobe.visibility.${texture.visibility}`)}
-				</Badge>
 				<LibraryStatusBadge status={texture.library_status} />
 			</div>
 			<TextureTagChips tags={texture.tags} />
@@ -73,12 +64,4 @@ export function TextureSummary({
 
 export function textureLabel(texture: MinecraftWardrobeTextureMetadata) {
 	return texture.name;
-}
-
-export function textureVisibilityBadgeClass(
-	visibility: MinecraftWardrobeTextureMetadata["visibility"],
-) {
-	return visibility === "public"
-		? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-400/10 dark:text-emerald-300"
-		: "border-border/80 bg-muted/70 text-muted-foreground";
 }

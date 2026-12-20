@@ -971,7 +971,6 @@ describe("admin services", () => {
 				username: "steve",
 			},
 			url: "/textures/hash-review.png",
-			visibility: "public",
 			width: 64,
 		});
 		apiMock.post.mockResolvedValue({
@@ -1005,7 +1004,6 @@ describe("admin services", () => {
 				username: "steve",
 			},
 			url: "/textures/hash-review.png",
-			visibility: "public",
 			width: 64,
 		});
 		const { adminTextureLibraryService } = await import("./adminService");
@@ -1020,7 +1018,6 @@ describe("admin services", () => {
 			tag_ids: [3, 4],
 			tag_search_method: "any",
 			texture_type: "skin",
-			visibility: "public",
 		});
 		await adminTextureLibraryService.getTexture(12);
 		await adminTextureLibraryService.deleteTexture(12);
@@ -1052,7 +1049,7 @@ describe("admin services", () => {
 
 		expect(apiMock.get).toHaveBeenNthCalledWith(
 			1,
-			"/admin/texture-library/textures?limit=20&after_updated_at=2026-06-15T00%3A00%3A00Z&after_id=42&keyword=Review&texture_type=skin&visibility=public&library_status=pending_review&published=false&tag_ids=3%2C4&tag_search_method=any",
+			"/admin/texture-library/textures?limit=20&after_updated_at=2026-06-15T00%3A00%3A00Z&after_id=42&keyword=Review&texture_type=skin&library_status=pending_review&published=false&tag_ids=3%2C4&tag_search_method=any",
 		);
 		expect(apiMock.get).toHaveBeenNthCalledWith(
 			2,
@@ -1457,7 +1454,6 @@ describe("yggdrasilService", () => {
 			model: "slim",
 			name: " Blue Jacket ",
 			textureType: "skin",
-			visibility: "public",
 		});
 
 		expect(apiMock.post).toHaveBeenCalledWith(
@@ -1467,7 +1463,6 @@ describe("yggdrasilService", () => {
 		const form = apiMock.post.mock.calls[0]?.[1] as FormData;
 		expect(form.get("model")).toBe("slim");
 		expect(form.get("name")).toBe("Blue Jacket");
-		expect(form.get("visibility")).toBe("public");
 		expect(form.get("file")).toBe(file);
 	});
 
@@ -1488,7 +1483,6 @@ describe("yggdrasilService", () => {
 			texture_type: "cape",
 			updated_at: "2026-06-15T00:00:00Z",
 			url: "/textures/hash-2.png",
-			visibility: "private",
 			width: 64,
 		});
 		apiMock.patch.mockResolvedValue({
@@ -1506,7 +1500,6 @@ describe("yggdrasilService", () => {
 			texture_type: "cape",
 			updated_at: "2026-06-15T00:00:00Z",
 			url: "/textures/hash-2.png",
-			visibility: "public",
 			width: 64,
 		});
 		const { yggdrasilService } = await import("./yggdrasilService");
@@ -1518,14 +1511,12 @@ describe("yggdrasilService", () => {
 		});
 		await yggdrasilService.updateWardrobeTexture(10, {
 			display_name: null,
-			visibility: "public",
 		});
 
 		const form = apiMock.post.mock.calls[0]?.[1] as FormData;
 		expect(form.has("name")).toBe(false);
 		expect(apiMock.patch).toHaveBeenCalledWith("/wardrobe/textures/10", {
 			display_name: null,
-			visibility: "public",
 		});
 	});
 
@@ -1546,7 +1537,6 @@ describe("yggdrasilService", () => {
 			texture_type: "skin",
 			updated_at: "2026-06-15T00:00:00Z",
 			url: "/textures/hash-3.png",
-			visibility: "private",
 			width: 64,
 		});
 		const { yggdrasilService } = await import("./yggdrasilService");
@@ -1628,7 +1618,6 @@ describe("yggdrasilService", () => {
 			texture_type: "skin",
 			updated_at: "2026-06-15T00:00:00Z",
 			url: "/textures/hash-4.png",
-			visibility: "private",
 			width: 64,
 		});
 		const { yggdrasilService } = await import("./yggdrasilService");

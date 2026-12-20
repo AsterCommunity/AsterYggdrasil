@@ -2,7 +2,7 @@
 //! the admin library listing, against whichever backend
 //! `ASTER_TEST_DATABASE_BACKEND` selects: matching on display name, tag and
 //! uploader name, relevance ordering and ranked cursors, case, accents and
-//! Chinese text, wildcard and SQL-looking input, visibility and moderation
+//! Chinese text, wildcard and SQL-looking input, moderation
 //! filtering (including stale index entries), index maintenance on insert,
 //! update and delete, and migration reversibility.
 #![expect(
@@ -35,7 +35,7 @@ use aster_yggdrasil::services::user::admin::{self, AdminUpdateUserInput};
 use aster_yggdrasil::types::user::UserRole;
 use aster_yggdrasil::types::yggdrasil::{
     MinecraftTextureLibraryRoundOrigin, MinecraftTextureLibraryRoundStatus, MinecraftTextureModel,
-    MinecraftTextureType, MinecraftTextureVisibility,
+    MinecraftTextureType,
 };
 use chrono::{Duration, Utc};
 use sea_orm::{ActiveModelTrait, ConnectionTrait, DbBackend, EntityTrait, Set};
@@ -156,10 +156,6 @@ impl Fixture {
             .expect("the system clock should read");
         self.next_hash += 1;
         let hash = format!("{:064x}", self.next_hash);
-        let visibility = match listing {
-            Listing::PrivateWithPublishedRound => MinecraftTextureVisibility::Private,
-            _ => MinecraftTextureVisibility::Public,
-        };
         let round = match listing {
             Listing::Published | Listing::PrivateWithPublishedRound => {
                 Some(MinecraftTextureLibraryRoundStatus::Published)
@@ -191,7 +187,6 @@ impl Fixture {
                 width: 64,
                 height: 64,
                 texture_model: MinecraftTextureModel::Default,
-                visibility,
             },
             now,
         )

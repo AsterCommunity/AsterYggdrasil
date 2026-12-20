@@ -138,7 +138,6 @@ function texture(
 			username: "steve",
 		},
 		url: "/textures/hash-review.png",
-		visibility: "public",
 		width: 64,
 		...overrides,
 	};
@@ -262,7 +261,6 @@ describe("AdminTextureLibraryTexturesPage", () => {
 			limit: 20,
 			published: false,
 			texture_type: undefined,
-			visibility: "public",
 		});
 		expect(
 			screen.getByText(

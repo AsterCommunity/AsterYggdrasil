@@ -138,12 +138,6 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 			target: { files: [file] },
 		});
 		await within(uploadDialog).findByText("profiles.selectedFileLabel");
-		fireEvent.click(
-			within(uploadDialog).getByRole("radio", {
-				hidden: true,
-				name: "wardrobe.visibility.public",
-			}),
-		);
 		// Drop the boot-time calls so the refresh assertions below can only be
 		// satisfied by requests the mutation itself triggers.
 		yggdrasilServiceMock.listProfileTextures.mockClear();
@@ -154,7 +148,6 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 				file,
 				model: "default",
 				textureType: "skin",
-				visibility: "public",
 			});
 		});
 		expect(yggdrasilServiceMock.bindProfileTexture).toHaveBeenCalledWith({
@@ -215,7 +208,6 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 				file,
 				model: "default",
 				textureType: "cape",
-				visibility: "private",
 			});
 		});
 		expect(yggdrasilServiceMock.bindProfileTexture).toHaveBeenCalledWith({
@@ -314,7 +306,6 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 				file,
 				model: "default",
 				textureType: "skin",
-				visibility: "private",
 			});
 		});
 		expect(yggdrasilServiceMock.bindProfileTexture).toHaveBeenCalledWith({

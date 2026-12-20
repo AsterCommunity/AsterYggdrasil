@@ -230,7 +230,7 @@
 		"bindDialogDescription": "Choose the Minecraft profile that should use this {{type}}.",
 		"bindDialogFallback": "Choose a Minecraft profile.",
 		"editDialogTitle": "Edit texture",
-		"editDialogDescription": "Adjust the name and visibility for {{name}}.",
+		"editDialogDescription": "Adjust the name for {{name}}.",
 		"editDialogFallback": "Choose a texture.",
 		"deleteDialogTitle": "Delete wardrobe texture",
 		"deleteDialogDescription": "Delete this {{type}} from the texture library. Profiles using it will be unbound, and any unreferenced local texture file may be cleaned up by server rules.",
@@ -274,17 +274,11 @@
 		},
 		"libraryStatusDescription": {
 			"disabled": "The public texture library is disabled for this instance.",
-			"privateVisibility": "Only public textures can enter the public library. Change visibility to public in the edit panel first.",
 			"pending": "This texture is waiting for administrator review and is not visible in the public library yet.",
 			"published": "This texture is visible in the public library. Other users can browse and copy it into their wardrobes.",
 			"rejected": "This texture was rejected by an administrator. Review the note, adjust it, then submit again.",
 			"readyForReview": "This public texture can be submitted for administrator review. It appears in the public library after approval.",
 			"readyToPublish": "Current policy allows direct publishing. Publishing will immediately add it to the public library."
-		},
-		"visibility": {
-			"label": "Visibility",
-			"private": "Private",
-			"public": "Public"
 		},
 		"type": {
 			"skin": "Skin",

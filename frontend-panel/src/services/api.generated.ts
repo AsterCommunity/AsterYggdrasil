@@ -708,7 +708,8 @@ export interface paths {
         put?: never;
         /**
          * Withdraws an already published library texture from public availability
-         *     with a review note, recording the action in the audit log.
+         *     with a review note, releasing every profile binding of the texture and
+         *     recording the action with the released count in the audit log.
          */
         post: operations["admin_unpublish_texture_library_texture"];
         delete?: never;
@@ -773,7 +774,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Lists library textures for moderation with type/visibility/status/published
+         * Lists library textures for moderation with type/status/published
          *     tag, keyword filters and text search `q` (relevance-ranked), using keyset
          *     cursor pagination.
          */
@@ -2352,8 +2353,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Updates metadata (display name, skin model, visibility) of one wardrobe texture
-         *     owned by the current user.
+         * Updates metadata (display name, skin model) of one wardrobe texture owned
+         *     by the current user.
          */
         patch: operations["update_current_user_wardrobe_texture"];
         trace?: never;
@@ -2944,7 +2945,7 @@ export interface components {
         AdminEmailStandingAction: "prove" | "unprove";
         /**
          * @description Admin view of a configured external auth provider. The client secret is
-         *     always redacted to [`REDACTED_SECRET`]; use `client_secret_configured` to
+         *     always redacted to `REDACTED_SECRET`; use `client_secret_configured` to
          *     know whether a real secret is stored.
          */
         AdminExternalAuthProviderInfo: {
@@ -3280,7 +3281,6 @@ export interface components {
             /** @description How the tag filters combine (any or all). */
             tag_search_method?: components["schemas"]["TextureTagSearchMethod"];
             texture_type?: components["schemas"]["MinecraftTextureType"] | null;
-            visibility?: components["schemas"]["MinecraftTextureVisibility"] | null;
         };
         /** @description Filter and cursor query for the admin texture report listing. */
         AdminTextureReportQuery: {
@@ -3507,7 +3507,7 @@ export interface components {
             retryable: boolean;
         };
         /** @enum {string} */
-        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.access_review_required" | "auth.access_review_not_due" | "auth.access_review_pending" | "auth.recent_sign_in_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.sign_in_again" | "auth.link_not_valid" | "auth.email_change_limited" | "auth.email_change_not_pending" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "auth.initial_admin_email_standing_blocked" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.value_too_large" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_public" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
+        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.access_review_required" | "auth.access_review_not_due" | "auth.access_review_pending" | "auth.recent_sign_in_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.sign_in_again" | "auth.link_not_valid" | "auth.email_change_limited" | "auth.email_change_not_pending" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "auth.initial_admin_email_standing_blocked" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.value_too_large" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
         /**
          * @description One auditable operation, persisted with its stable snake_case name.
          *
@@ -4816,8 +4816,6 @@ export interface components {
                 updated_at: string;
                 /** @description Public URL the texture bytes can be fetched from. */
                 url: string;
-                /** @description Whether the asset is private to the owner or publicly visible. */
-                visibility: components["schemas"]["MinecraftTextureVisibility"];
                 /**
                  * Format: int32
                  * @description Image width in pixels.
@@ -4960,8 +4958,6 @@ export interface components {
                 uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
                 /** @description Public URL the texture bytes can be fetched from. */
                 url: string;
-                /** @description Whether the asset is private to the owner or publicly visible. */
-                visibility: components["schemas"]["MinecraftTextureVisibility"];
                 /**
                  * Format: int32
                  * @description Image width in pixels.
@@ -5913,8 +5909,6 @@ export interface components {
             updated_at: string;
             /** @description Public URL the texture bytes can be fetched from. */
             url: string;
-            /** @description Whether the asset is private to the owner or shared in the wardrobe. */
-            visibility: components["schemas"]["MinecraftTextureVisibility"];
             /**
              * Format: int32
              * @description Image width in pixels.
@@ -5965,8 +5959,6 @@ export interface components {
              * @description Owning user account.
              */
             user_id: number;
-            /** @description Owner-selected listing mode (`private` or `public`). */
-            visibility: components["schemas"]["MinecraftTextureVisibility"];
             /**
              * Format: int32
              * @description Image width in pixels.
@@ -6075,11 +6067,6 @@ export interface components {
             username: string;
         };
         /**
-         * @description Whether a bound texture is served to other players or kept owner-only.
-         * @enum {string}
-         */
-        MinecraftTextureVisibility: "private" | "public";
-        /**
          * @description Metadata for a texture sitting in a user's wardrobe, including its public
          *     library submission state and tags.
          */
@@ -6138,8 +6125,6 @@ export interface components {
             updated_at: string;
             /** @description Public URL the texture bytes can be fetched from. */
             url: string;
-            /** @description Whether the asset is private to the owner or publicly visible. */
-            visibility: components["schemas"]["MinecraftTextureVisibility"];
             /**
              * Format: int32
              * @description Image width in pixels.
@@ -6548,8 +6533,6 @@ export interface components {
             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
             /** @description Public URL the texture bytes can be fetched from. */
             url: string;
-            /** @description Whether the asset is private to the owner or publicly visible. */
-            visibility: components["schemas"]["MinecraftTextureVisibility"];
             /**
              * Format: int32
              * @description Image width in pixels.
@@ -7255,7 +7238,6 @@ export interface components {
             /** @description New display name, `null` to clear, or omit to keep. */
             display_name?: string | null;
             texture_model?: components["schemas"]["MinecraftTextureModel"] | null;
-            visibility?: components["schemas"]["MinecraftTextureVisibility"] | null;
         };
         /**
          * @description Admin request body for partially updating a session-forward server.
@@ -8623,7 +8605,7 @@ export interface operations {
                         code: components["schemas"]["AsterErrorCode"];
                         /**
                          * @description Admin view of a configured external auth provider. The client secret is
-                         *     always redacted to [`REDACTED_SECRET`]; use `client_secret_configured` to
+                         *     always redacted to `REDACTED_SECRET`; use `client_secret_configured` to
                          *     know whether a real secret is stored.
                          */
                         data?: {
@@ -8836,7 +8818,7 @@ export interface operations {
                         code: components["schemas"]["AsterErrorCode"];
                         /**
                          * @description Admin view of a configured external auth provider. The client secret is
-                         *     always redacted to [`REDACTED_SECRET`]; use `client_secret_configured` to
+                         *     always redacted to `REDACTED_SECRET`; use `client_secret_configured` to
                          *     know whether a real secret is stored.
                          */
                         data?: {
@@ -9029,7 +9011,7 @@ export interface operations {
                         code: components["schemas"]["AsterErrorCode"];
                         /**
                          * @description Admin view of a configured external auth provider. The client secret is
-                         *     always redacted to [`REDACTED_SECRET`]; use `client_secret_configured` to
+                         *     always redacted to `REDACTED_SECRET`; use `client_secret_configured` to
                          *     know whether a real secret is stored.
                          */
                         data?: {
@@ -9607,8 +9589,6 @@ export interface operations {
                             updated_at: string;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or shared in the wardrobe. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -10656,8 +10636,6 @@ export interface operations {
                             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -10780,8 +10758,6 @@ export interface operations {
                             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -10904,8 +10880,6 @@ export interface operations {
                             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -11232,8 +11206,6 @@ export interface operations {
                 keyword?: string | null;
                 /** @description Restrict results to one texture type (e.g. skin, cape). */
                 texture_type?: components["schemas"]["MinecraftTextureType"] | null;
-                /** @description Restrict results to one texture visibility. */
-                visibility?: components["schemas"]["MinecraftTextureVisibility"] | null;
                 /** @description Restrict results to one library review status. */
                 library_status?: components["schemas"]["MinecraftTextureLibraryStatus"] | null;
                 /** @description Restrict results to published or unpublished textures. */
@@ -11395,8 +11367,6 @@ export interface operations {
                             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -16597,8 +16567,6 @@ export interface operations {
                             updated_at: string;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or shared in the wardrobe. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -16728,8 +16696,6 @@ export interface operations {
                             updated_at: string;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or shared in the wardrobe. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -17136,8 +17102,6 @@ export interface operations {
                             uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -17248,8 +17212,6 @@ export interface operations {
                             updated_at: string;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -17734,8 +17696,6 @@ export interface operations {
                             updated_at: string;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -17856,8 +17816,6 @@ export interface operations {
                             updated_at: string;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -17978,8 +17936,6 @@ export interface operations {
                             updated_at: string;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -18097,8 +18053,6 @@ export interface operations {
                             updated_at: string;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.
@@ -18224,8 +18178,6 @@ export interface operations {
                             updated_at: string;
                             /** @description Public URL the texture bytes can be fetched from. */
                             url: string;
-                            /** @description Whether the asset is private to the owner or publicly visible. */
-                            visibility: components["schemas"]["MinecraftTextureVisibility"];
                             /**
                              * Format: int32
                              * @description Image width in pixels.

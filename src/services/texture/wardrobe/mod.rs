@@ -29,21 +29,19 @@ use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
-    yggdrasil::MinecraftTextureVisibility,
 };
 
 use crate::services::texture::*;
 
-/// Updates a wardrobe texture's display name, skin model, or visibility on
-/// behalf of its owner. `NullablePatch` fields distinguish "clear the value"
-/// from "leave unchanged".
+/// Updates a wardrobe texture's display name or skin model on behalf of its
+/// owner. `NullablePatch` fields distinguish "clear the value" from "leave
+/// unchanged".
 pub async fn update_wardrobe_texture_metadata<S>(
     state: &S,
     user_id: i64,
     texture_id: i64,
     display_name: NullablePatch<String>,
     texture_model: Option<MinecraftTextureModel>,
-    visibility: Option<MinecraftTextureVisibility>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
     S: CacheRuntimeState
@@ -89,10 +87,8 @@ where
             MinecraftTextureModel::Default
         }
     });
-    // The asset update and the wardrobe-label update commit together: the
-    // visibility switch to `Private` also removes the library entry inside
-    // `update_wardrobe_metadata_for_user`, so a partial failure must not
-    // leave a public texture without its moderation history.
+    // The asset update and the wardrobe-label update commit together, so a
+    // partial failure cannot leave a renamed asset without its label.
     let updated = with_transaction_effects(
         state.writer_db(),
         CommitEffects::new(state),
@@ -104,7 +100,6 @@ where
                 minecraft_texture_repo::UpdateWardrobeTextureMetadata {
                     display_name: display_name.clone(),
                     texture_model,
-                    visibility,
                 },
                 state.clock(),
             )

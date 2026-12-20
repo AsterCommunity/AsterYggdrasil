@@ -5,9 +5,7 @@
 use aster_forge_api::NullablePatch;
 use aster_forge_auth::sessions::Actor;
 use aster_yggdrasil_model::types::user::UserRole;
-use aster_yggdrasil_model::types::yggdrasil::{
-    MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility,
-};
+use aster_yggdrasil_model::types::yggdrasil::{MinecraftTextureModel, MinecraftTextureType};
 
 use super::lifecycle_tests::publish_public_texture;
 use super::tests::{png, test_state};
@@ -100,7 +98,6 @@ async fn an_upload_for_a_purged_account_answers_as_an_ended_session() {
         purged,
         MinecraftTextureType::Skin,
         MinecraftTextureModel::Default,
-        MinecraftTextureVisibility::Private,
         None,
         source,
     )

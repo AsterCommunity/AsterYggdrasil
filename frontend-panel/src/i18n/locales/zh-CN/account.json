@@ -227,7 +227,7 @@
 		"bindDialogDescription": "选择要使用这个{{type}}的 Minecraft 角色档案。",
 		"bindDialogFallback": "请选择一个 Minecraft 角色档案。",
 		"editDialogTitle": "编辑材质",
-		"editDialogDescription": "调整 {{name}} 的名称和访问权限。",
+		"editDialogDescription": "调整 {{name}} 的名称。",
 		"editDialogFallback": "请选择一个材质。",
 		"deleteDialogTitle": "删除衣柜材质",
 		"deleteDialogDescription": "将从材质库删除这个{{type}}。若已有角色正在使用它，会解除当前材质绑定；无引用的材质文件会按服务端规则清理。",
@@ -271,17 +271,11 @@
 		},
 		"libraryStatusDescription": {
 			"disabled": "当前实例已关闭公开材质库，暂时不能提交或发布材质。",
-			"privateVisibility": "公开材质库只接收访问权限为公开的材质。先在编辑面板里把访问权限改为公开。",
 			"pending": "这个材质正在等待管理员审核；审核通过前不会出现在公开材质库。",
 			"published": "这个材质已经展示在公开材质库中，其他用户可以浏览并复制到自己的衣柜。",
 			"rejected": "这个材质已被管理员打回。根据审核备注调整后，可以重新提交。",
 			"readyForReview": "这个公开材质可以提交给管理员审核，审核通过后会进入公开材质库。",
 			"readyToPublish": "当前配置允许直接发布；发布后会立即进入公开材质库。"
-		},
-		"visibility": {
-			"label": "访问权限",
-			"private": "私有",
-			"public": "公开"
 		},
 		"type": {
 			"skin": "皮肤",

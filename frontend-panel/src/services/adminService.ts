@@ -205,7 +205,6 @@ export const adminTextureLibraryService = {
 				q: params.q,
 				keyword: params.keyword,
 				texture_type: params.texture_type,
-				visibility: params.visibility,
 				library_status: params.library_status,
 				published: params.published,
 				tag_ids: params.tag_ids,

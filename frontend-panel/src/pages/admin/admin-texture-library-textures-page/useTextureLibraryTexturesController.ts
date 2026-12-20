@@ -24,7 +24,6 @@ import { adminTextureLibraryService } from "@/services/adminService";
 import type {
 	MinecraftTextureLibraryStatus,
 	MinecraftTextureType,
-	MinecraftTextureVisibility,
 	ReviewTextureLibraryTextureRequest,
 } from "@/types/api";
 import {
@@ -69,14 +68,12 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 		(): {
 			libraryStatus: FilterValue<MinecraftTextureLibraryStatus>;
 			published: PublishedFilter;
-			visibility: FilterValue<MinecraftTextureVisibility>;
 		} => ({
 			libraryStatus:
 				mode === "reviews"
 					? ("pending_review" as MinecraftTextureLibraryStatus)
 					: ALL_VALUE,
 			published: mode === "reviews" ? "not_published" : ALL_VALUE,
-			visibility: mode === "reviews" ? "public" : ALL_VALUE,
 		}),
 		[mode],
 	);
@@ -103,11 +100,6 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 				modeDefaults.published,
 			),
 			textureType: managedEnumField("textureType", ["skin", "cape"], ALL_VALUE),
-			visibility: managedEnumField(
-				"visibility",
-				[ALL_VALUE, "private", "public"],
-				modeDefaults.visibility,
-			),
 		}),
 		[modeDefaults],
 	);
@@ -118,31 +110,22 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 		pageSize: TexturePageSize;
 		published: PublishedFilter;
 		textureType: FilterValue<MinecraftTextureType>;
-		visibility: FilterValue<MinecraftTextureVisibility>;
 	}>({
 		schema: querySchema,
 		searchParams,
 		setSearchParams,
 	});
-	const {
-		keyword,
-		libraryStatus,
-		pageSize,
-		published,
-		textureType,
-		visibility,
-	} = filters;
+	const { keyword, libraryStatus, pageSize, published, textureType } = filters;
 
 	const listQuery = useMemo(
 		() => ({
 			limit: pageSize,
 			keyword: keyword || undefined,
 			texture_type: textureType === ALL_VALUE ? undefined : textureType,
-			visibility: visibility === ALL_VALUE ? undefined : visibility,
 			library_status: libraryStatus === ALL_VALUE ? undefined : libraryStatus,
 			published: publishedToQuery(published),
 		}),
-		[keyword, libraryStatus, pageSize, published, textureType, visibility],
+		[keyword, libraryStatus, pageSize, published, textureType],
 	);
 
 	const loadTexturePage = useCallback(
@@ -161,14 +144,7 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 		[listQuery],
 	);
 	const list = useCursorList<LibraryTexture, TextureCursor>({
-		deps: [
-			pageSize,
-			keyword,
-			textureType,
-			visibility,
-			libraryStatus,
-			published,
-		],
+		deps: [pageSize, keyword, textureType, libraryStatus, published],
 		enabled: !detailMode,
 		loadPage: loadTexturePage,
 		onError: handleApiError,
@@ -210,7 +186,6 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 	const activeFilterCount =
 		(keyword ? 1 : 0) +
 		(textureType !== ALL_VALUE ? 1 : 0) +
-		(visibility !== modeDefaults.visibility ? 1 : 0) +
 		(libraryStatus !== modeDefaults.libraryStatus ? 1 : 0) +
 		(published !== modeDefaults.published ? 1 : 0);
 	const filtered = activeFilterCount > 0;
@@ -222,7 +197,6 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 			pageSize?: TexturePageSize;
 			published?: PublishedFilter;
 			textureType?: FilterValue<MinecraftTextureType>;
-			visibility?: FilterValue<MinecraftTextureVisibility>;
 		}) => {
 			// The cursor list resets itself: every filter value is a list dep.
 			setQuery(nextValues);
@@ -237,7 +211,6 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 			pageSize: DEFAULT_TEXTURE_PAGE_SIZE,
 			published: modeDefaults.published,
 			textureType: ALL_VALUE,
-			visibility: modeDefaults.visibility,
 		});
 	}, [modeDefaults, setQuery]);
 
@@ -396,7 +369,6 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 			pageSize,
 			published,
 			textureType,
-			visibility,
 		},
 		list,
 		loadDetailTexture,

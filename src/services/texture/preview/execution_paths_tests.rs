@@ -169,8 +169,6 @@ async fn corrupt_source_png_maps_to_never_retry_validation_error() {
                 width: 64,
                 height: 64,
                 texture_model: MinecraftTextureModel::Default,
-                visibility:
-                    aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility::Private,
             },
             now,
         )

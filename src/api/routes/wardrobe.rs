@@ -298,8 +298,8 @@ pub async fn list_texture_library_tags(
     ),
     security(("bearer" = [])),
 )]
-/// Updates metadata (display name, skin model, visibility) of one wardrobe texture
-/// owned by the current user.
+/// Updates metadata (display name, skin model) of one wardrobe texture owned
+/// by the current user.
 pub async fn update_wardrobe_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -316,7 +316,6 @@ pub async fn update_wardrobe_texture(
         texture_id,
         display_name_present = body.display_name.is_present(),
         texture_model = ?body.texture_model,
-        visibility_present = body.visibility.is_some(),
         "updating current user wardrobe texture metadata"
     );
     let texture = texture::update_wardrobe_texture_metadata(
@@ -325,7 +324,6 @@ pub async fn update_wardrobe_texture(
         texture_id,
         body.display_name.clone(),
         body.texture_model,
-        body.visibility,
     )
     .await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(texture)))
@@ -543,7 +541,6 @@ pub async fn upload_wardrobe_texture(
         user.id(),
         texture_type,
         upload.texture_model,
-        upload.visibility,
         upload.display_name.as_deref(),
         upload.file_path.clone(),
     )

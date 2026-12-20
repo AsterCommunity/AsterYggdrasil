@@ -5,7 +5,6 @@ import { TextureUploadForm } from "@/components/yggdrasil/TextureUploadForm";
 import type {
 	MinecraftTextureModel,
 	MinecraftTextureType,
-	MinecraftTextureVisibility,
 	MinecraftWardrobeTextureMetadata,
 } from "@/types/api";
 
@@ -24,13 +23,11 @@ export function WardrobeUploadDialog({
 	onOpenChange,
 	onSubmit,
 	onTextureTypeChange,
-	onVisibilityChange,
 	open,
 	previewTexture,
 	submitting,
 	textureType,
 	uploadName,
-	visibility,
 }: {
 	clearStateAfterClose: () => void;
 	dragActive: boolean;
@@ -46,13 +43,11 @@ export function WardrobeUploadDialog({
 	onOpenChange: (open: boolean) => void;
 	onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 	onTextureTypeChange: (type: MinecraftTextureType) => void;
-	onVisibilityChange: (visibility: MinecraftTextureVisibility) => void;
 	open: boolean;
 	previewTexture: MinecraftWardrobeTextureMetadata | null;
 	submitting: boolean;
 	textureType: MinecraftTextureType;
 	uploadName: string;
-	visibility: MinecraftTextureVisibility;
 }) {
 	const { t } = useTranslation();
 
@@ -83,7 +78,6 @@ export function WardrobeUploadDialog({
 					submitting={submitting}
 					textureType={textureType}
 					title={t("wardrobe.uploadTitle")}
-					visibility={visibility}
 					onCancel={onCancel}
 					onDragEnter={onDragEnter}
 					onDragLeave={onDragLeave}
@@ -95,7 +89,6 @@ export function WardrobeUploadDialog({
 					onTextureTypeChange={(nextType) => {
 						onTextureTypeChange(nextType);
 					}}
-					onVisibilityChange={onVisibilityChange}
 				/>
 			</DialogContent>
 		</Dialog>

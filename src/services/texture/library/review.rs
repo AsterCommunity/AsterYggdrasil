@@ -23,7 +23,6 @@ use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureLibraryRoundOrigin;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureLibraryRoundStatus, yggdrasil::MinecraftTextureReportStatus,
-    yggdrasil::MinecraftTextureVisibility,
 };
 
 use crate::services::texture::*;
@@ -53,7 +52,7 @@ async fn require_round_status_locked<C: aster_forge_db::transaction::InTransacti
 }
 
 /// Submits a user's public wardrobe texture to the public texture library.
-/// Requires the library feature and a public-visibility texture; the entry
+/// Requires the library feature and a collected (wardrobe) texture; the entry
 /// enters `PendingReview` when runtime policy requires review, otherwise it
 /// is published immediately.
 pub async fn submit_texture_library_review<S>(
@@ -74,14 +73,12 @@ where
     } else {
         MinecraftTextureLibraryRoundStatus::Published
     };
-    // The eligibility checks (ownership, wardrobe membership, public
-    // visibility) run on the **locked** asset row inside the submit
-    // transaction: a concurrent switch to private (which deletes the
-    // library entry) serializes on the same row instead of racing the
-    // upsert, so a private texture can never regain a library entry. The
-    // response rows (written entry, wardrobe label, tags) are all carried
-    // out of the transaction — no post-commit query can turn the committed
-    // submission into an error or a stale view.
+    // The eligibility checks (ownership, wardrobe membership) run on the
+    // **locked** asset row inside the submit transaction, serializing with
+    // concurrent wardrobe writes instead of racing the upsert. The response
+    // rows (written entry, wardrobe label, tags) are all carried out of the
+    // transaction — no post-commit query can turn the committed submission
+    // into an error or a stale view.
     let (texture, entry, wardrobe, submit_tags) =
         aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
             let texture = minecraft_texture_repo::lock_by_id(txn, texture_id)
@@ -108,12 +105,6 @@ where
                         format!("wardrobe texture '{texture_id}'"),
                     )
                 })?;
-            if texture.visibility != MinecraftTextureVisibility::Public {
-                return Err(AsterError::validation_error_code(
-                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublic,
-                    "texture must be public before it can be submitted to the library",
-                ));
-            }
             // Round init: an already-published texture must be withdrawn
             // first; an in-flight pending round is closed and replaced —
             // rounds are immutable once superseded, so a round id always
@@ -349,12 +340,6 @@ where
                 })?;
             let reviewed_at = state.clock().now(&texture)?;
             let texture = texture.into_row();
-            if texture.visibility != MinecraftTextureVisibility::Public {
-                return Err(AsterError::validation_error_code(
-                    crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublic,
-                    "texture must be public before it can be published",
-                ));
-            }
             let locked_round = require_round_status_locked(
                 txn,
                 round_id,

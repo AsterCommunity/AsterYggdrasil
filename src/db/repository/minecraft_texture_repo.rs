@@ -11,8 +11,7 @@ use aster_yggdrasil_model::entities::wardrobe_item;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureBlobState, yggdrasil::MinecraftTextureLibraryRoundStatus,
     yggdrasil::MinecraftTextureLibraryStatus, yggdrasil::MinecraftTextureModel,
-    yggdrasil::MinecraftTextureType, yggdrasil::MinecraftTextureVisibility,
-    yggdrasil::TextureTagSearchMethod,
+    yggdrasil::MinecraftTextureType, yggdrasil::TextureTagSearchMethod,
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
@@ -182,8 +181,6 @@ pub struct CreateMinecraftTexture {
     pub height: i32,
     /// Player model the texture targets (default or slim arms).
     pub texture_model: MinecraftTextureModel,
-    /// Who may read the texture.
-    pub visibility: MinecraftTextureVisibility,
 }
 
 /// Optional filters for wardrobe texture listings; all set filters combine with AND.
@@ -208,8 +205,6 @@ pub struct WardrobeTextureListFilter {
 pub struct AdminTextureLibraryListFilter {
     /// Restricts results to one texture slot type when set.
     pub texture_type: Option<MinecraftTextureType>,
-    /// Restricts results to one visibility when set.
-    pub visibility: Option<MinecraftTextureVisibility>,
     /// Restricts results to one library review status when set.
     pub library_status: Option<MinecraftTextureLibraryStatus>,
     /// When true, only library-published public textures; when false, everything else.
@@ -252,8 +247,6 @@ pub struct UpdateWardrobeTextureMetadata {
     pub display_name: Option<Option<String>>,
     /// Replaces the player model when set.
     pub texture_model: Option<MinecraftTextureModel>,
-    /// Replaces the visibility when set; switching to private also resets library review state.
-    pub visibility: Option<MinecraftTextureVisibility>,
 }
 
 /// Inserts a new texture record with `Private` library status.
@@ -316,7 +309,6 @@ async fn insert_texture_for_blob<C: ConnectionTrait>(
         width: Set(input.width),
         height: Set(input.height),
         texture_model: Set(input.texture_model),
-        visibility: Set(input.visibility),
         created_at: Set(now),
         updated_at: Set(now),
         ..Default::default()
@@ -412,7 +404,7 @@ pub async fn find_by_id_for_user<C: ConnectionTrait>(
     }
 }
 
-/// Loads a texture by id, regardless of owner or visibility.
+/// Loads a texture by id, regardless of owner.
 ///
 /// Returns `None` when no texture with that id exists.
 pub async fn find_by_id<C: ConnectionTrait>(db: &C, id: i64) -> Result<Option<TextureAsset>> {
@@ -442,10 +434,11 @@ pub async fn find_by_ids<C: ConnectionTrait>(db: &C, ids: &[i64]) -> Result<Vec<
     .await
 }
 
-/// Loads a texture readable through the public wardrobe: wardrobe item, public visibility,
-/// and published library status must all hold.
+/// Loads a texture readable through the public wardrobe: wardrobe membership
+/// and a published library round must both hold — the published round is what
+/// makes an asset public.
 ///
-/// Returns `None` when any of those conditions fails.
+/// Returns `None` when either condition fails.
 pub async fn find_public_wardrobe_by_id<C: ConnectionTrait>(
     db: &C,
     id: i64,
@@ -453,7 +446,6 @@ pub async fn find_public_wardrobe_by_id<C: ConnectionTrait>(
     let rows = MinecraftTexture::find()
         .filter(minecraft_texture::Column::Id.eq(id))
         .filter(wardrobe_membership_condition())
-        .filter(minecraft_texture::Column::Visibility.eq(MinecraftTextureVisibility::Public))
         .filter(library_published_condition())
         .one(db)
         .await
@@ -496,8 +488,8 @@ pub async fn list_by_user_cursor<C: ConnectionTrait>(
     fetch_texture_list_slice(db, base, search.as_deref(), limit, after).await
 }
 
-/// Paginates publicly readable wardrobe textures (public visibility plus published library
-/// status) with the same cursor semantics as [`list_by_user_cursor`].
+/// Paginates publicly readable wardrobe textures (published library round)
+/// with the same cursor semantics as [`list_by_user_cursor`].
 pub async fn list_public_wardrobe_cursor<C: ConnectionTrait>(
     db: &C,
     limit: PageLimit,
@@ -535,7 +527,6 @@ fn current_user_wardrobe_query(
 fn public_wardrobe_query(filter: WardrobeTextureListFilter) -> Select<MinecraftTexture> {
     let query = MinecraftTexture::find()
         .filter(wardrobe_membership_condition())
-        .filter(minecraft_texture::Column::Visibility.eq(MinecraftTextureVisibility::Public))
         .filter(library_published_condition());
     apply_wardrobe_filter(query, filter)
 }
@@ -546,38 +537,26 @@ fn admin_library_query(filter: AdminTextureLibraryListFilter) -> Select<Minecraf
     if let Some(texture_type) = filter.texture_type {
         query = query.filter(minecraft_texture::Column::TextureType.eq(texture_type));
     }
-    if let Some(visibility) = filter.visibility {
-        query = query.filter(minecraft_texture::Column::Visibility.eq(visibility));
-    }
     if let Some(library_status) = filter.library_status {
         query = query.filter(library_status_condition(library_status));
     }
     if let Some(published) = filter.published {
+        // Publicness is the published round: `published` selects textures with
+        // one, `!published` selects everything else.
         if published {
-            query = query
-                .filter(
-                    minecraft_texture::Column::Visibility.eq(MinecraftTextureVisibility::Public),
-                )
-                .filter(library_published_condition());
+            query = query.filter(library_published_condition());
         } else {
             query = query.filter(
-                Condition::any()
-                    .add(
-                        minecraft_texture::Column::Visibility
-                            .ne(MinecraftTextureVisibility::Public),
-                    )
-                    .add(
-                        minecraft_texture::Column::Id.not_in_subquery(
-                            sea_orm::sea_query::Query::select()
-                                .column(texture_library_round::Column::TextureId)
-                                .from(texture_library_round::Entity)
-                                .and_where(
-                                    texture_library_round::Column::Status
-                                        .eq(MinecraftTextureLibraryRoundStatus::Published),
-                                )
-                                .to_owned(),
-                        ),
-                    ),
+                minecraft_texture::Column::Id.not_in_subquery(
+                    sea_orm::sea_query::Query::select()
+                        .column(texture_library_round::Column::TextureId)
+                        .from(texture_library_round::Entity)
+                        .and_where(
+                            texture_library_round::Column::Status
+                                .eq(MinecraftTextureLibraryRoundStatus::Published),
+                        )
+                        .to_owned(),
+                ),
             );
         }
     }
@@ -722,7 +701,7 @@ async fn fetch_search_slice<C: ConnectionTrait>(
         return Ok(CursorPage::new(Vec::new(), 0, limit.get(), None));
     }
     let exprs = super::texture_search::texture_search_exprs(db.get_database_backend(), search);
-    // The reload below keeps the listing filters (visibility, ownership,
+    // The reload below keeps the listing filters (ownership,
     // moderation) but not the match itself: the ranking read already
     // evaluated it, and re-running MySQL FULLTEXT searches inside a
     // differently planned second query is what we must not depend on.
@@ -948,8 +927,7 @@ pub async fn hash_resolves_to_storage_key<C: ConnectionTrait>(
 /// Updates wardrobe metadata on a texture owned by `user_id`.
 ///
 /// Returns `None` without modifying anything when the texture belongs to another user or is
-/// not a wardrobe item. Switching visibility to `Private` also resets the library review
-/// state (status back to `Private`, timestamps, reviewer, and note cleared).
+/// not a wardrobe item.
 ///
 /// Takes the owner's profile row lock first, like every other owner-level wardrobe write
 /// (collection, library copy): the model change below rewrites the entry's fingerprint, the
@@ -977,12 +955,6 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     {
         return Ok(None);
     }
-    // Lock the asset row before touching referencing rows: under PostgreSQL
-    // READ COMMITTED a concurrent submission that inserted an uncommitted
-    // published round is invisible to the DELETE below until this lock
-    // waits for it — after the wait, the delete sees the new round and the
-    // visibility switch withdraws it instead of orphaning a published round
-    // on a private texture.
     let Some(texture) = lock_by_id(db, texture.id).await? else {
         return Ok(None);
     };
@@ -990,26 +962,6 @@ pub async fn update_wardrobe_metadata_for_user<C: InTransaction>(
     let mut active: minecraft_texture::ActiveModel = texture.into_row().texture.into();
     if let Some(texture_model) = input.texture_model {
         active.texture_model = Set(texture_model);
-    }
-    if let Some(visibility) = input.visibility {
-        active.visibility = Set(visibility);
-        if visibility == MinecraftTextureVisibility::Private {
-            // Leaving the wardrobe's public surface also withdraws the
-            // library entry (resetting to the never-submitted state).
-            texture_library_round::Entity::update_many()
-                .col_expr(
-                    texture_library_round::Column::Status,
-                    sea_orm::sea_query::Expr::value(MinecraftTextureLibraryRoundStatus::Withdrawn),
-                )
-                .filter(texture_library_round::Column::TextureId.eq(active.id.clone().unwrap()))
-                .filter(texture_library_round::Column::Status.is_in([
-                    MinecraftTextureLibraryRoundStatus::PendingReview,
-                    MinecraftTextureLibraryRoundStatus::Published,
-                ]))
-                .exec(db)
-                .await
-                .map_aster_err(AsterError::database_operation)?;
-        }
     }
     active.updated_at = Set(now);
     let row = active
@@ -1139,7 +1091,7 @@ mod tests {
     use aster_yggdrasil_model::entities::minecraft_texture;
     use aster_yggdrasil_model::types::{
         user::UserRole,
-        yggdrasil::{MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility},
+        yggdrasil::{MinecraftTextureModel, MinecraftTextureType},
     };
     use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter};
 
@@ -1183,7 +1135,6 @@ mod tests {
             width: 64,
             height: 64,
             texture_model: MinecraftTextureModel::Default,
-            visibility: MinecraftTextureVisibility::Private,
         }
     }
 
@@ -1196,16 +1147,16 @@ mod tests {
         let db = state.writer_db().clone();
         let shared = blob(&db, "ee55").await;
         let mut ids = Vec::new();
-        for visibility in [
-            MinecraftTextureVisibility::Public,
-            MinecraftTextureVisibility::Public,
-            MinecraftTextureVisibility::Public,
+        for texture_type in [
+            MinecraftTextureType::Skin,
+            MinecraftTextureType::Cape,
+            MinecraftTextureType::Skin,
         ] {
             let asset = aster_forge_db::transaction::with_transaction(&db, async |txn| {
                 create(
                     txn,
                     CreateMinecraftTexture {
-                        visibility,
+                        texture_type,
                         ..texture_input(user_id, shared)
                     },
                     now,
@@ -1216,22 +1167,13 @@ mod tests {
             .unwrap();
             ids.push(asset.id);
         }
-        // The ranking read selected these in this order; then the middle
-        // one was made private before the assets were loaded.
+        // The ranking read selected these in this order; the reload keeps the
+        // listing filters (skin slots only), so the cape in the middle drops
+        // out instead of being returned unfiltered.
         let ranked = vec![ids[2], ids[1], ids[0]];
-        let mut private: minecraft_texture::ActiveModel =
-            minecraft_texture::Entity::find_by_id(ids[1])
-                .one(&db)
-                .await
-                .unwrap()
-                .unwrap()
-                .into();
-        private.visibility = sea_orm::Set(MinecraftTextureVisibility::Private);
-        private.update(&db).await.unwrap();
-
-        let public_only = minecraft_texture::Entity::find()
-            .filter(minecraft_texture::Column::Visibility.eq(MinecraftTextureVisibility::Public));
-        let loaded = super::load_ranked_assets(&db, public_only, &ranked)
+        let skins_only = minecraft_texture::Entity::find()
+            .filter(minecraft_texture::Column::TextureType.eq(MinecraftTextureType::Skin));
+        let loaded = super::load_ranked_assets(&db, skins_only, &ranked)
             .await
             .unwrap()
             .iter()
