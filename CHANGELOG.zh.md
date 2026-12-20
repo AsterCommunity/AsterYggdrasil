@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **面板新增站点自身的材质图片端点（带鉴权）** — 此前 web 面板借用 Yggdrasil 协议字节路由，#258 之后用户自己的私有未绑定衣柜材质、以及管理员的 PendingReview / Rejected / Withdrawn 审核素材都会渲染成裂图（serving 判定在那里正确回答 404——面板一直在蹭启动器的协议面）。新增四个按材质 id 寻址、按身份而非公开 serving 判定的鉴权端点：`GET /api/v1/wardrobe/textures/{id}/image` 与 `/preview`（会话鉴权加所有权校验，`texture.user_id == 调用者`）对拥有者的材质无视可见性与库状态渲染；`GET /api/v1/admin/textures/{id}/image` 与 `/preview`（材质库运营 scope）对任意状态的审核素材渲染。四者一律返回 `Cache-Control: private, max-age=86400`（绝不进共享缓存或 CDN），并带基于材质哈希的 ETag；预览在渲染任务执行期间保留公开路由的 202 + `Retry-After` 契约。面向面板的元数据投影不再发出协议 URL：衣柜元数据改带站点自身的一对 URL，管理端库列表与举报快照投影改带管理端一对，公开目录保留协议一对（其内容为 Published，协议路由本来就会提供），Yggdrasil profile 响应与绑定 profile 的 DTO 保持不动——启动器继续消费同样的 URL。面板页面无需改动：DTO 字段名不变，`<img>` 请求走同源 cookie 会话。(#261)
+
+### Changed
+
+- **Breaking:存储的「通配符 + 凭据」CORS 组合现在拒绝配置，而不是静默降级** — 运行时配置里对这个会把凭据泄露给所有 origin 的组合存在三处本地防护：两个写检查（每个键一个，各自读同组值），以及 `build_cors_policy` 里一处静默降级——它让已存储的 `*` + 凭据组合继续运行但拒绝一切 origin。该规则现在归 AsterForge 所有（#911）：内核的 `RuntimeCorsPolicy::validate()` 在策略构建处运行，被拒绝的组合通过内核的 fail-closed 引擎使配置变更失败——启动期拒绝启动，运行期继续使用上一个良好值。两个写检查、其 `.validated_with` 接线、降级分支和 `SettingValueProblem::CredentialsWithWildcard` 变体一并退役；拒绝以点名 `cors_allow_credentials` 的键控配置错误呈现，附内核的可操作文本。存储中已有该组合的部署（只有绕过存储自身检查才写得进去）必须在升级前列出明确的 origin 列表或关闭凭据。Forge git 修订前进到包含 AsterForge#911 与 #933。(#254)
+
+- **Breaking:材质 `visibility` 字段移除——公开与否由库轮次决定** — `minecraft_textures` 上的 `visibility` 列（Public/Private）承诺了一种 serving 判定从未兑现的公开性：#258 使 serving 变为「活跃绑定 OR Published 轮次」，于是 Public 未发布未绑定的材质回答 404，而 Private 已绑定的正常提供。该列、`MinecraftTextureVisibility` 枚举与所有携带它的 wire 面全部移除：迁移 `m20261220_000002_remove_texture_visibility` 删除该列（beta.3 发布时它是 `m20261129`，因此这是新迁移；down 以 `private` 默认值恢复该列），材质 payload 不再携带 `visibility`，衣柜 PATCH 既不拒绝也不理会该字段——它从更新请求、衣柜上传 multipart 表单和管理端库列表查询中消失，生成的 API 类型随之变化。向公共库提交本身就是发布意图：`texture_library.texture_not_public` wire 码连同其前置条件一并退役，把可见性切回 private 不再撤回库条目——撤回是显式的库提交 `DELETE`。前端上传对话框去掉可见性开关，衣柜/管理端界面去掉可见性徽章、过滤器和列。(#264)
+
+- **直连对象存储的材质链接改为启动时告警，而不是静默通过** — `yggdrasil_texture_public_base_url` 设置继续可用（上传材质的 properties 返回 `{base}/{storage_key}` URL，即带宽卸载路径），但直链绕过服务器，撤回、可见性与审核决定都不再作用于桶内内容——在内容寻址下，被撤回的材质只要对象存在就一直可达。该设置被配置时，启动会记录一条显著的 `tracing` 告警说明此事，配置指南（中/英）也明确写出取舍：需要源站级撤回能力的部署不得配置它。(#245)
+
+- **Breaking:移除 `.env` 加载** — 进程启动不再加载 `.env` 文件。配置只有两条受支持通道：`config.toml` 与 `ASTER__*` 环境变量覆盖；`.env` 是通过改写进程环境绕过配置系统的第三条通道，不可读的 `.env` 可能让进程带着运维意料之外的环境启动（内部评审 2026-12）。请把条目移入 `config.toml` 或服务环境（`ASTER__SERVER__PORT=…` 等）。`dotenvy` crate 已在依赖层被禁（`cargo-deny`），重新引入 dotenv 加载器会直接构建失败。
+
+### Fixed
+
+- **公开材质字节与预览遵循消费与撤回语义** — `GET /api/yggdrasil/textures/{hash}` 之前按哈希返回任意已上传材质的字节，并带一年期 `immutable` 缓存：被撤回的材质永远可下载，Private、未发布或被驳回的内容对任何持有哈希者泄露。字节层现在判定消费语义而非裸可见性：哈希在活跃 profile 绑定引用它（协议消费——上传默认 Private，启动器加载 Private 绑定的皮肤）或其库轮次为 Published 时提供，逐请求判定、先于任何缓存查询；其余一律回答不带可缓存头的 404。`/api/v1/texture-previews/{hash}/…` 路由在提供或入队渲染前执行同一判定；内嵌默认皮肤继续提供。面向拥有者的衣柜与管理端路径维持各自的鉴权。材质与预览响应改为缓存一天（`public, max-age=86400, immutable`）：哈希 URL 保持内容寻址与内容不可变，更短的时间窗限制被撤回内容在新响应下驻留缓存的时长——按上一年期响应已持有的副本维持原 TTL（RFC 9111），需要更早清除的部署应在边缘主动驱逐。(#245)
+
+- **管理端库下架现在释放 profile 绑定** — 管理员下架已发布材质时所有 profile 绑定原样保留：违规内容仍被穿着、URL 仍可解析。两条管理端下架路径——`POST /api/v1/admin/texture-library/rounds/{round_id}/unpublish` 与被采纳的材质举报（`…/reports/{id}/accept`）——现在都在下架同一事务中释放该材质的全部 profile 绑定，并逐出受影响 profile 的缓存 textures 属性；unpublish 审计条目记录 `released_profile_binding_count`。用户自己对库条目的撤回不影响穿着。重新装备已撤回的库材质会被拒绝（bind 与 upload+bind 返回 `403 wardrobe.texture_library_withdrawn`）直至重新提交——轮次状态不区分审核下架与自行撤回，因此被刻意解绑的自行撤回材质同样需要重新提交才能再绑定；已绑定槽位不受影响。配置了公开对象存储 base URL（`texture_public_base_url`）的部署对字节完全绕过服务器；源站级撤回在那里无法生效。(#245)
+
+- **转发材质票据现在会过期** — 转发材质 URL（`/sessionserver/session/minecraft/forwardedTextures/...`）中的签名票据不带 `exp` 声明且解码器关闭了过期校验，泄露的票据永远可以为代理抓取背书。票据现在签发一天后过期——启动器在 profile 响应后立即抓取材质，抓到的 PNG 响应被长期缓存，票据只需覆盖首次抓取——并且校验强制要求该声明，这也使本变更之前签发的票据全部失效。(#251)
+- **Yggdrasil 协议错误不再携带内部错误文本** — 协议端点上的内部失败会把内部错误自身的消息（驱动、配置或校验文本）放进 `InternalServerError` 响应体暴露给启动器。现在每个内部错误都映射为协议的稳定 internal-error 名称与规范文本；完整细节在映射点写入服务端日志，同时记录启动器可见的消息，服务端日志能解释启动器看到了什么。响应信封不变。(#251)
+- **被丢弃的审计条目在诊断健康报告中可见** — Forge 的审计 writer 会统计它拒绝的记录（队列满、writer 已停止），但此前没有任何代码读取该状态，静默丢弃的审计条目无法被发现。诊断健康 scope 现在基于 writer 的计数器报告 `audit` 组件：任何拒绝或写通道失败都会降级该组件，并在报告中点名计数。(#251)
+- **邮件模板注册表不一致拒绝启动** — 内置邮件模板目录的一致性检查文档写的是启动步骤，实际只有测试在跑。启动现在校验注册表并以可操作的配置错误拒绝启动，注册表缺陷在启动时失败一次，而不是在每个受影响的邮件流程上失败。(#251)
+- **管理端 PATCH 显式 `null` 按文档语义清空可空 provider 字段** — 外部认证 provider 更新的十六个可空字段此前把显式 JSON `null` 反序列化为「保留存储值」：serde 的 `Option` 路径抢在三态 `NullablePatch` 语义之前截获了 `null`（#236）。现在每个可空 PATCH DTO——provider 更新、用户封禁更新（`public_reason`、`admin_note`、`expires_at`）和衣柜材质展示名字段——都携带裸 `aster_forge_api::NullablePatch<T>` 加 `#[serde(default)]`，即 Forge 删除 `deserialize_nullable_patch_option`（AsterForge#897）后保留的唯一形态：缺失 default 在 `{}` 上响亮失败，显式 `null` 到达 `NullablePatch::Null`（清空），省略字段保持 `Absent`（保留）。wire 层反序列化测试钉住两类管理端请求体的三态。
+- **启动器 clientToken 密封存储，不再落明文** — `yggdrasil_session_extras.client_token` 列逐字保存每个启动器的 `clientToken`，是静态存储中最后一个明文秘密（AGENTS.md 要求令牌静态存储为哈希或加密形式；评审发现 M1）。authlib-injector 协议需要取回原值（`refresh` 会回传），因此像其他产品秘密一样用 `secrets.master_key` 密封并绑定会话 `sid`——不是哈希。迁移 `m20261220_000001_seal_client_tokens` 将存量明文 token 暂存、清空该列、加宽到信封的尺寸类别（`text`/`mediumtext`），同一次启动再密封暂存 token；beta.3 数据库首次启动即升级，行为无可见变化。协议测试（authenticate/refresh/validate/invalidate 的回传与比对）原样通过。(#244)
+- **按类型列公开 provider 不再虚报总数** — `GET /api/v1/auth/external-auth/{kind}/providers` 把已注册驱动的过滤放进查询内，`total` 与 `items` 出自同一过滤。此前一个没有已注册驱动的 provider 类型（编译进更少 provider feature 的构建中可能出现）会让该页报告计入其全部启用 provider 的 `total` 却不返回任何条目。(#237)
+- **captcha 尝试预算改为原子执行** — 挑战的错误答案上限此前存在缓存的挑战条目内部，经读-改-写循环更新：并发错误答案读到同一计数，并行猜测可以超过 `auth_captcha_max_attempts`，拓宽爆破窗口。预算现在放在进程限流器上每个挑战一个的 GCRA 桶里（`com.astercosm.yggdrasil.captcha-attempts`），由缓存后端原子执行，计数不可能竞态；共享缓存不可用时按配置的 `GcraFallback::Local` 回退，每实例仍各自有预算。上限在校验时从当前策略读取，因此收紧 `auth_captcha_max_attempts` 对已在飞行中的挑战同样生效；升级前版本缓存的挑战会回答一次 expired，让客户端取一个新挑战。（内部评审 2026-12-20 m4）
+- **令牌吊销审计条目携带调用方地址与 User-Agent** — `authserver/invalidate` 与 `authserver/signout` 写审计条目时不带请求的客户端地址与 User-Agent，审计链无法回答「谁从哪里吊销了令牌」。两个端点现在像 `authenticate` 与 `refresh` 一样采集请求元数据。（内部评审 2026-12-20 m6）
+- **已删除材质的预览会被清扫出对象存储** — 孤儿对象清扫的模式过滤器只匹配内容寻址的材质 blob，从不匹配 `texture-previews/{hash}/…` 前缀，删除链路也只清 blob 不清预览：每删除一张皮肤就按生成的预览各泄漏一张 PNG，在磁盘或桶中无界累积。清扫现在覆盖预览前缀：当没有任何 `minecraft_texture` 行携带其哈希、且该哈希不是内嵌默认皮肤时删除该预览；维护任务的执行结果以 `preview_deleted` 报告数量。（内部评审 2026-12-20 m8）
+- **渲染 crate 强制像素预算与解码上限** — `aster_yggdrasil_render` 的公共入口此前接受任意输出尺寸，并在校验前解码任意 PNG：调用方可控的 `width × height`、或声明了巨大尺寸的恶意皮肤 PNG，都会无界分配缓冲。现在每次渲染都拒绝最终或超采样画布超过 4,194,304 像素（`RenderError::OutputBudgetExceeded`），PNG 解码器把尺寸封顶在 16384 像素、解码分配封顶在 64 MiB，超限按既有的无效 PNG 错误回答。内置预设（430×430、超采样至 3）不受影响。（内部评审 2026-12-20 m9）
+- **管理端封禁更新不再可能因未设置字段 panic** — 封禁更新仓储此前构建 SeaORM `ActiveModel` 并用 sea-orm 的 `ActiveValue::unwrap` 逐列取值：它对 not-set 值会 panic，且对 workspace 的 `unwrap_used` deny 不可见（那是 sea-orm 的固有方法，不是 `Option::unwrap`）。更新现在把每一列从补丁或已加载快照一次解析出来，不建 ActiveModel、无 panic 取值路径。（内部评审 2026-12-20 m19）
+- **激活关闭时注册会记录告警日志** — 激活关闭时，注册端点直接回答用户名或地址已被占用（文档化的账号存在性取舍）。每次此类注册现在记录一条显著的 `tracing` 告警点明该取舍，使从未主动选择它的运维能看到该端点的回答可以区分账号是否存在。（内部评审 2026-12-20 m5）
+
 ## [v0.1.0-beta.3] - 2026-12-19
 
 ### Release Highlights

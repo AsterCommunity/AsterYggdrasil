@@ -26,6 +26,7 @@ pub use state::{AppState, AppStateParts};
 pub use state_traits::{
     AccountRuntimeState, AppConfigRuntimeState, AuditRuntimeState, CacheRuntimeState,
     ConfigSyncRuntimeState, DatabaseRuntimeState, MailRuntimeState, MetricsRuntimeState,
-    PermissionRegistryRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState,
-    TaskQueueRuntimeState, TextureStorageRuntimeState, YggdrasilSessionForwardRuntimeState,
+    PermissionRegistryRuntimeState, RateLimitRuntimeState, RuntimeConfigRuntimeState,
+    SharedRuntimeState, TaskQueueRuntimeState, TextureStorageRuntimeState,
+    YggdrasilSessionForwardRuntimeState,
 };

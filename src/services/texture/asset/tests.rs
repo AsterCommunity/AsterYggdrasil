@@ -141,6 +141,35 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
     tokio::fs::write(&orphan_path, png(64, 64)).await.unwrap();
     tokio::fs::write(&avatar_path, b"avatar").await.unwrap();
 
+    // Preview objects (review 2026-12-20 m8): one over a live hash, one over
+    // a hash with no texture rows at all, one over an embedded default
+    // skin's hash.
+    let live_preview_key = format!("texture-previews/{referenced_hash}/skin3d-default-1234.png");
+    let orphan_preview_key = format!("texture-previews/{orphan_hash}/skin3d-default-1234.png");
+    let builtin_preview_key = format!(
+        "texture-previews/{}/skin3d-default-1234.png",
+        crate::services::texture::builtin::STEVE_HASH
+    );
+    // Junk under the preview prefix carries no 64-hex hash segment: it is
+    // neither swept nor counted.
+    let junk_without_hash = "texture-previews/nohash".to_string();
+    let junk_not_a_hash =
+        "texture-previews/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/x.png"
+            .to_string();
+    for key in [
+        &live_preview_key,
+        &orphan_preview_key,
+        &builtin_preview_key,
+        &junk_without_hash,
+        &junk_not_a_hash,
+    ] {
+        let path = root.join(key);
+        tokio::fs::create_dir_all(path.parent().unwrap())
+            .await
+            .unwrap();
+        tokio::fs::write(path, png(64, 64)).await.unwrap();
+    }
+
     let user = crate::runtime::test_support::create_account(
         &state,
         "cleanup-user",
@@ -179,11 +208,40 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
             deleted: 1,
             skipped: 1,
             failed: 0,
+            preview_deleted: 1,
         }
     );
     assert!(tokio::fs::try_exists(referenced_path).await.unwrap());
     assert!(!tokio::fs::try_exists(orphan_path).await.unwrap());
     assert!(tokio::fs::try_exists(avatar_path).await.unwrap());
+    // The preview over the deleted texture's hash is swept; the ones over
+    // the live texture and the default skin stay.
+    assert!(
+        tokio::fs::try_exists(root.join(&live_preview_key))
+            .await
+            .unwrap()
+    );
+    assert!(
+        !tokio::fs::try_exists(root.join(&orphan_preview_key))
+            .await
+            .unwrap()
+    );
+    assert!(
+        tokio::fs::try_exists(root.join(&builtin_preview_key))
+            .await
+            .unwrap()
+    );
+    // The junk objects stay: the sweep neither matches nor counts them.
+    assert!(
+        tokio::fs::try_exists(root.join(junk_without_hash))
+            .await
+            .unwrap()
+    );
+    assert!(
+        tokio::fs::try_exists(root.join(junk_not_a_hash))
+            .await
+            .unwrap()
+    );
     if let Err(error) = tokio::fs::remove_dir_all(root).await {
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }

@@ -21,3 +21,39 @@ pub(crate) fn validate_skin_dimensions(texture: &RgbaImage) -> Result<(), Render
     }
     Ok(())
 }
+
+/// Upper bound for one render's pixel allocations: the final canvas and the
+/// supersampled internal canvas each stay at or under this pixel count, so a
+/// single render allocates at most about 16 MB of RGBA buffers. This crate is
+/// a public API over caller-shaped numbers; the budget lives here, not at the
+/// callers (review 2026-12-20 m9).
+pub(crate) const MAX_RENDER_PIXELS: u64 = 4_194_304;
+
+/// Rejects an empty canvas and any (width, height, supersampling) whose final
+/// or supersampled pixel count would exceed [`MAX_RENDER_PIXELS`].
+pub(crate) fn validate_output_budget(
+    width: u32,
+    height: u32,
+    supersampling: u32,
+) -> Result<(), RenderError> {
+    if width == 0 || height == 0 {
+        return Err(RenderError::InvalidOutputSize { width, height });
+    }
+    let width_64 = u64::from(width);
+    let height_64 = u64::from(height);
+    let scale = u64::from(supersampling);
+    let over_budget = |pixels: Option<u64>| pixels.is_none_or(|value| value > MAX_RENDER_PIXELS);
+    let final_pixels = width_64.checked_mul(height_64);
+    let supersampled_pixels = width_64
+        .checked_mul(scale)
+        .and_then(|scaled_width| scaled_width.checked_mul(height_64))
+        .and_then(|pixels| pixels.checked_mul(scale));
+    if over_budget(final_pixels) || over_budget(supersampled_pixels) {
+        return Err(RenderError::OutputBudgetExceeded {
+            width,
+            height,
+            max_pixels: MAX_RENDER_PIXELS,
+        });
+    }
+    Ok(())
+}

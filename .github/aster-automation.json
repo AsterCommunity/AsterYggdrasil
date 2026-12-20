@@ -106,7 +106,8 @@
           "**/Cargo.lock",
           "crates/aster_yggdrasil_migration/**",
           "crates/aster_yggdrasil_model/**",
-          "crates/aster_yggdrasil_render/**"
+          "crates/aster_yggdrasil_render/**",
+          "tests/fixtures/**"
         ]
       },
       {
@@ -319,8 +320,7 @@
       "name": "Rust CI",
       "paths": [
         "**/*.rs",
-        "tests/fixtures/cli_terminal.py",
-        "tests/fixtures/database_migration.sql",
+        "tests/fixtures/**",
         "Cargo.toml",
         "Cargo.lock",
         ".config/nextest.toml",

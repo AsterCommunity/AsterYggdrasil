@@ -693,7 +693,8 @@ async fn overview_counts_only_live_sessions() {
 
     sign_in_launcher(&state, &user).await;
     let invalidated = sign_in_launcher(&state, &user).await;
-    session_flow::invalidate(&state, invalidated)
+    let request = actix_web::test::TestRequest::default().to_http_request();
+    session_flow::invalidate(&state, invalidated, &request)
         .await
         .expect("the second launcher session should be invalidated");
 

@@ -67,6 +67,7 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
 
     let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/invalidate")
+        .insert_header(("User-Agent", "audit-invalidate-agent"))
         .set_json(serde_json::json!({
             "accessToken": refreshed_access,
             "clientToken": "audit-client"
@@ -125,6 +126,16 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
     assert_eq!(
         invalidate_entry.entity_type,
         audit::AuditEntityType::YggdrasilToken
+    );
+    // The revocation audit carries the caller's address and user agent
+    // (review 2026-12-20 m6).
+    assert_eq!(
+        invalidate_entry.ip_address.as_deref(),
+        Some("198.51.100.20")
+    );
+    assert_eq!(
+        invalidate_entry.user_agent.as_deref(),
+        Some("audit-invalidate-agent")
     );
     let details: Value =
         serde_json::from_str(invalidate_entry.details.as_deref().unwrap()).unwrap();

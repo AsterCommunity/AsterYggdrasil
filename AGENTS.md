@@ -7,7 +7,7 @@ AsterYggdrasil 是自建 Minecraft 皮肤站 + Yggdrasil 认证服务器项目�
 ## 工作前必须先看
 
 - 先读现有代码模式，再动手。看不清模式就停下问 1547，别凭感觉硬写。
-- Yggdrasil/API 行为以 `tmp/authlib-injector/wiki` 为参考入口。该目录当前只包含 wiki 索引和拖拽添加服务器示例，完整规范文件可能尚未同步；涉及协议细节时必须补齐依据，不要臆造字段或响应。
+- Yggdrasil/API 行为以 `tmp/authlib-injector/wiki` 为参考入口（mdBook 规范目录）。该目录不随 git 分发（已 gitignore）；涉及协议细节时必须补齐依据，不要臆造字段或响应——规范入口里找不到出处的字段名要先停下确认。
 - `frontend-panel/` 是 beta.2 重写后的产品前端：管理后台、账号中心、公共材质库都在其中。改动遵循现有信息架构与设计语言，照相邻页面组织，不要回退成通用模板风。
 - 修改时区分“基础设施能力”和“产品域能力”：基础设施归 Forge 与 `src/runtime`、`src/config`，产品域归 `src/services` 与 `crates/`；不要把云盘、文件管理、团队分享之类旧模板概念带回来。
 
@@ -16,33 +16,43 @@ AsterYggdrasil 是自建 Minecraft 皮肤站 + Yggdrasil 认证服务器项目�
 ```text
 src/                         Rust 后端
 src/api/                     路由、DTO、OpenAPI 注册、中间件、响应封装
+src/cli/                     运维 CLI：app/dispatch + commands/（build-info、hash-password、
+                             database-migration 的 plan/checkpoint/execute）；feature operations-cli
 src/components.rs            runtime 组件身份常量（shutdown 依赖图与健康报告的跨模块契约）
 src/config/                  静态配置 schema（TOML）、运行时配置、配置定义注册表；纯定义层，不调用 services
-src/db/                      数据库连接、重试、事务、repository；不依赖 runtime
-src/errors.rs                统一错误类型（AsterError）、稳定错误码映射
+src/db/                      数据库连接、重试、事务、repository；不依赖 runtime；启动迁移入口 prepare_database 在 db/runtime.rs
+src/errors.rs                统一错误类型（AsterError）、稳定错误码映射；转换层在 src/errors/（convert）
 src/runtime/                 AppState、启动装配（startup/）、runtime 组件图组装、关闭、后台任务循环、进程角色（role）
-src/services/                领域平面组织：auth/（local、external、passkey、captcha、request——access token 提取）、user/（profile 含 Minecraft 档案产品读、ban、invitation、admin）、ops/（admin、audit、config、health、task）、texture/、yggdrasil/（session_flow、session_forward、signature）、mail/
+src/services/                领域平面：auth/（local、external、passkey、captcha、request——access token 提取）、
+                             user/（account、account_hooks、admin（含 admin_actor、admin_guard）、ban、invitation、
+                             profile 含 Minecraft 档案产品读）、ops/（admin、audit、config、health、task）、
+                             texture/、yggdrasil/（session_flow、session_forward、signature）、mail/、
+                             commit_effects.rs（CommitEffects：按提交结果分级的提交后副作用）
 src/texture_storage/         TextureStore 的具体 local/S3 实现与后端选择；契约（trait、错误、配置类型）在 aster_yggdrasil_texture_storage crate
 src/utils/                   出站 UA 常量、Yggdrasil 默认路径包装
 crates/                      产品 crate（都不依赖应用壳）：
                              model（SeaORM entities + 共享强类型，原 src/entities、src/types）
-                             migration（SeaORM migrations）
+                             migration（SeaORM migrations；Migrator 与跨进程锁协调在 coordination.rs）
                              protocol（Yggdrasil/authlib-injector 纯 wire 模型与错误状态机，无 DB/HTTP 依赖）
                              render（纯 CPU 皮肤渲染器）
                              outbound（出站 HTTP 策略）
                              texture_storage（材质对象存储契约：TextureStore trait、TextureStoreError、object_storage 配置类型；对齐 AsterDrive 的 aster_drive_storage 模式）
 frontend-panel/              React 19 + Vite 产品前端（beta.2 重写）：管理后台、账号中心、公共材质库
+scripts/                     CI 守卫脚本（check-layering.py、check-file-length.py、check-texture-deletion-gateway.py、
+                             check-crates-alone.py），全部带 self-test；豁免/BASELINE 表只允许收缩
 developer-docs/              开发说明
 docs/                        用户/部署文档站
 tests/                       集成测试和 OpenAPI 导出测试
-tmp/authlib-injector/wiki/   authlib-injector/Yggdrasil 参考资料入口
+tmp/authlib-injector/wiki/   authlib-injector/Yggdrasil 参考资料入口（gitignore，不随 git 分发）
 ```
 
-分层方向（grep 可验收）：`api → services → db/repository → model crate`；`db` 不得 import `runtime`，`config` 不得 import `services`，`services` 只允许 import `api::error_code`，`api` handler 不得直查 `db/repository`（薄查询走对应 service）。服务层自有响应类型跟随现有模式（如 `AdminOverviewResp`），api 层只做认证、参数提取、调用 service、组装响应。
+分层方向（`scripts/check-layering.py` 在 CI 强制，BASELINE 当前为空；`#[cfg(test)]` 读 runtime 测试支持的文件登记在脚本的 TEST_RUNTIME_ALLOW，豁免只覆盖测试模块，生产违例照炸）：`api → services → db/repository → model crate`；`db` 不得 import `runtime`，`config` 不得 import `services`，`services` 只允许 import `api::error_code`，`api` handler 不得直查 `db/repository`（薄查询走对应 service）。服务层自有响应类型跟随现有模式（如 `AdminOverviewResp`），api 层只做认证、参数提取、调用 service、组装响应。
+
+文件长度硬线 1000 行由 `scripts/check-file-length.py` 在 CI 强制；唯一豁免是冻结的 foundation_schema 迁移。材质删除网关（哪些文件可以直删 storage blob）由 `scripts/check-texture-deletion-gateway.py` 强制。守卫的豁免条目修完必须删，stale 条目会让守卫反向失败。
 
 ## 技术栈
 
-- 后端: Rust 2024, actix-web 4, SeaORM 2.0-rc, tokio, jsonwebtoken, argon2
+- 后端: Rust 2024, actix-web 4, SeaORM 2.0, tokio, jsonwebtoken, argon2
 - 数据库: SQLite 默认，兼容 MySQL/PostgreSQL
 - 缓存: memory/noop/Redis 后端
 - 前端: React 19, Vite, TypeScript, Tailwind CSS 4, shadcn/ui, Biome, Vitest, Playwright
@@ -78,6 +88,8 @@ bun run test:e2e
 
 跑单元测试时优先缩小范围，避免没必要地编译全包。批量修复后再跑 `cargo check` 和相关测试。
 
+改 CLI 子命令或 feature 门控时，default 与 server-only（`--no-default-features --features server`）两个形态都要能编译——CI 的 cli-feature-matrix 用同一口径。
+
 ## 当前已有能力
 
 - Yggdrasil/authlib-injector 协议服务: metadata、authenticate、refresh、validate、invalidate、signout、join/hasJoined（`services/yggdrasil/session_flow/`），材质转发网关（`session_forward`），材质签名与公钥轮换（`signature`），协议错误走独立映射层
@@ -90,6 +102,7 @@ bun run test:e2e
 - 邮件: SMTP runtime 配置、模板变量、持久 outbox、测试邮件、邮件审计
 - 审计: buffered async audit、展示层元数据、管理端查询、CSV 导出
 - 后台任务: AsterForge 任务队列上的任务类型（`TaskKind` + `TaskHandler`）、ensure、管理端 list/retry/cancel/cleanup、presentation
+- 运维 CLI: build-info、hash-password、database-migration（plan/checkpoint/execute），feature `operations-cli`
 - 运行时: Forge runtime 组件装配、优雅关闭、健康检查、metrics、CORS、CSRF、安全头、限流
 
 新增能力继续复用这些设施，而不是另起一套认证、配置、任务或邮件系统。
@@ -103,6 +116,7 @@ bun run test:e2e
 ## 材质与集成模块归属
 
 - `services/texture/` 按 `asset`、`upload`、`wardrobe`、`library`、`preview`、`builtin`、`cache` 组织完整 use case；内置默认皮肤位于 `builtin/assets/`。不保留旧目录路径的转发模块。
+- 提交后副作用（缓存失效、storage 物理删除）统一走 `services/commit_effects.rs` 的 `CommitEffects`：缓存失效在 committed/unknown 都执行，物理删除只在确认提交后执行，unknown 交给维护扫描；新领域不要自创提交后钩子。
 - 外部认证 provider driver/registry 直接使用 Forge；产品持久化配置和枚举转换在 `services/auth/external/providers.rs` 完成，错误由 `AsterError::from` 映射。
 - Prometheus HTTP 路由归 `api/routes/health.rs`，健康指标记录归 `services/ops/health/`；recorder 的创建和关闭仍归 `runtime/metrics.rs`。
 
@@ -116,7 +130,7 @@ bun run test:e2e
 
 ### 项目 API
 
-模板管理 API 使用统一响应体：
+站点与项目自身的管理 API 使用统一响应体：
 
 ```json
 { "code": "success", "msg": "", "data": { } }
@@ -141,7 +155,7 @@ Yggdrasil/authlib-injector 兼容端点必须优先满足协议响应格式，�
 
 1. **编译器**：类型和所有权（让错误状态无法表示：newtype、私有构造、typestate、`#[must_use]`、sealed trait、穷尽 match）、`cfg` + `compile_error!`、`build.rs` 检查 feature 和 profile。例：Forge 的 `aster_forge_db` 在 release profile 下开启 `test-support` 时拒绝编译。
 2. **clippy**：编译器表达不了的，用共享的 `disallowed-methods` 契约（由 aster-automation 管理）和 workspace 级 `deny` lint；例外只能写 `#[expect(..., reason = "...")]`。
-3. **CI 守卫**：需要整个仓库或依赖图才能判断的，交给 aster-automation 仓库契约（workflow 与 Gate 漂移、按错误消息分类守卫、test-only feature 守卫）和仓库脚本。
+3. **CI 守卫**：需要整个仓库或依赖图才能判断的，交给 aster-automation 仓库契约（workflow 与 Gate 漂移、按错误消息分类守卫、test-only feature 守卫）和仓库脚本（`scripts/check-layering.py`、`check-file-length.py`、`check-texture-deletion-gateway.py`、`check-crates-alone.py`，均带 self-test 进 CI）。
 4. **文档和 review**：只用于任何工具都查不了的规则，并且要写明"这条只靠文档"。
 
 review 第二次发现同一类 bug 时，在同一个改动里把机械检查加到能拦住它的最高一层（或开 issue 跟踪），不要只修这一处。
@@ -152,11 +166,11 @@ review 第二次发现同一类 bug 时，在同一个改动里把机械检查�
 - DTO 放在 `src/api/dto/`，领域共享类型放在 `crates/aster_yggdrasil_model/src/types/`，不要在 handler 里散落匿名 JSON 拼装。
 - 业务逻辑放 `src/services/`，数据库访问放 `src/db/repository/`，handler 只做认证、参数提取、调用 service、返回响应。
 - 新表必须有 SeaORM entity 和 migration，测试覆盖 SQLite；涉及数据库差异时同时考虑 MySQL/PostgreSQL。
-- 启动迁移统一调用 migration crate 的 `Migrator::up(db, None)`：Forge 负责跨进程锁与事务机制，产品层负责 SQLite 重建所需的外键模式设置、提交前检查和原状态恢复。保留 `aster_yggdrasil:database_migrations` 锁身份；`Some(steps)` 是直接运行 SeaORM 的历史 schema/测试入口，不用于启动升级。
+- 启动迁移统一走 migration crate 的 `Migrator::run(connection, clock, keys)`（产品封装在 `src/db/runtime.rs` 的 `prepare_database`：开 writer、跨进程锁内跑迁移、拒收纹理搜索索引缺失的 schema、再挂 reader；refused data 的待修行打 stderr，不进日志）。`clock` 是进程唯一时钟，`keys` 供迁移第二步密封暂存密钥，密封失败拒绝启动。锁命名空间保留 `aster_yggdrasil:database_migrations`（migration crate `coordination.rs`）。CLI 的 `database-migration` 命令族走同一个 `Migrator::run` 并自带 SQLite 外键检查/原状态恢复；绕过锁直接跑 SeaORM 历史迁移的入口只用于历史 schema 和测试，不用于启动升级。
 - 运行时配置项由各自领域模块（`src/config/<domain>.rs`）用 `aster_forge_config::define_config_group!` 声明键和默认值，`src/config/definitions/mod.rs` 只列出 group 组成 `CONFIG_REGISTRY`。启动时 `RuntimeConfig::load_at_startup` 读取并校验存储值。默认值用 const 构造，不要在业务代码里写散落默认值。
 - 运行时共享状态走现有 `AppState`/runtime 初始化路径，不要引入全局可变单例。
 - 需要后台异步处理的用户可见任务，在 `services::ops::task` 里实现 AsterForge 的 `TaskKind` + `TaskHandler`,在业务事务里用 `TaskQueue::enqueue_in` 排队、提交后 `wake()`,不要另起任务表或调度器。
-- fire-and-forget 操作用 `if let Err(error) = ... { tracing::warn!(...) }`，不要静默 `let _ =`。
+- fire-and-forget 操作用 `if let Err(error) = ... { tracing::warn!(...) }`，不要静默 `let _ =`。清理失败的错误不盖原始结果；降级必须可观测（warn 进日志，语义性降级进审计）。
 - 数据库事务失败不用手写多余 `rollback()`；SeaORM transaction drop 会自动回滚。
 
 ## 类型和数据库约定
@@ -202,6 +216,7 @@ review 第二次发现同一类 bug 时，在同一个改动里把机械检查�
 - 新增后端行为至少补对应单元测试或集成测试。协议兼容、鉴权、安全、数据库迁移必须有测试。
 - 新增 Yggdrasil 端点时，测试要覆盖成功响应、错误响应、token 生命周期、profile/texture 字段、兼容性边界。
 - 修改迁移、repo 或 SQL 时，至少跑 SQLite 相关测试；跨数据库逻辑要考虑 `ASTER_TEST_DATABASE_BACKEND=postgres|mysql`。
+- 改动升级路径（migration、seeded 采纳、密封/恢复）时，保持合成种子库 fixture 在三后端矩阵每次跑通；真实旧库脚本只作手动入口，不进 CI 闸门。
 - 修改前端服务层或关键 UI 流程时，跑 `bun run test`；涉及页面流程时补/跑 Playwright。
 - code review comments 进来时，先分辨真问题还是误报；真实问题分批修，修完每批都编译/测试。别被机器人牵着鼻子走。
 

@@ -356,6 +356,16 @@ where
         .hash_new_password(password)
         .await
         .map_err(super::new_password_error)?;
+    if !policy.register_activation_enabled {
+        // Deliberate, documented tradeoff — but an operator who never chose it
+        // should see that this endpoint now distinguishes taken usernames and
+        // addresses (review 2026-12-20 m5).
+        tracing::warn!(
+            "registration activation is disabled: the register endpoint answers \
+             taken usernames and addresses directly, which lets callers probe \
+             which accounts exist"
+        );
+    }
     let registration = Registration::SelfService {
         activation: policy.register_activation_enabled,
     };

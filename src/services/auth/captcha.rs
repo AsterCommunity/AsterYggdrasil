@@ -3,18 +3,27 @@
 use crate::api::error_code::AsterErrorCode;
 use crate::config::auth_runtime::RuntimeCaptchaPolicy;
 use crate::errors::{AsterError, MapAsterErr, Result};
-use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState};
-use aster_forge_cache::CacheExt;
+use crate::runtime::{
+    CacheRuntimeState, DatabaseRuntimeState, RateLimitRuntimeState, RuntimeConfigRuntimeState,
+};
+use aster_forge_cache::{CacheExt, GcraDecision, GcraFallback, GcraLimit};
 use aster_forge_crypto::TokenHash;
 use aster_forge_db::clock::WaitBound;
-use aster_forge_utils::numbers::{i64_to_u64, u32_to_usize, u64_to_usize};
+use aster_forge_utils::numbers::{u32_to_usize, u64_to_usize};
+use aster_forge_utils::reverse_dns::ReverseDns;
 use captcha_rs::TextEngine;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
+use std::num::NonZeroU32;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
 const CACHE_KEY_PREFIX: &str = "auth:captcha:";
+/// Namespace of one GCRA attempt bucket per challenge: the attempt budget
+/// lives in the cache backend's atomic acquire, not in the cached challenge
+/// entry (review 2026-12-20 m4).
+const CAPTCHA_ATTEMPT_BUCKETS: ReverseDns =
+    ReverseDns::new("com.astercosm.yggdrasil.captcha-attempts");
 const CAPTCHA_CHARSET: &[char] = &[
     '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K', 'M', 'N',
     'P', 'Q', 'R', 'T', 'W', 'X', 'Y',
@@ -38,9 +47,14 @@ pub struct CaptchaChallengeResponse {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct CaptchaChallengeState {
     answer_hash: String,
-    attempts: u64,
-    max_attempts: u64,
     expires_at: DateTime<Utc>,
+    /// The GCRA refill period for the attempt budget, pinned to the TTL the
+    /// policy had at issuance: a later policy TTL change must not re-arm an
+    /// existing challenge's budget (local CodeRabbit round, 2026-12-21).
+    /// Challenges cached before this field existed carry no period and fall
+    /// back to the current policy's TTL for that one upgrade window.
+    #[serde(default)]
+    budget_period_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,7 +101,9 @@ pub async fn preview_image(policy: &RuntimeCaptchaPolicy) -> Result<String> {
 }
 
 /// Issues a fresh captcha challenge: renders it with the active policy preset
-/// and caches the answer hash with the policy TTL and attempt limit.
+/// and caches the answer hash under the policy TTL. The attempt limit is not
+/// stored on the challenge — it is enforced by the challenge's GCRA bucket at
+/// verification time.
 pub async fn issue_challenge<S>(state: &S) -> Result<CaptchaChallengeResponse>
 where
     S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
@@ -97,8 +113,6 @@ where
     let challenge_id = aster_forge_utils::id::new_short_token();
     let state_value = CaptchaChallengeState {
         answer_hash: TokenHash::of(&normalize_answer(&captcha.answer)).into(),
-        attempts: 0,
-        max_attempts: policy.max_attempts,
         // No lock: the challenge lives in the cache, not in a locked row.
         expires_at: state
             .clock()
@@ -110,6 +124,7 @@ where
             .ok_or_else(|| {
                 AsterError::internal_error("captcha expiry out of representable range")
             })?,
+        budget_period_secs: Some(policy.ttl_secs),
     };
 
     store_challenge(state, &challenge_id, &state_value, policy.ttl_secs).await;
@@ -177,7 +192,7 @@ pub async fn verify_if_required<S>(
     answer: Option<&str>,
 ) -> Result<()>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + RateLimitRuntimeState + RuntimeConfigRuntimeState,
 {
     if !requirement.is_required(&policy(state)) {
         return Ok(());
@@ -195,9 +210,9 @@ where
 
 async fn verify_answer<S>(state: &S, challenge_id: &str, answer: &str) -> Result<()>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + RateLimitRuntimeState + RuntimeConfigRuntimeState,
 {
-    let Some(mut challenge) = get_challenge(state, challenge_id).await else {
+    let Some(challenge) = get_challenge(state, challenge_id).await else {
         return Err(captcha_expired_error());
     };
     // No lock: the challenge lives in the cache, not in a locked row.
@@ -206,6 +221,14 @@ where
         delete_challenge(state, challenge_id).await;
         return Err(captcha_expired_error());
     }
+    let Some(period_secs) = challenge.budget_period_secs else {
+        // A challenge cached before the GCRA budget existed carries no
+        // period, and its old attempt counter is not readable here: retire
+        // it and make the client fetch a fresh challenge, so an upgraded
+        // in-flight challenge cannot start from a full budget.
+        delete_challenge(state, challenge_id).await;
+        return Err(captcha_expired_error());
+    };
 
     // `TokenHash` compares in constant time.
     if TokenHash::of(&normalize_answer(answer)) == challenge.answer_hash.as_str() {
@@ -213,35 +236,59 @@ where
         return Ok(());
     }
 
-    challenge.attempts = challenge.attempts.saturating_add(1);
-    if challenge.attempts >= challenge.max_attempts {
-        delete_challenge(state, challenge_id).await;
-    } else {
-        store_challenge(
-            state,
-            challenge_id,
-            &challenge,
-            remaining_ttl_secs(&challenge, now)?,
+    // A wrong answer takes one token from the challenge's GCRA bucket: the
+    // acquire is atomic per backend, so concurrent wrong answers cannot
+    // undercount and widen the brute-force window (review 2026-12-20 m4).
+    // The bucket's refill period is the TTL pinned at issuance, so a later
+    // policy TTL change cannot re-arm an existing challenge; the attempt cap
+    // is read from the current policy, so tightening
+    // `auth_captcha_max_attempts` applies to challenges already in flight.
+    let attempts = u32::try_from(policy(state).max_attempts)
+        .ok()
+        .and_then(NonZeroU32::new)
+        .ok_or_else(|| AsterError::internal_error("captcha max attempts is out of range"))?;
+    let limit = GcraLimit::new(std::time::Duration::from_secs(period_secs), attempts)
+        .map_aster_err_ctx("captcha attempt budget", AsterError::internal_error)?;
+    match state
+        .rate_limiter()
+        .acquire(
+            &format!("{CAPTCHA_ATTEMPT_BUCKETS}:{challenge_id}"),
+            limit,
+            // Availability per product decision: a cache outage keeps the
+            // challenge locally budgeted instead of failing every login.
+            GcraFallback::Local,
         )
-        .await;
+        .await
+    {
+        Ok(outcome) => match outcome.decision() {
+            // The wrong answer spent the budget's last slot: it still earns
+            // the invalid answer, and the challenge dies here so every later
+            // answer on it is the plain expired one.
+            GcraDecision::Allowed { remaining: 0 } => {
+                delete_challenge(state, challenge_id).await;
+                Err(captcha_invalid_error())
+            }
+            // Budget remains: the wrong answer counted, the challenge stays.
+            GcraDecision::Allowed { .. } => Err(captcha_invalid_error()),
+            // No budget was granted: the challenge already died with an
+            // earlier or racing answer, so the honest answer is expired
+            // (local CodeRabbit round, 2026-12-21).
+            decision => {
+                tracing::debug!(?decision, "captcha attempt budget exhausted");
+                delete_challenge(state, challenge_id).await;
+                Err(captcha_expired_error())
+            }
+        },
+        // No decision on a credential guard reads as "not admitted".
+        Err(error) => {
+            tracing::warn!(
+                %error,
+                "captcha attempt bucket gave no decision; treating it as exhausted"
+            );
+            delete_challenge(state, challenge_id).await;
+            Err(captcha_expired_error())
+        }
     }
-
-    Err(AsterError::validation_error_code(
-        AsterErrorCode::AuthCaptchaInvalid,
-        "captcha answer is invalid",
-    ))
-}
-
-fn remaining_ttl_secs(challenge: &CaptchaChallengeState, now: DateTime<Utc>) -> Result<u64> {
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "chrono's DateTime - DateTime never panics; any pair of dates fits a TimeDelta."
-    )]
-    let remaining = challenge.expires_at - now;
-    Ok(i64_to_u64(
-        remaining.num_seconds().max(1),
-        "captcha remaining ttl seconds",
-    )?)
 }
 
 fn cache_key(challenge_id: &str) -> String {
@@ -289,6 +336,13 @@ fn captcha_required_error() -> AsterError {
     AsterError::validation_error_code(
         AsterErrorCode::AuthCaptchaRequired,
         "captcha verification is required",
+    )
+}
+
+fn captcha_invalid_error() -> AsterError {
+    AsterError::validation_error_code(
+        AsterErrorCode::AuthCaptchaInvalid,
+        "captcha answer is invalid",
     )
 }
 
