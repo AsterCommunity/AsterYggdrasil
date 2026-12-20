@@ -18,7 +18,7 @@ pub use crate::db::repository::minecraft_profile_repo::MinecraftProfileFilters;
 
 /// Validates an unsigned Minecraft profile UUID supplied on a route path.
 pub fn validate_profile_uuid(uuid: &str) -> Result<()> {
-    crate::api::dto::validation::validate_unsigned_uuid(uuid).map_err(|error| {
+    aster_yggdrasil_protocol::validation::validate_unsigned_uuid(uuid).map_err(|error| {
         AsterError::validation_error_code(
             AsterErrorCode::MinecraftProfileUuidInvalid,
             error.message.unwrap_or_default(),

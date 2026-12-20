@@ -1,6 +1,5 @@
 //! Current-user Minecraft profile routes.
 
-use crate::api::dto::validation::validate_unsigned_uuid;
 use crate::api::dto::{
     BindMinecraftTextureReq, CreateMinecraftProfileReq, CurrentMinecraftProfileListQuery,
     RenameMinecraftProfileReq, validate_request,
@@ -18,6 +17,7 @@ use aster_forge_api::{CursorPage, LimitQuery, parse_id_cursor};
 use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_yggdrasil_protocol::YggdrasilProfile;
+use aster_yggdrasil_protocol::validation::validate_unsigned_uuid;
 
 /// Registers the authenticated `/profiles` scope where the logged-in user manages
 /// their Minecraft profiles, names, and per-profile skin/cape bindings.

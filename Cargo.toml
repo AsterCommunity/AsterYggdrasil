@@ -70,7 +70,6 @@ captcha-rs = { version = "1.1", default-features = false, features = ["text", "j
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde"] }
 clap = "4"
 config = { version = "0.15", default-features = false, features = ["toml"] }
-dotenvy = "0.15"
 fs2 = "0.4"
 futures = "0.3"
 getrandom = "0.4"
@@ -286,7 +285,6 @@ captcha-rs = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true, features = ["derive", "env"] }
 config = { workspace = true }
-dotenvy = { workspace = true }
 futures = { workspace = true }
 hex = { workspace = true }
 image = { workspace = true }
@@ -334,6 +332,8 @@ aster_forge_config = { workspace = true, features = ["test-support"] }
 aster_forge_db = { workspace = true, features = ["test-support"] }
 aster_forge_db_migration = { workspace = true, features = ["test-support"] }
 aster_forge_logging = { workspace = true, features = ["test-support"] }
+# The synthetic pre-adoption rows (`adoption_fixture`) the seeded upgrade test writes.
+aster_yggdrasil_migration = { workspace = true, features = ["test-support"] }
 aster_forge_mail = { workspace = true, features = ["test-support"] }
 aster_forge_runtime = { workspace = true, features = ["test-support"] }
 aster_forge_tasks = { workspace = true, features = ["test-support"] }

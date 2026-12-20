@@ -329,6 +329,8 @@
         "scripts/coverage-summary.mjs",
         "scripts/check-texture-deletion-gateway.py",
         "scripts/check-crates-alone.py",
+        "scripts/check-file-length.py",
+        "scripts/check-layering.py",
         ".github/workflows/rust.yml"
       ]
     },
