@@ -617,6 +617,8 @@ mod signature;
 mod texture;
 #[path = "test_yggdrasil/texture_cache.rs"]
 mod texture_cache;
+#[path = "test_yggdrasil/texture_images.rs"]
+mod texture_images;
 #[path = "test_yggdrasil/wardrobe.rs"]
 mod wardrobe;
 #[path = "test_yggdrasil/wardrobe_upload.rs"]
