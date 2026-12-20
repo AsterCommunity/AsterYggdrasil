@@ -14,7 +14,7 @@ use aster_forge_config::system::SystemConfigStore;
 use aster_forge_mail::{
     MailOutboxConsumer, MailOutboxCreate, MailOutboxDelivery, MailOutboxDispatchConfig,
     MailOutboxDispatchContext, MailOutboxEntry, MailOutboxHandler, MailOutboxRetryPolicy,
-    MailOutboxStore, MailSender, MailSupersede,
+    MailOutboxRetryPolicyError, MailOutboxStore, MailSender, MailSupersede,
 };
 use aster_forge_utils::idempotency_key::IdempotencyKey;
 
@@ -34,10 +34,15 @@ const MAIL_OUTBOX_DRAIN_MAX_ROUNDS: usize = 32;
 pub const MAIL_OUTBOX_DISPATCH_CONFIG: MailOutboxDispatchConfig = MailOutboxDispatchConfig::new(
     MAIL_OUTBOX_BATCH_SIZE,
     MAIL_OUTBOX_DRAIN_MAX_ROUNDS,
-    MailOutboxRetryPolicy::new(
+    match MailOutboxRetryPolicy::new(
         MAIL_OUTBOX_MAX_ATTEMPTS,
         aster_forge_mail::DEFAULT_ERROR_MAX_LEN,
-    ),
+    ) {
+        Ok(policy) => policy,
+        Err(MailOutboxRetryPolicyError::NoAttempts) => {
+            panic!("MAIL_OUTBOX_MAX_ATTEMPTS must allow at least one delivery attempt")
+        }
+    },
 );
 
 /// The product's mail outbox dispatcher.
