@@ -69,6 +69,7 @@ mod m20261212_000001_mail_only_switches;
 mod m20261212_000002_stage_sealed_settings;
 mod m20261212_000003_player_name_keys;
 mod m20261220_000001_seal_client_tokens;
+mod m20261220_000002_remove_texture_visibility;
 mod player_names;
 pub mod secrets;
 #[cfg(test)]
@@ -131,6 +132,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261212_000002_stage_sealed_settings::Migration),
             Box::new(m20261212_000003_player_name_keys::Migration),
             Box::new(m20261220_000001_seal_client_tokens::Migration),
+            Box::new(m20261220_000002_remove_texture_visibility::Migration),
         ]
     }
 }

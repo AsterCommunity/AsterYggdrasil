@@ -6,7 +6,7 @@ use crate::services::texture::TextureErrorKind;
 use crate::services::texture::shared::temporary_processed_path;
 use aster_yggdrasil_model::types::{
     user::UserRole,
-    yggdrasil::{MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility},
+    yggdrasil::{MinecraftTextureModel, MinecraftTextureType},
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -66,7 +66,6 @@ async fn processed_temp_file_is_removed_on_success_and_failure() {
             owner,
             MinecraftTextureType::Skin,
             MinecraftTextureModel::Default,
-            MinecraftTextureVisibility::Private,
             None,
             source.clone(),
         )
@@ -85,7 +84,6 @@ async fn processed_temp_file_is_removed_on_success_and_failure() {
         owner,
         MinecraftTextureType::Skin,
         MinecraftTextureModel::Default,
-        MinecraftTextureVisibility::Private,
         None,
         source.clone(),
     )

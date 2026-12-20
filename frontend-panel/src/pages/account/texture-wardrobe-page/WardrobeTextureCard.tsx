@@ -1,16 +1,11 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Badge } from "@/components/ui/badge";
 import { MinecraftTextureImagePreview } from "@/components/yggdrasil/MinecraftTextureImagePreview";
 import { TextureTagChips } from "@/components/yggdrasil/TextureTagList";
 import { formatBytes } from "@/lib/numberUnit";
 import { cn } from "@/lib/utils";
 import type { MinecraftWardrobeTextureMetadata } from "@/types/api";
-import {
-	LibraryStatusBadge,
-	textureLabel,
-	textureVisibilityBadgeClass,
-} from "./WardrobeTextureSummary";
+import { LibraryStatusBadge, textureLabel } from "./WardrobeTextureSummary";
 
 export function WardrobeTextureCard({
 	active,
@@ -46,15 +41,6 @@ export function WardrobeTextureCard({
 							{t(`wardrobe.type.${texture.texture_type}`)}
 						</span>
 						<LibraryStatusBadge status={texture.library_status} compact />
-						<Badge
-							variant="outline"
-							className={cn(
-								"h-5 rounded-md px-1.5 text-[0.6875rem]",
-								textureVisibilityBadgeClass(texture.visibility),
-							)}
-						>
-							{t(`wardrobe.visibility.${texture.visibility}`)}
-						</Badge>
 					</div>
 				</div>
 				<div className="flex flex-wrap gap-x-2 gap-y-1 text-[0.6875rem] text-muted-foreground">

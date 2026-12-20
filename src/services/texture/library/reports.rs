@@ -46,25 +46,62 @@ where
     )
     .await?;
     let message = normalize_report_message(message)?;
-    let report = aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| -> Result<_> {
-        let texture = minecraft_texture_repo::lock_by_id(txn, texture_id).await?
-            .filter(|texture| texture.visibility == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility::Public)
-            .ok_or_else(|| AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable, "texture is no longer public"))?;
-        let now = state.clock().now(&texture)?;
-        let texture = texture.into_row();
-        let round = texture_library_round_repo::find_active_by_texture(txn, texture_id).await?
-            .filter(|round| round.status == MinecraftTextureLibraryRoundStatus::Published)
-            .ok_or_else(|| AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable, "texture is no longer published"))?;
-        if texture.user_id == reporter_user_id {
-            return Err(AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportSelfReportNotAllowed, "users cannot report their own texture library entries"));
-        }
-        if minecraft_texture_report_repo::find_pending_for_reporter_and_texture(txn, reporter_user_id, texture_id).await?.is_some() {
-            return Err(AsterError::validation_error_code(crate::api::error_code::AsterErrorCode::TextureReportPendingExists, "a pending report already exists for this texture"));
-        }
-        minecraft_texture_report_repo::create(txn, minecraft_texture_report_repo::CreateTextureReport {
-            texture_id, round_id: round.id, reporter_user_id, reason, message,
-        }, now).await
-    }).await?;
+    let report = aster_forge_db::transaction::with_transaction(
+        state.writer_db(),
+        async |txn| -> Result<_> {
+            let texture = minecraft_texture_repo::lock_by_id(txn, texture_id)
+                .await?
+                .ok_or_else(|| {
+                    AsterError::validation_error_code(
+                        crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable,
+                        "texture does not exist",
+                    )
+                })?;
+            let now = state.clock().now(&texture)?;
+            let texture = texture.into_row();
+            let round = texture_library_round_repo::find_active_by_texture(txn, texture_id)
+                .await?
+                .filter(|round| round.status == MinecraftTextureLibraryRoundStatus::Published)
+                .ok_or_else(|| {
+                    AsterError::validation_error_code(
+                        crate::api::error_code::AsterErrorCode::TextureReportTextureNotReportable,
+                        "texture is no longer published",
+                    )
+                })?;
+            if texture.user_id == reporter_user_id {
+                return Err(AsterError::validation_error_code(
+                    crate::api::error_code::AsterErrorCode::TextureReportSelfReportNotAllowed,
+                    "users cannot report their own texture library entries",
+                ));
+            }
+            if minecraft_texture_report_repo::find_pending_for_reporter_and_texture(
+                txn,
+                reporter_user_id,
+                texture_id,
+            )
+            .await?
+            .is_some()
+            {
+                return Err(AsterError::validation_error_code(
+                    crate::api::error_code::AsterErrorCode::TextureReportPendingExists,
+                    "a pending report already exists for this texture",
+                ));
+            }
+            minecraft_texture_report_repo::create(
+                txn,
+                minecraft_texture_report_repo::CreateTextureReport {
+                    texture_id,
+                    round_id: round.id,
+                    reporter_user_id,
+                    reason,
+                    message,
+                },
+                now,
+            )
+            .await
+        },
+    )
+    .await?;
     texture_report_info(state, &report).await
 }
 

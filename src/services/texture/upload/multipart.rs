@@ -8,9 +8,7 @@ use std::path::PathBuf;
 
 use crate::runtime::{AppConfigRuntimeState, RuntimeConfigRuntimeState};
 use crate::services::texture::{TextureError, TextureErrorKind, parse_skin_model};
-use aster_yggdrasil_model::types::yggdrasil::{
-    MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility,
-};
+use aster_yggdrasil_model::types::yggdrasil::{MinecraftTextureModel, MinecraftTextureType};
 
 /// Which multipart fields the upload form accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,7 +16,7 @@ pub enum TextureUploadFieldSet {
     /// The Yggdrasil protocol form: `model` and `file`. Every other field is
     /// drained, as the protocol endpoint always tolerated extra fields.
     Protocol,
-    /// The wardrobe form: additionally `visibility` and `name`/`display_name`.
+    /// The wardrobe form: additionally `name`/`display_name`.
     Wardrobe,
 }
 
@@ -27,8 +25,6 @@ pub enum TextureUploadFieldSet {
 pub struct ReceivedMultipartTextureUpload {
     /// Parsed `model` field (forced to default for capes).
     pub texture_model: MinecraftTextureModel,
-    /// Parsed `visibility` field; private for the protocol form.
-    pub visibility: MinecraftTextureVisibility,
     /// Parsed `name`/`display_name` field; `None` for the protocol form.
     pub display_name: Option<String>,
     /// Temp file with the uploaded PNG bytes.
@@ -48,7 +44,6 @@ where
 {
     let policy = state.runtime_config().yggdrasil();
     let mut texture_model = MinecraftTextureModel::Default;
-    let mut visibility = MinecraftTextureVisibility::Private;
     let mut display_name = None;
     let mut file_path = None;
     let mut field_count = 0_u64;
@@ -94,22 +89,6 @@ where
                     "parsed texture upload model field"
                 );
             }
-            (TextureUploadFieldSet::Wardrobe, Some("visibility")) => {
-                tracing::debug!(field_count, "reading wardrobe texture visibility field");
-                let text = read_small_text_field(&mut field).await?;
-                visibility =
-                    MinecraftTextureVisibility::parse_form_value(&text).ok_or_else(|| {
-                        TextureError::with_detail(
-                            TextureErrorKind::InvalidDimensions,
-                            "Invalid texture visibility.",
-                        )
-                    })?;
-                tracing::debug!(
-                    field_count,
-                    visibility = ?visibility,
-                    "parsed wardrobe texture visibility field"
-                );
-            }
             (TextureUploadFieldSet::Wardrobe, Some("name") | Some("display_name")) => {
                 tracing::debug!(field_count, "reading wardrobe texture display name field");
                 display_name = Some(read_small_text_field(&mut field).await?);
@@ -140,13 +119,11 @@ where
         field_count,
         texture_type = ?texture_type,
         texture_model = ?texture_model,
-        visibility = ?visibility,
         has_display_name = display_name.is_some(),
         "received texture upload multipart payload"
     );
     Ok(ReceivedMultipartTextureUpload {
         texture_model,
-        visibility,
         display_name,
         file_path,
     })

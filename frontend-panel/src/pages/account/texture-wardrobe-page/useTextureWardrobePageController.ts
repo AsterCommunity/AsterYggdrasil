@@ -22,7 +22,6 @@ import type {
 	DateTimeIdCursor,
 	MinecraftTextureModel,
 	MinecraftTextureType,
-	MinecraftTextureVisibility,
 	MinecraftWardrobeTextureMetadata,
 	TextureTagSearchMethod,
 	UpdateWardrobeTextureRequest,
@@ -60,7 +59,6 @@ type TextureWardrobePageState = {
 	submitting: boolean;
 	textureType: MinecraftTextureType;
 	uploadName: string;
-	visibility: MinecraftTextureVisibility;
 };
 
 type TextureWardrobePageAction =
@@ -89,7 +87,6 @@ type TextureWardrobePageAction =
 	| { type: "submitting"; value: boolean }
 	| { type: "textureType"; value: MinecraftTextureType }
 	| { type: "uploadName"; value: string }
-	| { type: "visibility"; value: MinecraftTextureVisibility }
 	| { type: "replaceTexture"; value: MinecraftWardrobeTextureMetadata };
 
 const initialDialogState: TextureWardrobePageState = {
@@ -110,7 +107,6 @@ const initialDialogState: TextureWardrobePageState = {
 	submitting: false,
 	textureType: "skin",
 	uploadName: "",
-	visibility: "private",
 };
 
 function dialogReducer(
@@ -131,7 +127,6 @@ function dialogReducer(
 		case "submitting":
 		case "textureType":
 		case "uploadName":
-		case "visibility":
 			return { ...state, [action.type]: action.value };
 		case "open_edit_dialog":
 			return {
@@ -253,7 +248,6 @@ export function useTextureWardrobePageController() {
 		submitting,
 		textureType,
 		uploadName,
-		visibility,
 	} = state;
 
 	const libraryTextureType: MinecraftTextureType =
@@ -407,7 +401,6 @@ export function useTextureWardrobePageController() {
 				model,
 				file,
 				name: uploadName,
-				visibility,
 			});
 			toast.success(t("wardrobe.uploadSuccess"));
 			// Reload the first page for the new texture's tab; the tab switch
@@ -553,18 +546,11 @@ export function useTextureWardrobePageController() {
 		if (!editTexture) return;
 		const form = new FormData(event.currentTarget);
 		const nextName = String(form.get("name") ?? "").trim();
-		const nextVisibility = String(
-			form.get("visibility") || editTexture.visibility,
-		);
 		const nextModel = String(
 			form.get("texture_model") || editTexture.texture_model,
 		);
 		const metadataUpdate: UpdateWardrobeTextureRequest = {
 			display_name: nextName || null,
-			visibility:
-				nextVisibility === "public" || nextVisibility === "private"
-					? nextVisibility
-					: editTexture.visibility,
 		};
 		if (editTexture.texture_type === "skin") {
 			metadataUpdate.texture_model =
@@ -581,7 +567,6 @@ export function useTextureWardrobePageController() {
 		const metadataAlreadyAccepted =
 			applied?.textureId === textureId &&
 			applied.request.display_name === metadataUpdate.display_name &&
-			applied.request.visibility === metadataUpdate.visibility &&
 			applied.request.texture_model === metadataUpdate.texture_model;
 		dispatch({ type: "submitting", value: true });
 		try {
@@ -590,7 +575,7 @@ export function useTextureWardrobePageController() {
 			// cards and preview must reflect what the server already has even
 			// if the tag write below fails, and a retry only re-runs the
 			// missing tag write when the request is unchanged (an edited
-			// name/visibility/model resubmits the metadata).
+			// name/model resubmits the metadata).
 			let updated = metadataAlreadyAccepted ? applied.response : null;
 			if (!updated) {
 				updated = await yggdrasilService.updateWardrobeTexture(
@@ -782,7 +767,6 @@ export function useTextureWardrobePageController() {
 		uploadDialogOpen,
 		uploadName,
 		uploadTexture,
-		visibility,
 		visibleTextures,
 		withdrawTextureLibrary,
 	};

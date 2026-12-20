@@ -10,9 +10,7 @@ use crate::db::repository::{
 use crate::runtime::AppState;
 use crate::services::texture::*;
 use aster_yggdrasil_model::types::user::UserRole;
-use aster_yggdrasil_model::types::yggdrasil::{
-    MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility,
-};
+use aster_yggdrasil_model::types::yggdrasil::{MinecraftTextureModel, MinecraftTextureType};
 use sha2::Digest;
 use std::io::Cursor;
 use std::sync::Arc;
@@ -85,7 +83,6 @@ async fn create_profile_texture_asset(
                 width: 64,
                 height: 64,
                 texture_model: MinecraftTextureModel::Default,
-                visibility: MinecraftTextureVisibility::Private,
             },
             now,
         )

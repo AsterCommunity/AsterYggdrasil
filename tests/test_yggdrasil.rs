@@ -306,14 +306,6 @@ where
     let upload_body: Value = test::read_body_json(resp).await;
     let texture_id = upload_body["data"]["id"].as_i64().unwrap();
 
-    let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
-        .insert_header(common::bearer_header(owner_access))
-        .set_json(serde_json::json!({ "visibility": "public" }))
-        .to_request();
-    let resp = test::call_service(app, req).await;
-    assert_eq!(resp.status(), 200);
-
     let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{texture_id}/library-submission"
@@ -2815,9 +2807,6 @@ async fn yggdrasil_profile_textures_invalid_runtime_key_returns_protocol_error()
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    // The unusable signing key is an internal error: #257 redacts its detail from the
-    // protocol body (the operator reads it in the server log), so the launcher sees the
-    // canonical text.
     assert_ygg_error(resp, 500, "InternalServerError", "Internal server error.").await;
 }
 
@@ -2903,9 +2892,6 @@ async fn yggdrasil_profile_textures_require_public_url_configuration() {
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    // The missing-public-URL refusal is an internal error: #257 redacts its detail from the
-    // protocol body (the operator reads it in the server log), so the launcher sees the
-    // canonical text.
     assert_ygg_error(resp, 500, "InternalServerError", "Internal server error.").await;
 }
 
@@ -3619,7 +3605,6 @@ async fn yggdrasil_default_skin_property_requires_public_texture_url_configurati
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    // Same redaction as the uploaded-texture path above: the canonical internal text only.
     assert_ygg_error(resp, 500, "InternalServerError", "Internal server error.").await;
 }
 
@@ -3987,7 +3972,6 @@ async fn yggdrasil_launcher_upload_registers_and_deduplicates_wardrobe_textures(
     let wardrobe_hash = items[0]["hash"].as_str().unwrap().to_string();
     assert_eq!(items[0]["texture_type"], "skin");
     assert_eq!(items[0]["texture_model"], "slim");
-    assert_eq!(items[0]["visibility"], "private");
 
     let resp = upload_texture_req!(
         app,
@@ -4589,7 +4573,6 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
             "display_name": "  Renamed Skin  ",
-            "visibility": "public"
         }))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -4598,7 +4581,6 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(update_body["data"]["display_name"], "Renamed Skin");
     assert_eq!(update_body["data"]["name"], "Renamed Skin");
     assert_eq!(update_body["data"]["texture_model"], "default");
-    assert_eq!(update_body["data"]["visibility"], "public");
 
     let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
@@ -4628,7 +4610,6 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
         "Renamed Again"
     );
     assert_eq!(name_only_update_body["data"]["texture_model"], "slim");
-    assert_eq!(name_only_update_body["data"]["visibility"], "public");
 
     let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
@@ -4648,7 +4629,6 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
         default_model_update_body["data"]["texture_model"],
         "default"
     );
-    assert_eq!(default_model_update_body["data"]["visibility"], "public");
 
     let req = crate::common::request::put()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
@@ -4717,7 +4697,6 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     let empty_update_body: Value = test::read_body_json(resp).await;
     assert_eq!(empty_update_body["data"]["display_name"], "Renamed Again");
     assert_eq!(empty_update_body["data"]["texture_model"], "default");
-    assert_eq!(empty_update_body["data"]["visibility"], "public");
 
     let req = crate::common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
@@ -4730,7 +4709,6 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(cleared_body["data"]["display_name"], Value::Null);
     assert_eq!(cleared_body["data"]["name"], texture_hash[..16]);
     assert_eq!(cleared_body["data"]["texture_model"], "default");
-    assert_eq!(cleared_body["data"]["visibility"], "public");
 }
 
 #[actix_web::test]
@@ -7067,7 +7045,6 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     assert_eq!(upload_body["data"]["display_name"], "Wardrobe Jacket");
     assert_eq!(upload_body["data"]["texture_type"], "skin");
     assert_eq!(upload_body["data"]["texture_model"], "slim");
-    assert_eq!(upload_body["data"]["visibility"], "private");
 
     let req = crate::common::request::get()
         .uri("/api/v1/wardrobe/textures")
@@ -7078,7 +7055,6 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
     let list_body: Value = test::read_body_json(resp).await;
     assert_eq!(list_body["data"]["items"].as_array().unwrap().len(), 1);
     assert_eq!(list_body["data"]["items"][0]["id"], wardrobe_texture_id);
-    assert_eq!(list_body["data"]["items"][0]["visibility"], "private");
 
     // Private and not yet bound: the byte route refuses the hash until the
     // wardrobe texture is bound to the profile below.
@@ -7270,14 +7246,16 @@ async fn wardrobe_upload_can_be_bound_and_unbound_from_profile_later() {
 }
 
 #[actix_web::test]
-async fn wardrobe_upload_accepts_public_visibility_and_rejects_unknown_values() {
+async fn wardrobe_upload_drains_unknown_multipart_fields() {
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state);
     let access = setup_admin!(app);
 
-    let public_skin = png_texture_with_color(64, 64, image::Rgba([66, 77, 88, 255]));
+    // The legacy `visibility` form field (and any other unknown field) is
+    // drained instead of rejecting the upload; the PNG itself is stored.
+    let skin = png_texture_with_color(64, 64, image::Rgba([66, 77, 88, 255]));
     let (content_type, body) =
-        texture_multipart_body_with_visibility(Some("default"), Some("public"), &public_skin);
+        texture_multipart_body_with_visibility(Some("default"), Some("public"), &skin);
     let req = crate::common::request::post()
         .uri("/api/v1/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
@@ -7286,24 +7264,6 @@ async fn wardrobe_upload_accepts_public_visibility_and_rejects_unknown_values() 
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
-    let upload_body: Value = test::read_body_json(resp).await;
-    let public_texture_id = upload_body["data"]["id"].as_i64().unwrap();
-    assert_eq!(upload_body["data"]["visibility"], "public");
-
-    let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures")
-        .insert_header(common::bearer_header(&access))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let list_body: Value = test::read_body_json(resp).await;
-    let listed = list_body["data"]["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|item| item["id"] == public_texture_id)
-        .expect("public wardrobe texture should be listed");
-    assert_eq!(listed["visibility"], "public");
 
     let (content_type, body) = texture_multipart_body_with_visibility(
         Some("default"),
@@ -7317,9 +7277,7 @@ async fn wardrobe_upload_accepts_public_visibility_and_rejects_unknown_values() 
         .set_payload(body)
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 400);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "minecraft_texture.invalid_dimensions");
+    assert_eq!(resp.status(), 200);
 }
 
 #[actix_web::test]
@@ -7551,14 +7509,6 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
         .unwrap()
         .to_string();
 
-    let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{public_texture_id}"))
-        .insert_header(common::bearer_header(&publisher_access))
-        .set_json(serde_json::json!({ "visibility": "public" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-
     let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{public_texture_id}/library-submission"
@@ -7630,14 +7580,6 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let fallback_texture_id = fallback_body["data"]["id"].as_i64().unwrap();
     let fallback_hash = fallback_body["data"]["hash"].as_str().unwrap().to_string();
 
-    let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{fallback_texture_id}"))
-        .insert_header(common::bearer_header(&fallback_publisher_access))
-        .set_json(serde_json::json!({ "visibility": "public" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-
     let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{fallback_texture_id}/library-submission"
@@ -7673,7 +7615,6 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let public_items = library_body["data"]["items"].as_array().unwrap();
     assert_eq!(public_items[0]["id"], public_texture_id);
     assert_eq!(public_items[0]["name"], "Public Jacket");
-    assert_eq!(public_items[0]["visibility"], "public");
     assert_eq!(public_items[0]["tags"][0]["id"], tag_id);
     assert_eq!(
         public_items[0]["uploader"]["public_uuid"],
@@ -7737,7 +7678,6 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let detail_body: Value = test::read_body_json(resp).await;
     assert_eq!(detail_body["data"]["id"], public_texture_id);
     assert_eq!(detail_body["data"]["name"], "Public Jacket");
-    assert_eq!(detail_body["data"]["visibility"], "public");
     assert_eq!(detail_body["data"]["tags"][0]["id"], tag_id);
     assert_eq!(
         detail_body["data"]["uploader"]["public_uuid"],
@@ -7893,7 +7833,6 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(copied_body["data"]["hash"], public_hash);
     assert_eq!(copied_body["data"]["display_name"], "Library Copy");
     assert_eq!(copied_body["data"]["name"], "Library Copy");
-    assert_eq!(copied_body["data"]["visibility"], "private");
     assert_eq!(copied_body["data"]["tags"][0]["id"], tag_id);
 
     let req = crate::common::request::post()
@@ -7981,25 +7920,6 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     assert_eq!(resp.status(), 200);
     let upload_body: Value = test::read_body_json(resp).await;
     let texture_id = upload_body["data"]["id"].as_i64().unwrap();
-
-    let req = crate::common::request::post()
-        .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
-        ))
-        .insert_header(common::bearer_header(&access))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 400);
-    let private_body: Value = test::read_body_json(resp).await;
-    assert_eq!(private_body["code"], "texture_library.texture_not_public");
-
-    let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
-        .insert_header(common::bearer_header(&access))
-        .set_json(serde_json::json!({ "visibility": "public" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
 
     let req = crate::common::request::post()
         .uri(&format!(
@@ -8134,14 +8054,6 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let texture_id = upload_body["data"]["id"].as_i64().unwrap();
     let texture_hash = upload_body["data"]["hash"].as_str().unwrap().to_string();
 
-    let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
-        .insert_header(common::bearer_header(&user_access))
-        .set_json(serde_json::json!({ "visibility": "public" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-
     let req = crate::common::request::put()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
         .insert_header(common::bearer_header(&user_access))
@@ -8207,7 +8119,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/admin/texture-library/textures?library_status=pending_review&visibility=public&published=false")
+        .uri("/api/v1/admin/texture-library/textures?library_status=pending_review&published=false")
         .insert_header(common::bearer_header(&texture_operator_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -8313,15 +8225,17 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
-    let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+    // Withdrawing the submission is the explicit way a texture leaves the
+    // public library.
+    let req = crate::common::request::delete()
+        .uri(&format!(
+            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+        ))
         .insert_header(common::bearer_header(&user_access))
-        .set_json(serde_json::json!({ "visibility": "private" }))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let private_body: Value = test::read_body_json(resp).await;
-    assert_eq!(private_body["data"]["visibility"], "private");
     assert_eq!(private_body["data"]["library_status"], "private");
 
     let req = crate::common::request::get()
@@ -8358,14 +8272,6 @@ async fn admin_texture_library_delete_removes_texture_profile_bindings_and_audit
     let upload_body: Value = test::read_body_json(resp).await;
     let texture_id = upload_body["data"]["id"].as_i64().unwrap();
     let texture_hash = upload_body["data"]["hash"].as_str().unwrap().to_string();
-
-    let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
-        .insert_header(common::bearer_header(&owner_access))
-        .set_json(serde_json::json!({ "visibility": "public" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
 
     let req = crate::common::request::put()
         .uri(&format!(
@@ -9600,13 +9506,6 @@ async fn texture_preview_by_hash_follows_the_serving_judgment() {
     assert_eq!(resp.status(), 404);
 
     // Publication grants consumption: the preview flow runs end to end.
-    let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
-        .insert_header(common::bearer_header(&publisher_access))
-        .set_json(serde_json::json!({ "visibility": "public" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
     let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/wardrobe/textures/{texture_id}/library-submission"
@@ -9797,7 +9696,6 @@ fn assert_default_skin_metadata(
     assert_eq!(texture["profile_name"], profile_name);
     assert_eq!(texture["hash"], expected_hash);
     assert_eq!(texture["texture_type"], "skin");
-    assert_eq!(texture["visibility"], "public");
     assert_eq!(texture["mime_type"], "image/png");
     assert_eq!(texture["source"], "default");
     assert!(texture["file_size"].as_i64().unwrap() > 0);

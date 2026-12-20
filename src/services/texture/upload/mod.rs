@@ -29,7 +29,6 @@ use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
-    yggdrasil::MinecraftTextureVisibility,
 };
 use futures::StreamExt;
 use std::path::{Path, PathBuf};
@@ -196,7 +195,6 @@ where
             texture_type,
             texture_model,
             source_path,
-            visibility: MinecraftTextureVisibility::Private,
             display_name: None,
             cleanup_reason: "launcher texture wardrobe registration failure",
         },
@@ -295,7 +293,6 @@ pub async fn store_wardrobe_texture<S>(
     user_id: i64,
     texture_type: MinecraftTextureType,
     texture_model: MinecraftTextureModel,
-    visibility: MinecraftTextureVisibility,
     display_name: Option<&str>,
     source_path: PathBuf,
 ) -> std::result::Result<StoredWardrobeTexture, TextureError>
@@ -320,7 +317,6 @@ where
         user_id,
         texture_type = ?texture_type,
         texture_model = ?texture_model,
-        visibility = ?visibility,
         "storing wardrobe texture"
     );
     let texture = store_or_reuse_wardrobe_texture(
@@ -330,7 +326,6 @@ where
             texture_type,
             texture_model,
             source_path,
-            visibility,
             display_name: display_name.as_deref(),
             cleanup_reason: "wardrobe texture insert failure",
         },
@@ -544,7 +539,6 @@ struct StoreTextureAssetInput<'a> {
     texture_type: MinecraftTextureType,
     texture_model: MinecraftTextureModel,
     source_path: PathBuf,
-    visibility: MinecraftTextureVisibility,
     display_name: Option<&'a str>,
     cleanup_reason: &'a str,
 }
@@ -561,7 +555,6 @@ where
         texture_type,
         texture_model,
         source_path,
-        visibility,
         cleanup_reason,
         ..
     } = input;
@@ -571,7 +564,6 @@ where
         user_id,
         texture_type = ?texture_type,
         texture_model = ?texture_model,
-        visibility = ?visibility,
         max_texture_pixels = policy.max_texture_pixels,
         "processing texture asset"
     );
@@ -703,7 +695,6 @@ where
                         width,
                         height,
                         texture_model,
-                        visibility,
                     },
                     now,
                 )

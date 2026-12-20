@@ -9,7 +9,6 @@ use aster_forge_api::NullablePatch;
 
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureReportReason,
-    yggdrasil::MinecraftTextureVisibility,
 };
 
 /// Request body binding an existing wardrobe texture to a profile texture
@@ -36,8 +35,6 @@ pub struct UpdateWardrobeTextureReq {
     pub display_name: NullablePatch<String>,
     /// Player model the texture targets (default or slim); omit to keep.
     pub texture_model: Option<MinecraftTextureModel>,
-    /// New visibility; omit to keep.
-    pub visibility: Option<MinecraftTextureVisibility>,
 }
 
 /// Request body for copying a published texture-library texture into the

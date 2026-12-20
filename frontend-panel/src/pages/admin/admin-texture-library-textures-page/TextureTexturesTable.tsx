@@ -9,7 +9,6 @@ import {
 } from "@/components/common/AdminTable";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { UserAvatarImage } from "@/components/common/UserAvatarImage";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { TextureLibraryTextureAvatar } from "@/components/yggdrasil/TextureLibraryTextureAvatar";
@@ -26,9 +25,6 @@ export function TextureTableHeader() {
 				</AdminTableHead>
 				<AdminTableHead>
 					{t("admin.textureLibraryTexturesPage.uploader")}
-				</AdminTableHead>
-				<AdminTableHead>
-					{t("admin.textureLibraryTexturesPage.visibility")}
 				</AdminTableHead>
 				<AdminTableHead>
 					{t("admin.textureLibraryTexturesPage.status")}
@@ -69,9 +65,7 @@ export function TextureTableRow({
 	// a texture that never joined the library has no round to act on.
 	const hasReviewRound = texture.library_round_id != null;
 	const canApprove =
-		texture.visibility === "public" &&
-		texture.library_status === "pending_review" &&
-		hasReviewRound;
+		texture.library_status === "pending_review" && hasReviewRound;
 	const canUnpublish = texture.library_status === "published" && hasReviewRound;
 	const handleRowKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
 		if (event.defaultPrevented) return;
@@ -130,11 +124,6 @@ export function TextureTableRow({
 						</div>
 					</div>
 				</div>
-			</AdminTableCell>
-			<AdminTableCell>
-				<Badge variant="outline" className="rounded-md">
-					{t(`wardrobe.visibility.${texture.visibility}`)}
-				</Badge>
 			</AdminTableCell>
 			<AdminTableCell>
 				<div className="grid gap-1">

@@ -422,7 +422,6 @@ use utoipa::{Modify, OpenApi};
             aster_yggdrasil_model::types::audit::AuditEntityType,
             aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel,
             aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType,
-            aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility,
             aster_yggdrasil_model::types::yggdrasil::YggdrasilSessionForwardEndpointKind,
             aster_yggdrasil_model::types::yggdrasil::YggdrasilSessionForwardProviderKind,
             aster_yggdrasil_model::types::yggdrasil::YggdrasilSessionForwardServerSortBy,

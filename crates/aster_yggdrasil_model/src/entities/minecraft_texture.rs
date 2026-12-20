@@ -1,10 +1,7 @@
 //! User-owned Minecraft texture asset entity.
 
 use crate::entities::texture_blob;
-use crate::types::{
-    yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
-    yggdrasil::MinecraftTextureVisibility,
-};
+use crate::types::{yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType};
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -35,8 +32,6 @@ pub struct Model {
     pub height: i32,
     /// Arm model this skin is drawn with (`default` wide or `slim`).
     pub texture_model: MinecraftTextureModel,
-    /// Owner-selected listing mode (`private` or `public`).
-    pub visibility: MinecraftTextureVisibility,
     /// When the texture was uploaded.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub created_at: DateTimeUtc,

@@ -151,39 +151,6 @@ impl MinecraftTextureType {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(16))")]
-/// Whether a bound texture is served to other players or kept owner-only.
-#[serde(rename_all = "snake_case")]
-pub enum MinecraftTextureVisibility {
-    /// Only the owner can fetch the texture.
-    #[sea_orm(string_value = "private")]
-    Private,
-    /// Publicly served through the Yggdrasil texture endpoints.
-    #[sea_orm(string_value = "public")]
-    Public,
-}
-
-impl MinecraftTextureVisibility {
-    /// Canonical storage string for this visibility.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Private => "private",
-            Self::Public => "public",
-        }
-    }
-
-    /// Parses an upload-form value; an empty field defaults to `Private`.
-    pub fn parse_form_value(value: &str) -> Option<Self> {
-        match value.trim() {
-            "" | "private" => Some(Self::Private),
-            "public" => Some(Self::Public),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
-#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 #[sea_orm(rs_type = "String", db_type = "String(StringLen::N(24))")]
 /// Lifecycle state of a first-class physical texture blob.
 #[serde(rename_all = "snake_case")]

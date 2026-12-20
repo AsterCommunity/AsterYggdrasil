@@ -23,7 +23,6 @@ import { adminTextureLibraryPath } from "@/router/routePaths";
 import type {
 	MinecraftTextureLibraryStatus,
 	MinecraftTextureType,
-	MinecraftTextureVisibility,
 } from "@/types/api";
 import { AdminTextureDetailContent } from "./AdminTextureDetailContent";
 import {
@@ -74,14 +73,7 @@ export default function AdminTextureLibraryTexturesPage({
 		textureId,
 		totalPages,
 	} = controller;
-	const {
-		keyword,
-		libraryStatus,
-		pageSize,
-		published,
-		textureType,
-		visibility,
-	} = filters;
+	const { keyword, libraryStatus, pageSize, published, textureType } = filters;
 
 	usePageTitle(
 		detailMode
@@ -257,23 +249,6 @@ export default function AdminTextureLibraryTexturesPage({
 							onChange={(value) =>
 								setFilters({
 									textureType: value as FilterValue<MinecraftTextureType>,
-								})
-							}
-						/>
-						<TextureSelect
-							ariaLabel={t("admin.textureLibraryTexturesPage.visibilityLabel")}
-							value={visibility}
-							options={[
-								{
-									label: t("admin.textureLibraryTexturesPage.allVisibility"),
-									value: ALL_VALUE,
-								},
-								{ label: t("wardrobe.visibility.public"), value: "public" },
-								{ label: t("wardrobe.visibility.private"), value: "private" },
-							]}
-							onChange={(value) =>
-								setFilters({
-									visibility: value as FilterValue<MinecraftTextureVisibility>,
 								})
 							}
 						/>

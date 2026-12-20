@@ -187,7 +187,7 @@ pub async fn list_by_hash<C: ConnectionTrait>(db: &C, hash: &str) -> Result<Vec<
 /// generation of `hash`: the protocol-consumption grant of the Yggdrasil byte
 /// route's serving judgment (see
 /// [`crate::services::texture::serving_texture_blob_by_hash`]). Bindings are
-/// judged regardless of the texture's visibility, because protocol uploads
+/// judged on the binding alone (publicness is the library round), because protocol uploads
 /// default to `Private` and launchers constantly load Private-bound skins.
 /// One indexed statement so a per-request judgment stays cheap.
 pub async fn hash_has_active_binding<C: ConnectionTrait>(db: &C, hash: &str) -> Result<bool> {
@@ -337,7 +337,7 @@ mod tests {
     use crate::errors::AsterError;
     use aster_yggdrasil_model::types::{
         user::UserRole,
-        yggdrasil::{MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility},
+        yggdrasil::{MinecraftTextureModel, MinecraftTextureType},
     };
 
     struct Fixture {
@@ -410,7 +410,6 @@ mod tests {
                         width: 64,
                         height: 64,
                         texture_model: MinecraftTextureModel::Default,
-                        visibility: MinecraftTextureVisibility::Private,
                     },
                     now,
                 )

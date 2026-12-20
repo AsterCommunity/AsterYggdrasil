@@ -19,7 +19,6 @@ use crate::services::user;
 use aster_forge_api::{CursorPage, NullablePatch, PageLimit};
 use aster_forge_db::transaction::with_read_snapshot;
 use aster_yggdrasil_model::types::permission::capability;
-use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureVisibility;
 
 /// Cursor page over the published public texture library; requires the
 /// library feature.
@@ -33,8 +32,8 @@ where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
-    // Selection and projection read one snapshot: the published round,
-    // visibility, and display name shown are those that passed the filter.
+    // Selection and projection read one snapshot: the published round and
+    // display name shown are those that passed the filter.
     with_read_snapshot(state.reader_db(), async |snapshot| -> Result<_> {
         let slice =
             minecraft_texture_repo::list_public_wardrobe_cursor(snapshot, limit, after, filter)
@@ -179,9 +178,10 @@ where
             {
                 return Err(AsterError::auth_token_invalid("the account has no profile"));
             }
+            // The published-round check below is the publicness gate; the
+            // source must merely exist under its lock.
             let source = minecraft_texture_repo::lock_by_id(txn, source.id)
                 .await?
-                .filter(|locked| locked.visibility == MinecraftTextureVisibility::Public)
                 .ok_or_else(|| {
                     AsterError::record_not_found_code(
                         crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotFound,
@@ -205,7 +205,6 @@ where
             let copied = minecraft_texture_repo::create(txn, minecraft_texture_repo::CreateMinecraftTexture {
                 user_id, blob_id: source.blob_id, texture_type: source.texture_type,
                 texture_model: source.texture_model, width: source.width, height: source.height,
-                visibility: MinecraftTextureVisibility::Private,
             }, now)
             .await?;
             wardrobe_item_repo::create(txn, &copied, display_name.as_deref(), now).await?;

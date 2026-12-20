@@ -93,29 +93,6 @@ export function WardrobeEditDialog({
 								}
 							/>
 						</div>
-						<div className="grid gap-1.5">
-							<div className="text-sm font-medium">
-								{t("wardrobe.visibility.label")}
-							</div>
-							<div className="grid grid-cols-2 gap-1 rounded-lg border border-border/70 bg-muted/30 p-1">
-								{(["private", "public"] as const).map((option) => (
-									<label
-										key={option}
-										className="relative grid h-8 cursor-pointer place-items-center overflow-hidden rounded-md px-3 text-sm font-medium transition-colors has-checked:bg-primary has-checked:text-primary-foreground has-checked:shadow-xs has-focus-visible:ring-3 has-focus-visible:ring-ring/35"
-									>
-										<input
-											key={`${editTexture?.id ?? "none"}-${option}`}
-											type="radio"
-											name="visibility"
-											value={option}
-											defaultChecked={editTexture?.visibility === option}
-											className="sr-only"
-										/>
-										{t(`wardrobe.visibility.${option}`)}
-									</label>
-								))}
-							</div>
-						</div>
 						{editTexture?.texture_type === "skin" ? (
 							<div className="grid gap-1.5">
 								<div className="text-sm font-medium">{t("profiles.model")}</div>

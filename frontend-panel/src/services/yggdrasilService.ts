@@ -10,7 +10,6 @@ import type {
 	MinecraftTextureTagPage,
 	MinecraftTextureTagQuery,
 	MinecraftTextureType,
-	MinecraftTextureVisibility,
 	MinecraftWardrobeTextureMetadata,
 	MinecraftWardrobeTexturePage,
 	MinecraftWardrobeTextureQuery,
@@ -224,7 +223,6 @@ export const yggdrasilService = {
 		file: File;
 		model?: MinecraftTextureModel;
 		name?: string;
-		visibility?: MinecraftTextureVisibility;
 	}) {
 		const form = new FormData();
 		if (params.textureType === "skin") {
@@ -234,7 +232,6 @@ export const yggdrasilService = {
 		if (name) {
 			form.append("name", name);
 		}
-		form.append("visibility", params.visibility ?? "private");
 		form.append("file", params.file);
 		return api.post<MinecraftWardrobeTextureMetadata, FormData>(
 			`/wardrobe/textures/${params.textureType}`,

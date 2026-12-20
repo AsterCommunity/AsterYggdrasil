@@ -10,11 +10,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import type {
-	MinecraftTextureModel,
-	MinecraftTextureType,
-	MinecraftTextureVisibility,
-} from "@/types/api";
+import type { MinecraftTextureModel, MinecraftTextureType } from "@/types/api";
 
 export type TextureUploadFormProps = {
 	cancelLabel?: ReactNode;
@@ -35,7 +31,6 @@ export type TextureUploadFormProps = {
 	onNameChange?: (name: string) => void;
 	onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 	onTextureTypeChange: (type: MinecraftTextureType) => void;
-	onVisibilityChange: (visibility: MinecraftTextureVisibility) => void;
 	submitDisabled?: boolean;
 	submitLabel: ReactNode;
 	submitting: boolean;
@@ -43,7 +38,6 @@ export type TextureUploadFormProps = {
 	textureType: MinecraftTextureType;
 	textureTypeLocked?: boolean;
 	title: ReactNode;
-	visibility: MinecraftTextureVisibility;
 };
 
 export function TextureUploadForm({
@@ -65,7 +59,6 @@ export function TextureUploadForm({
 	onNameChange,
 	onSubmit,
 	onTextureTypeChange,
-	onVisibilityChange,
 	submitDisabled,
 	submitLabel,
 	submitting,
@@ -73,7 +66,6 @@ export function TextureUploadForm({
 	textureType,
 	textureTypeLocked = false,
 	title,
-	visibility,
 }: TextureUploadFormProps) {
 	const { t } = useTranslation();
 
@@ -108,23 +100,6 @@ export function TextureUploadForm({
 						]}
 					/>
 				) : null}
-				<SegmentedChoiceField
-					label={t("wardrobe.visibility.label")}
-					value={visibility}
-					onChange={(next) =>
-						onVisibilityChange(next as MinecraftTextureVisibility)
-					}
-					options={[
-						{
-							label: t("wardrobe.visibility.private"),
-							value: "private",
-						},
-						{
-							label: t("wardrobe.visibility.public"),
-							value: "public",
-						},
-					]}
-				/>
 				{onNameChange ? (
 					<div className="grid gap-1.5">
 						<Label htmlFor={`${fileInputId}-name`}>

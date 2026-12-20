@@ -199,7 +199,6 @@ define_error_codes! {
     TextureLibraryTagNameTaken => "texture_library.tag_name_taken",
     TextureLibraryTextureNotFound => "texture_library.texture_not_found",
     TextureLibraryDisabled => "texture_library.disabled",
-    TextureLibraryTextureNotPublic => "texture_library.texture_not_public",
     TextureLibraryTextureNotPending => "texture_library.texture_not_pending",
     TextureLibraryTextureNotPublished => "texture_library.texture_not_published",
     TextureLibraryReviewNoteInvalid => "texture_library.review_note_invalid",

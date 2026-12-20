@@ -20,7 +20,7 @@ use aster_forge_api::{LimitQuery, parse_datetime_id_cursor, parse_sort_order_nam
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureLibraryStatus, yggdrasil::MinecraftTextureReportReason,
     yggdrasil::MinecraftTextureReportStatus, yggdrasil::MinecraftTextureType,
-    yggdrasil::MinecraftTextureVisibility, yggdrasil::TextureTagSearchMethod,
+    yggdrasil::TextureTagSearchMethod,
 };
 
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -44,8 +44,6 @@ pub struct AdminTextureLibraryTextureQuery {
     pub keyword: Option<String>,
     /// Restrict results to one texture type (e.g. skin, cape).
     pub texture_type: Option<MinecraftTextureType>,
-    /// Restrict results to one texture visibility.
-    pub visibility: Option<MinecraftTextureVisibility>,
     /// Restrict results to one library review status.
     pub library_status: Option<MinecraftTextureLibraryStatus>,
     /// Restrict results to published or unpublished textures.
@@ -288,7 +286,7 @@ pub async fn reject_texture_library_report(
     ),
     security(("bearer" = [])),
 )]
-/// Lists library textures for moderation with type/visibility/status/published
+/// Lists library textures for moderation with type/status/published
 /// tag, keyword filters and text search `q` (relevance-ranked), using keyset
 /// cursor pagination.
 pub async fn list_texture_library_textures(
@@ -318,7 +316,6 @@ pub async fn list_texture_library_textures(
         .map(str::to_owned);
     let filter = AdminTextureLibraryListFilter {
         texture_type: query.texture_type,
-        visibility: query.visibility,
         library_status: query.library_status,
         published: query.published,
         tag_ids: query.tag_ids.clone(),

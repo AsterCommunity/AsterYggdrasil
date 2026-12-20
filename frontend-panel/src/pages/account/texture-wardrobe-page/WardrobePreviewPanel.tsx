@@ -152,7 +152,7 @@ function textureLibraryAction(
 		};
 	}
 	return {
-		disabled: texture.visibility !== "public",
+		disabled: false,
 		kind: "submit",
 		labelKey: config.review_required
 			? "wardrobe.librarySubmitReviewAction"
@@ -168,9 +168,6 @@ function libraryStatusDescription(
 ) {
 	if (!config.enabled) {
 		return t("wardrobe.libraryStatusDescription.disabled");
-	}
-	if (texture.visibility !== "public") {
-		return t("wardrobe.libraryStatusDescription.privateVisibility");
 	}
 	if (texture.library_status === "pending_review") {
 		return t("wardrobe.libraryStatusDescription.pending");

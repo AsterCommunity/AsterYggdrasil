@@ -80,7 +80,6 @@ export default function TextureWardrobePage() {
 		uploadDialogOpen,
 		uploadName,
 		uploadTexture,
-		visibility,
 		visibleTextures,
 		withdrawTextureLibrary,
 	} = controller;
@@ -199,15 +198,11 @@ export default function TextureWardrobePage() {
 					dispatch({ type: "uploadName", value: "" });
 					setDragActive(false);
 				}}
-				onVisibilityChange={(nextVisibility) =>
-					dispatch({ type: "visibility", value: nextVisibility })
-				}
 				open={uploadDialogOpen}
 				previewTexture={previewTexture}
 				submitting={submitting}
 				textureType={textureType}
 				uploadName={uploadName}
-				visibility={visibility}
 			/>
 
 			<WardrobeEditDialog

@@ -20,9 +20,7 @@ use aster_yggdrasil::services::user::ban::{
 };
 use aster_yggdrasil::types::permission::capability;
 use aster_yggdrasil::types::user::{UserBanStatus, UserRole};
-use aster_yggdrasil::types::yggdrasil::{
-    MinecraftTextureModel, MinecraftTextureType, MinecraftTextureVisibility,
-};
+use aster_yggdrasil::types::yggdrasil::{MinecraftTextureModel, MinecraftTextureType};
 use chrono::{DateTime, Utc};
 use common::row_locks::{DEADLINE, extra_connection, until_waiting};
 use sea_orm::{DatabaseConnection, DbBackend};
@@ -272,7 +270,6 @@ async fn upload(
         owner,
         MinecraftTextureType::Skin,
         model,
-        MinecraftTextureVisibility::Private,
         None,
         source,
     )
