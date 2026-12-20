@@ -116,14 +116,17 @@ pub struct StoredWardrobeTexture {
 
 /// Which texture byte and preview URLs a metadata projection carries.
 ///
-/// The public catalog describes published textures and keeps the protocol
-/// pair launchers consume; the admin projection must render textures in every
-/// review state, so it carries the site-scoped authenticated pair judged by
-/// the admin capability instead of the public serving judgment.
+/// Both audiences carry site-scoped URLs: the panel must never load the
+/// launcher protocol pair under `/api/yggdrasil`. They differ in who judges
+/// the request: the public library pair goes through the public serving
+/// judgment (active binding or published round) on the hash-keyed image
+/// route, while the admin projection must render textures in every review
+/// state, so it carries the site-scoped authenticated pair judged by the
+/// admin capability instead of the public serving judgment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextureImageUrlAudience {
-    /// The public texture library: protocol byte/preview URLs (`/api/yggdrasil/…`,
-    /// `/api/v1/texture-previews/…`).
+    /// The public texture library: site-scoped public image/preview URLs
+    /// (`/api/v1/texture-images/{hash}`, `/api/v1/texture-previews/…`).
     PublicLibrary,
     /// The admin texture library: site-scoped authenticated URLs
     /// (`/api/v1/admin/textures/{id}/image|preview`).
@@ -164,7 +167,8 @@ pub struct MinecraftTextureMetadata {
     pub file_size: i64,
     /// MIME type; always `image/png` for accepted uploads.
     pub mime_type: String,
-    /// Public URL the texture bytes can be fetched from.
+    /// Site-scoped public image URL for the texture bytes
+    /// (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
     pub url: String,
     /// Rendered preview image URL, if a preview has been generated.
     pub preview_url: Option<String>,
@@ -220,7 +224,8 @@ pub struct MinecraftWardrobeTextureMetadata {
     pub file_size: i64,
     /// MIME type; always `image/png` for accepted uploads.
     pub mime_type: String,
-    /// Public URL the texture bytes can be fetched from.
+    /// Site-scoped authenticated image URL for the texture bytes
+    /// (`/api/v1/wardrobe/textures/{id}/image`).
     pub url: String,
     /// Rendered preview image URL, if a preview has been generated.
     pub preview_url: Option<String>,
@@ -292,7 +297,8 @@ pub struct PublicTextureLibraryTextureMetadata {
     pub file_size: i64,
     /// MIME type; always `image/png` for accepted uploads.
     pub mime_type: String,
-    /// Public URL the texture bytes can be fetched from.
+    /// Site-scoped public image URL for the texture bytes
+    /// (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
     pub url: String,
     /// Rendered preview image URL, if a preview has been generated.
     pub preview_url: Option<String>,

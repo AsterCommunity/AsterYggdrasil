@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'frontend-panel/**'
+      - 'scripts/check-frontend-protocol-routes.py'
       - 'scripts/coverage-summary.mjs'
       - 'scripts/rewrite-frontend-lcov-paths.mjs'
       - '.github/workflows/frontend.yml'
@@ -11,6 +12,7 @@ on:
   pull_request:
     paths:
       - 'frontend-panel/**'
+      - 'scripts/check-frontend-protocol-routes.py'
       - 'scripts/coverage-summary.mjs'
       - 'scripts/rewrite-frontend-lcov-paths.mjs'
       - '.github/workflows/frontend.yml'
@@ -39,6 +41,11 @@ jobs:
       - name: Lint
         working-directory: frontend-panel
         run: bun run check
+
+      - name: Guard panel off protocol routes
+        run: |
+          python3 scripts/check-frontend-protocol-routes.py --self-test
+          python3 scripts/check-frontend-protocol-routes.py
 
       - name: Run tests with coverage
         working-directory: frontend-panel

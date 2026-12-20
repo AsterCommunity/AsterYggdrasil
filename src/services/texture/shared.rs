@@ -28,6 +28,17 @@ pub(crate) const TEXTURE_CACHE_CONTROL: &str = "public, max-age=86400, immutable
 /// navigation.
 pub(crate) const TEXTURE_IMAGE_CACHE_CONTROL: &str = "private, max-age=86400";
 
+/// Site-scoped public image URL for a texture hash (`/api/v1/texture-images/{hash}`).
+///
+/// Every non-protocol consumer (public library catalog, profile metadata shown
+/// in the panel) points at this route, never at the launcher protocol pair
+/// under `/api/yggdrasil`: the panel must not depend on protocol routes, and
+/// the site route carries the same per-request serving judgment the protocol
+/// route applies.
+pub fn texture_site_image_url(hash: &str) -> String {
+    format!("/api/v1/texture-images/{hash}")
+}
+
 /// Parses a texture type from a request path segment (`skin`/`cape`), mapping
 /// unknown values to [`TextureErrorKind::InvalidTextureType`].
 pub fn parse_texture_type(value: &str) -> std::result::Result<MinecraftTextureType, TextureError> {

@@ -183,8 +183,8 @@ where
         .collect::<Vec<_>>();
     // The admin report view renders snapshots in every review state through
     // the site-scoped image endpoints; the reporter's own create response
-    // keeps the public pair (the reported texture was Published when the
-    // report was filed) and self-service uploader avatars.
+    // keeps the public site pair (the reported texture was Published when
+    // the report was filed) and self-service uploader avatars.
     let texture_metadata = match url_audience {
         TextureImageUrlAudience::PublicLibrary => {
             latest_round_texture_library_metadata_by_texture_ids(

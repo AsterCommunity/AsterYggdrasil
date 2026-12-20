@@ -35,6 +35,7 @@ pub fn configure_api(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
         .configure(|cfg| wardrobe::configure(cfg, rate_limits))
         .configure(|cfg| texture_library::configure(cfg, rate_limits))
         .configure(texture_preview::configure)
+        .configure(texture_images::configure)
         .configure(|cfg| public::configure(cfg, rate_limits))
         .service(admin::routes(rate_limits))
         .default_service(web::to(crate::api::common::api_not_found));
