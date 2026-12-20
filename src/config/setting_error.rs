@@ -59,6 +59,9 @@ pub enum SettingValueProblem {
         /// The entry's position.
         index: usize,
     },
+    /// The value is not an http(s) URL without query and fragment.
+    #[error("must be an http(s) base URL without query or fragment")]
+    InvalidBaseUrl,
     /// A CORS origin entry is not an http(s) origin.
     #[error("entry {index} must be an http(s) origin or '*'")]
     InvalidOrigin {
@@ -106,12 +109,4 @@ pub enum SettingValueProblem {
         /// The switch that is on.
         switch: &'static str,
     },
-    /// A direct object-storage texture base URL is set: direct links bypass the server, so a
-    /// withdrawn texture would stay reachable and the setting is not supported.
-    #[error(
-        "direct texture object links are not supported: a public object-storage base URL \
-         bypasses the server and breaks texture withdrawal semantics; delete the stored value \
-         so textures are served from the Yggdrasil API routes"
-    )]
-    UnsupportedDirectTextureLinks,
 }

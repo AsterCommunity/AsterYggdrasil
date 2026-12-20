@@ -148,10 +148,8 @@ fn the_product_setting_types_round_trip() {
         &YGGDRASIL_PUBLIC_BASE_URL,
         &[r#"["https://skin.example.com/api/yggdrasil"]"#],
     );
-    assert_setting_round_trips(
-        &YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
-        &["", "https://cdn.example.com"],
-    );
+    // Only the empty value is accepted; a non-empty value refuses (the tombstone's own test).
+    assert_setting_round_trips(&YGGDRASIL_TEXTURE_PUBLIC_BASE_URL, &[""]);
     assert_setting_round_trips(&TEXTURE_PREVIEW_ENGINE, &["skin-2d"]);
     assert_setting_round_trips(&TEXTURE_PREVIEW_BACKGROUND, &["transparent", "#102030ff"]);
 }

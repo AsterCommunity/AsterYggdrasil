@@ -20,34 +20,11 @@ use aster_yggdrasil_model::types::permission::capability;
 use super::error::{YggdrasilError, YggdrasilErrorKind};
 use crate::config::yggdrasil::{RuntimeYggdrasilPolicy, launcher_token_lifetime};
 use crate::db::repository::minecraft_profile_repo;
-use crate::db::repository::yggdrasil_session_repo::{self, NewYggdrasilSession};
+use crate::db::repository::yggdrasil_session_repo::{self, NewYggdrasilSession, SealedClientToken};
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::services::auth::local::RequestClient;
 use crate::services::user;
-
-/// The client token of the launcher session `session_id`, sealed for its extras row.
-///
-/// # Errors
-///
-/// An internal error when sealing fails.
-pub(super) fn seal_client_token(
-    keys: &SecretKeys,
-    session_id: &str,
-    client_token: &str,
-) -> Result<String> {
-    keys.seal(
-        &SealedSecretSubject::ClientToken {
-            session_id: session_id.to_owned(),
-        },
-        client_token,
-    )
-    .map_err(|error| {
-        AsterError::internal_error(format!(
-            "sealing the client token of launcher session {session_id} failed: {error}"
-        ))
-    })
-}
 
 /// The plaintext a stored client-token envelope holds.
 ///
@@ -178,7 +155,7 @@ pub(super) async fn issue<S: SharedRuntimeState>(
                 .await?
             {
                 BearerIssue::Issued(held, issued) => {
-                    let sealed_client_token = seal_client_token(
+                    let sealed_client_token = SealedClientToken::seal(
                         &state.config().secrets.keys(),
                         issued.session().as_str(),
                         client_token,
@@ -186,8 +163,7 @@ pub(super) async fn issue<S: SharedRuntimeState>(
                     yggdrasil_session_repo::create(
                         &held.auth().transaction(),
                         NewYggdrasilSession {
-                            session_id: issued.session().as_str(),
-                            sealed_client_token: &sealed_client_token,
+                            sealed_client_token,
                             selected_profile_id,
                             user_agent: client.user_agent(),
                             ip_address: Some(&address),

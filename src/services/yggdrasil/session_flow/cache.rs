@@ -185,12 +185,14 @@ fn yggdrasil_policy_fingerprint(policy: &RuntimeYggdrasilPolicy) -> String {
     #[derive(Serialize)]
     struct Fingerprint<'a> {
         public_base_urls: &'a [String],
+        texture_public_base_url: &'a Option<String>,
         signature_public_key_hash: String,
         signature_private_key_hash: String,
     }
 
     let payload = serde_json::to_vec(&Fingerprint {
         public_base_urls: &policy.public_base_urls,
+        texture_public_base_url: &policy.texture_public_base_url,
         signature_public_key_hash: aster_forge_crypto::sha256_hex(
             policy.signature_public_key.as_bytes(),
         ),

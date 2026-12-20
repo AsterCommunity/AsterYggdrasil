@@ -33,7 +33,7 @@ Deletion handles:
 
 Minecraft clients and servers do not run inside your application process. They can only load the URL embedded in the `textures` property, so that URL must be reachable from the client machine.
 
-Local testing can skip this briefly. Production deployments must configure `public_site_url` or `yggdrasil_public_base_url`. Direct object-storage/CDN links are not supported; `yggdrasil_texture_public_base_url` is unsupported and must stay empty.
+Local testing can skip this briefly. Production deployments must configure `public_site_url` or `yggdrasil_public_base_url`. If uploaded textures are served directly from a publicly readable object store or CDN, also configure `yggdrasil_texture_public_base_url` — note direct links bypass the server, so withdrawal/visibility/moderation no longer apply to the bucket's content; do not configure it if you need origin-level revocation.
 
 ## What is `skinDomains` for?
 

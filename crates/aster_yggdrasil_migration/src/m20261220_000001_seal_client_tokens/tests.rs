@@ -1,12 +1,29 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use sea_orm_migration::prelude::*;
-use sea_orm_migration::sea_orm::{
-    ConnectionTrait, DatabaseConnection, Statement, StatementBuilder,
-};
+use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection, StatementBuilder};
 
+use aster_forge_auth::accounts::test_support;
+use aster_forge_auth::accounts::{Account, AccountStore, Created, NewAccount};
+use aster_forge_auth::credentials::{
+    CredentialVerifier, DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY, LoginBackoff, PasswordHashRuntime,
+};
+use aster_forge_auth::sessions::{BearerIssue, BearerSessions, SessionTokens, Sessions};
+use aster_forge_auth::sign_in::{
+    FirstFactor, NoSecondFactors, PasskeyVerification, SecondFactorInput, SignInLock,
+};
+use aster_forge_auth::tokens::{JwtDomain, JwtKey, JwtLeeway, JwtVerifier, TokenLifetime};
+use aster_forge_auth::accounts::AccountStatus;
+use aster_forge_auth::AuthConnection;
+use aster_forge_db::DbError;
+use aster_forge_db::schema::{ForgeReady, ForgeStore as _};
+use aster_forge_db::transaction::with_transaction;
 use aster_forge_db_migration::testing::ProductMigrationStop;
 use aster_forge_test::database::TestDatabase;
+use aster_forge_utils::time::{SystemClock, TimeSource};
+use aster_forge_validation::email::NormalizedEmail;
+use aster_forge_validation::identity::username::UsernamePolicy;
 
 use crate::Migrator;
 use crate::secrets::{CLIENT_TOKEN, STAGED, YGGDRASIL_SESSION_EXTRAS};
@@ -19,95 +36,142 @@ const MIGRATION: &str = "m20261220_000001_seal_client_tokens";
 /// widest value the widened column must take.
 const LONG_TOKEN_LEN: usize = 255;
 
-async fn upgrade(prefix: &str, tokens: &[&str]) -> (TestDatabase, DatabaseConnection) {
-    let database = test_database(prefix).await;
-    let db = database.connect().await;
-    migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
-    for (index, token) in tokens.iter().enumerate() {
-        insert_extras(&db, index, token).await;
+/// A fixture step that a fixed test input must not make fail.
+#[derive(Debug)]
+struct FixtureError(String);
+
+impl From<DbError> for FixtureError {
+    fn from(error: DbError) -> Self {
+        Self(error.to_string())
     }
-    migrate_until(&db, ProductMigrationStop::Through(MIGRATION)).await;
-    (database, db)
 }
 
-/// A beta.3-shaped extras row: an account, its bearer session, and the plaintext token beside
-/// it.
-async fn insert_extras(db: &DatabaseConnection, index: usize, client_token: &str) {
-    let now = Expr::current_timestamp();
-    let public_id = format!("test-public-{index}");
-    let account = Query::insert()
-        .into_table(Alias::new("aster_forge_auth_accounts"))
-        .columns([
-            Alias::new("public_id"),
-            Alias::new("username"),
-            Alias::new("status"),
-            Alias::new("must_change_password"),
-            Alias::new("session_version"),
-            Alias::new("created_at"),
-            Alias::new("updated_at"),
-        ])
-        .values_panic([
-            public_id.clone().into(),
-            format!("tester{index}").into(),
-            "active".into(),
-            false.into(),
-            1_i64.into(),
-            now.clone(),
-            now.clone(),
-        ])
-        .to_owned();
-    db.execute(&account).await.unwrap();
-    let account_id: i64 = scalar(
-        db,
-        &format!("SELECT id FROM aster_forge_auth_accounts WHERE public_id = '{public_id}'"),
+/// The upgrade, with one beta.3-shaped extras row per `token`: returns the database and the
+/// `(sid, plaintext token)` pairs the rows were written with.
+async fn upgrade(prefix: &str, tokens: &[&str]) -> (TestDatabase, DatabaseConnection, Vec<(String, String)>) {
+    let database = test_database(prefix).await;
+    let db = database.connect().await;
+    let ready = migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
+    let mut sessions = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        let sid = insert_extras(&db, &ready, index, token).await;
+        sessions.push((sid, (*token).to_owned()));
+    }
+    migrate_until(&db, ProductMigrationStop::Through(MIGRATION)).await;
+    (database, db, sessions)
+}
+
+/// A beta.3-shaped extras row for one real account with one live bearer session, minted
+/// through Forge's public APIs (`accounts::test_support` and the sign-in stage): the extras
+/// row's foreign key needs a real session, and a product test must not hold Forge's internal
+/// column contracts. Returns the `sid` the row was written under. The sessions-side mint
+/// helper this wants is AsterForge#920.
+async fn insert_extras(
+    db: &DatabaseConnection,
+    ready: &ForgeReady,
+    index: usize,
+    client_token: &str,
+) -> String {
+    let accounts = AccountStore::connect(ready, ()).expect("the account store should connect");
+    let sessions = Sessions::connect(ready, session_tokens())
+        .await
+        .expect("the session store should connect");
+    let no_second_factors = NoSecondFactors::connect(ready)
+        .await
+        .expect("the sign-in step should connect");
+    let hasher = PasswordHashRuntime::new(DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY);
+    let credentials = CredentialVerifier::new(
+        hasher,
+        LoginBackoff::disabled(),
+        UsernamePolicy::ASCII_4_TO_16,
     )
-    .await;
-    let session = Query::insert()
-        .into_table(Alias::new("aster_forge_auth_sessions"))
-        .columns([
-            Alias::new("id"),
-            Alias::new("account_id"),
-            Alias::new("session_version"),
-            Alias::new("restriction"),
-            Alias::new("signed_in_at"),
-            Alias::new("created_at"),
-            Alias::new("refresh_expires_at"),
-            Alias::new("kind"),
-            Alias::new("token_hash"),
-        ])
-        .values_panic([
-            format!("session-{index}").into(),
-            account_id.into(),
-            1_i64.into(),
-            "none".into(),
-            now.clone(),
-            now.clone(),
-            now.clone(),
-            "bearer".into(),
-            // 64 characters, unique per row: the column is unique.
-            format!("{index:064}").into(),
-        ])
-        .to_owned();
-    db.execute(&session).await.unwrap();
+    .await
+    .expect("the password verifier should start");
+    let password = credentials
+        .hash_new_password("test-account-password-1")
+        .await
+        .expect("the test password should hash");
+    let username = UsernamePolicy::ASCII_4_TO_16
+        .parse(&format!("tester{index}"))
+        .expect("the test username follows the policy");
+    let email = NormalizedEmail::parse(&format!("tester{index}@example.org"))
+        .expect("the test address parses");
+
+    let account = with_transaction(&AuthConnection::new(db), async |auth| {
+        let created = test_support::create_account(
+            &accounts,
+            auth,
+            NewAccount {
+                username: &username,
+                email: &email,
+                password: &password,
+                must_change_password: false,
+                status: AccountStatus::Active,
+            },
+        )
+        .await
+        .map_err(|error| FixtureError(error.to_string()))?;
+        match created {
+            Created::Held(created) => Ok(Account::clone(created.account())),
+            _ => Err(FixtureError("the fixture account's name is free".to_owned())),
+        }
+    })
+    .await
+    .unwrap_or_else(|error: FixtureError| panic!("minting the fixture account: {error:?}"));
+
+    let sid = with_transaction(&AuthConnection::new(db), async |auth| {
+        let pending = match accounts
+            .lock_first_factor(
+                auth,
+                &FirstFactor::passkey(&account, PasskeyVerification::UserVerified),
+            )
+            .await
+            .map_err(|error| FixtureError(error.to_string()))?
+        {
+            SignInLock::Pending(pending) => pending,
+            _ => return Err(FixtureError("the fixture account should sign in".to_owned())),
+        };
+        let signed_in = no_second_factors
+            .sign_in(pending, SecondFactorInput::None)
+            .await
+            .map_err(|error| FixtureError(error.to_string()))?
+            .expect("the fixture account signs in without second factors");
+        let lifetime =
+            TokenLifetime::try_from(3_600_u64).expect("the fixture lifetime is in bounds");
+        match sessions
+            .issue_bearer_in(signed_in, lifetime, BearerSessions::new::<10>())
+            .await
+            .map_err(|error| FixtureError(error.to_string()))?
+        {
+            BearerIssue::Issued(_held, issued) => Ok(issued.session().as_str().to_owned()),
+            BearerIssue::Restricted(..) => {
+                Err(FixtureError("the fixture account is unrestricted".to_owned()))
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|error: FixtureError| panic!("minting the fixture session: {error:?}"));
+
     let extras = Query::insert()
         .into_table(Alias::new(YGGDRASIL_SESSION_EXTRAS))
         .columns([Alias::new("session_id"), Alias::new(CLIENT_TOKEN)])
-        .values_panic([format!("session-{index}").into(), (*client_token).into()])
+        .values_panic([sid.clone().into(), client_token.into()])
         .to_owned();
     db.execute(&extras).await.unwrap();
+    sid
 }
 
-/// The first column of a one-row select.
-async fn scalar(db: &DatabaseConnection, sql: &str) -> i64 {
-    db.query_one_raw(Statement::from_string(
-        db.get_database_backend(),
-        sql.to_owned(),
+/// The session tokens of a store: any valid key and domain, as the adoption tests use.
+fn session_tokens() -> SessionTokens {
+    let time_source: Arc<dyn TimeSource> = Arc::new(SystemClock);
+    SessionTokens::new(JwtVerifier::new(
+        JwtKey::hmac([7_u8; 32]).expect("the fixture HMAC key is valid"),
+        JwtDomain::new("aster-yggdrasil", "aster-yggdrasil-panel")
+            .expect("the fixture token domain is valid"),
+        JwtLeeway::secs::<0>(),
+        time_source,
     ))
-    .await
-    .unwrap()
-    .expect("the row exists")
-    .try_get_by_index::<i64>(0)
-    .unwrap()
+    .expect("the fixture token verifier assembles")
 }
 
 async fn stored(db: &DatabaseConnection) -> BTreeMap<String, String> {
@@ -148,7 +212,7 @@ fn opened(session_id: &str, envelope: &str) -> String {
 #[tokio::test]
 async fn plaintext_tokens_are_staged_emptied_and_sealed_by_the_next_run() {
     let long_token = "a".repeat(LONG_TOKEN_LEN);
-    let (database, db) = upgrade(
+    let (database, db, sessions) = upgrade(
         "ygg_seal_client_tokens",
         &["launcher-client-token", &long_token],
     )
@@ -167,15 +231,10 @@ async fn plaintext_tokens_are_staged_emptied_and_sealed_by_the_next_run() {
         .unwrap();
     let sealed = stored(&db).await;
     assert!(!has_staged(&db).await);
-    for (session_id, plaintext) in [
-        ("session-0", "launcher-client-token".to_owned()),
-        ("session-1", long_token),
-    ] {
-        let envelope = sealed
-            .get(session_id)
-            .expect("the session's extras row is stored");
-        assert!(!envelope.contains(&plaintext), "plaintext is stored");
-        assert_eq!(opened(session_id, envelope), plaintext);
+    for (sid, plaintext) in &sessions {
+        let envelope = sealed.get(sid).expect("the session's extras row is stored");
+        assert!(!envelope.contains(plaintext), "plaintext is stored");
+        assert_eq!(opened(sid, envelope), *plaintext);
     }
 
     // A rerun leaves every stored byte as it is.
@@ -190,7 +249,8 @@ async fn plaintext_tokens_are_staged_emptied_and_sealed_by_the_next_run() {
 /// A fresh install has no extras rows: the migration runs over nothing and stages nothing.
 #[tokio::test]
 async fn a_fresh_install_stages_nothing() {
-    let (database, db) = upgrade("ygg_seal_client_tokens_empty", &[]).await;
+    let (database, db, sessions) = upgrade("ygg_seal_client_tokens_empty", &[]).await;
+    assert!(sessions.is_empty());
     assert!(!has_staged(&db).await, "nothing to seal");
     Migrator::run(&db, system_clock(), &secret_keys())
         .await

@@ -103,6 +103,9 @@ impl RuntimeConfig {
         }
         // Not refused: an administrator repairs it on the settings page (`link_switches`).
         crate::config::link_switches::log_unreachable_links(&*config.values);
+        // Not refused either: direct texture links are the operator's tradeoff to make, so the
+        // startup states it loudly instead (`yggdrasil.rs`).
+        crate::config::yggdrasil::log_direct_texture_links(&*config.values);
         Ok(config)
     }
 

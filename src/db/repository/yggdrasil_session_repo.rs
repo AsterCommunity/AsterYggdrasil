@@ -12,6 +12,7 @@
 use crate::errors::{AsterError, Result};
 use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
+use aster_yggdrasil_migration::secrets::{SealedSecretSubject, SecretKeys};
 use aster_yggdrasil_model::entities::yggdrasil_session_extra::{
     self, Entity as YggdrasilSessionExtra,
 };
@@ -21,13 +22,68 @@ use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QuerySelect, Set,
 };
 
+/// A launcher's `clientToken`, sealed for exactly one extras row: [`Self::seal`] is the only
+/// constructor, so a plaintext token or another session's envelope cannot reach [`create`] —
+/// and the envelope carries the `sid` it is bound to, which [`create`] writes as the row's key.
+#[derive(Clone)]
+pub struct SealedClientToken {
+    session_id: String,
+    sealed: String,
+}
+
+impl SealedClientToken {
+    /// Seals `client_token` with the product master key for the session `session_id`
+    /// (`SealedSecretSubject::ClientToken`).
+    ///
+    /// # Errors
+    ///
+    /// An internal error when sealing fails.
+    pub fn seal(keys: &SecretKeys, session_id: &str, client_token: &str) -> Result<Self> {
+        let sealed = keys
+            .seal(
+                &SealedSecretSubject::ClientToken {
+                    session_id: session_id.to_owned(),
+                },
+                client_token,
+            )
+            .map_err(|error| {
+                AsterError::internal_error(format!(
+                    "sealing the client token of launcher session {session_id} failed: {error}"
+                ))
+            })?;
+        Ok(Self {
+            session_id: session_id.to_owned(),
+            sealed,
+        })
+    }
+
+    /// The bearer session's `sid` the envelope is bound to.
+    #[must_use]
+    pub fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    /// The envelope [`create`] stores in the `client_token` column.
+    #[must_use]
+    pub fn stored_client_token(&self) -> &str {
+        &self.sealed
+    }
+}
+
+impl std::fmt::Debug for SealedClientToken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SealedClientToken")
+            .field("session_id", &self.session_id)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The extras of a new launcher session, written in the transaction that issued it.
 pub struct NewYggdrasilSession<'a> {
-    /// The bearer session's `sid`.
-    pub session_id: &'a str,
-    /// The launcher's `clientToken`, sealed with the product master key and bound to
-    /// `session_id` (`SecretKeys::seal`): the column stores envelopes only.
-    pub sealed_client_token: &'a str,
+    /// The launcher's `clientToken`, sealed for the session it names: both the row's key and
+    /// the stored envelope come from it.
+    pub sealed_client_token: SealedClientToken,
     /// The profile selected at `authenticate` (the only one the account has), if any.
     pub selected_profile_id: Option<i64>,
     /// The launcher's user agent.
@@ -42,8 +98,8 @@ pub async fn create<T: InTransaction>(
     session: NewYggdrasilSession<'_>,
 ) -> Result<yggdrasil_session_extra::Model> {
     yggdrasil_session_extra::ActiveModel {
-        session_id: Set(session.session_id.to_owned()),
-        client_token: Set(session.sealed_client_token.to_owned()),
+        session_id: Set(session.sealed_client_token.session_id().to_owned()),
+        client_token: Set(session.sealed_client_token.stored_client_token().to_owned()),
         selected_profile_id: Set(session.selected_profile_id),
         temporarily_invalidated_at: Set(None),
         user_agent: Set(session.user_agent.map(str::to_owned)),

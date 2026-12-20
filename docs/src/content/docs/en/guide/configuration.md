@@ -176,13 +176,17 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 If neither `yggdrasil_public_base_url` nor `public_site_url` has a usable value, Yggdrasil profile texture responses return a configuration error. Protocol responses do not emit relative texture URLs.
 
-`yggdrasil_texture_public_base_url` (direct object-storage/CDN links) is unsupported and must stay empty: direct links bypass the server and break texture withdrawal semantics. Any non-empty value is rejected at startup (and on write) with the reason; texture URLs are always built by the server's Yggdrasil API routes.
+`yggdrasil_texture_public_base_url` is an object-storage/CDN direct URL override for publicly readable, privately writable S3 buckets or CDNs. It is a plain string, not an array:
 
-An instance upgrading from beta.3 that had the setting configured must clear the stored value while the server is stopped (the settings page is unreachable while startup is refused):
-
-```sql
-UPDATE aster_forge_system_config SET value = '' WHERE key = 'yggdrasil_texture_public_base_url';
+```text
+https://cdn.example.com/env/production/textures
 ```
+
+When configured, uploaded textures use `{yggdrasil_texture_public_base_url}/{storage_key}`, such as `https://cdn.example.com/env/production/textures/ab/abcdef...png`. Default skins are not stored in object storage and still use the Yggdrasil API URL.
+
+If this URL points to an S3 bucket or CDN, the frontend texture preview loads images directly from that domain. The bucket/CDN must allow anonymous `GET`/`HEAD` CORS reads from the public site origins in `public_site_url`. Browser upload CORS is not needed here because uploads always stream from the server to object storage.
+
+> **The direct-link tradeoff.** With direct links configured, uploaded textures are served straight from the bucket/CDN, bypassing the server: withdrawal, visibility and moderation decisions apply only to server-served URLs (`/api/yggdrasil/textures/{hash}`) and no longer to the bucket's content — under content addressing a "withdrawn" texture stays reachable as long as its object exists. Startup logs a `tracing` warning stating this while the setting is configured. Deployments that need origin-level revocation must not configure it.
 
 ## skinDomains
 

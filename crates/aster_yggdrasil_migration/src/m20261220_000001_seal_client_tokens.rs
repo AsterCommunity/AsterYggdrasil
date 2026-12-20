@@ -20,8 +20,9 @@
 //! statement) continues: staging skips a session already staged, and emptying an empty column
 //! changes nothing. Irreversible: `down` refuses.
 //!
-//! TODO(1.0): part of the sealing of the product secrets; remove when the history is squashed
-//! into a baseline that starts after it (0.1.0).
+//! TODO(1.0): part of the beta.3 → sealed clientToken upgrade; remove with the migration when
+//! the history is squashed into a baseline that starts at or after the sealed client-token
+//! shape (v0.1.0).
 
 use aster_forge_db_migration::ddl;
 use sea_orm_migration::prelude::*;

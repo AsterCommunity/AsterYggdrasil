@@ -20,7 +20,7 @@ use aster_yggdrasil::config::texture_library::{
 use aster_yggdrasil::config::yggdrasil::{
     YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN, YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES,
     YGGDRASIL_ENABLE_PROFILE_KEY, YGGDRASIL_MAX_TEXTURE_PIXELS, YGGDRASIL_MAX_TEXTURE_UPLOAD_BYTES,
-    YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY,
+    YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
 };
 use aster_yggdrasil::db::repository::minecraft_profile_repo;
 use aster_yggdrasil::db::repository::texture_blob_repo;
@@ -2568,6 +2568,99 @@ async fn yggdrasil_texture_upload_public_read_profile_property_and_delete_flow()
 }
 
 #[actix_web::test]
+async fn yggdrasil_uploaded_texture_property_can_use_public_object_storage_url() {
+    let state = setup_yggdrasil().await;
+    common::store_setting(
+        &state,
+        YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key(),
+        "https://cdn.example.test/env/production/textures",
+    )
+    .await;
+
+    let app = create_test_app!(state);
+    let access = setup_admin!(app);
+    let profile_id = create_profile!(&app, &access, "CdnSkinUser");
+    let login = ygg_login!(&app, "admin@example.com", "cdn-texture-client");
+
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let metadata: Value = test::read_body_json(resp).await;
+    let skin_domains = metadata["skinDomains"]
+        .as_array()
+        .expect("skinDomains should be an array");
+    assert!(
+        skin_domains.iter().any(|domain| domain == ".minecraft.net"),
+        "metadata should keep default Minecraft skin domains"
+    );
+    assert!(
+        skin_domains.iter().any(|domain| domain == ".mojang.com"),
+        "metadata should keep default Mojang skin domains"
+    );
+    assert!(
+        skin_domains
+            .iter()
+            .any(|domain| domain == "cdn.example.test"),
+        "metadata should include the CDN host so authlib-injector accepts uploaded texture URLs"
+    );
+    assert!(
+        !skin_domains
+            .iter()
+            .any(|domain| domain == "cdn.example.test/env/production/textures"),
+        "skinDomains must contain only host rules, not CDN paths"
+    );
+
+    let resp = upload_texture_req!(
+        app,
+        &login.access_token,
+        &profile_id,
+        "skin",
+        Some("slim"),
+        &png_texture(64, 64)
+    );
+    assert_eq!(resp.status(), 204);
+
+    let req = crate::common::request::get()
+        .uri(&format!(
+            "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}"
+        ))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let profile_body: Value = test::read_body_json(resp).await;
+    let textures = decode_textures_property(&profile_body);
+    let texture_url = textures["textures"]["SKIN"]["url"].as_str().unwrap();
+    let key = texture_url
+        .strip_prefix("https://cdn.example.test/env/production/textures/")
+        .unwrap();
+    let parts = key.split('/').collect::<Vec<_>>();
+    assert_eq!(parts.len(), 3);
+    assert_eq!(parts[0], &parts[1][..2]);
+    assert_eq!(parts[1].len(), 64);
+    assert_eq!(parts[2].strip_suffix(".png").unwrap().len(), 32);
+    assert_eq!(textures["textures"]["SKIN"]["metadata"]["model"], "slim");
+
+    let default_profile_id = create_profile!(&app, &access, "CdnDefaultUser");
+    let req = crate::common::request::get()
+        .uri(&format!(
+            "/api/yggdrasil/sessionserver/session/minecraft/profile/{default_profile_id}"
+        ))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let profile_body: Value = test::read_body_json(resp).await;
+    let default_textures = decode_textures_property(&profile_body);
+    assert!(
+        default_textures["textures"]["SKIN"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("http://localhost/api/yggdrasil/textures/")
+    );
+}
+
+#[actix_web::test]
 async fn yggdrasil_startup_generates_persistent_signature_key_once() {
     let state = setup_yggdrasil().await;
 
@@ -2827,7 +2920,7 @@ async fn yggdrasil_profile_textures_require_public_url_configuration() {
         resp,
         500,
         "InternalServerError",
-        "public_site_url or yggdrasil_public_base_url must be configured",
+        "yggdrasil_texture_public_base_url must be configured",
     )
     .await;
 }

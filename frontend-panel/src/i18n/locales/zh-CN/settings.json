@@ -331,7 +331,7 @@
 	"settings_item_yggdrasil_public_base_url_label": "Yggdrasil 公开 Base URL",
 	"settings_item_yggdrasil_public_base_url_desc": "构建 Yggdrasil textures property URL 时使用的外部可访问 base URL。",
 	"settings_item_yggdrasil_texture_public_base_url_label": "协议材质对象公开 Base URL",
-	"settings_item_yggdrasil_texture_public_base_url_desc": "不支持，必须保持为空。直连对象存储会绕过服务器并破坏材质撤回语义；材质始终通过 Yggdrasil API 路由提供。",
+	"settings_item_yggdrasil_texture_public_base_url_desc": "公开读私有写的 S3 bucket 或 CDN base URL。填写后，Yggdrasil textures property 会对已上传材质返回对象存储 URL；桶或 CDN 需要允许站点 Origin 的 GET CORS，默认皮肤仍走 Yggdrasil API。",
 	"settings_item_yggdrasil_signature_public_key_label": "材质签名公钥",
 	"settings_item_yggdrasil_signature_public_key_desc": "在 metadata 中暴露的 PEM 公钥，始终与签名私钥匹配。",
 	"settings_item_yggdrasil_signature_private_key_label": "材质签名私钥",

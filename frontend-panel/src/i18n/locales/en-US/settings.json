@@ -332,7 +332,7 @@
 	"settings_item_yggdrasil_public_base_url_label": "Yggdrasil public base URLs",
 	"settings_item_yggdrasil_public_base_url_desc": "Externally reachable base URLs used to build Yggdrasil texture property URLs.",
 	"settings_item_yggdrasil_texture_public_base_url_label": "Protocol texture object public base URL",
-	"settings_item_yggdrasil_texture_public_base_url_desc": "Unsupported; must stay empty. Direct object-storage links bypass the server and break texture withdrawal semantics; textures are always served from the Yggdrasil API routes.",
+	"settings_item_yggdrasil_texture_public_base_url_desc": "Base URL for a publicly readable, privately writable S3 bucket or CDN. When set, Yggdrasil texture properties return object-storage URLs for uploaded textures; the bucket or CDN must allow GET CORS from site origins. Default skins still use the Yggdrasil API.",
 	"settings_item_yggdrasil_signature_public_key_label": "Texture signature public key",
 	"settings_item_yggdrasil_signature_public_key_desc": "PEM public key exposed in metadata; it always matches the signing private key.",
 	"settings_item_yggdrasil_signature_private_key_label": "Texture signature private key",

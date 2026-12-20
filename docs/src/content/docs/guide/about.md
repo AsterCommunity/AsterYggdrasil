@@ -51,7 +51,7 @@ AsterYggdrasil 是一个自托管的 Minecraft 皮肤站和 Yggdrasil/authlib-in
 
 材质上传只接受 PNG。服务端会重编码为安全 PNG，并以处理后的内容计算 hash。你上传的原始文件不会长期保存。
 
-公开材质 URL 必须是客户端能访问的绝对 URL。生产部署时应配置 `public_site_url` 或 `yggdrasil_public_base_url`。不支持对象存储/CDN 直链（`yggdrasil_texture_public_base_url` 已不受支持，配置任何非空值都会拒绝启动）。如果缺少可用公开 URL，profile textures 响应会因为无法生成公网 URL 而失败。
+公开材质 URL 必须是客户端能访问的绝对 URL。生产部署时应配置 `public_site_url` 或 `yggdrasil_public_base_url`；公开读对象存储/CDN 可以额外配置 `yggdrasil_texture_public_base_url`（直链绕过服务器：撤回/可见性/审核对桶上的内容不再生效）。如果缺少可用公开 URL，profile textures 响应会因为无法生成公网 URL 而失败。
 
 签名私钥不应手动写入数据库。生产环境应通过管理端 config action 轮换，让服务端生成并维护成对的 RSA 私钥和公钥。
 
