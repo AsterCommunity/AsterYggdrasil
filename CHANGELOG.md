@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Public provider list by kind no longer reports a total it does not show** — `GET /api/v1/auth/external-auth/{kind}/providers` applies the registered-driver restriction inside the query, so `total` and `items` come from one filter. Previously a provider kind without a registered driver (possible in builds compiled with fewer provider features) made the page report `total` counting its enabled providers while returning no items. (#237)
+
 ## [v0.1.0-beta.3] - 2026-12-19
 
 ### Release Highlights
