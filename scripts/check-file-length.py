@@ -32,8 +32,6 @@ BASELINE = {
     "crates/aster_yggdrasil_migration/src/m20260606_000001_foundation_schema.rs": (
         "1234 lines; frozen released migration entry, exempted with rationale in #246"
     ),
-    "src/errors.rs": "1105 lines; split by family (#246)",
-    "crates/aster_yggdrasil_model/src/types/permission.rs": "1091 lines; split (#246)",
 }
 
 
