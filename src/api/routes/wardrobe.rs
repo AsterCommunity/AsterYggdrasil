@@ -741,12 +741,8 @@ pub async fn get_wardrobe_texture_preview(
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
-    let (asset, lookup) =
-        texture::wardrobe_texture_preview(state.get_ref(), user.id(), texture_id).await?;
-    match lookup {
-        texture::TexturePreviewLookup::Ready(preview) => {
-            serve_texture_preview(&req, &asset.hash, asset.texture_model.as_str(), preview)
-        }
+    match texture::wardrobe_texture_preview(state.get_ref(), user.id(), texture_id).await? {
+        texture::TexturePreviewLookup::Ready(preview) => serve_texture_preview(&req, preview),
         texture::TexturePreviewLookup::Accepted => Ok(texture_preview_accepted()),
     }
 }

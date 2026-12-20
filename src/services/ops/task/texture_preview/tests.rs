@@ -9,12 +9,21 @@ use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
 use super::*;
 use crate::services::ops::task::test_support::{STEVE_HASH, run_due, tasks};
 
-/// A builtin skin, so a run renders without uploads; `model` decides whether it succeeds
-/// (default) or fails for good (slim: the variant does not exist).
+/// A builtin skin, so a run renders without uploads; the hash decides whether
+/// it succeeds (the built-in skin) or fails for good (no such texture).
 fn payload(model: MinecraftTextureModel) -> TexturePreviewGenerateTaskPayload {
     TexturePreviewGenerateTaskPayload {
         texture_hash: STEVE_HASH.to_owned(),
         texture_model: model,
+    }
+}
+
+/// A well-formed hash that resolves to no texture and no embedded skin: the
+/// render fails terminally (no retry).
+fn failing_payload() -> TexturePreviewGenerateTaskPayload {
+    TexturePreviewGenerateTaskPayload {
+        texture_hash: "3".repeat(64),
+        texture_model: MinecraftTextureModel::Slim,
     }
 }
 
@@ -71,7 +80,7 @@ async fn an_active_task_is_kept() {
 #[tokio::test]
 async fn a_failed_task_is_reported_and_a_succeeded_one_rebuilt() {
     let state = state().await;
-    let failing = payload(MinecraftTextureModel::Slim);
+    let failing = failing_payload();
     ensure_texture_preview_task(&state, &failing, FILE_NAME)
         .await
         .unwrap();

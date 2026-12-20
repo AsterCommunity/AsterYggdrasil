@@ -89,13 +89,13 @@ fn admin_texture_not_found(texture_id: i64) -> AsterError {
 /// Resolves the wardrobe-owner preview lookup for one owned texture: the
 /// shared preview pipeline without the public serving grant. Skins answer
 /// from cache or object storage and enqueue a render task on a miss; other
-/// texture types have no preview. Returns the asset row so the endpoint can
-/// build the response's ETag from the content hash.
+/// texture types have no preview. The response validator comes from the
+/// lookup's own storage key.
 pub async fn wardrobe_texture_preview<S>(
     state: &S,
     user_id: i64,
     texture_id: i64,
-) -> Result<(minecraft_texture_repo::TextureAsset, TexturePreviewLookup)>
+) -> Result<TexturePreviewLookup>
 where
     S: CacheRuntimeState
         + DatabaseRuntimeState
@@ -105,17 +105,13 @@ where
         + TaskQueueRuntimeState,
 {
     let texture = wardrobe_owned_texture(state, user_id, texture_id).await?;
-    let lookup = texture_preview_for_texture(state, &texture).await?;
-    Ok((texture, lookup))
+    texture_preview_for_texture(state, &texture).await
 }
 
 /// Resolves the admin review preview lookup for one texture, whatever its
-/// review state. Returns the asset row so the endpoint can build the
-/// response's ETag from the content hash.
-pub async fn admin_texture_preview<S>(
-    state: &S,
-    texture_id: i64,
-) -> Result<(minecraft_texture_repo::TextureAsset, TexturePreviewLookup)>
+/// review state. The response validator comes from the lookup's own storage
+/// key.
+pub async fn admin_texture_preview<S>(state: &S, texture_id: i64) -> Result<TexturePreviewLookup>
 where
     S: CacheRuntimeState
         + DatabaseRuntimeState
@@ -130,8 +126,7 @@ where
     let texture = minecraft_texture_repo::find_by_id(state.reader_db(), texture_id)
         .await?
         .ok_or_else(|| admin_texture_not_found(texture_id))?;
-    let lookup = texture_preview_for_texture(state, &texture).await?;
-    Ok((texture, lookup))
+    texture_preview_for_texture(state, &texture).await
 }
 
 /// Loads one texture asset owned by `user_id`, with the wardrobe endpoint's

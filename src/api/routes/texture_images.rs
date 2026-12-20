@@ -6,8 +6,9 @@
 //! body. The one-day window keeps panel image grids from re-fetching on every
 //! navigation. The image validator is the texture content hash, which the
 //! caller already received in the texture metadata, so conditional requests
-//! skip the byte read path; the preview validator names hash and skin model,
-//! because the URL keeps the model out of its path.
+//! skip the byte read path; the preview validator is the served object's
+//! storage key, which carries the hash, the skin model, and the render
+//! fingerprint.
 
 use crate::api::cache::{not_modified_response, request_etag_matches, weak_etag_for_sha256_hash};
 use crate::errors::Result;
@@ -35,19 +36,19 @@ pub(crate) fn serve_texture_image(req: &HttpRequest, image: TextureImage) -> Res
         .body(image.bytes.bytes))
 }
 
-/// 200/304 serving of a rendered preview PNG. The preview is a deterministic
-/// render of the hash-addressed texture under the texture's current skin
-/// model, so the validator names both: the URL keeps the model out of its
-/// path (unlike the public preview route's fingerprinted file name), and a
-/// model switch must retire the old tag instead of answering 304 with the
-/// previous render.
+/// 200/304 serving of a rendered preview PNG. The validator names the served
+/// object, not the texture row: the preview storage key carries the hash plus
+/// the spec-derived variant file name (skin model and render fingerprint), so
+/// the same object keeps matching while a model switch or render-config
+/// change that produces a different object yields a new validator and body.
 pub(crate) fn serve_texture_preview(
     req: &HttpRequest,
-    hash: &str,
-    texture_model: &str,
     preview: TexturePreviewBytes,
 ) -> Result<HttpResponse> {
-    let etag = format!("W/\"sha256-{hash}-{texture_model}\"");
+    let etag = format!(
+        "W/\"sha256-{}\"",
+        aster_forge_crypto::sha256_hex(preview.storage_key.as_bytes())
+    );
     if request_etag_matches(req, &etag) {
         return Ok(not_modified_response(etag, TEXTURE_IMAGE_CACHE_CONTROL));
     }

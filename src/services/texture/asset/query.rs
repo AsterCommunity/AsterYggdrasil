@@ -568,9 +568,20 @@ fn wardrobe_texture_metadata_from_parts(
         // PendingReview or Rejected submission, and a Withdrawn round must
         // all render for the owner.
         url: format!("/api/v1/wardrobe/textures/{}/image", texture.id),
+        // The model query parameter is cache variation, not selection: the
+        // endpoint renders by the row's current model, and the parameter
+        // only gives a model switch a fresh request address so a private
+        // cache never keeps serving the previous posture (the avatar URLs'
+        // `?v=` role).
         preview_url: (texture.texture_type
             == aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType::Skin)
-            .then(|| format!("/api/v1/wardrobe/textures/{}/preview", texture.id)),
+            .then(|| {
+                format!(
+                    "/api/v1/wardrobe/textures/{}/preview?model={}",
+                    texture.id,
+                    texture.texture_model.as_str()
+                )
+            }),
         created_at: texture.created_at,
         updated_at: texture.updated_at,
     }
@@ -900,7 +911,13 @@ where
         ),
         TextureImageUrlAudience::Admin => (
             format!("/api/v1/admin/textures/{}/image", texture.id),
-            skin.then(|| format!("/api/v1/admin/textures/{}/preview", texture.id)),
+            skin.then(|| {
+                format!(
+                    "/api/v1/admin/textures/{}/preview?model={}",
+                    texture.id,
+                    texture.texture_model.as_str()
+                )
+            }),
         ),
     };
     PublicTextureLibraryTextureMetadata {

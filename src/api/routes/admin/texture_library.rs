@@ -852,11 +852,8 @@ pub async fn get_admin_texture_preview(
 ) -> Result<HttpResponse> {
     let texture_id = path.into_inner();
     tracing::debug!(texture_id, "admin loading texture preview");
-    let (asset, lookup) = texture::admin_texture_preview(state.get_ref(), texture_id).await?;
-    match lookup {
-        texture::TexturePreviewLookup::Ready(preview) => {
-            serve_texture_preview(&req, &asset.hash, asset.texture_model.as_str(), preview)
-        }
+    match texture::admin_texture_preview(state.get_ref(), texture_id).await? {
+        texture::TexturePreviewLookup::Ready(preview) => serve_texture_preview(&req, preview),
         texture::TexturePreviewLookup::Accepted => Ok(texture_preview_accepted()),
     }
 }

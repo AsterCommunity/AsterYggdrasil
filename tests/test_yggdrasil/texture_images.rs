@@ -101,24 +101,10 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
         Some("2")
     );
 
-    assert_eq!(
-        common::run_due_tasks(&state).await,
-        1,
-        "the queued preview task must run"
-    );
-    let req = common::request::get()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
-        .insert_header(common::bearer_header(&owner_access))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    assert_private_cache(&resp);
-    let served = test::read_body(resp).await.to_vec();
-    assert!(!served.is_empty(), "the preview must carry rendered bytes");
-
-    // The URL keeps the skin model out of its path, so the validator names
-    // hash and model together: after a model switch the old tag must not
-    // short-circuit the new render into a 304.
+    // Switch the model BEFORE the queued default render executes: the task's
+    // model is the variant contract, so the worker must render the declared
+    // default variant (the bytes are hash-addressed and unchanged) instead of
+    // refusing a now-drifted row and terminally failing the variant.
     let req = common::request::patch()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&owner_access))
@@ -127,17 +113,25 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 
+    assert_eq!(
+        common::run_due_tasks(&state).await,
+        1,
+        "the queued preview task must run"
+    );
+    // The worker rendered the task's declared default variant despite the
+    // drifted row: the queued task must have succeeded, not terminally
+    // failed.
+    assert_preview_task_succeeded(&state).await;
+
+    // The row now says slim, so the next request addresses the slim variant
+    // and renders it; the default validator must never answer 304 for it.
     let req = common::request::get()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
         .insert_header(common::bearer_header(&owner_access))
-        .insert_header((header::IF_NONE_MATCH, etag.clone()))
+        .insert_header((header::IF_NONE_MATCH, "W/\"nothing-yet\""))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(
-        resp.status(),
-        202,
-        "the slim render is a new variant; the default tag must not match it"
-    );
+    assert_eq!(resp.status(), 202, "the slim variant has no render yet");
     assert_eq!(
         common::run_due_tasks(&state).await,
         1,
@@ -146,24 +140,84 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
     let req = common::request::get()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
         .insert_header(common::bearer_header(&owner_access))
-        .insert_header((header::IF_NONE_MATCH, etag.clone()))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(
-        resp.status(),
-        200,
-        "the default-model ETag must not answer 304 for the slim render"
-    );
-    let slim_tag = resp
+    assert_eq!(resp.status(), 200, "the slim render must now be served");
+    assert_private_cache(&resp);
+    let slim_preview_tag = resp
         .headers()
         .get(header::ETAG)
         .and_then(|value| value.to_str().ok())
         .expect("preview ETag")
         .to_string();
-    assert!(
-        slim_tag.contains("slim"),
-        "the validator must name the model, got {slim_tag}"
+
+    // Revalidating with the served object's own validator answers 304.
+    let req = common::request::get()
+        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
+        .insert_header(common::bearer_header(&owner_access))
+        .insert_header((header::IF_NONE_MATCH, slim_preview_tag.clone()))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 304);
+    assert_private_cache(&resp);
+
+    // Switching back to default serves the object the drifted-task run
+    // already published, under its own validator: the two variants never
+    // share one.
+    let req = common::request::patch()
+        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .insert_header(common::bearer_header(&owner_access))
+        .set_json(serde_json::json!({ "texture_model": "default" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let req = common::request::get()
+        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
+        .insert_header(common::bearer_header(&owner_access))
+        .insert_header((header::IF_NONE_MATCH, slim_preview_tag.clone()))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(
+        resp.status(),
+        200,
+        "the slim validator must not answer 304 for the default render"
     );
+    let default_preview_tag = resp
+        .headers()
+        .get(header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .expect("preview ETag")
+        .to_string();
+    assert_ne!(
+        default_preview_tag, slim_preview_tag,
+        "the validator must change with the rendered object"
+    );
+}
+
+/// Asserts every preview task of this test ended `Succeeded`.
+async fn assert_preview_task_succeeded(state: &aster_yggdrasil::runtime::AppState) {
+    use aster_forge_api::PageLimit;
+    use aster_forge_tasks::{TaskEntry, TaskFilter, TaskStatus, TaskView};
+
+    let items = state
+        .task_queue()
+        .list(&TaskFilter::default(), PageLimit::new(50, 50), None)
+        .await
+        .expect("the task list should read")
+        .items;
+    assert!(!items.is_empty(), "a preview task must exist");
+    for entry in items {
+        let task = match entry {
+            TaskEntry::Task(task) => task,
+            TaskEntry::Undecodable(id) => panic!("task {id} does not decode"),
+        };
+        assert!(task.is::<aster_yggdrasil::services::ops::task::TexturePreview>());
+        assert_eq!(
+            task.lifecycle().phase.status(),
+            TaskStatus::Succeeded,
+            "a drifted-model run must render its declared variant, not fail terminally"
+        );
+    }
 }
 
 /// The image endpoint judges ownership: another session gets the wardrobe
@@ -384,7 +438,10 @@ async fn metadata_projections_carry_audience_scoped_urls() {
             "wardrobe metadata must carry the site-scoped image path"
         );
         let expected_preview = if item["texture_type"] == "skin" {
-            Value::String(format!("/api/v1/wardrobe/textures/{id}/preview"))
+            Value::String(format!(
+                "/api/v1/wardrobe/textures/{id}/preview?model={}",
+                item["texture_model"].as_str().expect("texture model")
+            ))
         } else {
             Value::Null
         };
@@ -428,8 +485,11 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     );
     assert_eq!(
         projected["preview_url"],
-        format!("/api/v1/admin/textures/{skin_id}/preview"),
-        "skins carry the admin preview path"
+        format!(
+            "/api/v1/admin/textures/{skin_id}/preview?model={}",
+            projected["texture_model"].as_str().expect("texture model")
+        ),
+        "skins carry the admin preview path with the model parameter"
     );
 
     // Admin report snapshot: the admin pair; the reporter's own create

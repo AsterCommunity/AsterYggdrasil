@@ -222,23 +222,21 @@ pub struct GeneratedPreviewOutcome {
 
 /// Renders the preview PNG and writes it to object storage. Runs on the
 /// worker process as the `texture_preview_generate` task body.
+/// Renders the preview PNG and writes it to object storage. Runs on the
+/// worker process as the `texture_preview_generate` task body.
+///
+/// The task's `texture_model` is the variant contract, not a stale-snapshot
+/// guess: the bytes are the hash-addressed PNG (the same object whatever the
+/// row's current model) and the file name derives from the same payload, so
+/// the run always publishes exactly the variant its target names. Refusing a
+/// run whose row model drifted instead marked that variant's task `Failed`
+/// terminally — and a user switching back to the old model later could then
+/// never regenerate it.
 pub async fn generate_preview_object(
     state: &AppState,
     payload: &TexturePreviewGenerateTaskPayload,
 ) -> Result<GeneratedPreviewOutcome> {
     let source = resolve_preview_source(state, &payload.texture_hash).await?;
-    if source.texture_model != payload.texture_model {
-        // The texture row changed model between enqueue and execution; the
-        // endpoint re-derives the file name per request, so this run is stale
-        // and must not publish a preview under the old model's name.
-        tracing::warn!(
-            hash = payload.texture_hash,
-            enqueued = ?payload.texture_model,
-            found = ?source.texture_model,
-            "texture model changed before preview generation; skipping stale render"
-        );
-        return Err(texture_preview_not_found("texture variant"));
-    }
 
     let policy = state.runtime_config().texture_preview();
     let expected_file_name = preview_file_name(&policy.spec, payload.texture_model);
@@ -275,7 +273,6 @@ pub async fn generate_preview_object(
 
 struct PreviewSource {
     bytes: Vec<u8>,
-    texture_model: MinecraftTextureModel,
 }
 
 /// Resolves the preview render model for a texture hash from database row
@@ -317,7 +314,6 @@ where
     if let Some(default_skin) = default_skin::by_hash(hash) {
         return Ok(PreviewSource {
             bytes: default_skin.bytes.to_vec(),
-            texture_model: default_skin.model,
         });
     }
     Err(texture_preview_not_found("texture"))
@@ -334,10 +330,7 @@ where
         return Err(texture_preview_not_found("non-skin texture"));
     }
     let bytes = read_object_storage_key(state, &texture.storage_key).await?;
-    Ok(PreviewSource {
-        bytes,
-        texture_model: texture.texture_model,
-    })
+    Ok(PreviewSource { bytes })
 }
 
 async fn read_object_storage_key<S>(state: &S, storage_key: &str) -> Result<Vec<u8>>
