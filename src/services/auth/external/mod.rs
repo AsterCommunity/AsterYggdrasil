@@ -207,7 +207,7 @@ pub struct ExternalAuthLinkInfo {
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
 /// Admin view of a configured external auth provider. The client secret is
-/// always redacted to [`REDACTED_SECRET`]; use `client_secret_configured` to
+/// always redacted to `REDACTED_SECRET`; use `client_secret_configured` to
 /// know whether a real secret is stored.
 pub struct AdminExternalAuthProviderInfo {
     /// Provider row id used in admin update/delete/test routes.

@@ -1,4 +1,4 @@
-//! The runtime system settings: [`CONFIG_REGISTRY`] lists the config groups.
+//! The runtime system settings: `CONFIG_REGISTRY` lists the config groups.
 //!
 //! Each domain module (`auth_runtime`, `yggdrasil`, `texture_preview`, ...) declares its own
 //! typed keys next to the code that reads them, in one `define_config_group!`. A key carries

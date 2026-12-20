@@ -396,7 +396,7 @@ where
     wardrobe_texture_metadata_with_tags_on(state, state.reader_db(), texture, tags).await
 }
 
-/// Same as [`wardrobe_texture_metadata_with_tags`], but the derived rows
+/// Same as `wardrobe_texture_metadata_with_tags`, but the derived rows
 /// (wardrobe entry, library entry) are read from the given connection, so a
 /// caller can project inside its own transaction.
 pub async fn wardrobe_texture_metadata_with_tags_on<S, C>(
@@ -531,7 +531,7 @@ fn texture_display_name(
         .unwrap_or_else(|| texture.hash.chars().take(16).collect())
 }
 
-/// Batch variant of [`wardrobe_texture_metadata_with_tags`]: fetches tags,
+/// Batch variant of `wardrobe_texture_metadata_with_tags`: fetches tags,
 /// wardrobe entries, and library entries for all given textures in batched
 /// queries before projecting each one.
 pub async fn wardrobe_texture_metadata_by_texture_ids<S>(

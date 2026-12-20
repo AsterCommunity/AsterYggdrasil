@@ -138,7 +138,7 @@ pub(crate) async fn ensure_in<T: InTransaction>(
 pub enum ResourceWriter {
     /// The owner, in its own session.
     Owner,
-    /// A staff account, judged by [`may`] against the owner's role.
+    /// A staff account, judged by `may` against the owner's role.
     Staff(AccountId),
 }
 

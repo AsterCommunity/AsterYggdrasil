@@ -1,8 +1,10 @@
 //! Public site URLs: the origins of `public_site_url` and the application URLs built from them,
 //! and the avatar mirror of `gravatar_base_url`.
 //!
-//! The setting is Forge's [`PublicSiteOrigins`]: http(s) origins without paths or wildcards,
-//! lower-cased, in order. The request-origin choice and the URL joining are Forge's too.
+//! The setting is Forge's
+//! [`PublicSiteOrigins`](aster_forge_utils::url::PublicSiteOrigins): http(s) origins without
+//! paths or wildcards, lower-cased, in order. The request-origin choice and the URL joining are
+//! Forge's too.
 
 use aster_forge_utils::avatar::GravatarBaseUrl;
 use aster_forge_utils::url::PublicSiteOrigins;

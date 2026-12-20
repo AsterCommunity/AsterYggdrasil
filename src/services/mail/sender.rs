@@ -31,7 +31,7 @@ pub fn runtime_sender(runtime_config: Arc<RuntimeConfig>, keys: SecretKeys) -> A
 }
 
 /// Sends an already-rendered message through the runtime's mail sender, outside the outbox;
-/// maps delivery errors by variant ([`map_mail_delivery_error`]).
+/// maps delivery errors by variant (`map_mail_delivery_error`).
 pub async fn send_rendered(
     state: &impl MailRuntimeState,
     to: MailRecipient,

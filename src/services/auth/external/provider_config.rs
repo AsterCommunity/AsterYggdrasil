@@ -23,7 +23,7 @@ use super::normalize::parse_allowed_domains;
 ///
 /// A configuration error naming the provider when its stored secret does not open (the master
 /// key is not the one it was sealed with): restore that key, or set the secret again. The
-/// [`stored_options`] error when its stored options are unreadable.
+/// `stored_options` error when its stored options are unreadable.
 pub fn driver_config(
     config: &Config,
     provider: &external_auth_provider::Model,

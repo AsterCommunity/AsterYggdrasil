@@ -197,7 +197,8 @@ impl AppState {
 
     /// Connection for reads outside a write transaction: the writer pool, or
     /// a `query_only` pool on the same file SQLite database. It observes
-    /// every committed write; see [`DatabaseRuntimeState::reader_db`].
+    /// every committed write; see
+    /// [`DatabaseRuntimeState::reader_db`](crate::runtime::DatabaseRuntimeState::reader_db).
     pub fn reader_db(&self) -> &DatabaseConnection {
         self.db_handles.reader()
     }
