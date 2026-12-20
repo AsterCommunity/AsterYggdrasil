@@ -240,6 +240,10 @@ async fn resolve_preview_texture_model<S>(state: &S, hash: &str) -> Result<Minec
 where
     S: DatabaseRuntimeState,
 {
+    // TODO(#261): owner/staff preview entry points live there; remove when
+    // the authenticated image endpoints land. Until then the serving judgment
+    // below also gates this public entry, so owners see their unpublished
+    // textures' previews only through an authenticated route once it exists.
     if let Some(texture) = crate::services::texture::serving_texture_by_hash(state, hash).await? {
         if texture.texture_type != MinecraftTextureType::Skin {
             return Err(texture_preview_not_found("non-skin texture"));

@@ -9440,6 +9440,105 @@ async fn admin_unpublish_releases_profile_bindings_and_audits_the_count() {
 }
 
 #[actix_web::test]
+async fn accepted_report_releases_bindings_of_self_withdrawn_texture() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let admin_access = setup_admin!(app);
+    let publisher_access = register_user!(
+        app,
+        "wdrepport",
+        "withdraw-report-publisher@example.com",
+        "password1234"
+    );
+    let reporter_access = register_user!(
+        app,
+        "wdrepreporter",
+        "withdraw-report-reporter@example.com",
+        "password1234"
+    );
+
+    let wear_color = image::Rgba([205, 44, 86, 255]);
+    let (texture_id, _) = publish_test_library_texture(
+        &app,
+        &admin_access,
+        &publisher_access,
+        "Withdraw Report Target",
+        wear_color,
+    )
+    .await;
+    let resp = post_texture_report_req!(
+        app,
+        &reporter_access,
+        texture_id,
+        "copyright",
+        "stolen work"
+    );
+    assert_eq!(resp.status(), 200);
+    let report_body: Value = test::read_body_json(resp).await;
+    let report_id = report_body["data"]["id"].as_i64().unwrap();
+
+    // The publisher binds the published texture (the same file dedupes onto
+    // the wardrobe row) and then self-withdraws it from the library — the
+    // binding, and with it the serving grant, survives the self-withdrawal.
+    let wear_png = png_texture_with_color(64, 64, wear_color);
+    let profile_id = create_profile!(app, &publisher_access, "WithdrawRptr");
+    let publisher_login = ygg_login!(
+        app,
+        "withdraw-report-publisher@example.com",
+        "withdraw-report-client"
+    );
+    let resp = upload_texture_req!(
+        app,
+        &publisher_login.access_token,
+        &profile_id,
+        "skin",
+        None,
+        &wear_png
+    );
+    assert_eq!(resp.status(), 204);
+    let textures = profile_textures!(app, &profile_id);
+    let worn_hash = texture_hash_from_property(&textures, "SKIN").to_string();
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{worn_hash}"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    let req = crate::common::request::delete()
+        .uri(&format!(
+            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+        ))
+        .insert_header(common::bearer_header(&publisher_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{worn_hash}"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    // Accepting the report is the verdict that the content is violating: the
+    // loop closes even though the addressed round was already withdrawn —
+    // the binding is released and the hash stops serving.
+    let req = crate::common::request::post()
+        .uri(&format!(
+            "/api/v1/admin/texture-library/reports/{report_id}/accept"
+        ))
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(serde_json::json!({ "admin_note": "confirmed stolen" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let req = crate::common::request::get()
+        .uri(&format!("/api/yggdrasil/textures/{worn_hash}"))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
+}
+
+#[actix_web::test]
 async fn texture_preview_by_hash_follows_the_serving_judgment() {
     // Isolated storage, as in `texture_preview_responses_support_etag_revalidation`:
     // preview objects are shared by hash across processes, so the 202

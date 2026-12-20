@@ -158,41 +158,54 @@ where
                     && let Some(round) =
                         texture_library_round_repo::find_by_id_locked(txn, round_id)
                             .await?
-                            .filter(|round| {
-                                round.texture_id == report.texture_id
-                                    && round.status == MinecraftTextureLibraryRoundStatus::Published
-                            })
+                            .filter(|round| round.texture_id == report.texture_id)
                 {
-                    texture_library_round_repo::update_review(
-                        txn,
-                        round.id,
-                        MinecraftTextureLibraryRoundStatus::Withdrawn,
-                        MinecraftTextureLibraryRoundStatus::Published,
-                        round.submitted_at,
-                        now,
-                        Some(handler_user_id),
-                        note.as_deref(),
-                    )
-                    .await?
-                    .ok_or_else(|| {
-                        AsterError::validation_error("reported round changed during handling")
-                    })?;
-                    // The takedown removed the texture's serving grant: release
-                    // the bindings under the held asset lock and evict the
-                    // affected profiles' cached textures properties.
-                    let released = minecraft_profile_texture_repo::delete_by_texture_id(
-                        txn,
-                        report.texture_id,
-                    )
-                    .await?;
-                    for binding in &released {
-                        effects.invalidate_profile_textures(binding.binding.profile_id);
+                    if round.status == MinecraftTextureLibraryRoundStatus::Published {
+                        texture_library_round_repo::update_review(
+                            txn,
+                            round.id,
+                            MinecraftTextureLibraryRoundStatus::Withdrawn,
+                            MinecraftTextureLibraryRoundStatus::Published,
+                            round.submitted_at,
+                            now,
+                            Some(handler_user_id),
+                            note.as_deref(),
+                        )
+                        .await?
+                        .ok_or_else(|| {
+                            AsterError::validation_error("reported round changed during handling")
+                        })?;
                     }
-                    tracing::debug!(
-                        texture_id = report.texture_id,
-                        released_profile_binding_count = released.len(),
-                        "upheld report released profile bindings of the taken-down texture"
-                    );
+                    // The upheld verdict closes the wearing loop whatever the
+                    // round's fate since filing: a round the user withdrew in
+                    // between still leaves the bindings intact by design, and
+                    // acceptance is what rules the content violating. The only
+                    // escape is a NEWER round that is currently Published —
+                    // that publication is a later reviewed decision this old
+                    // report must not touch, so its wearers stay equipped.
+                    // Releases run under the held asset lock and evict the
+                    // affected profiles' cached textures properties.
+                    let texture_currently_published =
+                        texture_library_round_repo::find_latest_by_texture(txn, report.texture_id)
+                            .await?
+                            .is_some_and(|latest| {
+                                latest.status == MinecraftTextureLibraryRoundStatus::Published
+                            });
+                    if !texture_currently_published {
+                        let released = minecraft_profile_texture_repo::delete_by_texture_id(
+                            txn,
+                            report.texture_id,
+                        )
+                        .await?;
+                        for binding in &released {
+                            effects.invalidate_profile_textures(binding.binding.profile_id);
+                        }
+                        tracing::debug!(
+                            texture_id = report.texture_id,
+                            released_profile_binding_count = released.len(),
+                            "upheld report released profile bindings of the taken-down texture"
+                        );
+                    }
                 }
                 minecraft_texture_report_repo::handle(
                     txn,

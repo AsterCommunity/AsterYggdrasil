@@ -132,6 +132,14 @@ where
 /// revoked content, while the per-request cost is one indexed existence
 /// statement on the bound hot path (the common launcher case) and two on the
 /// published-only path.
+///
+/// The content lookup and this grant check are two independent statements, so
+/// a takedown committing between them answers an in-flight request with 404
+/// even though it was authorized when it started. That window is accepted on
+/// purpose: revocation must fail closed, and folding both reads into one
+/// statement would narrow — not close — the window (a takedown between the
+/// statement and the byte serve remains) while making the hot-path query
+/// heavier.
 async fn texture_serving_granted<C: sea_orm::ConnectionTrait>(db: &C, hash: &str) -> Result<bool> {
     if minecraft_profile_texture_repo::hash_has_active_binding(db, hash).await? {
         return Ok(true);
