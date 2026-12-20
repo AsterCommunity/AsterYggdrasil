@@ -696,5 +696,9 @@ fn texture_error_to_api_error(error: texture::TextureError) -> AsterError {
             AsterErrorCode::MinecraftTextureInvalidDimensions,
             error.protocol_message(),
         ),
+        texture::TextureErrorKind::LibraryWithdrawn => AsterError::auth_forbidden_code(
+            AsterErrorCode::WardrobeTextureLibraryWithdrawn,
+            error.protocol_message(),
+        ),
     }
 }

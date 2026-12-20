@@ -9,7 +9,7 @@ use crate::services::texture::asset::deletion;
 
 use crate::db::repository::{
     minecraft_profile_texture_repo, minecraft_texture_repo, minecraft_texture_tag_repo,
-    wardrobe_item_repo,
+    texture_library_round_repo, wardrobe_item_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
@@ -383,6 +383,22 @@ where
         return Err(TextureError::with_detail(
             TextureErrorKind::InvalidTextureType,
             "Wardrobe texture type does not match the target slot.",
+        ));
+    }
+    // A texture whose latest library round is Withdrawn lost its public grant
+    // to a moderation verdict or an explicit departure: new bindings stay
+    // refused until resubmission. The round enum does not distinguish the two
+    // origins, so a deliberately unbound self-withdrawn texture also needs
+    // resubmission before it can be re-equipped; existing bindings keep
+    // wearing (the byte layer judges per request), and hash-level revocation
+    // across copies stays the admin hash-cleanup path.
+    if texture_library_round_repo::latest_round_is_withdrawn(state.reader_db(), wardrobe_texture.id)
+        .await
+        .map_err(TextureError::from)?
+    {
+        return Err(TextureError::with_detail(
+            TextureErrorKind::LibraryWithdrawn,
+            format!("wardrobe texture #{}", wardrobe_texture.id),
         ));
     }
 

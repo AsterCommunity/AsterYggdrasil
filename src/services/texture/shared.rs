@@ -15,9 +15,11 @@ use crate::services::texture::*;
 pub(crate) const PNG_CONTENT_TYPE: &str = "image/png";
 /// Hash URLs are content-addressed, so immutable caching is correct for the
 /// content itself; its only cost is withdrawal propagation latency. One day
-/// caps "withdrawn content lingering at CDN edges" at 24 hours (origin 404 →
-/// edge purge within a day), aligning the revocation horizon with the
-/// forwarded-ticket exp; the daily re-fetch per edge is negligible.
+/// caps how long withdrawn content lingers at caches that adopt this response
+/// (origin 404 → edge purge within a day), aligning the revocation horizon
+/// with the forwarded-ticket exp; the daily re-fetch per edge is negligible.
+/// Copies already held under a longer-lived previous response keep their
+/// original TTL (RFC 9111) — edge eviction covers those.
 pub(crate) const TEXTURE_CACHE_CONTROL: &str = "public, max-age=86400, immutable";
 
 /// Parses a texture type from a request path segment (`skin`/`cape`), mapping
