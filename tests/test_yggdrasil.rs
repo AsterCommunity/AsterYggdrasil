@@ -535,7 +535,7 @@ fn assert_default_skin_metadata(
     assert!(texture["height"].as_i64().unwrap() > 0);
     assert_eq!(
         texture["url"],
-        format!("http://localhost/api/yggdrasil/textures/{expected_hash}")
+        format!("/api/v1/texture-images/{expected_hash}")
     );
     if expected_hash == DEFAULT_ALEX_SKIN_HASH {
         assert_eq!(texture["texture_model"], "slim");

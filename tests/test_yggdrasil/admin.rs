@@ -108,7 +108,7 @@ async fn minecraft_texture_metadata_apis_list_current_user_and_admin_views() {
         assert!(items[0]["file_size"].as_i64().unwrap() > 0);
         assert_eq!(
             items[0]["url"].as_str().unwrap(),
-            format!("http://localhost/api/yggdrasil/textures/{texture_hash}")
+            format!("/api/v1/texture-images/{texture_hash}")
         );
         assert!(items[0]["created_at"].as_str().is_some());
         assert!(items[0]["updated_at"].as_str().is_some());
