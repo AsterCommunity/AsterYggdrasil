@@ -20,6 +20,10 @@ pub mod routes;
 use crate::config::yggdrasil::DEFAULT_YGGDRASIL_API_ROOT;
 use actix_web::web;
 
+/// Root of the versioned project API surface. Every project route lives under this
+/// prefix; the Yggdrasil protocol tree mounts separately at [`DEFAULT_YGGDRASIL_API_ROOT`].
+pub(crate) const API_V1_ROOT: &str = "/api/v1";
+
 /// Registers every HTTP service: the Yggdrasil protocol scope, the `/api/v1`
 /// project scope, health routes, and (in debug openapi builds) the API docs
 /// and embedded frontend. `rate_limits` is the process-wide per-IP limiter
@@ -35,7 +39,7 @@ pub fn configure(
             .configure(|cfg| routes::yggdrasil::configure(cfg, rate_limits)),
     );
 
-    cfg.service(web::scope("/api/v1").configure(|cfg| routes::configure_api(cfg, rate_limits)))
+    cfg.service(web::scope(API_V1_ROOT).configure(|cfg| routes::configure_api(cfg, rate_limits)))
         .service(routes::health::routes(observability));
 
     #[cfg(all(debug_assertions, feature = "openapi"))]
