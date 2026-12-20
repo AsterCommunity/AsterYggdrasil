@@ -288,10 +288,9 @@ where
         height: texture.texture.height,
         file_size: texture.texture.file_size,
         mime_type: texture.texture.mime_type.clone(),
-        url: crate::services::yggdrasil::signature::texture_object_url(
+        url: crate::services::yggdrasil::signature::texture_base_url(
             &policy,
             &texture.texture.hash,
-            &texture.texture.storage_key,
         ),
         preview_url: crate::services::texture::current_texture_preview_url(
             state.runtime_config(),
@@ -504,11 +503,7 @@ where
         height: texture.height,
         file_size: texture.file_size,
         mime_type: texture.mime_type.clone(),
-        url: crate::services::yggdrasil::signature::texture_object_url(
-            &policy,
-            &texture.hash,
-            &texture.storage_key,
-        ),
+        url: crate::services::yggdrasil::signature::texture_base_url(&policy, &texture.hash),
         preview_url: crate::services::texture::current_texture_preview_url(
             state.runtime_config(),
             &texture.hash,
@@ -804,11 +799,7 @@ where
         height: texture.height,
         file_size: texture.file_size,
         mime_type: texture.mime_type.clone(),
-        url: crate::services::yggdrasil::signature::texture_object_url(
-            &policy,
-            &texture.hash,
-            &texture.storage_key,
-        ),
+        url: crate::services::yggdrasil::signature::texture_base_url(&policy, &texture.hash),
         preview_url: crate::services::texture::current_texture_preview_url(
             state.runtime_config(),
             &texture.hash,

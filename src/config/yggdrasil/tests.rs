@@ -46,10 +46,6 @@ fn the_api_root_follows_the_site_origin_until_one_is_configured() {
             YGGDRASIL_PUBLIC_BASE_URL.key(),
             r#"["https://skin.example.test/api/yggdrasil"]"#,
         ),
-        (
-            YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key(),
-            "https://cdn.example.test/textures",
-        ),
         (YGGDRASIL_SKIN_DOMAINS.key(), r#"[".Example.ORG"]"#),
     ]))
     .unwrap();
@@ -58,17 +54,12 @@ fn the_api_root_follows_the_site_origin_until_one_is_configured() {
         ["https://skin.example.test/api/yggdrasil"]
     );
     assert_eq!(
-        configured.texture_public_base_url.as_deref(),
-        Some("https://cdn.example.test/textures")
-    );
-    assert_eq!(
         configured.skin_domains,
         [
             ".minecraft.net",
             ".mojang.com",
             ".example.org",
-            "skin.example.test",
-            "cdn.example.test"
+            "skin.example.test"
         ]
     );
 }
@@ -96,15 +87,23 @@ fn base_urls_are_http_without_query_or_fragment() {
     assert!(r#"["ftp://example.com"]"#.parse::<PublicBaseUrls>().is_err());
     assert!(r#"["https://example.com/?a=1"]"#.parse::<PublicBaseUrls>().is_err());
     assert!(r#"[""]"#.parse::<PublicBaseUrls>().is_err());
+}
+
+/// Direct object-storage texture links are unsupported: only the empty value is accepted, and
+/// anything stored (a beta.3 configuration) refuses naming the setting and why.
+#[test]
+fn direct_texture_object_links_are_refused() {
     assert_eq!(
         "".parse::<TexturePublicBaseUrl>().unwrap(),
         TexturePublicBaseUrl::default()
     );
-    assert!(
-        "https://cdn.example.com/#x"
-            .parse::<TexturePublicBaseUrl>()
-            .is_err()
-    );
+    let error = "https://cdn.example.test/textures"
+        .parse::<TexturePublicBaseUrl>()
+        .unwrap_err();
+    assert_eq!(error.setting(), YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key());
+    let message = error.to_string();
+    assert!(message.contains("not supported"), "{message}");
+    assert!(message.contains("withdrawal"), "{message}");
 }
 
 /// The signing key is stored sealed: a plaintext PEM is refused without quoting it, an envelope

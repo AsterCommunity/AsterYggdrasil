@@ -72,27 +72,7 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 未单独配置 `yggdrasil_public_base_url` 时，服务端会优先从 `public_site_url` 派生材质 URL。生产协议响应需要绝对 URL；如果公开 URL 配置都不可用，Yggdrasil profile textures 会返回配置错误。
 
-如果 S3 bucket 或前置 CDN 是公开读、私有写，可以额外设置运行时配置 `yggdrasil_texture_public_base_url`，让已上传材质的 Yggdrasil `textures` property 直接返回对象存储/CDN URL：
-
-```text
-https://cdn.example.com/env/production/textures
-```
-
-生成的 URL 会拼接 object storage key，例如：
-
-```text
-https://cdn.example.com/env/production/textures/ab/abcdef...png
-```
-
-默认皮肤是内置资源，不在对象存储里；默认皮肤 URL 仍走 `/api/yggdrasil/textures/{hash}`。
-
-浏览器里的材质预览会以匿名 CORS 模式加载这些 CDN/桶 URL。启用 `yggdrasil_texture_public_base_url` 后，需要在对象存储 bucket 或 CDN 上允许站点来源读取 PNG，否则 3D 预览可能加载失败。最小规则是：
-
-- Allowed origins: `public_site_url` 中对外服务的站点来源。
-- Allowed methods: `GET`, `HEAD`。
-- Allowed headers: `*` 或至少允许普通读取所需头。
-- Exposed headers: `Content-Type`, `Content-Length`, `ETag`。
-- 不需要为上传开放浏览器 CORS；AsterYggdrasil 只做服务端 streaming 上传，不提供 presigned 上传。
+材质 URL 始终通过服务器自身的 Yggdrasil API 路由提供（`/api/yggdrasil/textures/{hash}`）。不支持让对象存储/CDN 直接对外提供材质：直链会绕过服务器，破坏材质撤回语义。对应的旧配置项 `yggdrasil_texture_public_base_url` 已不受支持——配置任何值都会在启动时（以及写入时）被拒绝并说明原因，只有空值被接受；从 beta.3 升级的实例需要清空该设置。
 
 ## 清理和一致性
 

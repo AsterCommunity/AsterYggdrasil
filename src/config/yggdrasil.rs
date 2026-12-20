@@ -86,11 +86,13 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_yggdrasil_public_base_url_label", "settings_item_yggdrasil_public_base_url_desc")
         .in_category(CONFIG_CATEGORY_YGGDRASIL_TEXTURES)
         .described("Externally reachable base URL candidates used to build Yggdrasil texture URLs");
-    /// Optional public object-storage or CDN base URL used for uploaded texture objects. When empty, texture URLs use the Yggdrasil API route.
+    /// Direct object-storage texture URLs are unsupported: the key stays registered so a beta.3
+    /// value stored before the removal refuses startup (and any write) with the reason, and the
+    /// operator can clear it from the settings UI. Only the empty value is accepted.
     pub const YGGDRASIL_TEXTURE_PUBLIC_BASE_URL: TexturePublicBaseUrl = ("yggdrasil_texture_public_base_url", TexturePublicBaseUrl::default)
         .i18n("settings_item_yggdrasil_texture_public_base_url_label", "settings_item_yggdrasil_texture_public_base_url_desc")
         .in_category(CONFIG_CATEGORY_YGGDRASIL_TEXTURES)
-        .described("Optional public object-storage or CDN base URL used for uploaded texture objects. When empty, texture URLs use the Yggdrasil API route");
+        .described("Unsupported; must stay empty. Direct object-storage links bypass the server and break texture withdrawal semantics; textures are always served from the Yggdrasil API routes");
     /// PEM public key exposed in authlib-injector metadata when no signing private key is configured; when a private key exists, metadata derives the public key from it.
     pub const YGGDRASIL_SIGNATURE_PUBLIC_KEY: SignaturePublicKeyPem = ("yggdrasil_signature_public_key", SignaturePublicKeyPem::default)
         .i18n("settings_item_yggdrasil_signature_public_key_label", "settings_item_yggdrasil_signature_public_key_desc")
@@ -187,9 +189,6 @@ pub struct RuntimeYggdrasilPolicy {
     /// Authlib-injector API root URLs; the public site origins joined with
     /// [`DEFAULT_YGGDRASIL_API_ROOT`] when none is configured.
     pub public_base_urls: Vec<String>,
-    /// Base URL prepended to public URLs for uploaded (stored) textures;
-    /// `None` means uploaded textures fall back to the API-root origin.
-    pub texture_public_base_url: Option<String>,
     /// RSA public key (PEM) advertised in metadata for verifying signed
     /// textures; startup and the rotate action keep it matching the private key.
     pub signature_public_key: String,
@@ -217,8 +216,6 @@ impl RuntimeYggdrasilPolicy {
                     }),
             );
         }
-        let TexturePublicBaseUrl(texture_public_base_url) =
-            YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.read(values)?;
         let SkinDomains(configured_domains) = YGGDRASIL_SKIN_DOMAINS.read(values)?;
         let skin_domains = dedup(
             DEFAULT_YGGDRASIL_SKIN_DOMAINS
@@ -228,7 +225,6 @@ impl RuntimeYggdrasilPolicy {
                 .chain(
                     public_base_urls
                         .iter()
-                        .chain(&texture_public_base_url)
                         .filter_map(|base_url| Url::parse(base_url).ok())
                         .filter_map(|url| url.host_str().map(str::to_ascii_lowercase)),
                 ),
@@ -246,7 +242,6 @@ impl RuntimeYggdrasilPolicy {
             max_texture_pixels: YGGDRASIL_MAX_TEXTURE_PIXELS.read(values)?.into(),
             skin_domains,
             public_base_urls,
-            texture_public_base_url,
             signature_public_key: YGGDRASIL_SIGNATURE_PUBLIC_KEY.read(values)?.0,
             signature_private_key: YGGDRASIL_SIGNATURE_PRIVATE_KEY.read(values)?,
         })
@@ -403,8 +398,10 @@ impl SettingValue for PublicBaseUrls {
     const VALUE_TYPE: ConfigValueType = ConfigValueType::StringArray;
 }
 
-/// The base URL of uploaded textures: an http(s) URL without query or fragment, or empty for
-/// none (uploaded textures are then served from the API root's origin).
+/// The direct object-storage texture base URL: only the empty value is accepted. A stored
+/// non-empty value (a beta.3 configuration) refuses as a write would, naming the setting and
+/// why direct links are unsupported; the textures are then served from the Yggdrasil API
+/// routes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TexturePublicBaseUrl(Option<String>);
 
@@ -412,18 +409,13 @@ impl FromStr for TexturePublicBaseUrl {
     type Err = SettingValueError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        aster_forge_utils::url::normalize_http_base_url(
-            value,
-            "yggdrasil texture public base URL",
-            HttpBaseUrlOptions::optional_without_query_fragment(),
-        )
-        .map(Self)
-        .map_err(|_| {
-            SettingValueError::new(
-                "yggdrasil_texture_public_base_url",
-                SettingValueProblem::InvalidBaseUrl,
-            )
-        })
+        if value.trim().is_empty() {
+            return Ok(Self(None));
+        }
+        Err(SettingValueError::new(
+            YGGDRASIL_TEXTURE_PUBLIC_BASE_URL.key(),
+            SettingValueProblem::UnsupportedDirectTextureLinks,
+        ))
     }
 }
 

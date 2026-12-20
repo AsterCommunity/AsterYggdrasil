@@ -109,4 +109,12 @@ pub enum SettingValueProblem {
         /// The switch that is on.
         switch: &'static str,
     },
+    /// A direct object-storage texture base URL is set: direct links bypass the server, so a
+    /// withdrawn texture would stay reachable and the setting is not supported.
+    #[error(
+        "direct texture object links are not supported: a public object-storage base URL \
+         bypasses the server and breaks texture withdrawal semantics; delete the stored value \
+         so textures are served from the Yggdrasil API routes"
+    )]
+    UnsupportedDirectTextureLinks,
 }

@@ -72,27 +72,7 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 When `yggdrasil_public_base_url` is not configured, the server derives texture URLs from `public_site_url`. Production protocol responses require absolute URLs; if public URL settings are unusable, Yggdrasil profile texture responses return a configuration error.
 
-For a publicly readable, privately writable S3 bucket or CDN, set the runtime config `yggdrasil_texture_public_base_url` to return object-storage/CDN URLs for uploaded textures:
-
-```text
-https://cdn.example.com/env/production/textures
-```
-
-The generated URL appends the object storage key, for example:
-
-```text
-https://cdn.example.com/env/production/textures/ab/abcdef...png
-```
-
-Default skins are embedded resources and are not stored in S3, so default skin URLs still use `/api/yggdrasil/textures/{hash}`.
-
-Browser texture previews load these CDN/bucket URLs in anonymous CORS mode. After enabling `yggdrasil_texture_public_base_url`, configure the object-storage bucket or CDN to allow site origins to read PNGs, otherwise the 3D preview can fail. A minimal rule is:
-
-- Allowed origins: public site origins from `public_site_url`.
-- Allowed methods: `GET`, `HEAD`.
-- Allowed headers: `*`, or at least the headers needed for normal reads.
-- Exposed headers: `Content-Type`, `Content-Length`, `ETag`.
-- Do not enable browser upload CORS for this feature. AsterYggdrasil only performs server-side streaming uploads and does not expose presigned uploads.
+Texture URLs are always served from the server's own Yggdrasil API routes (`/api/yggdrasil/textures/{hash}`). Serving textures directly from object storage or a CDN is not supported: direct links bypass the server and break texture withdrawal semantics. The old `yggdrasil_texture_public_base_url` setting is unsupported — any value is rejected at startup (and on write) with the reason, and only the empty value is accepted; instances upgrading from beta.3 must clear it.
 
 ## Cleanup and Consistency
 

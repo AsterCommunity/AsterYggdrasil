@@ -33,7 +33,7 @@ description: AsterYggdrasil 常见问题速查，覆盖账号、profile、启动
 
 Minecraft 客户端和服务端运行在应用进程之外。它们只能访问 `textures` property 里的 URL，所以这个 URL 必须能从客户端机器访问。
 
-本机测试可以先跳过，生产部署必须配置 `public_site_url` 或 `yggdrasil_public_base_url`。如果已上传材质由公开读的对象存储或 CDN 直接分发，可以额外配置 `yggdrasil_texture_public_base_url`。
+本机测试可以先跳过，生产部署必须配置 `public_site_url` 或 `yggdrasil_public_base_url`。不支持对象存储/CDN 直链；`yggdrasil_texture_public_base_url` 已不受支持，必须保持为空。
 
 ## `skinDomains` 是干什么的？
 

@@ -72,7 +72,7 @@ yggdrasil_skin_domains = ["skin.example.com"]
 
 authlib-injector verifies that texture URL hosts are covered by `skinDomains`. If public base URL and skinDomains do not match, launchers or servers may reject textures.
 
-If the S3 bucket or a frontend CDN is publicly readable, you can additionally configure runtime `yggdrasil_texture_public_base_url` so uploaded texture URLs point directly at object storage/CDN. In that mode, the bucket/CDN must allow anonymous `GET`/`HEAD` reads from the site origin; default skins still use the Yggdrasil API.
+Pointing uploaded texture URLs directly at a publicly readable S3 bucket or CDN is not supported: `yggdrasil_texture_public_base_url` is unsupported and any value rejects startup; textures are always served through the server's Yggdrasil API routes.
 
 ## ALI
 

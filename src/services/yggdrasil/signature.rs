@@ -22,7 +22,9 @@ const SIGNATURE_KEY_BITS: usize = 4096;
 
 /// Public URL a texture can be fetched from by content hash: the configured
 /// public base URL when one is set, otherwise the hash-based path under the
-/// Yggdrasil API root.
+/// Yggdrasil API root. Direct object-storage URLs are unsupported (the
+/// `yggdrasil_texture_public_base_url` setting refuses every value), so every
+/// texture is served from the server's own routes.
 pub fn texture_base_url(policy: &RuntimeYggdrasilPolicy, texture_hash: &str) -> String {
     tracing::debug!(
         texture_hash,
@@ -30,35 +32,6 @@ pub fn texture_base_url(policy: &RuntimeYggdrasilPolicy, texture_hash: &str) -> 
         "building yggdrasil texture base url"
     );
     texture_public_url(policy, texture_hash).unwrap_or_else(|| texture_path(texture_hash))
-}
-
-/// Best URL for a stored texture object: the dedicated texture public base
-/// URL when configured, otherwise the hash-based [`texture_base_url`].
-/// Embedded default skins have no storage object and always resolve to the
-/// hash-based URL.
-pub fn texture_object_url(
-    policy: &RuntimeYggdrasilPolicy,
-    texture_hash: &str,
-    storage_key: &str,
-) -> String {
-    texture_object_public_url(policy, storage_key)
-        .unwrap_or_else(|| texture_base_url(policy, texture_hash))
-}
-
-/// Direct object-storage URL for a texture when a dedicated public texture
-/// base URL is configured; `None` otherwise (default skins included, since
-/// they have no S3 object).
-pub fn texture_object_public_url(
-    policy: &RuntimeYggdrasilPolicy,
-    storage_key: &str,
-) -> Option<String> {
-    let base_url = policy.texture_public_base_url.as_deref()?;
-    // Only uploaded textures have storage keys in S3. Embedded default skins
-    // must keep using the hash-based Yggdrasil API URL.
-    Some(format!(
-        "{base_url}/{}",
-        storage_key.trim_start_matches('/')
-    ))
 }
 
 /// Hash-addressed texture URL under the first configured Yggdrasil public
@@ -73,28 +46,6 @@ pub fn texture_public_url(policy: &RuntimeYggdrasilPolicy, texture_hash: &str) -
     }
     tracing::debug!(texture_hash, "no configured yggdrasil texture public url");
     None
-}
-
-/// Like [`texture_object_url`], but fails with a configuration error instead
-/// of falling back to the API-relative path: used where serving a broken
-/// texture URL in signed properties would be worse than failing.
-pub fn required_texture_object_public_url(
-    policy: &RuntimeYggdrasilPolicy,
-    texture_hash: &str,
-    storage_key: &str,
-) -> Result<String> {
-    texture_object_public_url(policy, storage_key)
-        .or_else(|| texture_public_url(policy, texture_hash))
-        .ok_or_else(|| {
-            tracing::debug!(
-                texture_hash,
-                storage_key,
-                "required yggdrasil texture object public url is missing"
-            );
-            AsterError::config_error(
-                "public_site_url, yggdrasil_public_base_url, or yggdrasil_texture_public_base_url must be configured before serving Yggdrasil texture properties",
-            )
-        })
 }
 
 /// Like [`texture_public_url`], but fails with a configuration error naming
@@ -219,7 +170,7 @@ pub async fn ensure_signature_key(
 ///
 /// An internal error when sealing fails.
 pub fn seal_private_key(keys: &SecretKeys, private_key_pem: &str) -> Result<String> {
-    keys.seal(SIGNING_KEY, private_key_pem).map_err(|error| {
+    keys.seal(&SIGNING_KEY, private_key_pem).map_err(|error| {
         AsterError::internal_error(format!(
             "sealing the yggdrasil signature private key failed: {error}"
         ))
@@ -323,7 +274,7 @@ fn open_private_key(sealed: &SealedSecret, keys: &SecretKeys) -> Result<Option<P
 /// The PEM a stored envelope holds; a key that does not open is a configuration error naming
 /// `secrets.master_key`.
 fn open_private_key_pem(envelope: &str, keys: &SecretKeys) -> Result<String> {
-    keys.open(SIGNING_KEY, envelope)
+    keys.open(&SIGNING_KEY, envelope)
         .map_err(|error| AsterError::config_error(error.to_string()))
 }
 
