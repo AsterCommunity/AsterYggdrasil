@@ -29,7 +29,9 @@ use aster_yggdrasil_model::types::yggdrasil::{MinecraftTextureModel, MinecraftTe
 
 /// `Cache-Control` for preview responses; previews are content-addressed by
 /// texture hash plus render fingerprint, so they never change once written.
-pub const TEXTURE_PREVIEW_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
+/// The one-day window matches the byte route's `TEXTURE_CACHE_CONTROL`
+/// withdrawal propagation horizon (see its comment there).
+pub const TEXTURE_PREVIEW_CACHE_CONTROL: &str = "public, max-age=86400, immutable";
 
 /// A rendered preview PNG together with the object-storage key it is cached
 /// under.

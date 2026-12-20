@@ -2489,7 +2489,7 @@ async fn yggdrasil_texture_upload_public_read_profile_property_and_delete_flow()
         resp.headers()
             .get("cache-control")
             .and_then(|value| value.to_str().ok()),
-        Some("public, max-age=31536000, immutable")
+        Some("public, max-age=86400, immutable")
     );
     let body = test::read_body(resp).await;
     assert!(!body.is_empty());
@@ -3446,7 +3446,7 @@ async fn texture_preview_responses_support_etag_revalidation() {
         resp.headers()
             .get(header::CACHE_CONTROL)
             .and_then(|value| value.to_str().ok()),
-        Some("public, max-age=31536000, immutable")
+        Some("public, max-age=86400, immutable")
     );
     let etag = resp
         .headers()
@@ -3467,7 +3467,7 @@ async fn texture_preview_responses_support_etag_revalidation() {
         resp.headers()
             .get(header::CACHE_CONTROL)
             .and_then(|value| value.to_str().ok()),
-        Some("public, max-age=31536000, immutable")
+        Some("public, max-age=86400, immutable")
     );
 }
 
@@ -3533,7 +3533,7 @@ async fn yggdrasil_embedded_default_skin_downloads_and_unknown_hashes_stay_404()
             resp.headers()
                 .get("cache-control")
                 .and_then(|value| value.to_str().ok()),
-            Some("public, max-age=31536000, immutable")
+            Some("public, max-age=86400, immutable")
         );
         let etag = resp
             .headers()
