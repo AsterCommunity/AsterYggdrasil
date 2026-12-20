@@ -1,6 +1,7 @@
 //! Cross-flow query and normalization helpers shared by library, report, and
 //! wardrobe moderation flows.
 
+pub(super) mod multipart;
 pub(super) mod processing;
 #[cfg(test)]
 mod tests;

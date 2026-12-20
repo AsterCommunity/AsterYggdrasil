@@ -1,14 +1,19 @@
 //! Generic health and readiness checks.
 
+mod audit;
+
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
-    AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, MetricsRuntimeState,
+    AppConfigRuntimeState, AuditRuntimeState, CacheRuntimeState, DatabaseRuntimeState,
+    MetricsRuntimeState,
 };
 use aster_forge_cache::CacheHealthComponent;
 use aster_forge_runtime::{
     DatabaseHealthComponent, HealthCheckScope, HealthStatus, RuntimeComponentBundle,
     RuntimeComponentRegistry, SystemHealthReport,
 };
+
+pub use audit::{AUDIT_HEALTH_CHECK, AuditWriterHealthComponent};
 
 /// Readiness gate: checks database and cache and fails closed on unhealthy
 /// components. A degraded cache is tolerated only for single deployments
@@ -55,7 +60,11 @@ where
 /// and records the report as metrics; backs health-check runtime tasks.
 pub async fn run_system_health_checks<S>(state: &S) -> SystemHealthReport
 where
-    S: DatabaseRuntimeState + AppConfigRuntimeState + CacheRuntimeState + MetricsRuntimeState,
+    S: DatabaseRuntimeState
+        + AppConfigRuntimeState
+        + CacheRuntimeState
+        + MetricsRuntimeState
+        + AuditRuntimeState,
 {
     tracing::debug!("running system health checks");
     let report =
@@ -78,18 +87,22 @@ where
     report
 }
 
-/// Bundles the core component checks (database, cache) into one registration
-/// for the runtime health registry; callers can compose it with their own
-/// extra components.
+/// Bundles the core component checks (database, cache, audit writer) into one
+/// registration for the runtime health registry; callers can compose it with
+/// their own extra components.
 pub fn core_health_component<S>(state: &S) -> impl RuntimeComponentBundle + use<S>
 where
-    S: DatabaseRuntimeState + CacheRuntimeState,
+    S: DatabaseRuntimeState + CacheRuntimeState + AuditRuntimeState,
 {
     let database = DatabaseHealthComponent::new(state.reader_db().clone());
     let cache = CacheHealthComponent::new(state.cache().clone());
+    let audit_writer = AuditWriterHealthComponent::new(state.audit_writer().clone());
 
     move |registry: &mut RuntimeComponentRegistry| {
-        registry.register_bundle(database).register_bundle(cache);
+        registry
+            .register_bundle(database)
+            .register_bundle(cache)
+            .register_bundle(audit_writer);
     }
 }
 
@@ -146,7 +159,8 @@ mod tests {
     use super::{HealthStatus, core_health_component};
     use crate::config::Config;
     use crate::runtime::{
-        AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, MetricsRuntimeState,
+        AppConfigRuntimeState, AuditRuntimeState, CacheRuntimeState, DatabaseRuntimeState,
+        MetricsRuntimeState,
     };
     use aster_forge_cache::CacheBackend;
     use aster_forge_db::DatabaseConfig;
@@ -159,6 +173,8 @@ mod tests {
         config: Arc<Config>,
         cache: Arc<dyn CacheBackend>,
         metrics: aster_forge_metrics::SharedMetricsRecorder,
+        audit_store: aster_forge_audit::AuditLogStore,
+        audit_writer: Arc<aster_forge_audit::AuditWriter>,
     }
 
     impl DatabaseRuntimeState for HealthState {
@@ -193,6 +209,16 @@ mod tests {
         }
     }
 
+    impl AuditRuntimeState for HealthState {
+        fn audit_store(&self) -> &aster_forge_audit::AuditLogStore {
+            &self.audit_store
+        }
+
+        fn audit_writer(&self) -> &Arc<aster_forge_audit::AuditWriter> {
+            &self.audit_writer
+        }
+    }
+
     /// A Redis cache that started while Redis was unreachable: it serves from its local memory
     /// fallback, so its health check is degraded.
     async fn redis_on_local_fallback() -> Arc<dyn CacheBackend> {
@@ -210,8 +236,23 @@ mod tests {
         .expect("an unreachable Redis should start on its local fallback")
     }
 
+    async fn audit_writer_for() -> (
+        aster_forge_audit::AuditLogStore,
+        Arc<aster_forge_audit::AuditWriter>,
+    ) {
+        use aster_forge_db::schema::ForgeStore as _;
+        let database = crate::runtime::test_support::connect_in_memory().await;
+        let store = aster_forge_audit::AuditLogStore::connect(
+            &database.ready,
+            aster_forge_db::DbHandles::single(database.db.clone()),
+        )
+        .expect("the test audit store should connect");
+        let writer = Arc::new(aster_forge_audit::AuditWriter::new(store.clone()));
+        (store, writer)
+    }
+
     #[tokio::test]
-    async fn core_health_component_registers_database_and_cache_components() {
+    async fn core_health_component_registers_database_cache_and_audit_components() {
         let db = crate::db::connection::open_test_writer(&DatabaseConfig {
             url: "sqlite::memory:".into(),
             pool_size: 1,
@@ -224,7 +265,10 @@ mod tests {
             60,
             aster_forge_cache::CacheMetrics::disabled(),
         ));
+        let (audit_store, audit_writer) = audit_writer_for().await;
         let state = HealthState {
+            audit_store,
+            audit_writer,
             db,
             clock: crate::runtime::clock::system_clock(),
             config,
@@ -235,7 +279,7 @@ mod tests {
 
         registry.register_bundle(core_health_component(&state));
 
-        assert_eq!(registry.len(), 2);
+        assert_eq!(registry.len(), 3);
         let report = registry
             .run_health(aster_forge_runtime::HealthCheckScope::Diagnostics)
             .await;
@@ -244,7 +288,7 @@ mod tests {
             .iter()
             .map(|component| component.name)
             .collect::<Vec<_>>();
-        assert_eq!(component_names, vec!["database", "cache"]);
+        assert_eq!(component_names, vec!["database", "cache", "audit"]);
         assert_eq!(report.status(), HealthStatus::Healthy);
     }
 
@@ -257,7 +301,10 @@ mod tests {
         })
         .await
         .unwrap();
+        let (audit_store, audit_writer) = audit_writer_for().await;
         let state = HealthState {
+            audit_store,
+            audit_writer,
             db,
             clock: crate::runtime::clock::system_clock(),
             config: Arc::new(Config::default()),
@@ -281,7 +328,10 @@ mod tests {
         .unwrap();
         let mut config = Config::default();
         config.deployment.profile = crate::config::DeploymentProfile::Cluster;
+        let (audit_store, audit_writer) = audit_writer_for().await;
         let state = HealthState {
+            audit_store,
+            audit_writer,
             db,
             clock: crate::runtime::clock::system_clock(),
             config: Arc::new(config),

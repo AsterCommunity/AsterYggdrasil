@@ -32,6 +32,13 @@ const DEFAULT_FORWARD_TIMEOUT_MS: u64 = 1500;
 const MIN_FORWARD_TIMEOUT_MS: u64 = 100;
 const MAX_FORWARD_TIMEOUT_MS: u64 = 10_000;
 
+/// How long a forwarded-texture ticket stays valid, in seconds. A launcher
+/// fetches the texture shortly after the profile response hands it the URL,
+/// and the fetched PNG response is itself cached long-term, so the ticket only
+/// has to cover the first fetch; one day keeps a leaked ticket from being
+/// valid forever without breaking clients that fetch late.
+const FORWARD_TEXTURE_TICKET_TTL_SECS: u64 = 24 * 60 * 60;
+
 /// Yggdrasil `POST /sessionserver/session/minecraft/join`: binds the token's
 /// selected profile to the server id for the subsequent `hasJoined` check.
 /// Rejects tokens without a selected profile, users banned from joining, and
@@ -521,7 +528,7 @@ async fn rewrite_forwarded_texture_urls<S>(
     profile: &mut YggdrasilProfile,
 ) -> std::result::Result<usize, String>
 where
-    S: AppConfigRuntimeState + RuntimeConfigRuntimeState + CacheRuntimeState,
+    S: AppConfigRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState + CacheRuntimeState,
 {
     let Some(properties) = profile.properties.as_mut() else {
         tracing::debug!(
@@ -589,15 +596,9 @@ where
         };
         let original_url = original_url.to_string();
         let texture_hash = forwarded_texture_hash(&original_url);
-        let ticket = encode_forwarded_texture_ticket(
-            state,
-            ForwardedTextureTicket {
-                s: upstream.id,
-                h: texture_hash.clone(),
-                u: original_url.clone(),
-            },
-        )
-        .map_err(|error| format!("failed to sign forwarded texture ticket: {error}"))?;
+        let ticket =
+            encode_forwarded_texture_ticket(state, upstream.id, &texture_hash, &original_url)
+                .map_err(|error| format!("failed to sign forwarded texture ticket: {error}"))?;
         let forwarded_url = format!(
             "{}/sessionserver/session/minecraft/forwardedTextures/{}/{}/{}",
             public_base_url.trim_end_matches('/'),
@@ -814,11 +815,27 @@ where
 
 fn encode_forwarded_texture_ticket<S>(
     state: &S,
-    ticket: ForwardedTextureTicket,
+    upstream_id: i64,
+    texture_hash: &str,
+    texture_url: &str,
 ) -> crate::errors::Result<String>
 where
-    S: AppConfigRuntimeState,
+    S: AppConfigRuntimeState + DatabaseRuntimeState,
 {
+    // The exp claim is a persisted timestamp, so it comes from the wall clock.
+    let now = state
+        .clock()
+        .now_unlocked(WaitBound::NoLock)
+        .map_err(|error| {
+            crate::errors::AsterError::internal_error(format!("ticket clock read: {error}"))
+        })?;
+    let ticket = ForwardedTextureTicket {
+        s: upstream_id,
+        h: texture_hash.to_owned(),
+        u: texture_url.to_owned(),
+        exp: aster_forge_utils::numbers::i64_to_u64(now.timestamp(), "ticket exp")?
+            .saturating_add(FORWARD_TEXTURE_TICKET_TTL_SECS),
+    };
     let encoding_key =
         EncodingKey::from_secret(state.config().auth.jwt_secret.expose_secret().as_bytes())
             .map_err(|error| {
@@ -838,9 +855,9 @@ fn decode_forwarded_texture_ticket<S>(
 where
     S: AppConfigRuntimeState,
 {
-    let mut validation = Validation::new(Algorithm::HS256);
-    validation.validate_exp = false;
-    validation.required_spec_claims.clear();
+    // `exp` is validated and required: a ticket is only a short-lived proxy
+    // grant, so an expired or exp-less ticket is rejected.
+    let validation = Validation::new(Algorithm::HS256);
     let decoding_key =
         DecodingKey::from_secret(state.config().auth.jwt_secret.expose_secret().as_bytes())
             .map_err(|error| {
@@ -928,4 +945,10 @@ struct ForwardedTextureTicket {
     s: i64,
     h: String,
     u: String,
+    /// Expiry as seconds since the Unix epoch, stamped at signing and
+    /// enforced by the JWT validation.
+    exp: u64,
 }
+
+#[cfg(test)]
+mod tests;
