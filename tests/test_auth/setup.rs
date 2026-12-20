@@ -422,6 +422,47 @@ async fn captcha_challenge_pins_its_budget_period_at_issuance() {
     );
 }
 
+/// A cached challenge whose expiry has passed answers expired and is
+/// removed before any budget is spent.
+#[actix_web::test]
+async fn captcha_expired_cached_challenge_answers_expired() {
+    use aster_forge_cache::CacheExt as _;
+
+    let state = common::setup().await;
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
+        "true",
+    );
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+
+    let expired_entry = serde_json::json!({
+        "answer_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+        "budget_period_secs": 120,
+        "expires_at": "2000-01-01T00:00:00Z"
+    });
+    state
+        .cache()
+        .set("auth:captcha:expired-challenge", &expired_entry, Some(120))
+        .await;
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/auth/login")
+        .peer_addr("127.0.0.1:10005".parse().expect("peer address parses"))
+        .set_json(serde_json::json!({
+            "identifier": "admin",
+            "password": "password1234",
+            "captcha_challenge_id": "expired-challenge",
+            "captcha_answer": "definitely-wrong"
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::AuthCaptchaExpired.as_str());
+}
+
 /// A challenge cached by a pre-upgrade release (no `budget_period_secs`, the
 /// old counter fields) is refused instead of restarting from a full budget:
 /// the client fetches a fresh challenge (review round 2026-12-21, remote
@@ -464,6 +505,79 @@ async fn captcha_legacy_challenge_without_budget_period_answers_expired() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::AuthCaptchaExpired.as_str());
+}
+
+/// Tightening the policy TTL after issuance must not re-arm an issued
+/// challenge's GCRA budget: the refill period is pinned to the TTL at
+/// issuance (remote CodeRabbit round, 2026-12-21). The manual clock crosses
+/// the new period deterministically — no sleeps. Under the mutation (reading
+/// the current TTL as the period) the tightened 10-second budget refills by
+/// the time the clock advances 15 seconds, the third wrong answer stops
+/// spending the last slot, and the final expired assertion fails.
+#[actix_web::test]
+async fn captcha_budget_period_survives_a_policy_ttl_tightening() {
+    let (state, manual) = common::setup_with_manual_clock().await;
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
+        "true",
+    );
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+
+    let wrong_answer_login = |challenge_id: &str| {
+        crate::common::request::post()
+            .uri("/api/v1/auth/login")
+            .peer_addr("127.0.0.1:10004".parse().expect("peer address parses"))
+            .set_json(serde_json::json!({
+                "identifier": "admin",
+                "password": "password1234",
+                "captcha_challenge_id": challenge_id,
+                "captcha_answer": "definitely-wrong"
+            }))
+            .to_request()
+    };
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/auth/captcha")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    let challenge_id = body["data"]["challenge_id"]
+        .as_str()
+        .expect("captcha challenge id should be present")
+        .to_string();
+
+    // Two wrong answers leave one attempt of the issuance-time budget.
+    for _ in 0..2 {
+        let resp = test::call_service(&app, wrong_answer_login(&challenge_id)).await;
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(body["code"], AsterErrorCode::AuthCaptchaInvalid.as_str());
+    }
+
+    // Tighten the policy TTL, then move across the new 10-second refill
+    // period — still inside the challenge's original 120-second expiry.
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_TTL_SECS.key(),
+        "10",
+    );
+    let now = state
+        .clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the manual clock should read");
+    manual.set(now + chrono::TimeDelta::seconds(15));
+
+    // The pinned 120-second period granted no refill across those 15
+    // seconds, so the third wrong answer spends the budget's last slot and
+    // kills the challenge.
+    let resp = test::call_service(&app, wrong_answer_login(&challenge_id)).await;
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::AuthCaptchaInvalid.as_str());
+    let resp = test::call_service(&app, wrong_answer_login(&challenge_id)).await;
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::AuthCaptchaExpired.as_str());
 }

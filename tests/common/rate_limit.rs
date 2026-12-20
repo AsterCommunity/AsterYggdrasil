@@ -13,22 +13,18 @@ pub(super) async fn test_cache(
     .expect("the test cache should build")
 }
 
-/// The process's GCRA limiter on `cache`, as startup builds it, with the default tiers.
-pub(super) async fn rate_limiter(
-    cache: &std::sync::Arc<dyn aster_forge_cache::CacheBackend>,
-) -> aster_forge_cache::GcraLimiter {
-    rate_limiter_for(cache, &aster_yggdrasil::config::RateLimitConfig::default()).await
-}
-
-/// The process's GCRA limiter on `cache` for `config`, as startup builds it.
+/// The process's GCRA limiter on `cache` for `config`, reading `time_source`:
+/// the system clock as startup builds it, or the test's manual clock when the
+/// test must move time deterministically.
 pub(super) async fn rate_limiter_for(
     cache: &std::sync::Arc<dyn aster_forge_cache::CacheBackend>,
     config: &aster_yggdrasil::config::RateLimitConfig,
+    time_source: std::sync::Arc<dyn aster_forge_utils::time::TimeSource>,
 ) -> aster_forge_cache::GcraLimiter {
     aster_yggdrasil::api::middleware::rate_limit::start_rate_limiter(
         std::sync::Arc::clone(cache),
         config,
-        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+        time_source,
     )
     .await
     .expect("the test rate limiter should start")

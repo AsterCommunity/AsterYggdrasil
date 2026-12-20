@@ -137,6 +137,7 @@ pub(super) async fn build_state(
     database: TestDatabase,
     config: Config,
     mail_sender: Arc<dyn aster_forge_mail::MailSender>,
+    time_source: Arc<dyn aster_forge_utils::time::TimeSource>,
 ) -> AppState {
     let TestDatabase {
         handles,
@@ -172,7 +173,7 @@ pub(super) async fn build_state(
             audit_store: audit_store.clone(),
         }),
     );
-    let rate_limiter = rate_limit::rate_limiter_for(&cache, &config.rate_limit).await;
+    let rate_limiter = rate_limit::rate_limiter_for(&cache, &config.rate_limit, time_source).await;
     let task_queue = aster_forge_tasks::TaskQueue::new(
         aster_forge_tasks::TaskStore::connect(&ready, RuntimeId::generate())
             .expect("the test task store should connect"),

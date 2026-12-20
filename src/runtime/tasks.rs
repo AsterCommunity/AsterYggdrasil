@@ -523,6 +523,56 @@ mod tests {
     };
     use aster_forge_runtime::{HealthComponentReport, SystemHealthReport};
 
+    /// The scheduled outcome counts swept orphan previews and names them in
+    /// the summary (review 2026-12-20 m8).
+    #[tokio::test]
+    async fn texture_cleanup_reports_swept_previews_in_its_outcome() {
+        let root = std::env::temp_dir().join(format!(
+            "asteryggdrasil-tasks-cleanup-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(root.join("storage")).expect("the storage root should create");
+        let mut config = crate::config::Config::default();
+        config.texture_storage.local_root = root.join("storage").to_string_lossy().into_owned();
+        let state = web::Data::new(
+            crate::runtime::test_support::setup_state_with_config(
+                crate::runtime::test_support::connect_in_memory().await,
+                Arc::new(config),
+            )
+            .await,
+        );
+
+        let dead_hash = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+        let preview_key = format!("texture-previews/{dead_hash}/skin3d-default-1234.png");
+        let source = std::env::temp_dir().join(format!(
+            "asteryggdrasil-tasks-preview-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::write(&source, b"preview bytes").expect("the preview source should write");
+        state
+            .texture_storage()
+            .put_file(&preview_key, &source)
+            .await
+            .expect("the preview object should be planted");
+        let _ = std::fs::remove_file(&source);
+
+        let outcome = run_yggdrasil_texture_cleanup(state).await;
+
+        match outcome {
+            ScheduledRunOutcome::Worked { summary } => {
+                assert!(
+                    summary.contains("removed 1 orphaned previews"),
+                    "unexpected summary: {summary}"
+                );
+            }
+            other => panic!("expected a Worked outcome, got {other:?}"),
+        }
+
+        if let Err(error) = tokio::fs::remove_dir_all(root).await {
+            assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        }
+    }
+
     #[tokio::test]
     async fn queue_and_scheduled_components_register_as_separate_task_groups() {
         let state = web::Data::new(crate::runtime::test_support::setup_state().await);

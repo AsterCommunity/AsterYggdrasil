@@ -150,7 +150,19 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
         "texture-previews/{}/skin3d-default-1234.png",
         crate::services::texture::builtin::STEVE_HASH
     );
-    for key in [&live_preview_key, &orphan_preview_key, &builtin_preview_key] {
+    // Junk under the preview prefix carries no 64-hex hash segment: it is
+    // neither swept nor counted.
+    let junk_without_hash = "texture-previews/nohash".to_string();
+    let junk_not_a_hash =
+        "texture-previews/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/x.png"
+            .to_string();
+    for key in [
+        &live_preview_key,
+        &orphan_preview_key,
+        &builtin_preview_key,
+        &junk_without_hash,
+        &junk_not_a_hash,
+    ] {
         let path = root.join(key);
         tokio::fs::create_dir_all(path.parent().unwrap())
             .await
@@ -216,6 +228,17 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
     );
     assert!(
         tokio::fs::try_exists(root.join(&builtin_preview_key))
+            .await
+            .unwrap()
+    );
+    // The junk objects stay: the sweep neither matches nor counts them.
+    assert!(
+        tokio::fs::try_exists(root.join(junk_without_hash))
+            .await
+            .unwrap()
+    );
+    assert!(
+        tokio::fs::try_exists(root.join(junk_not_a_hash))
             .await
             .unwrap()
     );

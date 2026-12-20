@@ -283,6 +283,18 @@ mod tests {
             matches!(error, RenderError::OutputBudgetExceeded { .. }),
             "unexpected 2d error: {error}"
         );
+
+        // An empty canvas keeps its own invalid-size answer.
+        let empty_2d = TexturePreviewOptions::Skin2d(Skin2dPreviewOptions {
+            output_width: 0,
+            output_height: 430,
+            ..Skin2dPreviewOptions::default()
+        });
+        let error = render_preview(&skin, SkinModel::Slim, &empty_2d).unwrap_err();
+        assert!(
+            matches!(error, RenderError::InvalidOutputSize { .. }),
+            "unexpected empty-canvas error: {error}"
+        );
     }
 
     #[test]

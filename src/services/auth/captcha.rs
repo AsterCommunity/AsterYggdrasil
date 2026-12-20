@@ -221,6 +221,14 @@ where
         delete_challenge(state, challenge_id).await;
         return Err(captcha_expired_error());
     }
+    let Some(period_secs) = challenge.budget_period_secs else {
+        // A challenge cached before the GCRA budget existed carries no
+        // period, and its old attempt counter is not readable here: retire
+        // it and make the client fetch a fresh challenge, so an upgraded
+        // in-flight challenge cannot start from a full budget.
+        delete_challenge(state, challenge_id).await;
+        return Err(captcha_expired_error());
+    };
 
     // `TokenHash` compares in constant time.
     if TokenHash::of(&normalize_answer(answer)) == challenge.answer_hash.as_str() {
@@ -239,15 +247,8 @@ where
         .ok()
         .and_then(NonZeroU32::new)
         .ok_or_else(|| AsterError::internal_error("captcha max attempts is out of range"))?;
-    let limit = GcraLimit::new(
-        std::time::Duration::from_secs(
-            challenge
-                .budget_period_secs
-                .unwrap_or_else(|| policy(state).ttl_secs),
-        ),
-        attempts,
-    )
-    .map_aster_err_ctx("captcha attempt budget", AsterError::internal_error)?;
+    let limit = GcraLimit::new(std::time::Duration::from_secs(period_secs), attempts)
+        .map_aster_err_ctx("captcha attempt budget", AsterError::internal_error)?;
     match state
         .rate_limiter()
         .acquire(
