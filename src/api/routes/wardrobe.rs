@@ -745,7 +745,7 @@ pub async fn get_wardrobe_texture_preview(
         texture::wardrobe_texture_preview(state.get_ref(), user.id(), texture_id).await?;
     match lookup {
         texture::TexturePreviewLookup::Ready(preview) => {
-            serve_texture_preview(&req, &asset.hash, preview)
+            serve_texture_preview(&req, &asset.hash, asset.texture_model.as_str(), preview)
         }
         texture::TexturePreviewLookup::Accepted => Ok(texture_preview_accepted()),
     }

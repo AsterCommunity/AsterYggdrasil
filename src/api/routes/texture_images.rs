@@ -4,9 +4,10 @@
 //! Responses follow from the caller's identity, so the cache policy is
 //! `private`: shared caches and CDNs must never store an identity-derived
 //! body. The one-day window keeps panel image grids from re-fetching on every
-//! navigation. The ETag is the texture content hash, which the caller already
-//! received in the texture metadata, so conditional requests skip the byte
-//! read path.
+//! navigation. The image validator is the texture content hash, which the
+//! caller already received in the texture metadata, so conditional requests
+//! skip the byte read path; the preview validator names hash and skin model,
+//! because the URL keeps the model out of its path.
 
 use crate::api::cache::{not_modified_response, request_etag_matches, weak_etag_for_sha256_hash};
 use crate::errors::Result;
@@ -35,14 +36,18 @@ pub(crate) fn serve_texture_image(req: &HttpRequest, image: TextureImage) -> Res
 }
 
 /// 200/304 serving of a rendered preview PNG. The preview is a deterministic
-/// render of the hash-addressed texture, so the texture hash doubles as the
-/// ETag and no per-request digest pass over the PNG is needed.
+/// render of the hash-addressed texture under the texture's current skin
+/// model, so the validator names both: the URL keeps the model out of its
+/// path (unlike the public preview route's fingerprinted file name), and a
+/// model switch must retire the old tag instead of answering 304 with the
+/// previous render.
 pub(crate) fn serve_texture_preview(
     req: &HttpRequest,
     hash: &str,
+    texture_model: &str,
     preview: TexturePreviewBytes,
 ) -> Result<HttpResponse> {
-    let etag = weak_etag_for_sha256_hash(hash);
+    let etag = format!("W/\"sha256-{hash}-{texture_model}\"");
     if request_etag_matches(req, &etag) {
         return Ok(not_modified_response(etag, TEXTURE_IMAGE_CACHE_CONTROL));
     }

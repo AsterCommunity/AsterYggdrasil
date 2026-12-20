@@ -80,7 +80,7 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
     let req = common::request::get()
         .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/image"))
         .insert_header(common::bearer_header(&owner_access))
-        .insert_header((header::IF_NONE_MATCH, etag))
+        .insert_header((header::IF_NONE_MATCH, etag.clone()))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 304);
@@ -115,6 +115,55 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
     assert_private_cache(&resp);
     let served = test::read_body(resp).await.to_vec();
     assert!(!served.is_empty(), "the preview must carry rendered bytes");
+
+    // The URL keeps the skin model out of its path, so the validator names
+    // hash and model together: after a model switch the old tag must not
+    // short-circuit the new render into a 304.
+    let req = common::request::patch()
+        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .insert_header(common::bearer_header(&owner_access))
+        .set_json(serde_json::json!({ "texture_model": "slim" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    let req = common::request::get()
+        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
+        .insert_header(common::bearer_header(&owner_access))
+        .insert_header((header::IF_NONE_MATCH, etag.clone()))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(
+        resp.status(),
+        202,
+        "the slim render is a new variant; the default tag must not match it"
+    );
+    assert_eq!(
+        common::run_due_tasks(&state).await,
+        1,
+        "the slim preview task must run"
+    );
+    let req = common::request::get()
+        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
+        .insert_header(common::bearer_header(&owner_access))
+        .insert_header((header::IF_NONE_MATCH, etag.clone()))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(
+        resp.status(),
+        200,
+        "the default-model ETag must not answer 304 for the slim render"
+    );
+    let slim_tag = resp
+        .headers()
+        .get(header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .expect("preview ETag")
+        .to_string();
+    assert!(
+        slim_tag.contains("slim"),
+        "the validator must name the model, got {slim_tag}"
+    );
 }
 
 /// The image endpoint judges ownership: another session gets the wardrobe
