@@ -118,7 +118,7 @@ export async function seedProtocolFixtures(
 		// endpoint returns the Yggdrasil profile summary, whose `id` is the
 		// unsigned (dash-less) profile UUID used across protocol endpoints.
 		const profileName = uniqueProfileName();
-		const profileResponse = await player.post("/api/v1/profiles/minecraft", {
+		const profileResponse = await player.post("/api/v1/me/minecraft-profiles", {
 			headers: await csrfHeadersFor(player),
 			data: { name: profileName },
 		});
@@ -129,7 +129,7 @@ export async function seedProtocolFixtures(
 		const profileUuid = profileBody.data?.id;
 		expect(profileUuid, "profile uuid").toBeTruthy();
 
-		const uploadResponse = await player.post("/api/v1/wardrobe/textures/skin", {
+		const uploadResponse = await player.post("/api/v1/me/wardrobe/textures/skin", {
 			headers: await csrfHeadersFor(player),
 			multipart: {
 				file: {
@@ -147,7 +147,7 @@ export async function seedProtocolFixtures(
 		expect(textureId, "texture id").toBeTruthy();
 
 		const bindResponse = await player.put(
-			`/api/v1/profiles/minecraft/${profileUuid}/textures/skin`,
+			`/api/v1/me/minecraft-profiles/${profileUuid}/textures/skin`,
 			{
 				headers: await csrfHeadersFor(player),
 				data: { texture_id: textureId },

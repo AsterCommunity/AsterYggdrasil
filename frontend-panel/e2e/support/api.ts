@@ -29,9 +29,13 @@ type EnvelopeResult<T> = { status: number; payload: E2eApiResponse<T> };
 export async function csrfHeaders(
 	request: APIRequestContext,
 ): Promise<Record<string, string>> {
-	const config = await request.get("/api/v1/public/frontend-config");
+	const config = await request.get("/api/v1/pub/frontend-config");
 	const { data } =
 		(await config.json()) as E2eApiResponse<PublicFrontendConfig>;
+	expect(
+		data?.csrf_cookie_name,
+		"GET /api/v1/pub/frontend-config must name the CSRF cookie; without it every unsafe cookie request is refused with auth.csrf_missing",
+	).toBeTruthy();
 	const state = await request.storageState();
 	const headers: Record<string, string> = {};
 	const token = state.cookies.find(
@@ -281,7 +285,7 @@ export async function createMinecraftProfileViaApi(
 ): Promise<CreatedMinecraftProfile> {
 	const result = await apiPost<CreatedMinecraftProfile>(
 		request,
-		"/api/v1/profiles/minecraft",
+		"/api/v1/me/minecraft-profiles",
 		{ name },
 	);
 	return expectOk(result);
@@ -311,7 +315,7 @@ export async function uploadWardrobeTextureViaApi(
 		fields.visibility = options.visibility;
 	}
 	const response = await request.post(
-		`/api/v1/wardrobe/textures/${textureType}`,
+		`/api/v1/me/wardrobe/textures/${textureType}`,
 		{
 			headers: await csrfHeaders(request),
 			multipart: fields,
@@ -334,7 +338,7 @@ export async function bindProfileTextureViaApi(
 	await expectOk(
 		await apiPut(
 			request,
-			`/api/v1/profiles/minecraft/${profileUuid}/textures/${textureType}`,
+			`/api/v1/me/minecraft-profiles/${profileUuid}/textures/${textureType}`,
 			{ texture_id: textureId },
 		),
 	);
@@ -348,7 +352,7 @@ export async function submitLibraryReviewViaApi(
 	await expectOk(
 		await apiPost(
 			request,
-			`/api/v1/wardrobe/textures/${textureId}/library-submission`,
+			`/api/v1/me/wardrobe/textures/${textureId}/library-submission`,
 		),
 	);
 }
