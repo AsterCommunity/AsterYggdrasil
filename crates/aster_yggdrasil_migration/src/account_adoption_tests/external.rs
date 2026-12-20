@@ -17,9 +17,9 @@ use sea_orm_migration::sea_orm::{ConnectionTrait as _, DatabaseConnection, State
 use super::database::{
     Database, has_table, migrate, migrate_without_seal, migrations_error, scalar,
 };
-use super::legacy::{self, NewProvider};
 use super::state::Before;
 use super::upgrade::legacy_database;
+use crate::adoption_fixture::{self, NewProvider};
 use crate::secrets::{PROVIDERS, STAGED, SealedSecretSubject, SecretKeys};
 use crate::test_support::secret_keys;
 
@@ -61,10 +61,10 @@ fn providers() -> [NewProvider; 3] {
 async fn external_database(prefix: &str) -> Database {
     let database = legacy_database(prefix).await;
     for provider in providers() {
-        legacy::provider(&database.db, &provider).await;
+        adoption_fixture::provider(&database.db, &provider).await;
     }
-    legacy::identity(&database.db, 7, 3, 1).await;
-    legacy::identity(&database.db, 8, 2, 2).await;
+    adoption_fixture::identity(&database.db, 7, 3, 1).await;
+    adoption_fixture::identity(&database.db, 8, 2, 2).await;
     database
 }
 

@@ -4,9 +4,9 @@ use aster_forge_db_migration::testing::ProductMigrationStop;
 use sea_orm_migration::sea_orm::DatabaseBackend;
 
 use super::database::{Database, has_table, migrate, migrations_error, recorded};
-use super::legacy::{self, NewUser};
 use super::state::Before;
 use super::{FIRST, IMPORT};
+use crate::adoption_fixture::{self, NewUser};
 use crate::m20261211_000001_lowercase_usernames::CollisionGroup;
 use crate::test_support::migrate_until;
 
@@ -40,9 +40,9 @@ async fn names_differing_only_in_case_are_refused_and_nothing_changes() {
         NewUser::new(5, "Nina_caps"),
         NewUser::new(6, "ALICE"),
     ] {
-        legacy::user(db, &user).await;
+        adoption_fixture::user(db, &user).await;
     }
-    legacy::around(db, 2, 2, 1).await;
+    adoption_fixture::around(db, 2, 2, 1).await;
     let before = Before::read(db).await;
 
     let error = migrations_error(migrate(db).await.unwrap_err());

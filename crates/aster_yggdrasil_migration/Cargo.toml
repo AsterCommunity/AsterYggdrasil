@@ -16,6 +16,8 @@ workspace = true
 [features]
 default = []
 cli = ["sea-orm-migration/cli"]
+# The synthetic legacy fixtures (`adoption_fixture`) the application's upgrade tests import.
+test-support = []
 
 [dependencies]
 async-trait = { workspace = true }
