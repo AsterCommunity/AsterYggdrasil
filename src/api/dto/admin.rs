@@ -184,37 +184,28 @@ pub struct UpdateUserBanReq {
     #[validate(length(min = 1, max = 128, message = "reason must be 1-128 characters"))]
     pub reason: Option<String>,
     /// New reason shown to the banned user, `null` to clear, or omit to keep.
-    #[serde(
-        default,
-        deserialize_with = "aster_forge_api::deserialize_nullable_patch_option"
-    )]
+    #[serde(default)]
     #[cfg_attr(
         all(debug_assertions, feature = "openapi"),
         schema(value_type = Option<String>)
     )]
-    pub public_reason: Option<NullablePatch<String>>,
+    pub public_reason: NullablePatch<String>,
     /// New moderator-only note, `null` to clear, or omit to keep.
-    #[serde(
-        default,
-        deserialize_with = "aster_forge_api::deserialize_nullable_patch_option"
-    )]
+    #[serde(default)]
     #[cfg_attr(
         all(debug_assertions, feature = "openapi"),
         schema(value_type = Option<String>)
     )]
-    pub admin_note: Option<NullablePatch<String>>,
+    pub admin_note: NullablePatch<String>,
     /// Replacement start time; omit to keep.
     pub starts_at: Option<DateTime<Utc>>,
     /// New expiry time, `null` to make the ban permanent, or omit to keep.
-    #[serde(
-        default,
-        deserialize_with = "aster_forge_api::deserialize_nullable_patch_option"
-    )]
+    #[serde(default)]
     #[cfg_attr(
         all(debug_assertions, feature = "openapi"),
         schema(value_type = Option<String>)
     )]
-    pub expires_at: Option<NullablePatch<DateTime<Utc>>>,
+    pub expires_at: NullablePatch<DateTime<Utc>>,
 }
 
 /// Admin request body for revoking an active ban.
@@ -432,28 +423,34 @@ pub struct UpdateExternalAuthProviderReq {
     #[validate(length(max = 128, message = "display_name must not exceed 128 bytes"))]
     pub display_name: Option<String>,
     /// New logo URL, `null` to clear, or omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub icon_url: Option<NullablePatch<String>>,
+    pub icon_url: NullablePatch<String>,
     /// New issuer/discovery base URL, `null` to clear, or omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub issuer_url: Option<NullablePatch<String>>,
+    pub issuer_url: NullablePatch<String>,
     /// New manual authorization endpoint, `null` to clear, or omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub authorization_url: Option<NullablePatch<String>>,
+    pub authorization_url: NullablePatch<String>,
     /// New manual token endpoint, `null` to clear, or omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub token_url: Option<NullablePatch<String>>,
+    pub token_url: NullablePatch<String>,
     /// New manual userinfo endpoint, `null` to clear, or omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub userinfo_url: Option<NullablePatch<String>>,
+    pub userinfo_url: NullablePatch<String>,
     /// Replacement kind-specific options when provided.
     pub options: Option<ExternalAuthProviderOptions>,
     /// New OAuth client id; up to 255 bytes when provided.
     #[validate(length(max = 255, message = "client_id must not exceed 255 bytes"))]
     pub client_id: Option<String>,
     /// New client secret, `null` to remove, or omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub client_secret: Option<NullablePatch<String>>,
+    pub client_secret: NullablePatch<String>,
     /// New space-separated OAuth scopes when provided.
     pub scopes: Option<String>,
     /// New login acceptance flag when provided.
@@ -462,42 +459,52 @@ pub struct UpdateExternalAuthProviderReq {
     pub account_creation: Option<ExternalAuthAccountCreation>,
     /// New claim name override, `null` to fall back to the driver default, or
     /// omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub subject_claim: Option<NullablePatch<String>>,
+    pub subject_claim: NullablePatch<String>,
     /// New claim name override, `null` to fall back to the driver default, or
     /// omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub username_claim: Option<NullablePatch<String>>,
+    pub username_claim: NullablePatch<String>,
     /// New claim name override, `null` to fall back to the driver default, or
     /// omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub display_name_claim: Option<NullablePatch<String>>,
+    pub display_name_claim: NullablePatch<String>,
     /// New claim name override, `null` to fall back to the driver default, or
     /// omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub email_claim: Option<NullablePatch<String>>,
+    pub email_claim: NullablePatch<String>,
     /// New claim name override, `null` to fall back to the driver default, or
     /// omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub email_verified_claim: Option<NullablePatch<String>>,
+    pub email_verified_claim: NullablePatch<String>,
     /// New claim name override, `null` to fall back to the driver default, or
     /// omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub groups_claim: Option<NullablePatch<String>>,
+    pub groups_claim: NullablePatch<String>,
     /// New claim name override, `null` to fall back to the driver default, or
     /// omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub avatar_url_claim: Option<NullablePatch<String>>,
+    pub avatar_url_claim: NullablePatch<String>,
     /// New domain allowlist, `null` to allow all domains, or omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<Vec<String>>))]
-    pub allowed_domains: Option<NullablePatch<Vec<String>>>,
+    pub allowed_domains: NullablePatch<Vec<String>>,
     /// New authoritative domains, `null` to clear, or omit to keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<Vec<String>>))]
-    pub authoritative_domains: Option<NullablePatch<Vec<String>>>,
+    pub authoritative_domains: NullablePatch<Vec<String>>,
     /// New trusted Microsoft Entra tenant ID, `null` to clear, or omit to
     /// keep.
+    #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
-    pub trusted_tenant: Option<NullablePatch<String>>,
+    pub trusted_tenant: NullablePatch<String>,
 }
 
 impl From<UpdateExternalAuthProviderReq> for UpdateExternalAuthProviderInput {
@@ -691,3 +698,6 @@ impl From<UpdateYggdrasilSessionForwardServerReq> for UpdateYggdrasilSessionForw
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

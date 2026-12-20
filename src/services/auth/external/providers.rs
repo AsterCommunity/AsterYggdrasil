@@ -749,10 +749,10 @@ pub async fn update_provider(
     if let Some(display_name) = input.display_name {
         active.display_name = Set(normalize_required(&display_name, "display_name", 128)?);
     }
-    if let Some(icon_url) = input.icon_url.and_then(nullable_patch_to_update) {
+    if let Some(icon_url) = nullable_patch_to_update(input.icon_url) {
         active.icon_url = Set(normalize_icon_url_input(icon_url)?);
     }
-    if let Some(issuer_url) = input.issuer_url.and_then(nullable_patch_to_update) {
+    if let Some(issuer_url) = nullable_patch_to_update(input.issuer_url) {
         active.issuer_url = Set(normalize_provider_issuer_url_input(
             existing.provider_kind,
             issuer_url,
@@ -767,7 +767,7 @@ pub async fn update_provider(
             active.issuer_url = Set(None);
         }
     }
-    if let Some(authorization_url) = input.authorization_url.and_then(nullable_patch_to_update) {
+    if let Some(authorization_url) = nullable_patch_to_update(input.authorization_url) {
         active.authorization_url = Set(forge_normalize::normalize_manual_endpoint_input(
             authorization_url,
             "authorization_url",
@@ -775,7 +775,7 @@ pub async fn update_provider(
             EXTERNAL_AUTH_URL_MAX_LEN,
         )?);
     }
-    if let Some(token_url) = input.token_url.and_then(nullable_patch_to_update) {
+    if let Some(token_url) = nullable_patch_to_update(input.token_url) {
         active.token_url = Set(forge_normalize::normalize_manual_endpoint_input(
             token_url,
             "token_url",
@@ -783,7 +783,7 @@ pub async fn update_provider(
             EXTERNAL_AUTH_URL_MAX_LEN,
         )?);
     }
-    if let Some(userinfo_url) = input.userinfo_url.and_then(nullable_patch_to_update) {
+    if let Some(userinfo_url) = nullable_patch_to_update(input.userinfo_url) {
         active.userinfo_url = Set(forge_normalize::normalize_manual_endpoint_input(
             userinfo_url,
             "userinfo_url",
@@ -794,10 +794,7 @@ pub async fn update_provider(
     if let Some(client_id) = input.client_id {
         active.client_id = Set(normalize_required(&client_id, "client_id", 512)?);
     }
-    match input
-        .client_secret
-        .map_or(SecretChange::Keep, secret_change)
-    {
+    match secret_change(input.client_secret) {
         SecretChange::Keep => {}
         SecretChange::Clear => active.sealed_client_secret = Set(None),
         SecretChange::Replace(secret) => {
@@ -814,40 +811,34 @@ pub async fn update_provider(
     if let Some(value) = input.account_creation {
         active.account_creation = Set(value);
     }
-    if let Some(value) = input.subject_claim.and_then(nullable_patch_to_update) {
+    if let Some(value) = nullable_patch_to_update(input.subject_claim) {
         active.subject_claim = Set(normalize_optional_claim(value, "subject_claim")?);
     }
-    if let Some(value) = input.username_claim.and_then(nullable_patch_to_update) {
+    if let Some(value) = nullable_patch_to_update(input.username_claim) {
         active.username_claim = Set(normalize_optional_claim(value, "username_claim")?);
     }
-    if let Some(value) = input.display_name_claim.and_then(nullable_patch_to_update) {
+    if let Some(value) = nullable_patch_to_update(input.display_name_claim) {
         active.display_name_claim = Set(normalize_optional_claim(value, "display_name_claim")?);
     }
-    if let Some(value) = input.email_claim.and_then(nullable_patch_to_update) {
+    if let Some(value) = nullable_patch_to_update(input.email_claim) {
         active.email_claim = Set(normalize_optional_claim(value, "email_claim")?);
     }
-    if let Some(value) = input
-        .email_verified_claim
-        .and_then(nullable_patch_to_update)
-    {
+    if let Some(value) = nullable_patch_to_update(input.email_verified_claim) {
         active.email_verified_claim = Set(normalize_optional_claim(value, "email_verified_claim")?);
     }
-    if let Some(value) = input.groups_claim.and_then(nullable_patch_to_update) {
+    if let Some(value) = nullable_patch_to_update(input.groups_claim) {
         active.groups_claim = Set(normalize_optional_claim(value, "groups_claim")?);
     }
-    if let Some(value) = input.avatar_url_claim.and_then(nullable_patch_to_update) {
+    if let Some(value) = nullable_patch_to_update(input.avatar_url_claim) {
         active.avatar_url_claim = Set(normalize_optional_claim(value, "avatar_url_claim")?);
     }
-    if let Some(value) = input.allowed_domains.and_then(nullable_patch_to_update) {
+    if let Some(value) = nullable_patch_to_update(input.allowed_domains) {
         active.allowed_domains = Set(normalize_allowed_domains(value)?);
     }
-    if let Some(value) = input
-        .authoritative_domains
-        .and_then(nullable_patch_to_update)
-    {
+    if let Some(value) = nullable_patch_to_update(input.authoritative_domains) {
         active.authoritative_domains = Set(normalize_allowed_domains(value)?);
     }
-    if let Some(value) = input.trusted_tenant.and_then(nullable_patch_to_update) {
+    if let Some(value) = nullable_patch_to_update(input.trusted_tenant) {
         active.trusted_tenant = Set(value);
     }
     // The trusted tenant must fit the provider as it is after this change (its kind and

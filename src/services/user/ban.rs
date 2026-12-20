@@ -56,13 +56,13 @@ pub struct UpdateUserBanInput {
     /// Replacement internal reason.
     pub reason: Option<String>,
     /// Nullable patch for the user-facing reason.
-    pub public_reason: Option<NullablePatch<String>>,
+    pub public_reason: NullablePatch<String>,
     /// Nullable patch for the administrator note.
-    pub admin_note: Option<NullablePatch<String>>,
+    pub admin_note: NullablePatch<String>,
     /// Replacement start time.
     pub starts_at: Option<DateTime<Utc>>,
     /// Nullable patch for the expiry time; clearing it makes the ban permanent.
-    pub expires_at: Option<NullablePatch<DateTime<Utc>>>,
+    pub expires_at: NullablePatch<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -463,9 +463,9 @@ where
             };
             let next_starts_at = input.starts_at.unwrap_or(ban.starts_at);
             let next_expires_at = match input.expires_at {
-                Some(NullablePatch::Null) => None,
-                Some(NullablePatch::Value(value)) => Some(value),
-                Some(NullablePatch::Absent) | None => ban.expires_at,
+                NullablePatch::Null => None,
+                NullablePatch::Value(value) => Some(value),
+                NullablePatch::Absent => ban.expires_at,
             };
             validate_time_range(next_starts_at, next_expires_at)?;
             if next_scopes != previous_scopes {
@@ -921,17 +921,17 @@ fn normalize_optional_text(
 }
 
 fn normalize_nullable_text_patch(
-    value: Option<NullablePatch<String>>,
+    value: NullablePatch<String>,
     max_chars: usize,
     code: AsterErrorCode,
     label: &str,
 ) -> Result<Option<Option<String>>> {
     match value {
-        Some(NullablePatch::Null) => Ok(Some(None)),
-        Some(NullablePatch::Value(value)) => {
+        NullablePatch::Null => Ok(Some(None)),
+        NullablePatch::Value(value) => {
             normalize_optional_text(Some(value), max_chars, code, label).map(Some)
         }
-        Some(NullablePatch::Absent) | None => Ok(None),
+        NullablePatch::Absent => Ok(None),
     }
 }
 

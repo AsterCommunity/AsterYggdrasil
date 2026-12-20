@@ -20,7 +20,7 @@ use crate::services::texture::shared::{
     invalidate_profile_texture_caches, invalidate_texture_hash_caches,
 };
 use crate::services::texture::validation::{
-    normalize_texture_display_name_patch, normalize_texture_tag_ids,
+    normalize_texture_display_name, normalize_texture_tag_ids,
 };
 use crate::services::user;
 use aster_forge_api::{CursorPage, NullablePatch, PageLimit};
@@ -41,7 +41,7 @@ pub async fn update_wardrobe_texture_metadata<S>(
     state: &S,
     user_id: i64,
     texture_id: i64,
-    display_name: Option<NullablePatch<String>>,
+    display_name: NullablePatch<String>,
     texture_model: Option<MinecraftTextureModel>,
     visibility: Option<MinecraftTextureVisibility>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
@@ -77,9 +77,11 @@ where
             format!("wardrobe texture '{texture_id}'"),
         ));
     }
-    let display_name = display_name
-        .map(normalize_texture_display_name_patch)
-        .transpose()?;
+    let display_name = match display_name {
+        NullablePatch::Absent => None,
+        NullablePatch::Null => Some(None),
+        NullablePatch::Value(value) => Some(normalize_texture_display_name(&value)?),
+    };
     let texture_model = texture_model.map(|model| {
         if texture.texture_type == MinecraftTextureType::Skin {
             model
@@ -107,8 +109,8 @@ where
                 state.clock(),
             )
             .await?;
-            // `display_name` is `Option<NullablePatch<String>>`: a present
-            // patch (value or null) updates or clears the wardrobe label; an
+            // `display_name` is `NullablePatch<String>`: a present patch
+            // (value or null) updates or clears the wardrobe label; an
             // absent patch leaves it untouched. A missed update means the
             // entry vanished between the outer check and this transaction —
             // fail loudly instead of committing a renamed asset without its

@@ -7,6 +7,7 @@
 
 mod common;
 
+use aster_forge_api::NullablePatch;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
 use aster_yggdrasil::db::repository::{
     account_profile_repo, minecraft_texture_repo, texture_blob_repo, wardrobe_item_repo,
@@ -240,7 +241,7 @@ async fn model_change_onto_an_existing_fingerprint_is_rejected() {
         &state,
         user_id,
         slim.id,
-        None,
+        NullablePatch::Absent,
         Some(MinecraftTextureModel::Default),
         None,
     )
@@ -268,7 +269,7 @@ async fn model_change_onto_an_existing_fingerprint_is_rejected() {
         &state,
         user_id,
         slim.id,
-        None,
+        NullablePatch::Absent,
         Some(MinecraftTextureModel::Slim),
         None,
     )
@@ -291,7 +292,7 @@ async fn model_change_moves_the_entry_fingerprint() {
         &state,
         user_id,
         texture.id,
-        None,
+        NullablePatch::Absent,
         Some(MinecraftTextureModel::Slim),
         None,
     )
@@ -421,7 +422,7 @@ async fn a_model_change_waits_for_a_concurrent_collection_on_the_owner_lock() {
                 &state,
                 user_id,
                 moved_id,
-                None,
+                NullablePatch::Absent,
                 Some(MinecraftTextureModel::Slim),
                 None,
             )
