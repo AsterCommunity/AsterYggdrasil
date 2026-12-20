@@ -4,6 +4,8 @@ use std::sync::Arc;
 use sea_orm_migration::prelude::*;
 use sea_orm_migration::sea_orm::{ConnectionTrait, DatabaseConnection, StatementBuilder};
 
+use aster_forge_auth::AuthConnection;
+use aster_forge_auth::accounts::AccountStatus;
 use aster_forge_auth::accounts::test_support;
 use aster_forge_auth::accounts::{Account, AccountStore, Created, NewAccount};
 use aster_forge_auth::credentials::{
@@ -14,8 +16,6 @@ use aster_forge_auth::sign_in::{
     FirstFactor, NoSecondFactors, PasskeyVerification, SecondFactorInput, SignInLock,
 };
 use aster_forge_auth::tokens::{JwtDomain, JwtKey, JwtLeeway, JwtVerifier, TokenLifetime};
-use aster_forge_auth::accounts::AccountStatus;
-use aster_forge_auth::AuthConnection;
 use aster_forge_db::DbError;
 use aster_forge_db::schema::{ForgeReady, ForgeStore as _};
 use aster_forge_db::transaction::with_transaction;
@@ -37,8 +37,13 @@ const MIGRATION: &str = "m20261220_000001_seal_client_tokens";
 const LONG_TOKEN_LEN: usize = 255;
 
 /// A fixture step that a fixed test input must not make fail.
-#[derive(Debug)]
 struct FixtureError(String);
+
+impl std::fmt::Display for FixtureError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
 
 impl From<DbError> for FixtureError {
     fn from(error: DbError) -> Self {
@@ -48,7 +53,10 @@ impl From<DbError> for FixtureError {
 
 /// The upgrade, with one beta.3-shaped extras row per `token`: returns the database and the
 /// `(sid, plaintext token)` pairs the rows were written with.
-async fn upgrade(prefix: &str, tokens: &[&str]) -> (TestDatabase, DatabaseConnection, Vec<(String, String)>) {
+async fn upgrade(
+    prefix: &str,
+    tokens: &[&str],
+) -> (TestDatabase, DatabaseConnection, Vec<(String, String)>) {
     let database = test_database(prefix).await;
     let db = database.connect().await;
     let ready = migrate_until(&db, ProductMigrationStop::Before(MIGRATION)).await;
@@ -113,11 +121,13 @@ async fn insert_extras(
         .map_err(|error| FixtureError(error.to_string()))?;
         match created {
             Created::Held(created) => Ok(Account::clone(created.account())),
-            _ => Err(FixtureError("the fixture account's name is free".to_owned())),
+            _ => Err(FixtureError(
+                "the fixture account's name is free".to_owned(),
+            )),
         }
     })
     .await
-    .unwrap_or_else(|error: FixtureError| panic!("minting the fixture account: {error:?}"));
+    .unwrap_or_else(|error: FixtureError| panic!("minting the fixture account: {error}"));
 
     let sid = with_transaction(&AuthConnection::new(db), async |auth| {
         let pending = match accounts
@@ -129,7 +139,11 @@ async fn insert_extras(
             .map_err(|error| FixtureError(error.to_string()))?
         {
             SignInLock::Pending(pending) => pending,
-            _ => return Err(FixtureError("the fixture account should sign in".to_owned())),
+            _ => {
+                return Err(FixtureError(
+                    "the fixture account should sign in".to_owned(),
+                ));
+            }
         };
         let signed_in = no_second_factors
             .sign_in(pending, SecondFactorInput::None)
@@ -144,13 +158,13 @@ async fn insert_extras(
             .map_err(|error| FixtureError(error.to_string()))?
         {
             BearerIssue::Issued(_held, issued) => Ok(issued.session().as_str().to_owned()),
-            BearerIssue::Restricted(..) => {
-                Err(FixtureError("the fixture account is unrestricted".to_owned()))
-            }
+            BearerIssue::Restricted(..) => Err(FixtureError(
+                "the fixture account is unrestricted".to_owned(),
+            )),
         }
     })
     .await
-    .unwrap_or_else(|error: FixtureError| panic!("minting the fixture session: {error:?}"));
+    .unwrap_or_else(|error: FixtureError| panic!("minting the fixture session: {error}"));
 
     let extras = Query::insert()
         .into_table(Alias::new(YGGDRASIL_SESSION_EXTRAS))

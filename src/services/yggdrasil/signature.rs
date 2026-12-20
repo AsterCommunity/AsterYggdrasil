@@ -219,7 +219,7 @@ pub async fn ensure_signature_key(
 ///
 /// An internal error when sealing fails.
 pub fn seal_private_key(keys: &SecretKeys, private_key_pem: &str) -> Result<String> {
-    keys.seal(SIGNING_KEY, private_key_pem).map_err(|error| {
+    keys.seal(&SIGNING_KEY, private_key_pem).map_err(|error| {
         AsterError::internal_error(format!(
             "sealing the yggdrasil signature private key failed: {error}"
         ))
@@ -323,7 +323,7 @@ fn open_private_key(sealed: &SealedSecret, keys: &SecretKeys) -> Result<Option<P
 /// The PEM a stored envelope holds; a key that does not open is a configuration error naming
 /// `secrets.master_key`.
 fn open_private_key_pem(envelope: &str, keys: &SecretKeys) -> Result<String> {
-    keys.open(SIGNING_KEY, envelope)
+    keys.open(&SIGNING_KEY, envelope)
         .map_err(|error| AsterError::config_error(error.to_string()))
 }
 
