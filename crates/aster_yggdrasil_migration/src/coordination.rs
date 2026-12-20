@@ -27,7 +27,7 @@ pub const MIGRATION_LOCK_NAMESPACE: &str = "aster_yggdrasil:database_migrations"
 const EXISTING_INSTALL_MARKERS: &[&str] = &["users", "user_profiles", "auth_sessions"];
 
 /// The options every product migration run and history inspection uses: the lock identity, the
-/// install markers and the upgrade preflight ([`crate::upgrade_preflight`]). No upgrade floor is
+/// install markers and the upgrade preflight (`upgrade_preflight`). No upgrade floor is
 /// declared: every released version upgrades directly.
 #[must_use]
 pub fn database_migration_lock_options() -> MigrationLockOptions {

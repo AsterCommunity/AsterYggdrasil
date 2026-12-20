@@ -4,7 +4,7 @@
 //! Forge holds the account (name, address, password, status, session version); Yggdrasil holds
 //! its role and operator scopes on `account_profiles`. Every write locks the target and the
 //! acting administrator first (`AccountStore::lock_for_admin`), so Yggdrasil's rule on
-//! administrators ([`super::admin_guard`]) is judged on rows nobody else is changing.
+//! administrators (`super::admin_guard`) is judged on rows nobody else is changing.
 
 mod create;
 mod delete;

@@ -495,7 +495,7 @@ pub async fn list_ids_by_owner<C: ConnectionTrait>(db: &C, user_id: i64) -> Resu
 /// Paginates a user's wardrobe textures with filters, using the shared `(updated_at, id)`
 /// keyset cursor, newest first.
 ///
-/// See [`WardrobeTextureListFilter`] for filter semantics and [`fetch_updated_at_cursor_slice`]
+/// See [`WardrobeTextureListFilter`] for filter semantics and `fetch_texture_list_slice`
 /// for pagination behavior.
 pub async fn list_by_user_cursor<C: ConnectionTrait>(
     db: &C,

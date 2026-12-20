@@ -2,12 +2,15 @@
 //! URL is configured: a mailed link points at `public_site_url`, so without it the flow answers
 //! `500 config.public_site_url_required`.
 //!
-//! The rule is checked only where an administrator saves a setting ([`check_admin_write`]), not as
-//! a registry write check (`validated_with`, as [`super::mail_only`] is). Startup checks every
+//! The rule is checked only where an administrator saves a setting
+//! ([`check_admin_write`](crate::config::link_switches::check_admin_write)), not as
+//! a registry write check (`validated_with`, as [`super::mail_only`](crate::config::mail_only)
+//! is). Startup checks every
 //! stored value with the registry's write checks: a site that stored a link switch on without a
 //! public site URL (allowed before the adoption, where the link fell back to a relative path)
 //! would then be refused at startup, and with no command line to change a setting its
-//! administrator could not repair it. Such a site starts; [`log_unreachable_links`] says at ERROR
+//! administrator could not repair it. Such a site starts;
+//! [`log_unreachable_links`](crate::config::link_switches::log_unreachable_links) says at ERROR
 //! which flows fail until `public_site_url` is set, and the settings page refuses to save the
 //! combination again.
 

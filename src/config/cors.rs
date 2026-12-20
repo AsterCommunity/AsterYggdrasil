@@ -1,5 +1,5 @@
 //! Runtime CORS settings: the origin list, the credentials switch and the preflight cache age,
-//! built into Forge's [`RuntimeCorsPolicy`].
+//! built into Forge's [`RuntimeCorsPolicy`](aster_forge_middleware::cors::RuntimeCorsPolicy).
 
 use std::collections::BTreeSet;
 use std::fmt;

@@ -1,8 +1,8 @@
-//! Authentication runtime settings: the typed keys of the [`Auth`] group and the policies the
+//! Authentication runtime settings: the typed keys of the `Auth` group and the policies the
 //! auth services read, built from them.
 //!
-//! Token lifetimes are not part of a policy: the session code reads [`AUTH_ACCESS_TOKEN_TTL_SECS`]
-//! and [`AUTH_REFRESH_TOKEN_TTL_SECS`] when it issues a token, so a change applies to the next
+//! Token lifetimes are not part of a policy: the session code reads `AUTH_ACCESS_TOKEN_TTL_SECS`
+//! and `AUTH_REFRESH_TOKEN_TTL_SECS` when it issues a token, so a change applies to the next
 //! token.
 
 use std::collections::BTreeMap;

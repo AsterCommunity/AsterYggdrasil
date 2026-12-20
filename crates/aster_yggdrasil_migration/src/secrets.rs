@@ -14,7 +14,7 @@
 //!    "awaiting its seal": one row per subject) and removes the plaintext:
 //!    `m20261211_000007_external_auth_provider_policy` for the client secrets,
 //!    `m20261212_000002_stage_sealed_settings` for the settings.
-//! 2. [`seal_staged_secrets`], which [`crate::Migrator::run`] runs right after the migrations
+//! 2. `seal_staged_secrets`, which [`crate::Migrator::run`] runs right after the migrations
 //!    with the configured key, seals each staged secret into its row and drops the staging table,
 //!    under the migration lock. Its only transition is staged → sealed; with no staging table it
 //!    does nothing (every run after the upgrade), and nothing ever looks at a stored value to
@@ -316,7 +316,7 @@ pub(crate) async fn stage(
     Ok(())
 }
 
-/// Why [`seal_staged_secrets`] failed; nothing was sealed on PostgreSQL and SQLite (one
+/// Why `seal_staged_secrets` failed; nothing was sealed on PostgreSQL and SQLite (one
 /// transaction), and on MySQL the next start continues where it stopped.
 #[derive(Debug, thiserror::Error)]
 pub enum SealStagedSecretsError {
