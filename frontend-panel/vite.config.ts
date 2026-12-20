@@ -294,6 +294,13 @@ export default defineConfig(({ command }) => {
 					"src/services/api.generated.ts",
 					"src/types/**/*.d.ts",
 				],
+				// Floor slightly below the current numbers (lines 76.6%,
+				// statements 75.3% at the time of writing): deleting tests
+				// must turn the coverage run red, not silently pass.
+				thresholds: {
+					lines: 74,
+					statements: 73,
+				},
 				reporter: ["text", "json-summary", "lcov", "html"],
 				reportsDirectory: "./coverage",
 				reportOnFailure: true,
