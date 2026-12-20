@@ -1,9 +1,12 @@
+use std::collections::HashMap;
+
 use aster_forge_middleware::cors::CorsAllowedOrigins;
 
 use super::{CorsOrigins, build_cors_policy};
 use crate::config::cors::{
     CORS_ALLOW_CREDENTIALS, CORS_ALLOWED_ORIGINS, CORS_ENABLED, CORS_MAX_AGE_SECS,
 };
+use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::config::test_support::snapshot;
 
@@ -85,6 +88,45 @@ fn a_stored_wildcard_with_credentials_refuses_the_configuration() {
 fn the_cors_switches_take_only_true_and_false() {
     let error = build_cors_policy(&snapshot(&[(CORS_ENABLED.key(), "yes")])).unwrap_err();
     assert_eq!(error.key(), CORS_ENABLED.key());
+}
+
+/// Each side of the wildcard-with-credentials combination is refused on write,
+/// given the other side as stored: the check delegates to the kernel's policy
+/// validation.
+#[test]
+fn the_write_checks_refuse_credentials_with_a_wildcard() {
+    let credentials_on = CONFIG_REGISTRY.lookup(HashMap::from([(
+        CORS_ALLOW_CREDENTIALS.key().to_owned(),
+        "true".to_owned(),
+    )]));
+    assert!(
+        CONFIG_REGISTRY
+            .normalize_value(&credentials_on, CORS_ALLOWED_ORIGINS.key(), "*")
+            .is_err()
+    );
+    assert!(
+        CONFIG_REGISTRY
+            .normalize_value(
+                &credentials_on,
+                CORS_ALLOWED_ORIGINS.key(),
+                "https://a.example.com"
+            )
+            .is_ok()
+    );
+    let wildcard = CONFIG_REGISTRY.lookup(HashMap::from([(
+        CORS_ALLOWED_ORIGINS.key().to_owned(),
+        "*".to_owned(),
+    )]));
+    assert!(
+        CONFIG_REGISTRY
+            .normalize_value(&wildcard, CORS_ALLOW_CREDENTIALS.key(), "true")
+            .is_err()
+    );
+    assert!(
+        CONFIG_REGISTRY
+            .normalize_value(&wildcard, CORS_ALLOW_CREDENTIALS.key(), "false")
+            .is_ok()
+    );
 }
 
 /// The site's own public origins reach the policy, so its pages pass whatever CORS admits.

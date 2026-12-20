@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
 
+use aster_forge_config::ConfigCoreError;
 use aster_forge_config::system::{
-    ConfigReadError, ConfigValueType, SettingValue, SyncConfigSnapshot,
+    ConfigReadError, ConfigValueLookup, ConfigValueType, SettingValue, SyncConfigSnapshot,
 };
 use aster_forge_middleware::cors::{CorsAllowedOrigins, RuntimeCorsPolicy};
 use aster_forge_utils::setting::{Bounded, NonNegative};
@@ -28,12 +29,14 @@ aster_forge_config::define_config_group! {
     pub const CORS_ALLOWED_ORIGINS: CorsOrigins = ("cors_allowed_origins", CorsOrigins::default)
         .i18n("settings_item_cors_allowed_origins_label", "settings_item_cors_allowed_origins_desc")
         .in_category(CONFIG_CATEGORY_NETWORK_CORS)
-        .described("Comma-separated CORS origin whitelist");
+        .described("Comma-separated CORS origin whitelist")
+        .validated_with(check_origins_against_credentials);
     /// Whether CORS responses include Access-Control-Allow-Credentials.
     pub const CORS_ALLOW_CREDENTIALS: bool = ("cors_allow_credentials", || false)
         .i18n("settings_item_cors_allow_credentials_label", "settings_item_cors_allow_credentials_desc")
         .in_category(CONFIG_CATEGORY_NETWORK_CORS)
-        .described("Whether CORS responses include Access-Control-Allow-Credentials");
+        .described("Whether CORS responses include Access-Control-Allow-Credentials")
+        .validated_with(check_credentials_against_origins);
     /// CORS preflight cache duration in seconds.
     pub const CORS_MAX_AGE_SECS: Bounded<NonNegative> = ("cors_max_age_secs", Bounded::new::<3600>)
         .i18n("settings_item_cors_max_age_secs_label", "settings_item_cors_max_age_secs_desc")
@@ -108,11 +111,81 @@ impl SettingValue for CorsOrigins {
     const VALUE_TYPE: ConfigValueType = ConfigValueType::String;
 }
 
+/// The write checks of `cors_allowed_origins` and `cors_allow_credentials`: the
+/// wildcard-with-credentials combination is refused at the admin API with an
+/// immediate, actionable error. Each key checks its own new value against the
+/// stored sibling. The predicate itself lives once, in the kernel's
+/// [`RuntimeCorsPolicy::validate`]; the shared helper builds the policy the
+/// pair would form and delegates to it. Deliberately independent of
+/// `cors_enabled`: a combination that is stored while CORS is off would
+/// otherwise silently swallow the day the switch is turned on (the build
+/// refuses, the last good policy keeps serving).
+///
+/// # Errors
+/// Returns a [`ConfigCoreError`] when the combination would leak credentials to every origin.
+pub fn check_credentials_against_origins(
+    lookup: &dyn ConfigValueLookup<Product>,
+    key: &str,
+    normalized_value: &str,
+) -> aster_forge_config::Result<()> {
+    let allow_credentials = normalized_value
+        .parse::<bool>()
+        .map_err(|error| ConfigCoreError::rejected_value(key, error))?;
+    let origins = read_sibling(lookup, &CORS_ALLOWED_ORIGINS)?;
+    refuse_wildcard_with_credentials(key, &origins, allow_credentials)
+}
+
+/// The write check of `cors_allowed_origins`; see
+/// [`check_credentials_against_origins`] for the rule and its layers.
+///
+/// # Errors
+/// Returns a [`ConfigCoreError`] when the combination would leak credentials to every origin.
+pub fn check_origins_against_credentials(
+    lookup: &dyn ConfigValueLookup<Product>,
+    key: &str,
+    normalized_value: &str,
+) -> aster_forge_config::Result<()> {
+    let origins = normalized_value
+        .parse::<CorsOrigins>()
+        .map_err(|error| ConfigCoreError::rejected_value(key, error))?;
+    let allow_credentials = read_sibling(lookup, &CORS_ALLOW_CREDENTIALS)?;
+    refuse_wildcard_with_credentials(key, &origins, allow_credentials)
+}
+
+fn read_sibling<T: SettingValue>(
+    lookup: &dyn ConfigValueLookup<Product>,
+    key: &aster_forge_config::system::ConfigKey<T, Product>,
+) -> aster_forge_config::Result<T> {
+    key.read(lookup)
+        .map_err(|error| ConfigCoreError::rejected_value(key.key(), error))
+}
+
+/// Builds the policy the pair forms — as if CORS were enabled — and hands the
+/// judgment to the kernel's own validation, so the refusal text is the
+/// kernel's and the predicate is not written twice.
+fn refuse_wildcard_with_credentials(
+    key: &str,
+    origins: &CorsOrigins,
+    allow_credentials: bool,
+) -> aster_forge_config::Result<()> {
+    let CorsOrigins(allowed_origins) = origins;
+    RuntimeCorsPolicy {
+        enabled: true,
+        allowed_origins: allowed_origins.clone(),
+        allow_credentials,
+        max_age_secs: 0,
+        public_origins: aster_forge_utils::url::PublicSiteOrigins::default(),
+    }
+    .validate()
+    .map_err(|error| ConfigCoreError::rejected_value(key, error))
+}
+
 /// The CORS policy the stored settings give. Disabled CORS admits no origin. A stored `*` with
-/// credentials is refused: the combination is valid key by key but leaks credentials to every
-/// origin together, so Forge's own policy validation fails the configuration change instead of
-/// serving it silently (the write check the local guards used to do is the kernel's now). The
-/// configured public site origins pass as the site's own pages, whatever the policy.
+/// credentials is refused twice over: the write check rejects the combination at the admin API
+/// (immediate, actionable), and the kernel's own policy validation refuses the configuration
+/// change at build time — so a combination that reaches the store by bypassing the write path
+/// never serves either (the last good policy stays in use; startup refuses). The configured
+/// public site origins pass as the site's own pages, whatever the policy.
 ///
 /// # Errors
 /// Returns the [`ConfigReadError`] of a stored value that does not parse, or a refusal of the

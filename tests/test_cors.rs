@@ -183,6 +183,11 @@ async fn runtime_cors_hot_reload_updates_whitelist_and_max_age() {
     );
 }
 
+/// Each key writes on its own, but the wildcard-with-credentials combination
+/// is refused at the write path itself (the check delegates to the kernel's
+/// policy validation), so the admin hears back immediately; the kernel's
+/// build-time refusal remains as the backstop for values that reach the store
+/// another way.
 #[actix_web::test]
 async fn runtime_cors_credentials_require_explicit_origin_list() {
     let state = common::setup().await;
