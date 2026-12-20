@@ -1,6 +1,6 @@
 //! Decoded Minecraft skin texture type.
 
-use image::{ImageFormat, RgbaImage};
+use image::{GenericImageView, ImageFormat, RgbaImage};
 
 use crate::{engine::validate_skin_dimensions, error::RenderError};
 
@@ -57,10 +57,22 @@ pub(crate) fn decode_skin_png(bytes: &[u8]) -> Result<RgbaImage, RenderError> {
     limits.max_alloc = Some(MAX_SKIN_ALLOC_BYTES);
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), ImageFormat::Png);
     reader.limits(limits);
-    reader
-        .decode()
-        .map_err(RenderError::InvalidPng)
-        .map(|image| image.to_rgba8())
+    let image = reader.decode().map_err(RenderError::InvalidPng)?;
+    // `max_alloc` bounds the decoder's own buffer, which holds the PNG's raw
+    // color type — a grayscale or RGB source decodes into a smaller buffer
+    // than RGBA. The RGBA conversion allocates after the decoder, so its size
+    // is checked here against the same ceiling (local CodeRabbit round,
+    // 2026-12-21).
+    let (width, height) = image.dimensions();
+    let rgba_bytes = u64::from(width)
+        .checked_mul(u64::from(height))
+        .and_then(|pixels| pixels.checked_mul(4));
+    if rgba_bytes.is_none_or(|bytes| bytes > MAX_SKIN_ALLOC_BYTES) {
+        return Err(RenderError::InvalidPng(image::ImageError::Limits(
+            image::error::LimitError::from_kind(image::error::LimitErrorKind::InsufficientMemory),
+        )));
+    }
+    Ok(image.to_rgba8())
 }
 
 #[cfg(test)]
@@ -97,6 +109,27 @@ mod tests {
         assert_eq!(
             DecodedSkin::from_png_bytes(&bytes).unwrap().dimensions(),
             (64, 64)
+        );
+    }
+
+    /// A grayscale PNG whose raw buffer passes the decoder budget but whose
+    /// RGBA conversion would exceed it is refused: the budget bounds the RGBA
+    /// output, not the raw buffer (local CodeRabbit round, 2026-12-21).
+    /// 6144x6144 grayscale decodes to ~37.7 MiB raw (under the 64 MiB
+    /// budget) and ~151 MiB RGBA (over it); its dimensions stay under the
+    /// 16384 ceiling and 6144 is a valid HD multiple (64 x 96), so only the
+    /// RGBA check can refuse it.
+    #[test]
+    fn a_skin_over_the_rgba_budget_is_rejected() {
+        let gray = image::GrayImage::from_pixel(6144, 6144, image::Luma([128]));
+        let mut bytes = Vec::new();
+        DynamicImage::ImageLuma8(gray)
+            .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
+            .unwrap();
+        let error = DecodedSkin::from_png_bytes(&bytes).unwrap_err();
+        assert!(
+            matches!(error, RenderError::InvalidPng(_)),
+            "unexpected error: {error}"
         );
     }
 }

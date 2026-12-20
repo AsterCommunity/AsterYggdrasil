@@ -48,6 +48,13 @@ pub struct CaptchaChallengeResponse {
 struct CaptchaChallengeState {
     answer_hash: String,
     expires_at: DateTime<Utc>,
+    /// The GCRA refill period for the attempt budget, pinned to the TTL the
+    /// policy had at issuance: a later policy TTL change must not re-arm an
+    /// existing challenge's budget (local CodeRabbit round, 2026-12-21).
+    /// Challenges cached before this field existed carry no period and fall
+    /// back to the current policy's TTL for that one upgrade window.
+    #[serde(default)]
+    budget_period_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +124,7 @@ where
             .ok_or_else(|| {
                 AsterError::internal_error("captcha expiry out of representable range")
             })?,
+        budget_period_secs: Some(policy.ttl_secs),
     };
 
     store_challenge(state, &challenge_id, &state_value, policy.ttl_secs).await;
@@ -223,18 +231,24 @@ where
     // A wrong answer takes one token from the challenge's GCRA bucket: the
     // acquire is atomic per backend, so concurrent wrong answers cannot
     // undercount and widen the brute-force window (review 2026-12-20 m4).
-    // The policy is read here, so tightening `auth_captcha_max_attempts`
-    // applies to challenges already in flight.
+    // The bucket's refill period is the TTL pinned at issuance, so a later
+    // policy TTL change cannot re-arm an existing challenge; the attempt cap
+    // is read from the current policy, so tightening
+    // `auth_captcha_max_attempts` applies to challenges already in flight.
     let attempts = u32::try_from(policy(state).max_attempts)
         .ok()
         .and_then(NonZeroU32::new)
         .ok_or_else(|| AsterError::internal_error("captcha max attempts is out of range"))?;
     let limit = GcraLimit::new(
-        std::time::Duration::from_secs(policy(state).ttl_secs),
+        std::time::Duration::from_secs(
+            challenge
+                .budget_period_secs
+                .unwrap_or_else(|| policy(state).ttl_secs),
+        ),
         attempts,
     )
     .map_aster_err_ctx("captcha attempt budget", AsterError::internal_error)?;
-    let budget_left = match state
+    match state
         .rate_limiter()
         .acquire(
             &format!("{CAPTCHA_ATTEMPT_BUCKETS}:{challenge_id}"),
@@ -245,27 +259,35 @@ where
         )
         .await
     {
-        Ok(outcome) => matches!(outcome.decision(), GcraDecision::Allowed { remaining: 1.. }),
+        Ok(outcome) => match outcome.decision() {
+            // The wrong answer spent the budget's last slot: it still earns
+            // the invalid answer, and the challenge dies here so every later
+            // answer on it is the plain expired one.
+            GcraDecision::Allowed { remaining: 0 } => {
+                delete_challenge(state, challenge_id).await;
+                Err(captcha_invalid_error())
+            }
+            // Budget remains: the wrong answer counted, the challenge stays.
+            GcraDecision::Allowed { .. } => Err(captcha_invalid_error()),
+            // No budget was granted: the challenge already died with an
+            // earlier or racing answer, so the honest answer is expired
+            // (local CodeRabbit round, 2026-12-21).
+            decision => {
+                tracing::debug!(?decision, "captcha attempt budget exhausted");
+                delete_challenge(state, challenge_id).await;
+                Err(captcha_expired_error())
+            }
+        },
         // No decision on a credential guard reads as "not admitted".
         Err(error) => {
             tracing::warn!(
                 %error,
                 "captcha attempt bucket gave no decision; treating it as exhausted"
             );
-            false
+            delete_challenge(state, challenge_id).await;
+            Err(captcha_expired_error())
         }
-    };
-    // The answer that spent the budget's last slot (or any acquire without a
-    // decision) kills the challenge here, so later answers on it are the
-    // plain expired answer.
-    if !budget_left {
-        delete_challenge(state, challenge_id).await;
     }
-
-    Err(AsterError::validation_error_code(
-        AsterErrorCode::AuthCaptchaInvalid,
-        "captcha answer is invalid",
-    ))
 }
 
 fn cache_key(challenge_id: &str) -> String {
@@ -313,6 +335,13 @@ fn captcha_required_error() -> AsterError {
     AsterError::validation_error_code(
         AsterErrorCode::AuthCaptchaRequired,
         "captcha verification is required",
+    )
+}
+
+fn captcha_invalid_error() -> AsterError {
+    AsterError::validation_error_code(
+        AsterErrorCode::AuthCaptchaInvalid,
+        "captcha answer is invalid",
     )
 }
 
