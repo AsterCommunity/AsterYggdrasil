@@ -2,14 +2,14 @@
 
 AsterYggdrasil 是自建 Minecraft 皮肤站 + Yggdrasil 认证服务器项目。
 
-当前代码来自通用 Rust + React 服务模板，已经有 HTTP 服务、本地认证、外部认证、运行时配置、邮件、审计、后台任务、OpenAPI、嵌入式前端和部署基础设施。不要把模板 README 或旧前端 demo 当成最终产品定义，后续开发目标是围绕 authlib-injector/Yggdrasil API、玩家档案、材质管理和管理后台落地。
+产品域已落地并有发版：Yggdrasil/authlib-injector 协议端点、玩家档案（创建/受控改名/删除）、材质系统（上传、衣柜、公共库、FTS 搜索）、管理后台与站点前端都在 `src/services/`、`src/api/routes/` 和 `frontend-panel/` 里按领域组织；当前发布版本以 `CHANGELOG.md` 为准（beta.3，2026-12-19）。新增能力继续复用 Forge runtime 与既有认证、配置、任务、邮件基础设施，不要另起一套；动协议或前端前先读对应领域的现有实现。
 
 ## 工作前必须先看
 
 - 先读现有代码模式，再动手。看不清模式就停下问 1547，别凭感觉硬写。
 - Yggdrasil/API 行为以 `tmp/authlib-injector/wiki` 为参考入口。该目录当前只包含 wiki 索引和拖拽添加服务器示例，完整规范文件可能尚未同步；涉及协议细节时必须补齐依据，不要臆造字段或响应。
-- 当前 `frontend-panel/` 是模板/demo 级后台，不是产品形态。前端可以参考技术栈和服务层写法，但不要照抄页面结构、视觉风格或信息架构；很可能要整体重写。
-- 这个仓库是模板代码来源演进来的项目。修改时要区分“基础设施能力”和“产品域能力”，别把云盘、文件管理、团队分享之类旧模板概念带回来。
+- `frontend-panel/` 是 beta.2 重写后的产品前端：管理后台、账号中心、公共材质库都在其中。改动遵循现有信息架构与设计语言，照相邻页面组织，不要回退成通用模板风。
+- 修改时区分“基础设施能力”和“产品域能力”：基础设施归 Forge 与 `src/runtime`、`src/config`，产品域归 `src/services` 与 `crates/`；不要把云盘、文件管理、团队分享之类旧模板概念带回来。
 
 ## 项目结构
 
@@ -31,7 +31,7 @@ crates/                      产品 crate（都不依赖应用壳）：
                              render（纯 CPU 皮肤渲染器）
                              outbound（出站 HTTP 策略）
                              texture_storage（材质对象存储契约：TextureStore trait、TextureStoreError、object_storage 配置类型；对齐 AsterDrive 的 aster_drive_storage 模式）
-frontend-panel/              React + Vite 管理前端，目前只是模板/demo
+frontend-panel/              React 19 + Vite 产品前端（beta.2 重写）：管理后台、账号中心、公共材质库
 developer-docs/              开发说明
 docs/                        用户/部署文档站
 tests/                       集成测试和 OpenAPI 导出测试
@@ -80,27 +80,25 @@ bun run test:e2e
 
 ## 当前已有能力
 
-- 本地认证: setup/register/login/refresh/logout/me/sessions
-- 外部认证: provider 配置、登录流程、回调基础结构
-- 管理 API: runtime config、audit logs、external auth providers、background tasks
+- Yggdrasil/authlib-injector 协议服务: metadata、authenticate、refresh、validate、invalidate、signout、join/hasJoined（`services/yggdrasil/session_flow/`），材质转发网关（`session_forward`），材质签名与公钥轮换（`signature`），协议错误走独立映射层
+- 玩家档案: 创建、受控改名（保持 UUID 与材质绑定、token 暂时失效让启动器 refresh）、删除，名称唯一性与友好冲突错误
+- 材质系统: 上传（哈希、MIME/尺寸校验）、衣柜、公共库（标签、审核、FTS 搜索）、公开读取与缓存头、渲染与预览
+- 前端: 登录/注册/账号中心/邀请/法律页、管理后台（用户、档案、材质、审计、配置）、公共材质库与连接页
+- 本地认证: Forge 账号内核上的 setup/register/login/refresh/logout/me/sessions、passkey、邀请、邮件激活与改邮箱
+- 外部认证: provider 配置（OIDC/OAuth2/GitHub/Google/Microsoft/QQ）、登录流程、sealed client secret
+- 管理 API: runtime config、audit logs、external auth providers、background tasks、用户与封禁
 - 邮件: SMTP runtime 配置、模板变量、持久 outbox、测试邮件、邮件审计
-- 审计: buffered async audit、展示层元数据、管理端查询
-- 后台任务: AsterForge 任务队列上的任务类型(`TaskKind` + `TaskHandler`)、ensure、管理端 list/retry/cancel/cleanup、presentation
+- 审计: buffered async audit、展示层元数据、管理端查询、CSV 导出
+- 后台任务: AsterForge 任务队列上的任务类型（`TaskKind` + `TaskHandler`）、ensure、管理端 list/retry/cancel/cleanup、presentation
 - 运行时: Forge runtime 组件装配、优雅关闭、健康检查、metrics、CORS、CSRF、安全头、限流
 
-这些是地基，不等于 Minecraft/Yggdrasil 域已经完成。新增 Yggdrasil 能力时应该复用这些基础设施，而不是另起一套认证、配置、任务或邮件系统。
+新增能力继续复用这些设施，而不是另起一套认证、配置、任务或邮件系统。
 
-## 需要实现的产品域
+## 产品域边界
 
-后续新增代码应围绕这些方向组织，命名要直接表达 Minecraft/Yggdrasil 语义：
-
-- Yggdrasil 认证服务: metadata、authenticate、refresh、validate、invalidate、signout、join、hasJoined 等协议端点
-- authlib-injector 兼容: API 根地址、拖拽添加 URI、签名密钥、材质签名策略、启动器/服务端兼容性
-- 玩家档案: Minecraft UUID、玩家名、角色/档案绑定、名称唯一性和删除策略
-- 材质系统: skin、cape、elytra 等材质上传、哈希、MIME/尺寸校验、公开读取、缓存头
-- 管理后台: 用户、玩家档案、材质、认证客户端、密钥、审计、系统配置
-
-不要用“文件存储/分享/团队/回收站/缩略图”这类旧云盘领域名来表达新业务。需要保存材质文件时，也要从 Minecraft 材质域建模，而不是复活云盘的文件模型。
+- 协议端点以 `tmp/authlib-injector/wiki` 为规范入口；新增协议能力先对齐规范再实现，不要臆造字段或响应。
+- 领域命名面向 Minecraft：`yggdrasil`、`minecraft_profile`、`texture`、`skin`、`cape`；不要用“文件存储/分享/团队/回收站/缩略图”这类旧云盘领域名表达业务，材质文件从 Minecraft 材质域建模。
+- 未决的产品语义（如名称历史、软删除后的旧名释放）先在 issue 里定再动手，不顺手加表。
 
 ## 材质与集成模块归属
 
@@ -182,7 +180,7 @@ review 第二次发现同一类 bug 时，在同一个改动里把机械检查�
 
 ## 前端约定
 
-`frontend-panel/` 当前只是模板 demo。可以保留以下技术栈和底层工具：
+`frontend-panel/` 是 beta.2 重写后的产品前端。技术栈约定：
 
 - Vite + React + TypeScript
 - Biome lint/format
@@ -191,10 +189,9 @@ review 第二次发现同一类 bug 时，在同一个改动里把机械检查�
 - shadcn/ui 基础组件
 - 生成的 OpenAPI 类型和 service 层思路
 
-但不要继承 demo 的产品设计：
+页面围绕皮肤站和认证服务器的真实工作流组织，已有信息架构保持稳定：
 
-- 页面结构、导航、视觉风格、文案、信息架构都可以重写。
-- 新前端应围绕皮肤站和认证服务器真实工作流设计：登录/注册、角色档案、材质上传与预览、authlib-injector 接入、管理员配置、用户与审计。
+- 新页面跟随相邻领域的现有结构（管理后台、账号中心、公共材质库），不要另起信息架构。
 - 不要做营销落地页当首屏；这是一个工具/管理系统，首屏应该是可用工作台或认证入口。
 - 管理界面要信息密度适中、可扫描、可重复操作，不要堆装饰性卡片。
 - 图标优先用项目已有 icon 封装或组件库，不要手写 SVG。
