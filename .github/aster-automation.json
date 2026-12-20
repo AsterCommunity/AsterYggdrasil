@@ -106,7 +106,8 @@
           "**/Cargo.lock",
           "crates/aster_yggdrasil_migration/**",
           "crates/aster_yggdrasil_model/**",
-          "crates/aster_yggdrasil_render/**"
+          "crates/aster_yggdrasil_render/**",
+          "tests/fixtures/**"
         ]
       },
       {

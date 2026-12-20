@@ -521,6 +521,7 @@ async fn yggdrasil_signout_revokes_all_tokens_and_records_audit() {
     let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/signout")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .insert_header(("User-Agent", "signout-audit-agent"))
         .set_json(serde_json::json!({
             "username": "admin@example.com",
             "password": "password1234"
@@ -554,9 +555,10 @@ async fn yggdrasil_signout_revokes_all_tokens_and_records_audit() {
     }
     let entry = audit_entry(&state, audit::AuditAction::YggdrasilSignout).await;
     assert_eq!(entry.entity_type, audit::AuditEntityType::User);
-    // The revocation audit carries the request's peer address (review
-    // 2026-12-20 m6); this test's signout request pins 127.0.0.1.
+    // The revocation audit carries the request's peer address and user agent
+    // (review 2026-12-20 m6); this test's signout request pins 127.0.0.1.
     assert_eq!(entry.ip_address.as_deref(), Some("127.0.0.1"));
+    assert_eq!(entry.user_agent.as_deref(), Some("signout-audit-agent"));
     let details: Value = serde_json::from_str(entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["identifier"], "admin@example.com");
 }
@@ -574,6 +576,7 @@ async fn yggdrasil_signout_accepts_profile_name_when_profile_name_login_is_enabl
     let req = crate::common::request::post()
         .uri("/api/yggdrasil/authserver/signout")
         .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .insert_header(("User-Agent", "signout-profile-agent"))
         .set_json(serde_json::json!({
             "username": "SignoutProfile",
             "password": "password1234"
@@ -606,8 +609,10 @@ async fn yggdrasil_signout_accepts_profile_name_when_profile_name_login_is_enabl
             .expect("audit writer flush should succeed");
     }
     let entry = audit_entry(&state, audit::AuditAction::YggdrasilSignout).await;
-    // This request's peer address is the one the audit entry must carry.
+    // This request's peer address and user agent are the ones the audit
+    // entry must carry.
     assert_eq!(entry.ip_address.as_deref(), Some("127.0.0.1"));
+    assert_eq!(entry.user_agent.as_deref(), Some("signout-profile-agent"));
     let details: Value = serde_json::from_str(entry.details.as_deref().unwrap()).unwrap();
     assert_eq!(details["identifier"], "SignoutProfile");
 }

@@ -422,6 +422,52 @@ async fn captcha_challenge_pins_its_budget_period_at_issuance() {
     );
 }
 
+/// A challenge cached by a pre-upgrade release (no `budget_period_secs`, the
+/// old counter fields) is refused instead of restarting from a full budget:
+/// the client fetches a fresh challenge (review round 2026-12-21, remote
+/// CodeRabbit).
+#[actix_web::test]
+async fn captcha_legacy_challenge_without_budget_period_answers_expired() {
+    use aster_forge_cache::CacheExt as _;
+
+    let state = common::setup().await;
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
+        "true",
+    );
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+
+    // The pre-GCRA entry shape: the counter fields ride along but are not
+    // readable by the new budget, so the entry carries no period at all.
+    let legacy = serde_json::json!({
+        "answer_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "attempts": 1,
+        "max_attempts": 3,
+        "expires_at": "2100-01-01T00:00:00Z"
+    });
+    state
+        .cache()
+        .set("auth:captcha:legacy-challenge", &legacy, Some(120))
+        .await;
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/auth/login")
+        .peer_addr("127.0.0.1:10003".parse().unwrap())
+        .set_json(serde_json::json!({
+            "identifier": "admin",
+            "password": "password1234",
+            "captcha_challenge_id": "legacy-challenge",
+            "captcha_answer": "definitely-wrong"
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::AuthCaptchaExpired.as_str());
+}
+
 #[actix_web::test]
 async fn auth_captcha_disabled_keeps_password_flows_compatible() {
     let state = common::setup().await;
