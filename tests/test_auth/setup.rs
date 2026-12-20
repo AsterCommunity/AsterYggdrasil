@@ -223,6 +223,97 @@ async fn auth_captcha_blocks_password_flows_when_required() {
     assert_eq!(body["code"], AsterErrorCode::AuthCaptchaRequired.as_str());
 }
 
+/// One challenge carries one atomic attempt budget: `auth_captcha_max_attempts`
+/// (default 3) wrong answers answer invalid, the budget's last slot kills the
+/// challenge, and any later answer on it answers expired. Racing wrong answers
+/// cannot overdraw the budget — the acquire is atomic per cache backend, which
+/// is the mutation check for review 2026-12-20 m4: reverting to the
+/// read-modify-write counter over the cached entry lets concurrent answers
+/// undercount, and the concurrent half of this test then fails its counts.
+#[actix_web::test]
+async fn captcha_attempt_budget_is_enforced_atomically() {
+    let state = common::setup().await;
+    crate::common::apply_setting(
+        &state,
+        aster_yggdrasil::config::auth_runtime::AUTH_CAPTCHA_ENABLED.key(),
+        "true",
+    );
+    let app = create_test_app!(state);
+    let _ = setup_admin!(app);
+
+    let wrong_answer_login = |challenge_id: &str, peer: &str| {
+        crate::common::request::post()
+            .uri("/api/v1/auth/login")
+            .peer_addr(peer.parse().expect("peer address parses"))
+            .set_json(serde_json::json!({
+                "identifier": "admin",
+                "password": "password1234",
+                "captcha_challenge_id": challenge_id,
+                "captcha_answer": "definitely-wrong"
+            }))
+            .to_request()
+    };
+
+    // Sequentially: exactly `max_attempts` wrong answers spend the budget,
+    // and the next answer on the same challenge answers expired.
+    let req = crate::common::request::post()
+        .uri("/api/v1/auth/captcha")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    let challenge_id = body["data"]["challenge_id"]
+        .as_str()
+        .expect("captcha challenge id should be present")
+        .to_string();
+    for _ in 0..3 {
+        let resp =
+            test::call_service(&app, wrong_answer_login(&challenge_id, "127.0.0.1:10001")).await;
+        assert_eq!(resp.status(), 400);
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(body["code"], AsterErrorCode::AuthCaptchaInvalid.as_str());
+    }
+    let resp = test::call_service(&app, wrong_answer_login(&challenge_id, "127.0.0.1:10001")).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::AuthCaptchaExpired.as_str());
+
+    // Concurrently: eight racing wrong answers against a budget of three
+    // admit exactly three — the rest find the challenge already gone. Each
+    // request carries its own peer address so the per-IP tier cannot refuse
+    // any of them before the captcha is judged.
+    let req = crate::common::request::post()
+        .uri("/api/v1/auth/captcha")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    let challenge_id = body["data"]["challenge_id"]
+        .as_str()
+        .expect("captcha challenge id should be present")
+        .to_string();
+    let requests =
+        (0..8).map(|index| wrong_answer_login(&challenge_id, &format!("127.0.0.1:2{index:04}")));
+    let responses = futures::future::join_all(
+        requests
+            .map(|request| test::call_service(&app, request))
+            .collect::<Vec<_>>(),
+    )
+    .await;
+    let mut invalid = 0;
+    let mut expired = 0;
+    for response in responses {
+        let body: Value = test::read_body_json(response).await;
+        match body["code"].as_str() {
+            Some(code) if code == AsterErrorCode::AuthCaptchaInvalid.as_str() => invalid += 1,
+            Some(code) if code == AsterErrorCode::AuthCaptchaExpired.as_str() => expired += 1,
+            other => panic!("unexpected captcha answer code: {other:?}"),
+        }
+    }
+    assert_eq!(invalid, 3, "the budget admits exactly three wrong answers");
+    assert_eq!(expired, 5, "the rest find the challenge gone");
+}
+
 #[actix_web::test]
 async fn auth_captcha_disabled_keeps_password_flows_compatible() {
     let state = common::setup().await;

@@ -70,6 +70,10 @@ pub struct AppState {
     /// Per-IP rate limit tiers installed by route registration; built once so
     /// every HTTP worker shares one quota state.
     pub ip_rate_limits: IpRateLimits,
+    /// The process's one GCRA limiter on `cache`: services with their own
+    /// attempt budgets (the captcha's per-challenge buckets) acquire through
+    /// it. `Clone` shares the backend's limiter state.
+    pub rate_limiter: aster_forge_cache::GcraLimiter,
     /// Outbound HTTP client dedicated to Yggdrasil session forwarding.
     pub yggdrasil_session_forward_http_client: aster_forge_http::HttpClient,
     /// Registry of valid permission identifiers used at authorization
@@ -159,6 +163,7 @@ impl AppState {
             task_queue: parts.task_queue,
             started_at: Self::new_started_at(),
             ip_rate_limits,
+            rate_limiter: parts.rate_limiter,
             yggdrasil_session_forward_http_client,
             permission_registry: Arc::new(
                 aster_yggdrasil_model::types::permission::PermissionRegistry::builtin().map_err(
@@ -216,6 +221,11 @@ impl AppState {
     /// Selected cache backend.
     pub fn cache(&self) -> &Arc<dyn CacheBackend> {
         &self.cache
+    }
+
+    /// The process's one GCRA limiter, shared with every rate-limit tier.
+    pub fn rate_limiter(&self) -> &aster_forge_cache::GcraLimiter {
+        &self.rate_limiter
     }
 
     /// Object storage handle for Minecraft texture files.

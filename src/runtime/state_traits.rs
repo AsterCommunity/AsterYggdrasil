@@ -58,6 +58,13 @@ pub trait CacheRuntimeState {
     fn cache(&self) -> &Arc<dyn CacheBackend>;
 }
 
+/// Exposes the process's GCRA rate limiter: atomic per-key attempt budgets on
+/// the same cache backend.
+pub trait RateLimitRuntimeState {
+    /// The limiter built at startup, past its GCRA support checks.
+    fn rate_limiter(&self) -> &aster_forge_cache::GcraLimiter;
+}
+
 /// Exposes the object storage handle for Minecraft texture files.
 pub trait TextureStorageRuntimeState {
     /// Texture object storage backend selected at startup.
@@ -93,13 +100,14 @@ pub trait YggdrasilSessionForwardRuntimeState: SharedRuntimeState {
 }
 
 /// Composite capability bound covering the core runtime components. Any type
-/// implementing all nine member traits implements this automatically, so
+/// implementing all ten member traits implements this automatically, so
 /// services can demand "the standard runtime state" with one bound.
 pub trait SharedRuntimeState:
     DatabaseRuntimeState
     + AppConfigRuntimeState
     + RuntimeConfigRuntimeState
     + CacheRuntimeState
+    + RateLimitRuntimeState
     + TextureStorageRuntimeState
     + MetricsRuntimeState
     + AuditRuntimeState
@@ -113,6 +121,7 @@ impl<T> SharedRuntimeState for T where
         + AppConfigRuntimeState
         + RuntimeConfigRuntimeState
         + CacheRuntimeState
+        + RateLimitRuntimeState
         + TextureStorageRuntimeState
         + MetricsRuntimeState
         + AuditRuntimeState
@@ -186,6 +195,12 @@ impl ConfigSyncRuntimeState for AppState {
 impl CacheRuntimeState for AppState {
     fn cache(&self) -> &Arc<dyn CacheBackend> {
         self.cache()
+    }
+}
+
+impl RateLimitRuntimeState for AppState {
+    fn rate_limiter(&self) -> &aster_forge_cache::GcraLimiter {
+        self.rate_limiter()
     }
 }
 
