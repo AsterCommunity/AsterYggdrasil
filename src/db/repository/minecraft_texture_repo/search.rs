@@ -7,6 +7,7 @@ use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::{CursorPage, PageLimit};
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
 use chrono::{DateTime, Utc};
+use sea_orm::sea_query::{Alias, Expr, Query};
 use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, ExprTrait, Order, PaginatorTrait, QueryFilter,
     QuerySelect, QueryTrait, Select,
@@ -52,8 +53,6 @@ pub(super) async fn fetch_search_slice<C: ConnectionTrait>(
     limit: PageLimit,
     after: Option<TextureListPosition>,
 ) -> Result<CursorPage<TextureAsset, TextureListPosition>> {
-    use sea_orm::sea_query::{Alias, Expr, Query};
-
     // No stored name can contain NUL (PostgreSQL text rejects it outright),
     // so such a query matches nothing and is not sent to the database.
     if search.contains('\0') {
