@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Direct object-storage texture links are unsupported and refused** — The `yggdrasil_texture_public_base_url` runtime setting (part of issue #245's surface) promised direct `{base}/{storage_key}` URLs for uploaded textures on a publicly readable S3 bucket or CDN. Direct links bypass the server, so a withdrawn texture would stay reachable: they break withdrawal semantics and are not supported. The setting now accepts only the empty value; configuring any URL is refused at startup and on write with an actionable error, and texture URLs are always served from the server's own Yggdrasil API routes. Instances upgrading from beta.3 with the setting configured must clear it before the server starts. (#245)
+
 ### Fixed
 
 - **Admin PATCH explicit `null` now clears nullable provider fields as documented** — The sixteen nullable fields of the external auth provider update deserialized an explicit JSON `null` as "keep the stored value": serde's `Option` path intercepted the `null` before the three-state `NullablePatch` semantics ran (#236). Every nullable PATCH DTO — the provider update, the user ban update (`public_reason`, `admin_note`, `expires_at`) and the wardrobe texture display-name fields — now carries the bare `aster_forge_api::NullablePatch<T>` with `#[serde(default)]`, the one shape Forge kept after it removed `deserialize_nullable_patch_option` (AsterForge#897): a missing default fails loudly on `{}`, an explicit `null` reaches `NullablePatch::Null` (clear) and an omitted field stays `Absent` (keep). Wire-layer deserialization tests pin the three states for both admin request bodies.
 - **Public provider list by kind no longer reports a total it does not show** — `GET /api/v1/auth/external-auth/{kind}/providers` applies the registered-driver restriction inside the query, so `total` and `items` come from one filter. Previously a provider kind without a registered driver (possible in builds compiled with fewer provider features) made the page report `total` counting its enabled providers while returning no items. (#237)
+- **Launcher client tokens are stored sealed, not in plaintext** — The `yggdrasil_session_extras.client_token` column held every launcher's `clientToken` verbatim, the one remaining plaintext secret at rest (AGENTS.md requires tokens at rest hashed or encrypted; review finding M1). The authlib-injector protocol needs the original value back (a `refresh` echoes it), so it is sealed with `secrets.master_key` like the other product secrets, bound to the session's `sid` — not hashed. Migration `m20261220_000001_seal_client_tokens` stages the stored plaintext tokens, empties the column, widens it to the envelope's size class (`text`/`mediumtext`), and the same startup run seals the staged tokens; a beta.3 database upgrades on first start with no visible behavior change. Protocol tests (authenticate/refresh/validate/invalidate echo and comparison) pass unchanged. (#244)
 
 ## [v0.1.0-beta.3] - 2026-12-19
 
