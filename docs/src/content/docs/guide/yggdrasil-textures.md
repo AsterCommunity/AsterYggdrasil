@@ -16,10 +16,10 @@ GET    /api/yggdrasil/textures/{hash}
 面向站点用户的是 wardrobe 和 profile 绑定接口：
 
 ```text
-GET    /api/v1/wardrobe/textures
-POST   /api/v1/wardrobe/textures/{skin|cape}
-PUT    /api/v1/profiles/minecraft/{uuid}/textures/{skin|cape}
-DELETE /api/v1/profiles/minecraft/{uuid}/textures/{skin|cape}
+GET    /api/v1/me/wardrobe/textures
+POST   /api/v1/me/wardrobe/textures/{skin|cape}
+PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
+DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
 ```
 
 Yggdrasil 协议接口返回协议格式，不使用项目 API envelope。`/api/v1/...` 站点和管理接口继续返回统一 envelope。
@@ -46,13 +46,13 @@ Wardrobe 是用户自己的材质库。上传到 wardrobe 的材质默认只属�
 公共材质库相关站点 API：
 
 ```text
-GET    /api/v1/texture-library/tags
-GET    /api/v1/texture-library/textures
-GET    /api/v1/texture-library/textures/{texture_id}
-POST   /api/v1/texture-library/textures/{texture_id}/copy
-POST   /api/v1/texture-library/textures/{texture_id}/reports
-POST   /api/v1/wardrobe/textures/{texture_id}/library-submission
-DELETE /api/v1/wardrobe/textures/{texture_id}/library-submission
+GET    /api/v1/pub/texture-library/tags
+GET    /api/v1/pub/texture-library/textures
+GET    /api/v1/pub/texture-library/textures/{texture_id}
+POST   /api/v1/me/wardrobe/textures/{texture_id}/copy
+POST   /api/v1/me/texture-reports
+POST   /api/v1/me/wardrobe/textures/{texture_id}/library-submission
+DELETE /api/v1/me/wardrobe/textures/{texture_id}/library-submission
 ```
 
 复制公共材质需要登录。复制后会在当前用户 wardrobe 中创建或复用一条材质记录，默认保持私有，不会自动再次发布。

@@ -4,66 +4,6 @@
  */
 
 export interface paths {
-    "/api/v1/account/audit-logs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Lists the current user's audit log entries with cursor pagination and optional
-         *     filters; the user boundary is pinned server-side so callers only see their own entries.
-         */
-        get: operations["list_account_audit_logs"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/bans": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Lists capability bans recorded against the current user, optionally filtered by
-         *     scope, status, and effective-only, so the panel can explain restricted features.
-         */
-        get: operations["list_account_user_bans"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/account/overview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Returns the current user's account overview: number of owned profiles and
-         *     the most recent audit entries recorded against their account.
-         */
-        get: operations["get_account_overview"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/audit-logs": {
         parameters: {
             query?: never;
@@ -2048,7 +1988,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/permissions": {
+    "/api/v1/me/audit-logs": {
         parameters: {
             query?: never;
             header?: never;
@@ -2056,11 +1996,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Lists every registered permission descriptor, so permission editors and
-         *     player-facing capability badges can render labels without hardcoding an
-         *     identifier-to-display mapping.
+         * Lists the current user's audit log entries with cursor pagination and optional
+         *     filters; the user boundary is pinned server-side so callers only see their own entries.
          */
-        get: operations["list_admin_permissions"];
+        get: operations["list_account_audit_logs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2069,7 +2008,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/permissions/localizations": {
+    "/api/v1/me/bans": {
         parameters: {
             query?: never;
             header?: never;
@@ -2077,12 +2016,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Returns every permission label translated into the locale resolved for
-         *     `locale` (exact, parent tag, then default), with a strong ETag over the
-         *     requested locale, resolved locale, and localization revision so clients
-         *     revalidate with `If-None-Match` and receive `304` while unchanged.
+         * Lists capability bans recorded against the current user, optionally filtered by
+         *     scope, status, and effective-only, so the panel can explain restricted features.
          */
-        get: operations["list_permission_localizations"];
+        get: operations["list_account_user_bans"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2091,7 +2028,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/minecraft": {
+    "/api/v1/me/minecraft-profiles": {
         parameters: {
             query?: never;
             header?: never;
@@ -2115,7 +2052,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/minecraft/{uuid}": {
+    "/api/v1/me/minecraft-profiles/{uuid}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2135,7 +2072,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/minecraft/{uuid}/name": {
+    "/api/v1/me/minecraft-profiles/{uuid}/name": {
         parameters: {
             query?: never;
             header?: never;
@@ -2155,7 +2092,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/minecraft/{uuid}/textures": {
+    "/api/v1/me/minecraft-profiles/{uuid}/textures": {
         parameters: {
             query?: never;
             header?: never;
@@ -2172,7 +2109,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/profiles/minecraft/{uuid}/textures/{texture_type}": {
+    "/api/v1/me/minecraft-profiles/{uuid}/textures/{texture_type}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2196,7 +2133,288 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/public/frontend-config": {
+    "/api/v1/me/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the current user's account overview: number of owned profiles and
+         *     the most recent audit entries recorded against their account.
+         */
+        get: operations["get_account_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists every registered permission descriptor, so permission editors and
+         *     player-facing capability badges can render labels without hardcoding an
+         *     identifier-to-display mapping.
+         */
+        get: operations["list_admin_permissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/permissions/localizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns every permission label translated into the locale resolved for
+         *     `locale` (exact, parent tag, then default), with a strong ETag over the
+         *     requested locale, resolved locale, and localization revision so clients
+         *     revalidate with `If-None-Match` and receive `304` while unchanged.
+         */
+        get: operations["list_permission_localizations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/texture-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Files a report against a published library texture on behalf of the current user
+         *     (texture ID in the body, reason plus optional message) and records a report audit
+         *     event.
+         */
+        post: operations["create_public_texture_library_texture_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/wardrobe/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the administrator-managed texture library tag dictionary for wardrobe
+         *     filtering: the labels a user can discover and attach to their own wardrobe
+         *     textures. The tags themselves are the shared library tag set, not per-user
+         *     data; the route lives under `/me/wardrobe` because it feeds wardrobe
+         *     editing, and the public browsing copy of the same dictionary is
+         *     `GET /api/v1/pub/texture-library/tags`.
+         */
+        get: operations["list_current_user_wardrobe_library_tags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/wardrobe/textures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the current user's wardrobe textures with cursor pagination and optional
+         *     texture type, tag, keyword filters and text search `q` (relevance-ranked).
+         */
+        get: operations["list_current_user_wardrobe_textures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/wardrobe/textures/{texture_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Deletes one of the current user's wardrobe textures (detaching it from profiles
+         *     that use it) and records a delete audit event; responds 204 on success.
+         */
+        delete: operations["delete_current_user_wardrobe_texture"];
+        options?: never;
+        head?: never;
+        /**
+         * Updates metadata (display name, skin model) of one wardrobe texture owned
+         *     by the current user.
+         */
+        patch: operations["update_current_user_wardrobe_texture"];
+        trace?: never;
+    };
+    "/api/v1/me/wardrobe/textures/{texture_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copies a published library texture into the current user's wardrobe,
+         *     optionally renaming it; the request body may be empty to accept the
+         *     defaults. The wardrobe-creating action on a public library texture: the
+         *     source stays a public-library ID, the created row belongs to the caller
+         *     (the service call is unchanged by the route move).
+         */
+        post: operations["copy_public_texture_library_texture_to_wardrobe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/wardrobe/textures/{texture_id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Serves the full PNG bytes of one wardrobe texture owned by the current
+         *     user, whatever its visibility or library state, with conditional-request
+         *     support. The panel's site-scoped image endpoint: responses are private and
+         *     never shared-cacheable.
+         */
+        get: operations["get_current_user_wardrobe_texture_image"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/wardrobe/textures/{texture_id}/library-submission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submits one of the user's wardrobe textures for texture library review, moving it
+         *     into the pending state (or publishing directly when review is not required), and
+         *     records a submit audit event.
+         */
+        post: operations["submit_current_user_texture_library_review"];
+        /**
+         * Withdraws one of the user's pending texture library submissions, returning the
+         *     texture to private, and records a withdraw audit event.
+         */
+        delete: operations["withdraw_current_user_texture_library_submission"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/wardrobe/textures/{texture_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Serves the rendered preview PNG of one wardrobe texture owned by the
+         *     current user, whatever its visibility or library state. Answers 202 with
+         *     `Retry-After` while the preview render is still queued or running.
+         */
+        get: operations["get_current_user_wardrobe_texture_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/wardrobe/textures/{texture_id}/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replaces the full tag set on one of the current user's wardrobe textures. */
+        put: operations["replace_current_user_wardrobe_texture_tags"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/wardrobe/textures/{texture_type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Uploads a PNG skin or cape into the current user's wardrobe from a multipart form.
+         *     Enforces the texture-upload ban scope and runtime upload policy, stores the texture
+         *     by content hash, and records an upload audit event.
+         */
+        post: operations["upload_current_user_wardrobe_texture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pub/frontend-config": {
         parameters: {
             query?: never;
             header?: never;
@@ -2209,6 +2427,88 @@ export interface paths {
          *     that the web panel fetches before login; responses are cacheable for 60s and vary on credentials.
          */
         get: operations["get_public_frontend_config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pub/texture-library/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the administrator-managed texture library tags for public visitors,
+         *     with keyword search and sort-order cursor pagination.
+         */
+        get: operations["list_public_texture_library_tags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pub/texture-library/textures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists textures published to the public texture library with cursor pagination
+         *     and optional texture type, tag, keyword filters and text search `q`
+         *     (relevance-ranked); no authentication required. Only public textures whose
+         *     library round is published are ever returned, search or not.
+         */
+        get: operations["list_public_texture_library_textures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pub/texture-library/textures/{texture_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the detail of one texture published to the public library, or 404
+         *     for IDs that are not published.
+         */
+        get: operations["get_public_texture_library_texture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pub/texture-previews/{hash}/{file_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the cached PNG preview for the given texture hash and variant, with conditional
+         *     request support; responds 202 with `Retry-After` while the preview render is still queued or running.
+         */
+        get: operations["texture_preview_by_hash"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2237,298 +2537,6 @@ export interface paths {
         get: operations["texture_image_by_hash"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/texture-library/tags": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Lists the administrator-managed texture library tags for public visitors,
-         *     with keyword search and sort-order cursor pagination.
-         */
-        get: operations["list_public_texture_library_tags"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/texture-library/textures": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Lists textures published to the public texture library with cursor pagination
-         *     and optional texture type, tag, keyword filters and text search `q`
-         *     (relevance-ranked); no authentication required. Only public textures whose
-         *     library round is published are ever returned, search or not.
-         */
-        get: operations["list_public_texture_library_textures"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/texture-library/textures/{texture_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Returns the detail of one texture published to the public library, or 404
-         *     for IDs that are not published.
-         */
-        get: operations["get_public_texture_library_texture"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/texture-library/textures/{texture_id}/copy": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Copies a published library texture into the current user's wardrobe, optionally
-         *     renaming it; the request body may be empty to accept the defaults.
-         */
-        post: operations["copy_public_texture_library_texture_to_wardrobe"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/texture-library/textures/{texture_id}/reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Files a report against a published library texture on behalf of the current user
-         *     (reason plus optional message) and records a report audit event.
-         */
-        post: operations["create_public_texture_library_texture_report"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/texture-previews/{hash}/{file_name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Returns the cached PNG preview for the given texture hash and variant, with conditional
-         *     request support; responds 202 with `Retry-After` while the preview render is still queued or running.
-         */
-        get: operations["texture_preview_by_hash"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/wardrobe/tags": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Lists the administrator-managed texture library tags so users can discover
-         *     available labels before tagging their wardrobe textures.
-         */
-        get: operations["list_current_user_texture_library_tags"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/wardrobe/textures": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Lists the current user's wardrobe textures with cursor pagination and optional
-         *     texture type, tag, keyword filters and text search `q` (relevance-ranked).
-         */
-        get: operations["list_current_user_wardrobe_textures"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/wardrobe/textures/{texture_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Deletes one of the current user's wardrobe textures (detaching it from profiles
-         *     that use it) and records a delete audit event; responds 204 on success.
-         */
-        delete: operations["delete_current_user_wardrobe_texture"];
-        options?: never;
-        head?: never;
-        /**
-         * Updates metadata (display name, skin model) of one wardrobe texture owned
-         *     by the current user.
-         */
-        patch: operations["update_current_user_wardrobe_texture"];
-        trace?: never;
-    };
-    "/api/v1/wardrobe/textures/{texture_id}/image": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Serves the full PNG bytes of one wardrobe texture owned by the current
-         *     user, whatever its visibility or library state, with conditional-request
-         *     support. The panel's site-scoped image endpoint: responses are private and
-         *     never shared-cacheable.
-         */
-        get: operations["get_current_user_wardrobe_texture_image"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/wardrobe/textures/{texture_id}/library-submission": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Submits one of the user's wardrobe textures for texture library review, moving it
-         *     into the pending state (or publishing directly when review is not required), and
-         *     records a submit audit event.
-         */
-        post: operations["submit_current_user_texture_library_review"];
-        /**
-         * Withdraws one of the user's pending texture library submissions, returning the
-         *     texture to private, and records a withdraw audit event.
-         */
-        delete: operations["withdraw_current_user_texture_library_submission"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/wardrobe/textures/{texture_id}/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Serves the rendered preview PNG of one wardrobe texture owned by the
-         *     current user, whatever its visibility or library state. Answers 202 with
-         *     `Retry-After` while the preview render is still queued or running.
-         */
-        get: operations["get_current_user_wardrobe_texture_preview"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/wardrobe/textures/{texture_id}/tags": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Replaces the full tag set on one of the current user's wardrobe textures. */
-        put: operations["replace_current_user_wardrobe_texture_tags"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/wardrobe/textures/{texture_type}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Uploads a PNG skin or cape into the current user's wardrobe from a multipart form.
-         *     Enforces the texture-upload ban scope and runtime upload policy, stores the texture
-         *     by content hash, and records an upload audit event.
-         */
-        post: operations["upload_current_user_wardrobe_texture"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3322,7 +3330,7 @@ export interface components {
             label: string;
             /**
              * @description Message key of the label; translations are served by
-             *     `GET /api/v1/permissions/localizations`.
+             *     `GET /api/v1/me/permissions/localizations`.
              */
             label_i18n_key: string;
         };
@@ -4120,6 +4128,11 @@ export interface components {
             message?: string | null;
             /** @description Report reason category (e.g. inappropriate, broken, copyright). */
             reason: components["schemas"]["MinecraftTextureReportReason"];
+            /**
+             * Format: int64
+             * @description ID of the published library texture being reported.
+             */
+            texture_id: number;
         };
         /** @description Admin request body for creating a new capability ban on a user. */
         CreateUserBanReq: {
@@ -4929,7 +4942,7 @@ export interface components {
                 updated_at: string;
                 /**
                  * @description Site-scoped authenticated image URL for the texture bytes
-                 *     (`/api/v1/wardrobe/textures/{id}/image`).
+                 *     (`/api/v1/me/wardrobe/textures/{id}/image`).
                  */
                 url: string;
                 /**
@@ -6247,7 +6260,7 @@ export interface components {
             updated_at: string;
             /**
              * @description Site-scoped authenticated image URL for the texture bytes
-             *     (`/api/v1/wardrobe/textures/{id}/image`).
+             *     (`/api/v1/me/wardrobe/textures/{id}/image`).
              */
             url: string;
             /**
@@ -7746,213 +7759,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    list_account_audit_logs: {
-        parameters: {
-            query?: {
-                /** @description Requested page size. */
-                limit?: number | null;
-                /** @description Optional audit action filter. */
-                action?: string | null;
-                /** @description Optional entity type filter. */
-                entity_type?: components["schemas"]["AuditEntityType"] | null;
-                /** @description Optional entity id filter. */
-                entity_id?: number | null;
-                /** @description Optional inclusive lower time bound; RFC 3339 string. */
-                after?: string | null;
-                /** @description Optional inclusive upper time bound; RFC 3339 string. */
-                before?: string | null;
-                /** @description Cursor creation timestamp. */
-                after_created_at?: string | null;
-                /** @description Cursor numeric id used as a stable tie breaker. */
-                after_id?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current user's audit log entries */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
-                        data?: {
-                            /** @description Items in the current page. */
-                            items: components["schemas"]["AuditLogEntry"][];
-                            /**
-                             * Format: int64
-                             * @description Effective page size: the requested size after the server's clamp.
-                             */
-                            limit: number;
-                            /** @description Cursor that can be sent back to fetch the next page. */
-                            next_cursor?: {
-                                /**
-                                 * Format: int64
-                                 * @description Cursor numeric id used as a stable tie breaker.
-                                 */
-                                id: number;
-                                /** @description Cursor timestamp. */
-                                value: string;
-                            } | null;
-                            /**
-                             * Format: int64
-                             * @description Total number of items matching the query, whatever the cursor.
-                             */
-                            total: number;
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Per-IP api rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    list_account_user_bans: {
-        parameters: {
-            query?: {
-                /** @description Requested page size. */
-                limit?: number | null;
-                /** @description Optional ban scope filter. */
-                scope?: components["schemas"]["PermissionId"] | null;
-                /** @description Optional stored ban status filter. */
-                status?: components["schemas"]["UserBanStatus"] | null;
-                /**
-                 * @description When true, only bans whose effective status is currently active are
-                 *     returned.
-                 */
-                effective_only?: boolean | null;
-                /** @description Cursor: creation timestamp of the last ban on the previous page. */
-                after_created_at?: string | null;
-                /** @description Cursor: id of the last ban, used as a stable tie breaker. */
-                after_id?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current user's capability bans */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
-                        data?: {
-                            /** @description Items in the current page. */
-                            items: components["schemas"]["AccountUserBanInfo"][];
-                            /**
-                             * Format: int64
-                             * @description Effective page size: the requested size after the server's clamp.
-                             */
-                            limit: number;
-                            /** @description Cursor that can be sent back to fetch the next page. */
-                            next_cursor?: {
-                                /**
-                                 * Format: int64
-                                 * @description Cursor numeric id used as a stable tie breaker.
-                                 */
-                                id: number;
-                                /** @description Cursor timestamp. */
-                                value: string;
-                            } | null;
-                            /**
-                             * Format: int64
-                             * @description Total number of items matching the query, whatever the cursor.
-                             */
-                            total: number;
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Per-IP api rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    get_account_overview: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current account overview */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description Account overview shown on the current user's home page. */
-                        data?: {
-                            /**
-                             * Format: int64
-                             * @description Number of Minecraft profiles owned by the current user.
-                             */
-                            profile_count: number;
-                            /** @description Recent audit log entries covering the user's own activity. */
-                            recent_activity: components["schemas"]["AuditLogEntry"][];
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Per-IP api rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     list_audit_logs: {
         parameters: {
             query?: {
@@ -16351,16 +16157,33 @@ export interface operations {
             };
         };
     };
-    list_admin_permissions: {
+    list_account_audit_logs: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Requested page size. */
+                limit?: number | null;
+                /** @description Optional audit action filter. */
+                action?: string | null;
+                /** @description Optional entity type filter. */
+                entity_type?: components["schemas"]["AuditEntityType"] | null;
+                /** @description Optional entity id filter. */
+                entity_id?: number | null;
+                /** @description Optional inclusive lower time bound; RFC 3339 string. */
+                after?: string | null;
+                /** @description Optional inclusive upper time bound; RFC 3339 string. */
+                before?: string | null;
+                /** @description Cursor creation timestamp. */
+                after_created_at?: string | null;
+                /** @description Cursor numeric id used as a stable tie breaker. */
+                after_id?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Registered permissions */
+            /** @description Current user's audit log entries */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -16368,10 +16191,30 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Every permission the server considers valid at authorization boundaries. */
+                        /** @description One page of a cursor listing. */
                         data?: {
-                            /** @description Registered descriptors ordered by identifier. */
-                            permissions: components["schemas"]["AdminPermissionInfo"][];
+                            /** @description Items in the current page. */
+                            items: components["schemas"]["AuditLogEntry"][];
+                            /**
+                             * Format: int64
+                             * @description Effective page size: the requested size after the server's clamp.
+                             */
+                            limit: number;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
+                            /**
+                             * Format: int64
+                             * @description Total number of items matching the query, whatever the cursor.
+                             */
+                            total: number;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
@@ -16394,16 +16237,24 @@ export interface operations {
             };
         };
     };
-    list_permission_localizations: {
+    list_account_user_bans: {
         parameters: {
             query?: {
+                /** @description Requested page size. */
+                limit?: number | null;
+                /** @description Optional ban scope filter. */
+                scope?: components["schemas"]["PermissionId"] | null;
+                /** @description Optional stored ban status filter. */
+                status?: components["schemas"]["UserBanStatus"] | null;
                 /**
-                 * @description BCP 47 locale tag such as `zh-CN`; resolved exact match, then parent
-                 *     tag (`zh-CN` -> `zh`), then the default locale `en`. Omitted means the
-                 *     default locale. `Accept-Language` is never consulted.
-                 * @example zh-CN
+                 * @description When true, only bans whose effective status is currently active are
+                 *     returned.
                  */
-                locale?: string | null;
+                effective_only?: boolean | null;
+                /** @description Cursor: creation timestamp of the last ban on the previous page. */
+                after_created_at?: string | null;
+                /** @description Cursor: id of the last ban, used as a stable tie breaker. */
+                after_id?: number | null;
             };
             header?: never;
             path?: never;
@@ -16411,7 +16262,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Permission label translations for the resolved locale */
+            /** @description Current user's capability bans */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -16419,40 +16270,35 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description Permission label translations resolved for one locale request. */
+                        /** @description One page of a cursor listing. */
                         data?: {
+                            /** @description Items in the current page. */
+                            items: components["schemas"]["AccountUserBanInfo"][];
                             /**
-                             * @description `label_i18n_key` to localized text for the resolved locale; always the
-                             *     complete key set.
+                             * Format: int64
+                             * @description Effective page size: the requested size after the server's clamp.
                              */
-                            messages: {
-                                [key: string]: string;
-                            };
-                            /** @description Locale the client asked for, before fallback. */
-                            requested_locale: components["schemas"]["LocaleTag"];
-                            /** @description Shipped locale actually served after fallback resolution. */
-                            resolved_locale: components["schemas"]["LocaleTag"];
-                            /** @description Revision of the localization the messages belong to. */
-                            revision: string;
+                            limit: number;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor timestamp. */
+                                value: string;
+                            } | null;
+                            /**
+                             * Format: int64
+                             * @description Total number of items matching the query, whatever the cursor.
+                             */
+                            total: number;
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
-            };
-            /** @description The client's cached bundle (If-None-Match) is current */
-            304: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Malformed locale tag */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Unauthorized */
             401: {
@@ -17048,7 +16894,7 @@ export interface operations {
             };
         };
     };
-    get_public_frontend_config: {
+    get_account_overview: {
         parameters: {
             query?: never;
             header?: never;
@@ -17057,7 +16903,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Public frontend bootstrap config */
+            /** @description Current account overview */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -17065,452 +16911,20 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /**
-                         * @description The full public runtime configuration payload served to the frontend;
-                         *     `version` lets clients detect schema changes.
-                         */
+                        /** @description Account overview shown on the current user's home page. */
                         data?: {
-                            /** @description Site branding and registration policy. */
-                            branding: components["schemas"]["PublicBranding"];
-                            /** @description Captcha requirements per flow. */
-                            captcha: components["schemas"]["PublicCaptchaConfig"];
                             /**
-                             * @description The cookie whose value the page sends back in `X-CSRF-Token` on unsafe requests: Forge
-                             *     names it for the request's origin (`__Host-` over HTTPS).
+                             * Format: int64
+                             * @description Number of Minecraft profiles owned by the current user.
                              */
-                            csrf_cookie_name: string;
-                            /** @description Texture library visibility policy. */
-                            texture_library: components["schemas"]["PublicTextureLibraryConfig"];
-                            /**
-                             * Format: int32
-                             * @description Payload schema version; bumped on breaking shape changes.
-                             */
-                            version: number;
-                            /** @description Yggdrasil server metadata and upload limits. */
-                            yggdrasil: components["schemas"]["PublicYggdrasilConfig"];
+                            profile_count: number;
+                            /** @description Recent audit log entries covering the user's own activity. */
+                            recent_activity: components["schemas"]["AuditLogEntry"][];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
                     };
                 };
-            };
-            /** @description Per-IP public rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    texture_image_by_hash: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Texture SHA-256 hash */
-                hash: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Texture PNG bytes */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "image/png": unknown;
-                };
-            };
-            /** @description Texture not found or not served: the hash has no active profile binding and no published library round */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    list_public_texture_library_tags: {
-        parameters: {
-            query?: {
-                /** @description Requested page size. */
-                limit?: number | null;
-                /** @description Case-insensitive substring matched against tag names. */
-                keyword?: string | null;
-                /** @description Sort order value of the last tag on the previous page, for cursor pagination. */
-                after_sort_order?: number | null;
-                /** @description Name of the last tag on the previous page, paired with `after_sort_order`. */
-                after_name?: string | null;
-                /** @description ID of the last tag on the previous page, completing the sort-order cursor. */
-                after_id?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Public texture library tags */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
-                        data?: {
-                            /** @description Items in the current page. */
-                            items: components["schemas"]["MinecraftTextureTagInfo"][];
-                            /**
-                             * Format: int64
-                             * @description Effective page size: the requested size after the server's clamp.
-                             */
-                            limit: number;
-                            /** @description Cursor that can be sent back to fetch the next page. */
-                            next_cursor?: {
-                                /**
-                                 * Format: int64
-                                 * @description Cursor numeric id used as a stable tie breaker.
-                                 */
-                                id: number;
-                                /** @description Cursor display or storage name. */
-                                name: string;
-                                /**
-                                 * Format: int32
-                                 * @description Cursor sort order value.
-                                 */
-                                sort_order: number;
-                            } | null;
-                            /**
-                             * Format: int64
-                             * @description Total number of items matching the query, whatever the cursor.
-                             */
-                            total: number;
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
-            };
-            /** @description Per-IP public rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    list_public_texture_library_textures: {
-        parameters: {
-            query?: {
-                /** @description Requested page size. */
-                limit?: number | null;
-                /**
-                 * @description Text search over the texture's display name, tag names, and uploader's
-                 *     username and display name, matched as one case-insensitive substring.
-                 *     When set, results are ordered by relevance (display name, then tag,
-                 *     then uploader match), then newest first; blank means no search.
-                 */
-                q?: string | null;
-                /** @description Substring matched against the texture's display name, hash, or MIME type. */
-                keyword?: string | null;
-                /** @description Restricts results to one texture type (skin or cape). */
-                texture_type?: components["schemas"]["MinecraftTextureType"] | null;
-                /** @description Comma-separated texture tag IDs to filter by; at most 16 positive IDs. */
-                tag_ids?: number[];
-                /** @description Whether a texture must carry all of the given tags or any of them; defaults to all. */
-                tag_search_method?: components["schemas"]["TextureTagSearchMethod"];
-                /** @description Updated-at timestamp of the last item on the previous page. */
-                after_updated_at?: string | null;
-                /** @description ID of the last item on the previous page, paired with `after_updated_at` as the cursor. */
-                after_id?: number | null;
-                /**
-                 * @description Relevance rank of the last item on the previous page (`next_cursor.rank`);
-                 *     required with `q` when paginating, rejected without it.
-                 */
-                after_rank?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Public texture library textures */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
-                        data?: {
-                            /** @description Items in the current page. */
-                            items: components["schemas"]["PublicTextureLibraryTextureMetadata"][];
-                            /**
-                             * Format: int64
-                             * @description Effective page size: the requested size after the server's clamp.
-                             */
-                            limit: number;
-                            /** @description Cursor that can be sent back to fetch the next page. */
-                            next_cursor?: {
-                                /**
-                                 * Format: int64
-                                 * @description Id of the last item, the tie breaker.
-                                 */
-                                id: number;
-                                /**
-                                 * Format: int64
-                                 * @description Relevance tier of the last item, present only when the listing has a
-                                 *     search query `q`: 3 display name, 2 tag, 1 uploader name.
-                                 */
-                                rank?: number | null;
-                                /** @description `updated_at` of the last item. */
-                                value: string;
-                            } | null;
-                            /**
-                             * Format: int64
-                             * @description Total number of items matching the query, whatever the cursor.
-                             */
-                            total: number;
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
-            };
-            /** @description Invalid query */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Per-IP public rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    get_public_texture_library_texture: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Public texture ID */
-                texture_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Public texture detail */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /** @description Metadata for a texture listed in the public texture library. */
-                        data?: {
-                            /** @description When the asset was uploaded (UTC). */
-                            created_at: string;
-                            /** @description Optional user-facing name; falls back to [`Self::name`] when unset. */
-                            display_name?: string | null;
-                            /**
-                             * Format: int64
-                             * @description Encoded PNG size in bytes.
-                             */
-                            file_size: number;
-                            /** @description SHA-256 hash of the texture PNG, lowercase hex (64 chars). */
-                            hash: string;
-                            /**
-                             * Format: int32
-                             * @description Image height in pixels.
-                             */
-                            height: number;
-                            /**
-                             * Format: int64
-                             * @description Wardrobe texture asset row id.
-                             */
-                            id: number;
-                            /**
-                             * @description Reviewer note attached when the library submission was approved or
-                             *     rejected; `None` while unreviewed.
-                             */
-                            library_review_note?: string | null;
-                            /** @description When a moderator decided on the library submission, if one has. */
-                            library_reviewed_at: string;
-                            /**
-                             * Format: int64
-                             * @description Latest review round for this texture; review decisions address this
-                             *     id (`None` when the texture never joined the library).
-                             */
-                            library_round_id?: number | null;
-                            /** @description Lifecycle state of the asset's submission to the public texture library. */
-                            library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
-                            /** @description When the asset was submitted to the library, if it was. */
-                            library_submitted_at: string;
-                            /** @description MIME type; always `image/png` for accepted uploads. */
-                            mime_type: string;
-                            /** @description Internal asset name assigned at upload time. */
-                            name: string;
-                            /** @description Rendered preview image URL, if a preview has been generated. */
-                            preview_url?: string | null;
-                            /** @description Library tags attached to this texture. */
-                            tags: components["schemas"]["MinecraftTextureTagInfo"][];
-                            /** @description Skin arm model (`default`/`slim`); irrelevant for capes. */
-                            texture_model: components["schemas"]["MinecraftTextureModel"];
-                            /** @description Which body slot this texture fills (skin or cape). */
-                            texture_type: components["schemas"]["MinecraftTextureType"];
-                            /** @description When the asset was last updated (UTC). */
-                            updated_at: string;
-                            uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
-                            /**
-                             * @description Site-scoped public image URL for the texture bytes
-                             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
-                             */
-                            url: string;
-                            /**
-                             * Format: int32
-                             * @description Image width in pixels.
-                             */
-                            width: number;
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
-            };
-            /** @description Public texture not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Per-IP public rate limit */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    copy_public_texture_library_texture_to_wardrobe: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Public texture ID */
-                texture_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CopyPublicTextureReq"];
-            };
-        };
-        responses: {
-            /** @description Copied texture in current user's wardrobe */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        code: components["schemas"]["AsterErrorCode"];
-                        /**
-                         * @description Metadata for a texture sitting in a user's wardrobe, including its public
-                         *     library submission state and tags.
-                         */
-                        data?: {
-                            /** @description When the asset was uploaded (UTC). */
-                            created_at: string;
-                            /** @description Optional user-facing name; falls back to [`Self::name`] when unset. */
-                            display_name?: string | null;
-                            /**
-                             * Format: int64
-                             * @description Encoded PNG size in bytes.
-                             */
-                            file_size: number;
-                            /** @description SHA-256 hash of the texture PNG, lowercase hex (64 chars). */
-                            hash: string;
-                            /**
-                             * Format: int32
-                             * @description Image height in pixels.
-                             */
-                            height: number;
-                            /**
-                             * Format: int64
-                             * @description Wardrobe texture asset row id.
-                             */
-                            id: number;
-                            /**
-                             * @description Reviewer note attached when the library submission was approved or
-                             *     rejected; `None` while unreviewed.
-                             */
-                            library_review_note?: string | null;
-                            /** @description When a moderator decided on the library submission, if one has. */
-                            library_reviewed_at: string;
-                            /**
-                             * Format: int64
-                             * @description Latest review round for this texture; review decisions address this
-                             *     id (`None` when the texture never joined the library).
-                             */
-                            library_round_id?: number | null;
-                            /** @description Lifecycle state of the asset's submission to the public texture library. */
-                            library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
-                            /** @description When the asset was submitted to the library, if it was. */
-                            library_submitted_at: string;
-                            /** @description MIME type; always `image/png` for accepted uploads. */
-                            mime_type: string;
-                            /** @description Internal asset name assigned at upload time. */
-                            name: string;
-                            /** @description Rendered preview image URL, if a preview has been generated. */
-                            preview_url?: string | null;
-                            /** @description Library tags attached to this texture. */
-                            tags: components["schemas"]["MinecraftTextureTagInfo"][];
-                            /** @description Skin arm model (`default`/`slim`); irrelevant for capes. */
-                            texture_model: components["schemas"]["MinecraftTextureModel"];
-                            /** @description Which body slot this texture fills (skin or cape). */
-                            texture_type: components["schemas"]["MinecraftTextureType"];
-                            /** @description When the asset was last updated (UTC). */
-                            updated_at: string;
-                            /**
-                             * @description Site-scoped authenticated image URL for the texture bytes
-                             *     (`/api/v1/wardrobe/textures/{id}/image`).
-                             */
-                            url: string;
-                            /**
-                             * Format: int32
-                             * @description Image width in pixels.
-                             */
-                            width: number;
-                        };
-                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
-                        msg: string;
-                    };
-                };
-            };
-            /** @description Invalid copy request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Unauthorized */
             401: {
@@ -17519,8 +16933,120 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Public texture not found */
-            404: {
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_admin_permissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registered permissions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Every permission the server considers valid at authorization boundaries. */
+                        data?: {
+                            /** @description Registered descriptors ordered by identifier. */
+                            permissions: components["schemas"]["AdminPermissionInfo"][];
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_permission_localizations: {
+        parameters: {
+            query?: {
+                /**
+                 * @description BCP 47 locale tag such as `zh-CN`; resolved exact match, then parent
+                 *     tag (`zh-CN` -> `zh`), then the default locale `en`. Omitted means the
+                 *     default locale. `Accept-Language` is never consulted.
+                 * @example zh-CN
+                 */
+                locale?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Permission label translations for the resolved locale */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Permission label translations resolved for one locale request. */
+                        data?: {
+                            /**
+                             * @description `label_i18n_key` to localized text for the resolved locale; always the
+                             *     complete key set.
+                             */
+                            messages: {
+                                [key: string]: string;
+                            };
+                            /** @description Locale the client asked for, before fallback. */
+                            requested_locale: components["schemas"]["LocaleTag"];
+                            /** @description Shipped locale actually served after fallback resolution. */
+                            resolved_locale: components["schemas"]["LocaleTag"];
+                            /** @description Revision of the localization the messages belong to. */
+                            revision: string;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The client's cached bundle (If-None-Match) is current */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed locale tag */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17539,10 +17065,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                /** @description Public texture ID */
-                texture_id: number;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody: {
@@ -17632,46 +17155,7 @@ export interface operations {
             };
         };
     };
-    texture_preview_by_hash: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Texture SHA-256 hash */
-                hash: string;
-                /** @description Generated preview variant filename */
-                file_name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Cached texture preview PNG bytes */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "image/png": unknown;
-                };
-            };
-            /** @description Preview generation is queued or running; retry after the indicated delay */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Texture or preview variant not found, or generation previously failed */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    list_current_user_texture_library_tags: {
+    list_current_user_wardrobe_library_tags: {
         parameters: {
             query?: {
                 /** @description Requested page size. */
@@ -17978,7 +17462,7 @@ export interface operations {
                             updated_at: string;
                             /**
                              * @description Site-scoped authenticated image URL for the texture bytes
-                             *     (`/api/v1/wardrobe/textures/{id}/image`).
+                             *     (`/api/v1/me/wardrobe/textures/{id}/image`).
                              */
                             url: string;
                             /**
@@ -18007,6 +17491,133 @@ export interface operations {
                 content?: never;
             };
             /** @description Wardrobe texture not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP api rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    copy_public_texture_library_texture_to_wardrobe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Public texture ID */
+                texture_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyPublicTextureReq"];
+            };
+        };
+        responses: {
+            /** @description Copied texture in current user's wardrobe */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /**
+                         * @description Metadata for a texture sitting in a user's wardrobe, including its public
+                         *     library submission state and tags.
+                         */
+                        data?: {
+                            /** @description When the asset was uploaded (UTC). */
+                            created_at: string;
+                            /** @description Optional user-facing name; falls back to [`Self::name`] when unset. */
+                            display_name?: string | null;
+                            /**
+                             * Format: int64
+                             * @description Encoded PNG size in bytes.
+                             */
+                            file_size: number;
+                            /** @description SHA-256 hash of the texture PNG, lowercase hex (64 chars). */
+                            hash: string;
+                            /**
+                             * Format: int32
+                             * @description Image height in pixels.
+                             */
+                            height: number;
+                            /**
+                             * Format: int64
+                             * @description Wardrobe texture asset row id.
+                             */
+                            id: number;
+                            /**
+                             * @description Reviewer note attached when the library submission was approved or
+                             *     rejected; `None` while unreviewed.
+                             */
+                            library_review_note?: string | null;
+                            /** @description When a moderator decided on the library submission, if one has. */
+                            library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
+                            /** @description Lifecycle state of the asset's submission to the public texture library. */
+                            library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
+                            /** @description When the asset was submitted to the library, if it was. */
+                            library_submitted_at: string;
+                            /** @description MIME type; always `image/png` for accepted uploads. */
+                            mime_type: string;
+                            /** @description Internal asset name assigned at upload time. */
+                            name: string;
+                            /** @description Rendered preview image URL, if a preview has been generated. */
+                            preview_url?: string | null;
+                            /** @description Library tags attached to this texture. */
+                            tags: components["schemas"]["MinecraftTextureTagInfo"][];
+                            /** @description Skin arm model (`default`/`slim`); irrelevant for capes. */
+                            texture_model: components["schemas"]["MinecraftTextureModel"];
+                            /** @description Which body slot this texture fills (skin or cape). */
+                            texture_type: components["schemas"]["MinecraftTextureType"];
+                            /** @description When the asset was last updated (UTC). */
+                            updated_at: string;
+                            /**
+                             * @description Site-scoped authenticated image URL for the texture bytes
+                             *     (`/api/v1/me/wardrobe/textures/{id}/image`).
+                             */
+                            url: string;
+                            /**
+                             * Format: int32
+                             * @description Image width in pixels.
+                             */
+                            width: number;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Invalid copy request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Public texture not found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -18145,7 +17756,7 @@ export interface operations {
                             updated_at: string;
                             /**
                              * @description Site-scoped authenticated image URL for the texture bytes
-                             *     (`/api/v1/wardrobe/textures/{id}/image`).
+                             *     (`/api/v1/me/wardrobe/textures/{id}/image`).
                              */
                             url: string;
                             /**
@@ -18268,7 +17879,7 @@ export interface operations {
                             updated_at: string;
                             /**
                              * @description Site-scoped authenticated image URL for the texture bytes
-                             *     (`/api/v1/wardrobe/textures/{id}/image`).
+                             *     (`/api/v1/me/wardrobe/textures/{id}/image`).
                              */
                             url: string;
                             /**
@@ -18439,7 +18050,7 @@ export interface operations {
                             updated_at: string;
                             /**
                              * @description Site-scoped authenticated image URL for the texture bytes
-                             *     (`/api/v1/wardrobe/textures/{id}/image`).
+                             *     (`/api/v1/me/wardrobe/textures/{id}/image`).
                              */
                             url: string;
                             /**
@@ -18567,7 +18178,7 @@ export interface operations {
                             updated_at: string;
                             /**
                              * @description Site-scoped authenticated image URL for the texture bytes
-                             *     (`/api/v1/wardrobe/textures/{id}/image`).
+                             *     (`/api/v1/me/wardrobe/textures/{id}/image`).
                              */
                             url: string;
                             /**
@@ -18597,6 +18208,405 @@ export interface operations {
             };
             /** @description Per-IP api rate limit */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_public_frontend_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public frontend bootstrap config */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /**
+                         * @description The full public runtime configuration payload served to the frontend;
+                         *     `version` lets clients detect schema changes.
+                         */
+                        data?: {
+                            /** @description Site branding and registration policy. */
+                            branding: components["schemas"]["PublicBranding"];
+                            /** @description Captcha requirements per flow. */
+                            captcha: components["schemas"]["PublicCaptchaConfig"];
+                            /**
+                             * @description The cookie whose value the page sends back in `X-CSRF-Token` on unsafe requests: Forge
+                             *     names it for the request's origin (`__Host-` over HTTPS).
+                             */
+                            csrf_cookie_name: string;
+                            /** @description Texture library visibility policy. */
+                            texture_library: components["schemas"]["PublicTextureLibraryConfig"];
+                            /**
+                             * Format: int32
+                             * @description Payload schema version; bumped on breaking shape changes.
+                             */
+                            version: number;
+                            /** @description Yggdrasil server metadata and upload limits. */
+                            yggdrasil: components["schemas"]["PublicYggdrasilConfig"];
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Per-IP public rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_public_texture_library_tags: {
+        parameters: {
+            query?: {
+                /** @description Requested page size. */
+                limit?: number | null;
+                /** @description Case-insensitive substring matched against tag names. */
+                keyword?: string | null;
+                /** @description Sort order value of the last tag on the previous page, for cursor pagination. */
+                after_sort_order?: number | null;
+                /** @description Name of the last tag on the previous page, paired with `after_sort_order`. */
+                after_name?: string | null;
+                /** @description ID of the last tag on the previous page, completing the sort-order cursor. */
+                after_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public texture library tags */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description One page of a cursor listing. */
+                        data?: {
+                            /** @description Items in the current page. */
+                            items: components["schemas"]["MinecraftTextureTagInfo"][];
+                            /**
+                             * Format: int64
+                             * @description Effective page size: the requested size after the server's clamp.
+                             */
+                            limit: number;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Cursor numeric id used as a stable tie breaker.
+                                 */
+                                id: number;
+                                /** @description Cursor display or storage name. */
+                                name: string;
+                                /**
+                                 * Format: int32
+                                 * @description Cursor sort order value.
+                                 */
+                                sort_order: number;
+                            } | null;
+                            /**
+                             * Format: int64
+                             * @description Total number of items matching the query, whatever the cursor.
+                             */
+                            total: number;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Per-IP public rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_public_texture_library_textures: {
+        parameters: {
+            query?: {
+                /** @description Requested page size. */
+                limit?: number | null;
+                /**
+                 * @description Text search over the texture's display name, tag names, and uploader's
+                 *     username and display name, matched as one case-insensitive substring.
+                 *     When set, results are ordered by relevance (display name, then tag,
+                 *     then uploader match), then newest first; blank means no search.
+                 */
+                q?: string | null;
+                /** @description Substring matched against the texture's display name, hash, or MIME type. */
+                keyword?: string | null;
+                /** @description Restricts results to one texture type (skin or cape). */
+                texture_type?: components["schemas"]["MinecraftTextureType"] | null;
+                /** @description Comma-separated texture tag IDs to filter by; at most 16 positive IDs. */
+                tag_ids?: number[];
+                /** @description Whether a texture must carry all of the given tags or any of them; defaults to all. */
+                tag_search_method?: components["schemas"]["TextureTagSearchMethod"];
+                /** @description Updated-at timestamp of the last item on the previous page. */
+                after_updated_at?: string | null;
+                /** @description ID of the last item on the previous page, paired with `after_updated_at` as the cursor. */
+                after_id?: number | null;
+                /**
+                 * @description Relevance rank of the last item on the previous page (`next_cursor.rank`);
+                 *     required with `q` when paginating, rejected without it.
+                 */
+                after_rank?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public texture library textures */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description One page of a cursor listing. */
+                        data?: {
+                            /** @description Items in the current page. */
+                            items: components["schemas"]["PublicTextureLibraryTextureMetadata"][];
+                            /**
+                             * Format: int64
+                             * @description Effective page size: the requested size after the server's clamp.
+                             */
+                            limit: number;
+                            /** @description Cursor that can be sent back to fetch the next page. */
+                            next_cursor?: {
+                                /**
+                                 * Format: int64
+                                 * @description Id of the last item, the tie breaker.
+                                 */
+                                id: number;
+                                /**
+                                 * Format: int64
+                                 * @description Relevance tier of the last item, present only when the listing has a
+                                 *     search query `q`: 3 display name, 2 tag, 1 uploader name.
+                                 */
+                                rank?: number | null;
+                                /** @description `updated_at` of the last item. */
+                                value: string;
+                            } | null;
+                            /**
+                             * Format: int64
+                             * @description Total number of items matching the query, whatever the cursor.
+                             */
+                            total: number;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP public rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_public_texture_library_texture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Public texture ID */
+                texture_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public texture detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Metadata for a texture listed in the public texture library. */
+                        data?: {
+                            /** @description When the asset was uploaded (UTC). */
+                            created_at: string;
+                            /** @description Optional user-facing name; falls back to [`Self::name`] when unset. */
+                            display_name?: string | null;
+                            /**
+                             * Format: int64
+                             * @description Encoded PNG size in bytes.
+                             */
+                            file_size: number;
+                            /** @description SHA-256 hash of the texture PNG, lowercase hex (64 chars). */
+                            hash: string;
+                            /**
+                             * Format: int32
+                             * @description Image height in pixels.
+                             */
+                            height: number;
+                            /**
+                             * Format: int64
+                             * @description Wardrobe texture asset row id.
+                             */
+                            id: number;
+                            /**
+                             * @description Reviewer note attached when the library submission was approved or
+                             *     rejected; `None` while unreviewed.
+                             */
+                            library_review_note?: string | null;
+                            /** @description When a moderator decided on the library submission, if one has. */
+                            library_reviewed_at: string;
+                            /**
+                             * Format: int64
+                             * @description Latest review round for this texture; review decisions address this
+                             *     id (`None` when the texture never joined the library).
+                             */
+                            library_round_id?: number | null;
+                            /** @description Lifecycle state of the asset's submission to the public texture library. */
+                            library_status: components["schemas"]["MinecraftTextureLibraryStatus"];
+                            /** @description When the asset was submitted to the library, if it was. */
+                            library_submitted_at: string;
+                            /** @description MIME type; always `image/png` for accepted uploads. */
+                            mime_type: string;
+                            /** @description Internal asset name assigned at upload time. */
+                            name: string;
+                            /** @description Rendered preview image URL, if a preview has been generated. */
+                            preview_url?: string | null;
+                            /** @description Library tags attached to this texture. */
+                            tags: components["schemas"]["MinecraftTextureTagInfo"][];
+                            /** @description Skin arm model (`default`/`slim`); irrelevant for capes. */
+                            texture_model: components["schemas"]["MinecraftTextureModel"];
+                            /** @description Which body slot this texture fills (skin or cape). */
+                            texture_type: components["schemas"]["MinecraftTextureType"];
+                            /** @description When the asset was last updated (UTC). */
+                            updated_at: string;
+                            uploader?: components["schemas"]["MinecraftTextureUploaderInfo"] | null;
+                            /**
+                             * @description Site-scoped public image URL for the texture bytes
+                             *     (`/api/v1/texture-images/{hash}`); never a launcher protocol route.
+                             */
+                            url: string;
+                            /**
+                             * Format: int32
+                             * @description Image width in pixels.
+                             */
+                            width: number;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Public texture not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Per-IP public rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    texture_preview_by_hash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Texture SHA-256 hash */
+                hash: string;
+                /** @description Generated preview variant filename */
+                file_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cached texture preview PNG bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Preview generation is queued or running; retry after the indicated delay */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Texture or preview variant not found, or generation previously failed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    texture_image_by_hash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Texture SHA-256 hash */
+                hash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Texture PNG bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": unknown;
+                };
+            };
+            /** @description Texture not found or not served: the hash has no active profile binding and no published library round */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

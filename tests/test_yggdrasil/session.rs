@@ -21,7 +21,7 @@ async fn yggdrasil_authenticate_validate_refresh_and_invalidate_flow() {
     let access = setup_admin!(app);
 
     let req = crate::common::request::post()
-        .uri("/api/v1/profiles/minecraft")
+        .uri("/api/v1/me/minecraft-profiles")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "AsterPlayer" }))
         .to_request();
@@ -269,7 +269,7 @@ async fn yggdrasil_profile_name_login_is_controlled_by_runtime_config() {
     let access = setup_admin!(app);
 
     let req = crate::common::request::post()
-        .uri("/api/v1/profiles/minecraft")
+        .uri("/api/v1/me/minecraft-profiles")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "ConfigUser" }))
         .to_request();

@@ -28,7 +28,8 @@ use aster_forge_middleware::browser::BrowserHeaders;
 use serde::Serialize;
 
 /// Configures the user-facing account endpoints under `/auth`: registration and
-/// login, password and email flows, profile/avatar, sessions, and passkeys.
+/// login, password and email flows, profile/avatar, sessions, passkeys, and the
+/// nested external-auth subtree.
 ///
 /// The per-IP `auth` tier wraps every endpoint that takes a credential or a
 /// single-use auth-flow token, or that sends account mail: setup, login,
@@ -41,9 +42,14 @@ use serde::Serialize;
 /// management routes carry the `api` tier; the bootstrap `check` and the
 /// captcha policy and challenge (solved by the login it precedes, which is
 /// limited) carry the `public` tier. Every route carries exactly one tier.
+///
+/// The external-auth subtree ([`external::scope`]) is nested inside this
+/// scope so actix's prefix-first matching serves `/auth/external-auth/**`
+/// regardless of how the sibling scopes around this one are ordered.
 pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
     cfg.service(
         web::scope("/auth")
+            .service(external::scope(rate_limits))
             .service(
                 web::resource("/check")
                     .wrap(rate_limits.public())

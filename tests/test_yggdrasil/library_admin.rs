@@ -77,7 +77,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Edge Review"), &skin);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&user_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -89,7 +89,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     let texture_hash = upload_body["data"]["hash"].as_str().unwrap().to_string();
 
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}/tags"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "tag_ids": [tag_id] }))
         .to_request();
@@ -98,7 +98,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&other_access))
         .to_request();
@@ -107,7 +107,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -115,7 +115,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -223,7 +223,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     let req = crate::common::request::delete()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -252,7 +252,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -263,7 +263,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
     // public library.
     let req = crate::common::request::delete()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -274,7 +274,7 @@ async fn texture_library_admin_filters_permissions_and_state_edges() {
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/textures?keyword={}",
+            "/api/v1/pub/texture-library/textures?keyword={}",
             &texture_hash[..16]
         ))
         .to_request();
@@ -296,7 +296,7 @@ async fn admin_texture_library_delete_removes_texture_profile_bindings_and_audit
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Delete Me"), &skin);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&owner_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -309,7 +309,7 @@ async fn admin_texture_library_delete_removes_texture_profile_bindings_and_audit
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_uuid}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_uuid}/textures/skin"
         ))
         .insert_header(common::bearer_header(&owner_access))
         .set_json(serde_json::json!({ "texture_id": texture_id }))
@@ -439,7 +439,7 @@ async fn admin_texture_library_delete_published_texture_hides_public_library_ent
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/textures?keyword={}",
+            "/api/v1/pub/texture-library/textures?keyword={}",
             &texture_hash[..16]
         ))
         .to_request();
@@ -470,7 +470,7 @@ async fn admin_texture_library_delete_published_texture_hides_public_library_ent
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/textures?keyword={}",
+            "/api/v1/pub/texture-library/textures?keyword={}",
             &texture_hash[..16]
         ))
         .to_request();

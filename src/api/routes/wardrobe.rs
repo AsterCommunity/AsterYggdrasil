@@ -1,6 +1,5 @@
 //! Current-user Minecraft wardrobe texture routes.
 
-use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::routes::texture_images::{
     serve_texture_image, serve_texture_preview, texture_preview_accepted,
 };
@@ -10,14 +9,17 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Deserializer};
 use validator::Validate;
 
-use crate::api::dto::textures::{ReplaceWardrobeTextureTagsReq, UpdateWardrobeTextureReq};
+use crate::api::dto::textures::{
+    CopyPublicTextureReq, ReplaceWardrobeTextureTagsReq, UpdateWardrobeTextureReq,
+};
 use crate::api::dto::validate_request;
 use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
+use crate::services::auth::local::AuthUserInfo;
 use crate::services::texture::WardrobeTextureListFilter;
-use crate::services::{auth::local, ops::audit, texture, user};
+use crate::services::{ops::audit, texture, user};
 use aster_forge_api::{LimitQuery, parse_sort_order_name_id_cursor};
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_model::types::{
@@ -101,13 +103,15 @@ where
         .collect()
 }
 
-/// Registers the authenticated `/wardrobe` scope where the logged-in user manages
-/// their own skins and capes, their tags, and their texture library submissions.
-pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
+/// Registers the current-user `/wardrobe` scope (under `/me`) where the
+/// logged-in user manages their own skins and capes, their tags, their
+/// texture library submissions, and copies of published library textures.
+/// The `/me` scope carries the `JwtAuth` and `api`-tier wraps; this scope adds
+/// none of its own.
+pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
         web::scope("/wardrobe")
-            .wrap(rate_limits.api())
-            .route("/tags", web::get().to(list_texture_library_tags))
+            .route("/tags", web::get().to(list_library_tags_for_wardrobe))
             .route("/textures", web::get().to(list_wardrobe_textures))
             .route(
                 "/textures/{texture_type}",
@@ -138,6 +142,10 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
                 web::delete().to(withdraw_texture_library_submission),
             )
             .route(
+                "/textures/{texture_id}/copy",
+                web::post().to(copy_public_texture),
+            )
+            .route(
                 "/textures/{texture_id}",
                 web::delete().to(delete_wardrobe_texture),
             ),
@@ -146,7 +154,7 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/wardrobe/textures",
+    path = "/api/v1/me/wardrobe/textures",
     tag = "profiles",
     operation_id = "list_current_user_wardrobe_textures",
     params(LimitQuery, WardrobeTextureListQuery),
@@ -161,14 +169,12 @@ pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
 /// texture type, tag, keyword filters and text search `q` (relevance-ranked).
 pub async fn list_wardrobe_textures(
     state: web::Data<AppState>,
-    req: HttpRequest,
     page: web::Query<LimitQuery>,
     query: web::Query<WardrobeTextureListQuery>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
     validate_request(&*query)?;
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
+    let user_id = user.id;
     let limit = page.limit_or(50, 100);
     let search = query
         .q
@@ -191,7 +197,7 @@ pub async fn list_wardrobe_textures(
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         limit = limit.get(),
         has_cursor = cursor.is_some(),
         texture_type = ?texture_type,
@@ -208,10 +214,10 @@ pub async fn list_wardrobe_textures(
         search,
     };
     let page =
-        texture::list_wardrobe_textures_cursor(state.get_ref(), user.id(), limit, cursor, filter)
+        texture::list_wardrobe_textures_cursor(state.get_ref(), user_id, limit, cursor, filter)
             .await?;
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         returned = page.items.len(),
         total = page.total,
         has_next_cursor = page.next_cursor.is_some(),
@@ -245,9 +251,9 @@ fn normalize_tag_filter_ids(tag_ids: &[i64]) -> Result<Vec<i64>> {
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/wardrobe/tags",
+    path = "/api/v1/me/wardrobe/tags",
     tag = "profiles",
-    operation_id = "list_current_user_texture_library_tags",
+    operation_id = "list_current_user_wardrobe_library_tags",
     params(LimitQuery, TextureLibraryTagListQuery),
     responses(
         (status = 200, description = "Administrator-managed texture library tags", body = inline(ApiResponse<CursorPage<texture::MinecraftTextureTagInfo, SortOrderNameIdCursor>>)),
@@ -256,18 +262,20 @@ fn normalize_tag_filter_ids(tag_ids: &[i64]) -> Result<Vec<i64>> {
     ),
     security(("bearer" = [])),
 )]
-/// Lists the administrator-managed texture library tags so users can discover
-/// available labels before tagging their wardrobe textures.
-pub async fn list_texture_library_tags(
+/// Lists the administrator-managed texture library tag dictionary for wardrobe
+/// filtering: the labels a user can discover and attach to their own wardrobe
+/// textures. The tags themselves are the shared library tag set, not per-user
+/// data; the route lives under `/me/wardrobe` because it feeds wardrobe
+/// editing, and the public browsing copy of the same dictionary is
+/// `GET /api/v1/pub/texture-library/tags`.
+pub async fn list_library_tags_for_wardrobe(
     state: web::Data<AppState>,
-    req: HttpRequest,
     page: web::Query<LimitQuery>,
     query: web::Query<TextureLibraryTagListQuery>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
+    let user_id = user.id;
     validate_request(&*query)?;
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
     let limit = page.limit_or(DEFAULT_TEXTURE_TAG_PAGE_SIZE, 100);
     let after = parse_sort_order_name_id_cursor(
         query.after_sort_order,
@@ -282,11 +290,11 @@ pub async fn list_texture_library_tags(
         .filter(|value| !value.is_empty())
         .map(str::to_owned);
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         limit = limit.get(),
         has_cursor = after.is_some(),
         has_keyword = keyword.is_some(),
-        "listing administrator-managed texture library tags"
+        "listing texture library tag dictionary for wardrobe filtering"
     );
     let page = texture::list_texture_library_tags_paginated(state.get_ref(), limit, after, keyword)
         .await?;
@@ -295,7 +303,7 @@ pub async fn list_texture_library_tags(
 
 #[aster_forge_api_docs_macros::path(
     patch,
-    path = "/api/v1/wardrobe/textures/{texture_id}",
+    path = "/api/v1/me/wardrobe/textures/{texture_id}",
     tag = "profiles",
     operation_id = "update_current_user_wardrobe_texture",
     request_body = UpdateWardrobeTextureReq,
@@ -313,17 +321,15 @@ pub async fn list_texture_library_tags(
 /// by the current user.
 pub async fn update_wardrobe_texture(
     state: web::Data<AppState>,
-    req: HttpRequest,
     path: web::Path<i64>,
     body: web::Json<UpdateWardrobeTextureReq>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
+    let user_id = user.id;
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         texture_id,
         display_name_present = body.display_name.is_present(),
         texture_model = ?body.texture_model,
@@ -331,7 +337,7 @@ pub async fn update_wardrobe_texture(
     );
     let texture = texture::update_wardrobe_texture_metadata(
         state.get_ref(),
-        user.id(),
+        user_id,
         texture_id,
         body.display_name.clone(),
         body.texture_model,
@@ -342,7 +348,7 @@ pub async fn update_wardrobe_texture(
 
 #[aster_forge_api_docs_macros::path(
     put,
-    path = "/api/v1/wardrobe/textures/{texture_id}/tags",
+    path = "/api/v1/me/wardrobe/textures/{texture_id}/tags",
     tag = "profiles",
     operation_id = "replace_current_user_wardrobe_texture_tags",
     request_body = ReplaceWardrobeTextureTagsReq,
@@ -359,34 +365,28 @@ pub async fn update_wardrobe_texture(
 /// Replaces the full tag set on one of the current user's wardrobe textures.
 pub async fn replace_wardrobe_texture_tags(
     state: web::Data<AppState>,
-    req: HttpRequest,
     path: web::Path<i64>,
     body: web::Json<ReplaceWardrobeTextureTagsReq>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
+    let user_id = user.id;
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         texture_id,
         tag_count = body.tag_ids.len(),
         "replacing current user wardrobe texture tags"
     );
-    let texture = texture::replace_wardrobe_texture_tags(
-        state.get_ref(),
-        user.id(),
-        texture_id,
-        &body.tag_ids,
-    )
-    .await?;
+    let texture =
+        texture::replace_wardrobe_texture_tags(state.get_ref(), user_id, texture_id, &body.tag_ids)
+            .await?;
     Ok(HttpResponse::Ok().json(ApiResponse::ok(texture)))
 }
 
 #[aster_forge_api_docs_macros::path(
     post,
-    path = "/api/v1/wardrobe/textures/{texture_id}/library-submission",
+    path = "/api/v1/me/wardrobe/textures/{texture_id}/library-submission",
     tag = "profiles",
     operation_id = "submit_current_user_texture_library_review",
     params(("texture_id" = i64, Path, description = "Wardrobe texture ID")),
@@ -406,14 +406,13 @@ pub async fn submit_texture_library_review(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<i64>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
+    let user_id = user.id;
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
     let texture =
-        texture::submit_texture_library_review(state.get_ref(), user.id(), texture_id).await?;
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+        texture::submit_texture_library_review(state.get_ref(), user_id, texture_id).await?;
+    let ctx = audit::AuditContext::from_request(&req, user_id);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -442,7 +441,7 @@ pub async fn submit_texture_library_review(
 
 #[aster_forge_api_docs_macros::path(
     delete,
-    path = "/api/v1/wardrobe/textures/{texture_id}/library-submission",
+    path = "/api/v1/me/wardrobe/textures/{texture_id}/library-submission",
     tag = "profiles",
     operation_id = "withdraw_current_user_texture_library_submission",
     params(("texture_id" = i64, Path, description = "Wardrobe texture ID")),
@@ -460,15 +459,13 @@ pub async fn withdraw_texture_library_submission(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<i64>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
+    let user_id = user.id;
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
     let texture =
-        texture::withdraw_texture_library_submission(state.get_ref(), user.id(), texture_id)
-            .await?;
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+        texture::withdraw_texture_library_submission(state.get_ref(), user_id, texture_id).await?;
+    let ctx = audit::AuditContext::from_request(&req, user_id);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -497,7 +494,7 @@ pub async fn withdraw_texture_library_submission(
 
 #[aster_forge_api_docs_macros::path(
     post,
-    path = "/api/v1/wardrobe/textures/{texture_type}",
+    path = "/api/v1/me/wardrobe/textures/{texture_type}",
     tag = "profiles",
     operation_id = "upload_current_user_wardrobe_texture",
     request_body(
@@ -522,22 +519,21 @@ pub async fn upload_wardrobe_texture(
     req: HttpRequest,
     path: web::Path<String>,
     payload: Multipart,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
+    let user_id = user.id;
     let texture_type_raw = path.into_inner();
     tracing::debug!(
         texture_type_raw = %texture_type_raw,
         "received wardrobe texture upload request"
     );
     let texture_type = parse_texture_type(&texture_type_raw)?;
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         texture_type = ?texture_type,
         "receiving wardrobe texture upload"
     );
-    user::ban::ensure_user_not_banned(state.get_ref(), user.id(), capability::texture::UPLOAD)
+    user::ban::ensure_user_not_banned(state.get_ref(), user_id, capability::texture::UPLOAD)
         .await?;
     let upload = texture::receive_multipart_texture_upload(
         state.get_ref(),
@@ -549,7 +545,7 @@ pub async fn upload_wardrobe_texture(
     .map_err(texture_error_to_api_error)?;
     let stored = texture::store_wardrobe_texture(
         state.get_ref(),
-        user.id(),
+        user_id,
         texture_type,
         upload.texture_model,
         upload.display_name.as_deref(),
@@ -564,14 +560,14 @@ pub async fn upload_wardrobe_texture(
     let response_texture =
         texture::wardrobe_texture_metadata_from_writer(state.get_ref(), &stored.texture).await?;
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         texture_id = stored.texture.id,
         texture_type = ?stored.texture.texture_type,
         hash = %stored.texture.hash,
         "wardrobe texture upload completed"
     );
 
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+    let ctx = audit::AuditContext::from_request(&req, user_id);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -601,7 +597,7 @@ pub async fn upload_wardrobe_texture(
 
 #[aster_forge_api_docs_macros::path(
     delete,
-    path = "/api/v1/wardrobe/textures/{texture_id}",
+    path = "/api/v1/me/wardrobe/textures/{texture_id}",
     tag = "profiles",
     operation_id = "delete_current_user_wardrobe_texture",
     params(("texture_id" = i64, Path, description = "Wardrobe texture ID")),
@@ -620,7 +616,9 @@ pub async fn delete_wardrobe_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<i64>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
+    let user_id = user.id;
     let texture_id = path.into_inner();
     tracing::debug!(texture_id, "received wardrobe texture delete request");
     if texture_id <= 0 {
@@ -633,25 +631,22 @@ pub async fn delete_wardrobe_texture(
             "invalid wardrobe texture id",
         ));
     }
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         texture_id,
         "deleting current user wardrobe texture"
     );
-    let deleted = texture::delete_wardrobe_texture(state.get_ref(), user.id(), texture_id)
+    let deleted = texture::delete_wardrobe_texture(state.get_ref(), user_id, texture_id)
         .await
         .map_err(texture_error_to_api_error)?;
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         texture_id = deleted.id,
         hash = %deleted.hash,
         "deleted current user wardrobe texture"
     );
 
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+    let ctx = audit::AuditContext::from_request(&req, user_id);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -685,7 +680,7 @@ async fn cleanup_upload_file(path: &std::path::Path) {
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/wardrobe/textures/{texture_id}/image",
+    path = "/api/v1/me/wardrobe/textures/{texture_id}/image",
     tag = "profiles",
     operation_id = "get_current_user_wardrobe_texture_image",
     params(("texture_id" = i64, Path, description = "Wardrobe texture ID")),
@@ -705,18 +700,16 @@ pub async fn get_wardrobe_texture_image(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<i64>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
-    let image = texture::wardrobe_texture_image(state.get_ref(), user.id(), texture_id).await?;
+    let image = texture::wardrobe_texture_image(state.get_ref(), user.id, texture_id).await?;
     serve_texture_image(&req, image)
 }
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/wardrobe/textures/{texture_id}/preview",
+    path = "/api/v1/me/wardrobe/textures/{texture_id}/preview",
     tag = "profiles",
     operation_id = "get_current_user_wardrobe_texture_preview",
     params(("texture_id" = i64, Path, description = "Wardrobe texture ID")),
@@ -736,15 +729,62 @@ pub async fn get_wardrobe_texture_preview(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<i64>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
     let texture_id = path.into_inner();
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
-    match texture::wardrobe_texture_preview(state.get_ref(), user.id(), texture_id).await? {
+    match texture::wardrobe_texture_preview(state.get_ref(), user.id, texture_id).await? {
         texture::TexturePreviewLookup::Ready(preview) => serve_texture_preview(&req, preview),
         texture::TexturePreviewLookup::Accepted => Ok(texture_preview_accepted()),
     }
+}
+
+/// Copies a published library texture into the current user's wardrobe,
+/// optionally renaming it; the request body may be empty to accept the
+/// defaults. The wardrobe-creating action on a public library texture: the
+/// source stays a public-library ID, the created row belongs to the caller
+/// (the service call is unchanged by the route move).
+#[aster_forge_api_docs_macros::path(
+    post,
+    path = "/api/v1/me/wardrobe/textures/{texture_id}/copy",
+    tag = "profiles",
+    operation_id = "copy_public_texture_library_texture_to_wardrobe",
+    request_body = CopyPublicTextureReq,
+    params(("texture_id" = i64, Path, description = "Public texture ID")),
+    responses(
+        (status = 200, description = "Copied texture in current user's wardrobe", body = inline(ApiResponse<texture::MinecraftWardrobeTextureMetadata>)),
+        (status = 400, description = "Invalid copy request"),
+        (status = 401, description = "Unauthorized"),
+        (status = 404, description = "Public texture not found"),
+        (status = 429, description = "Per-IP api rate limit"),
+    ),
+    security(("bearer" = [])),
+)]
+pub async fn copy_public_texture(
+    state: web::Data<AppState>,
+    path: web::Path<i64>,
+    body: web::Bytes,
+    user: web::ReqData<AuthUserInfo>,
+) -> Result<HttpResponse> {
+    let texture_id = path.into_inner();
+    let body = if body.is_empty() {
+        CopyPublicTextureReq::default()
+    } else {
+        serde_json::from_slice::<CopyPublicTextureReq>(&body).map_err(|_| {
+            AsterError::validation_error_code(
+                AsterErrorCode::RequestMalformed,
+                "malformed copy texture request body",
+            )
+        })?
+    };
+    validate_request(&body)?;
+    let texture = texture::copy_public_texture_to_wardrobe(
+        state.get_ref(),
+        user.id,
+        texture_id,
+        body.display_name,
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(ApiResponse::ok(texture)))
 }
 
 fn parse_texture_type(value: &str) -> Result<MinecraftTextureType> {

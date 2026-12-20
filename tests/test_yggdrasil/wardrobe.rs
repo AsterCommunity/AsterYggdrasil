@@ -49,7 +49,7 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     assert_eq!(cape_body["data"]["texture_model"], "default");
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{cape_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{cape_id}"))
         .insert_header(common::bearer_header(&admin_access))
         .set_json(serde_json::json!({
             "texture_model": "slim"
@@ -65,7 +65,7 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     assert_eq!(resp.status(), 200);
 
     let resp =
-        list_wardrobe_textures_req!(app, &admin_access, "/api/v1/wardrobe/textures?limit=100");
+        list_wardrobe_textures_req!(app, &admin_access, "/api/v1/me/wardrobe/textures?limit=100");
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["total"], 3);
@@ -74,7 +74,7 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     let resp = list_wardrobe_textures_req!(
         app,
         &admin_access,
-        "/api/v1/wardrobe/textures?texture_type=skin"
+        "/api/v1/me/wardrobe/textures?texture_type=skin"
     );
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
@@ -86,7 +86,7 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     let resp = list_wardrobe_textures_req!(
         app,
         &admin_access,
-        "/api/v1/wardrobe/textures?texture_type=cape"
+        "/api/v1/me/wardrobe/textures?texture_type=cape"
     );
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
@@ -95,7 +95,10 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     assert_eq!(items[0]["id"], cape_id);
     assert_eq!(items[0]["hash"], cape_hash);
 
-    let hash_query = format!("/api/v1/wardrobe/textures?keyword={}", &default_hash[..16]);
+    let hash_query = format!(
+        "/api/v1/me/wardrobe/textures?keyword={}",
+        &default_hash[..16]
+    );
     let resp = list_wardrobe_textures_req!(app, &admin_access, &hash_query);
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
@@ -103,8 +106,11 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     assert_eq!(body["data"]["total"], 1);
     assert_eq!(items[0]["id"], default_id);
 
-    let resp =
-        list_wardrobe_textures_req!(app, &admin_access, "/api/v1/wardrobe/textures?keyword=slim");
+    let resp = list_wardrobe_textures_req!(
+        app,
+        &admin_access,
+        "/api/v1/me/wardrobe/textures?keyword=slim"
+    );
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     let items = body["data"]["items"].as_array().unwrap();
@@ -113,8 +119,11 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     assert_eq!(items[0]["hash"], slim_hash);
     assert_eq!(items[0]["texture_model"], "slim");
 
-    let resp =
-        list_wardrobe_textures_req!(app, &admin_access, "/api/v1/wardrobe/textures?keyword=skin");
+    let resp = list_wardrobe_textures_req!(
+        app,
+        &admin_access,
+        "/api/v1/me/wardrobe/textures?keyword=skin"
+    );
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     let items = body["data"]["items"].as_array().unwrap();
@@ -124,7 +133,7 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     let resp = list_wardrobe_textures_req!(
         app,
         &admin_access,
-        "/api/v1/wardrobe/textures?texture_type=skin&keyword=default"
+        "/api/v1/me/wardrobe/textures?texture_type=skin&keyword=default"
     );
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
@@ -136,7 +145,7 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     let resp = list_wardrobe_textures_req!(
         app,
         &admin_access,
-        "/api/v1/wardrobe/textures?texture_type=skin&keyword=%20%20"
+        "/api/v1/me/wardrobe/textures?texture_type=skin&keyword=%20%20"
     );
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
@@ -145,7 +154,7 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     let resp = list_wardrobe_textures_req!(
         app,
         &admin_access,
-        "/api/v1/wardrobe/textures?texture_type=skin&limit=1"
+        "/api/v1/me/wardrobe/textures?texture_type=skin&limit=1"
     );
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
@@ -164,7 +173,7 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
         .expect("wardrobe texture page should expose next cursor id");
 
     let cursor_uri = format!(
-        "/api/v1/wardrobe/textures?texture_type=skin&limit=1&after_updated_at={}&after_id={}",
+        "/api/v1/me/wardrobe/textures?texture_type=skin&limit=1&after_updated_at={}&after_id={}",
         urlencoding::encode(cursor_value),
         cursor_id
     );
@@ -178,8 +187,11 @@ async fn wardrobe_texture_list_filters_by_type_keyword_pagination_and_user_scope
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["texture_type"], "skin");
 
-    let resp =
-        list_wardrobe_textures_req!(app, &user_access, "/api/v1/wardrobe/textures?keyword=skin");
+    let resp = list_wardrobe_textures_req!(
+        app,
+        &user_access,
+        "/api/v1/me/wardrobe/textures?keyword=skin"
+    );
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     let items = body["data"]["items"].as_array().unwrap();
@@ -198,14 +210,14 @@ async fn wardrobe_texture_list_filter_rejects_invalid_query_edges() {
     let resp = list_wardrobe_textures_req!(
         app,
         &access,
-        "/api/v1/wardrobe/textures?texture_type=elytra"
+        "/api/v1/me/wardrobe/textures?texture_type=elytra"
     );
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "request.malformed");
 
     let long_keyword = "a".repeat(97);
-    let uri = format!("/api/v1/wardrobe/textures?keyword={long_keyword}");
+    let uri = format!("/api/v1/me/wardrobe/textures?keyword={long_keyword}");
     let resp = list_wardrobe_textures_req!(app, &access, &uri);
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
@@ -265,7 +277,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     let event_id = event_body["data"]["id"].as_i64().unwrap();
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/tags")
+        .uri("/api/v1/me/wardrobe/tags")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -281,7 +293,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(tags[1]["id"], classic_id);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/tags?limit=30&keyword=cla")
+        .uri("/api/v1/me/wardrobe/tags?limit=30&keyword=cla")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -295,7 +307,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(filtered_tags[0]["id"], classic_id);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/tags?limit=1")
+        .uri("/api/v1/me/wardrobe/tags?limit=1")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -314,7 +326,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/wardrobe/tags?limit=1&after_sort_order={}&after_name={}&after_id={}",
+            "/api/v1/me/wardrobe/tags?limit=1&after_sort_order={}&after_name={}&after_id={}",
             next_cursor["sort_order"].as_i64().unwrap(),
             next_cursor["name"].as_str().unwrap(),
             next_cursor["id"].as_i64().unwrap()
@@ -332,7 +344,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/wardrobe/tags?limit=30&after_sort_order=20&after_name=Classic&after_id={classic_id}"
+            "/api/v1/me/wardrobe/tags?limit=30&after_sort_order=20&after_name=Classic&after_id={classic_id}"
         ))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -349,7 +361,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
 
     let long_keyword = "a".repeat(97);
     let req = crate::common::request::get()
-        .uri(&format!("/api/v1/wardrobe/tags?keyword={long_keyword}"))
+        .uri(&format!("/api/v1/me/wardrobe/tags?keyword={long_keyword}"))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -361,7 +373,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("  Blue Jacket  "), &skin);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&user_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -377,7 +389,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(upload_body["data"]["tags"].as_array().unwrap().len(), 0);
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
             "display_name": "  Renamed Skin  ",
@@ -391,7 +403,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(update_body["data"]["texture_model"], "default");
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
             "texture_model": "slim"
@@ -404,7 +416,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(model_update_body["data"]["texture_model"], "slim");
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
             "display_name": "  Renamed Again  "
@@ -420,7 +432,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(name_only_update_body["data"]["texture_model"], "slim");
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
             "texture_model": "default"
@@ -439,7 +451,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     );
 
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}/tags"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "tag_ids": [classic_id, event_id, event_id] }))
         .to_request();
@@ -453,7 +465,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/wardrobe/textures?keyword=Renamed&tag_ids={event_id},{classic_id}&tag_search_method=all"
+            "/api/v1/me/wardrobe/textures?keyword=Renamed&tag_ids={event_id},{classic_id}&tag_search_method=all"
         ))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -470,7 +482,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/wardrobe/textures?keyword=Renamed&tag_ids={event_id},999999&tag_search_method=all"
+            "/api/v1/me/wardrobe/textures?keyword=Renamed&tag_ids={event_id},999999&tag_search_method=all"
         ))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -485,7 +497,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/wardrobe/textures?keyword=Renamed&tag_ids={event_id},999999&tag_search_method=any"
+            "/api/v1/me/wardrobe/textures?keyword=Renamed&tag_ids={event_id},999999&tag_search_method=any"
         ))
         .insert_header(common::bearer_header(&user_access))
         .to_request();
@@ -496,7 +508,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(any_body["data"]["items"][0]["id"], texture_id);
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({}))
         .to_request();
@@ -507,7 +519,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     assert_eq!(empty_update_body["data"]["texture_model"], "default");
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "display_name": null }))
         .to_request();
@@ -591,7 +603,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{other_texture_id}/tags"
+            "/api/v1/me/wardrobe/textures/{other_texture_id}/tags"
         ))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "tag_ids": [tag_id] }))
@@ -602,7 +614,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     assert_eq!(cross_user_body["code"], "wardrobe.texture_not_found");
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{other_texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{other_texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
             "texture_model": "slim"
@@ -615,7 +627,9 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
 
     for missing_texture_id in [0, 9_999_999] {
         let req = crate::common::request::patch()
-            .uri(&format!("/api/v1/wardrobe/textures/{missing_texture_id}"))
+            .uri(&format!(
+                "/api/v1/me/wardrobe/textures/{missing_texture_id}"
+            ))
             .insert_header(common::bearer_header(&user_access))
             .set_json(serde_json::json!({
                 "texture_model": "slim"
@@ -628,7 +642,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     }
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
             "texture_model": "wide"
@@ -638,7 +652,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     assert_eq!(resp.status(), 400);
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({
             "texture_model": "slim"
@@ -650,7 +664,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     assert_eq!(valid_model_body["data"]["texture_model"], "slim");
 
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}/tags"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "tag_ids": [tag_id, 999999] }))
         .to_request();
@@ -661,7 +675,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
 
     let too_many_tag_ids = (1..=17).collect::<Vec<_>>();
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}/tags"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "tag_ids": too_many_tag_ids }))
         .to_request();
@@ -671,14 +685,14 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     assert_eq!(too_many_body["code"], "bad_request");
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures?tag_ids=-1")
+        .uri("/api/v1/me/wardrobe/textures?tag_ids=-1")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "display_name": "x".repeat(97) }))
         .to_request();
@@ -688,7 +702,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     assert_eq!(long_name_body["code"], "wardrobe.texture_name_invalid");
 
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/tags"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}/tags"))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "tag_ids": [tag_id] }))
         .to_request();
@@ -703,7 +717,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     assert_eq!(resp.status(), 204);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures")
+        .uri("/api/v1/me/wardrobe/textures")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -860,7 +874,7 @@ async fn wardrobe_texture_admin_tag_crud_handles_update_pagination_and_missing_e
     assert_eq!(resp.status(), 204);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/tags")
+        .uri("/api/v1/me/wardrobe/tags")
         .insert_header(common::bearer_header(&user_access))
         .to_request();
     let resp = test::call_service(&app, req).await;

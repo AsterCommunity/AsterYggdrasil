@@ -7,7 +7,8 @@ use crate::errors::Result;
 use crate::runtime::AppState;
 use crate::services::texture;
 
-/// Registers the public `/texture-previews` scope serving rendered preview PNGs by texture hash.
+/// Registers the public `/texture-previews` scope (under `/pub`) serving rendered
+/// preview PNGs by texture hash.
 ///
 /// No per-IP tier: previews are content-addressed images the library and wardrobe grids
 /// request in bulk (one page shows more of them than the `public` burst), browsers revalidate
@@ -22,7 +23,7 @@ pub fn configure(cfg: &mut web::ServiceConfig) {
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/texture-previews/{hash}/{file_name}",
+    path = "/api/v1/pub/texture-previews/{hash}/{file_name}",
     tag = "texture-preview",
     operation_id = "texture_preview_by_hash",
     params(

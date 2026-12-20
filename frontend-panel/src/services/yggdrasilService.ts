@@ -94,7 +94,7 @@ function listProfileTextures(
 	uuid: YggdrasilProfileByUuidPath["uuid"],
 ): Promise<MinecraftTextureMetadata[]> {
 	return api.get<MinecraftTextureMetadata[]>(
-		`/profiles/minecraft/${uuid}/textures`,
+		`/me/minecraft-profiles/${uuid}/textures`,
 	);
 }
 
@@ -107,7 +107,7 @@ export const yggdrasilService = {
 	},
 	listProfiles: (params: YggdrasilProfileQuery = {}, signal?: AbortSignal) =>
 		api.get<YggdrasilProfilePage>(
-			withQuery("/profiles/minecraft", {
+			withQuery("/me/minecraft-profiles", {
 				limit: params.limit,
 				after_id: params.after_id,
 				query: params.query,
@@ -120,7 +120,7 @@ export const yggdrasilService = {
 		api.post<
 			YggdrasilProfile,
 			OperationRequestBody<"create_current_user_minecraft_profile">
-		>("/profiles/minecraft", data),
+		>("/me/minecraft-profiles", data),
 	renameProfile: (
 		uuid: YggdrasilProfileByUuidPath["uuid"],
 		data: RenameMinecraftProfileRequest,
@@ -128,16 +128,16 @@ export const yggdrasilService = {
 		api.put<
 			YggdrasilProfile,
 			OperationRequestBody<"rename_current_user_minecraft_profile">
-		>(`/profiles/minecraft/${uuid}/name`, data),
+		>(`/me/minecraft-profiles/${uuid}/name`, data),
 	deleteProfile: (uuid: YggdrasilProfileByUuidPath["uuid"]) =>
-		api.delete<void>(`/profiles/minecraft/${uuid}`),
+		api.delete<void>(`/me/minecraft-profiles/${uuid}`),
 	listProfileTextures,
 	listWardrobeTextures: (
 		params: MinecraftWardrobeTextureQuery = {},
 		signal?: AbortSignal,
 	) =>
 		api.get<MinecraftWardrobeTexturePage>(
-			withQuery("/wardrobe/textures", {
+			withQuery("/me/wardrobe/textures", {
 				limit: params.limit,
 				after_updated_at: params.after_updated_at,
 				after_id: params.after_id,
@@ -153,7 +153,7 @@ export const yggdrasilService = {
 	listTextureLibraryTagsPage: (params: MinecraftTextureTagQuery = {}) => {
 		const keyword = normalizeTagKeyword(params.keyword);
 		return api.get<MinecraftTextureTagPage>(
-			withQuery("/wardrobe/tags", {
+			withQuery("/me/wardrobe/tags", {
 				limit: params.limit ?? TEXTURE_TAG_PAGE_SIZE,
 				keyword: keyword ?? undefined,
 				after_sort_order: params.after_sort_order ?? undefined,
@@ -168,7 +168,7 @@ export const yggdrasilService = {
 	listPublicTextureLibraryTags: (params: PublicTextureLibraryTagQuery = {}) => {
 		const keyword = normalizeTagKeyword(params.keyword);
 		return api.get<PublicTextureLibraryTagPage>(
-			withQuery("/texture-library/tags", {
+			withQuery("/pub/texture-library/tags", {
 				limit: params.limit ?? TEXTURE_TAG_PAGE_SIZE,
 				keyword: keyword ?? undefined,
 				after_sort_order: params.after_sort_order ?? undefined,
@@ -179,7 +179,7 @@ export const yggdrasilService = {
 	},
 	listPublicTextureLibraryTextures: (params: PublicTextureLibraryQuery = {}) =>
 		api.get<PublicTextureLibraryPage>(
-			withQuery("/texture-library/textures", {
+			withQuery("/pub/texture-library/textures", {
 				limit: params.limit,
 				after_updated_at: params.after_updated_at,
 				after_id: params.after_id,
@@ -193,31 +193,34 @@ export const yggdrasilService = {
 		),
 	getPublicTextureLibraryTexture: (textureId: number) =>
 		api.get<PublicTextureLibraryTextureMetadata>(
-			`/texture-library/textures/${textureId}`,
+			`/pub/texture-library/textures/${textureId}`,
 		),
 	submitTextureLibraryReview: (textureId: number) =>
 		api.post<MinecraftWardrobeTextureMetadata>(
-			`/wardrobe/textures/${textureId}/library-submission`,
+			`/me/wardrobe/textures/${textureId}/library-submission`,
 		),
 	withdrawTextureLibrarySubmission: (textureId: number) =>
 		api.delete<MinecraftWardrobeTextureMetadata>(
-			`/wardrobe/textures/${textureId}/library-submission`,
+			`/me/wardrobe/textures/${textureId}/library-submission`,
 		),
 	copyPublicTextureToWardrobe: (
 		textureId: number,
 		data: CopyPublicTextureRequest = {},
 	) =>
 		api.post<MinecraftWardrobeTextureMetadata, CopyPublicTextureRequest>(
-			`/texture-library/textures/${textureId}/copy`,
+			`/me/wardrobe/textures/${textureId}/copy`,
 			data,
 		),
-	createTextureReport: (textureId: number, data: CreateTextureReportRequest) =>
+	createTextureReport: (
+		textureId: number,
+		data: Omit<CreateTextureReportRequest, "texture_id">,
+	) =>
 		api.post<
 			OperationJsonResponse<"create_public_texture_library_texture_report">,
 			CreateTextureReportRequest
-		>(`/texture-library/textures/${textureId}/reports`, data),
+		>(`/me/texture-reports`, { texture_id: textureId, ...data }),
 	deleteWardrobeTexture: (textureId: number) =>
-		api.delete<void>(`/wardrobe/textures/${textureId}`),
+		api.delete<void>(`/me/wardrobe/textures/${textureId}`),
 	async uploadWardrobeTexture(params: {
 		textureType: MinecraftTextureType;
 		file: File;
@@ -234,7 +237,7 @@ export const yggdrasilService = {
 		}
 		form.append("file", params.file);
 		return api.post<MinecraftWardrobeTextureMetadata, FormData>(
-			`/wardrobe/textures/${params.textureType}`,
+			`/me/wardrobe/textures/${params.textureType}`,
 			form,
 		);
 	},
@@ -243,7 +246,7 @@ export const yggdrasilService = {
 		data: UpdateWardrobeTextureRequest,
 	) =>
 		api.patch<MinecraftWardrobeTextureMetadata, UpdateWardrobeTextureRequest>(
-			`/wardrobe/textures/${textureId}`,
+			`/me/wardrobe/textures/${textureId}`,
 			data,
 		),
 	replaceWardrobeTextureTags: (
@@ -253,7 +256,7 @@ export const yggdrasilService = {
 		api.put<
 			MinecraftWardrobeTextureMetadata,
 			ReplaceWardrobeTextureTagsRequest
-		>(`/wardrobe/textures/${textureId}/tags`, data),
+		>(`/me/wardrobe/textures/${textureId}/tags`, data),
 	bindProfileTexture: (params: {
 		uuid: YggdrasilProfileByUuidPath["uuid"];
 		textureType: MinecraftTextureType;
@@ -262,7 +265,7 @@ export const yggdrasilService = {
 		api.put<
 			MinecraftTextureMetadata,
 			OperationRequestBody<"bind_current_user_minecraft_profile_texture">
-		>(`/profiles/minecraft/${params.uuid}/textures/${params.textureType}`, {
+		>(`/me/minecraft-profiles/${params.uuid}/textures/${params.textureType}`, {
 			texture_id: params.textureId,
 		}),
 	unbindProfileTexture: (params: {
@@ -270,7 +273,7 @@ export const yggdrasilService = {
 		textureType: MinecraftTextureType;
 	}) =>
 		api.delete<void>(
-			`/profiles/minecraft/${params.uuid}/textures/${params.textureType}`,
+			`/me/minecraft-profiles/${params.uuid}/textures/${params.textureType}`,
 		),
 	async profileByUuid(
 		uuid: YggdrasilProfileByUuidPath["uuid"],

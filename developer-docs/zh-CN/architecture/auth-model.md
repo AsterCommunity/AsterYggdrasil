@@ -16,7 +16,7 @@ Refresh 轮换用 refresh `jti` 对照 `auth_sessions.current_refresh_jti`，记
 
 - `Admin` —— 全部后台访问；受保护，其他管理员不可修改。
 - `Operator` —— 后台访问限于被授予区域。
-- `User` —— 玩家；仅 `/api/v1/account/*` 和 Yggdrasil 协议面。
+- `User` —— 玩家；仅 `/api/v1/me/*` 和 Yggdrasil 协议面。
 
 ## Operator 区域授权
 
@@ -35,7 +35,7 @@ user.role.is_admin()
 
 计划中的迁移（issue #13）：授权从裸区域名迁移为上面的完整命名空间 id，由 `PermissionRegistry` 承载（descriptor 优先，参照 AsterACME 的 `ProviderRegistry`），构造期校验 id，管理端从 descriptor 渲染未知条目。role/scope 变更 bump `session_version`，未决 token 立即失效。
 
-descriptor 标签由后端持有。每个 descriptor 的 `label_i18n_key` 都必须在 `BUILTIN_PERMISSION_MESSAGES` 中有翻译（用 `permission_message!` 声明），且每个 locale 的 key 集合都必须与默认 `en` 一致，否则构造 registry 时直接导致启动失败。`GET /api/v1/permissions/localizations?locale=` 返回单个 locale 的翻译包，按精确匹配、父标签、`en` 依次解析，响应带强 ETag。面板把翻译包安装到 i18n 命名空间 `aster_permissions`，缺失时先回退到前端静态 key，再回退到 descriptor 的英文 `label`。该机制沿用 AsterDrive 存储连接器本地化的做法。
+descriptor 标签由后端持有。每个 descriptor 的 `label_i18n_key` 都必须在 `BUILTIN_PERMISSION_MESSAGES` 中有翻译（用 `permission_message!` 声明），且每个 locale 的 key 集合都必须与默认 `en` 一致，否则构造 registry 时直接导致启动失败。`GET /api/v1/me/permissions/localizations?locale=` 返回单个 locale 的翻译包，按精确匹配、父标签、`en` 依次解析，响应带强 ETag。面板把翻译包安装到 i18n 命名空间 `aster_permissions`，缺失时先回退到前端静态 key，再回退到 descriptor 的英文 `label`。该机制沿用 AsterDrive 存储连接器本地化的做法。
 
 ## 玩家能力封禁
 
@@ -67,10 +67,10 @@ com.astercosm.yggdrasil.capability.texture_library.interact
 
 同一个 `IpRateLimits` 还持有另外三档,每档按客户端 IP 一个桶,由该档全部路由共享,与其他档互不影响。每条路由最多属于一档,且限流先于认证(`JwtAuth` 或 handler 中的 `current_user`)执行,超限客户端在凭据被检查之前就被拒绝。
 
-- **`rate_limit.public`(默认突发 30,每秒一次),API envelope。** 站点匿名读取:`texture-library/tags`、`texture-library/textures` 与 `/textures/{id}`、`public/frontend-config`、`auth/check`、`auth/captcha/policy` 与 `POST auth/captcha`,以及 `auth/external-auth/providers` 与 `/{kind}/providers`。
-- **`rate_limit.api`(默认突发 120,每秒一次),API envelope。** 需要会话认证的站点 API:`account/*`、`permissions/*`、`profiles/*`、`wardrobe/*`、`texture-library/textures/{id}/copy` 与 `/reports`、`auth/me`、`auth/refresh`、`auth/logout`、`auth/profile/*`、`auth/sessions/*`、Passkey 列表/注册/改名/删除、`auth/external-auth/links/*`,以及管理 API(`/api/v1/admin/*`),共用同一个桶。管理后台一个页面会同时加载多个列表，所以管理 API 走这一档的突发值;它原先有一个更紧的独立档(`rate_limit.write`,突发 10),一个页面就可能把它耗光。
+- **`rate_limit.public`(默认突发 30,每秒一次),API envelope。** 站点匿名读取:`pub/texture-library/tags`、`pub/texture-library/textures` 与 `/textures/{id}`、`pub/frontend-config`、`auth/check`、`auth/captcha/policy` 与 `POST auth/captcha`,以及 `auth/external-auth/providers` 与 `/{kind}/providers`。
+- **`rate_limit.api`(默认突发 120,每秒一次),API envelope。** 需要会话认证的站点 API:`me/**`(account、permissions、profiles、wardrobe 子树与 `me/texture-reports`)、`me/wardrobe/textures/{id}/copy`、`auth/me`、`auth/refresh`、`auth/logout`、`auth/profile/*`、`auth/sessions/*`、Passkey 列表/注册/改名/删除、`auth/external-auth/links/*`,以及管理 API(`/api/v1/admin/*`),共用同一个桶。管理后台一个页面会同时加载多个列表，所以管理 API 走这一档的突发值;它原先有一个更紧的独立档(`rate_limit.write`,突发 10),一个页面就可能把它耗光。
 - **Yggdrasil 材质 API,`rate_limit.api` 阈值、独立的桶、协议错误体。** `PUT`/`DELETE /api/user/profile/{uuid}/{texture_type}`:启动器只在玩家更换皮肤或披风时调用,上传需要解码并存储图片。
-- **不限流。** Yggdrasil 其余端点(metadata、sessionserver `join`/`hasJoined`/`profile`、批量名称查询、`minecraftservices`、`blockedservers`、材质字节):游戏客户端、启动器和游戏服务器在每次启动、进服和渲染玩家时调用,一个游戏服务器会从同一地址解析每个进服玩家和每个可见皮肤,任何按单人设计的按 IP 配额都会拒绝正常游戏。生成的材质预览(`/api/v1/texture-previews/*`)是内容寻址图片,材质库和衣柜网格会批量请求(一页的数量就超过 `public` 突发值);浏览器按 `ETag` 重新验证,未命中时的渲染开销由去重的预览任务队列约束,而不是请求速率。
+- **不限流。** Yggdrasil 其余端点(metadata、sessionserver `join`/`hasJoined`/`profile`、批量名称查询、`minecraftservices`、`blockedservers`、材质字节):游戏客户端、启动器和游戏服务器在每次启动、进服和渲染玩家时调用,一个游戏服务器会从同一地址解析每个进服玩家和每个可见皮肤,任何按单人设计的按 IP 配额都会拒绝正常游戏。生成的材质预览(`/api/v1/pub/texture-previews/*`)是内容寻址图片,材质库和衣柜网格会批量请求(一页的数量就超过 `public` 突发值);浏览器按 `ETag` 重新验证,未命中时的渲染开销由去重的预览任务队列约束,而不是请求速率。
 
 ## 登录失败退避
 

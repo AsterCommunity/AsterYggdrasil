@@ -9,10 +9,10 @@ import type {
 import { api } from "./http";
 
 export const accountService = {
-	overview: () => api.get<AccountOverview>("/account/overview"),
+	overview: () => api.get<AccountOverview>("/me/overview"),
 	listAuditLogs: (params: AccountAuditLogQuery = {}) =>
 		api.get<AccountAuditLogPage>(
-			withQuery("/account/audit-logs", {
+			withQuery("/me/audit-logs", {
 				limit: params.limit,
 				action: params.action,
 				entity_type: params.entity_type,
@@ -25,7 +25,7 @@ export const accountService = {
 		),
 	listBans: (params: AccountUserBanListQuery = {}) =>
 		api.get<AccountUserBanPage>(
-			withQuery("/account/bans", {
+			withQuery("/me/bans", {
 				limit: params.limit,
 				scope: params.scope,
 				status: params.status,

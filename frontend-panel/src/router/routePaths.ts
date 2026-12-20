@@ -169,7 +169,7 @@ export const authApiPaths = {
 } as const;
 
 /** The anonymous frontend config: it names the CSRF cookie. */
-export const frontendConfigApiPath = "/public/frontend-config";
+export const frontendConfigApiPath = "/pub/frontend-config";
 
 /**
  * API endpoints that must not trigger the token-refresh retry: the auth

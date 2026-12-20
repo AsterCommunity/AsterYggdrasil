@@ -88,7 +88,7 @@ describe("usePollingTexturePreview", () => {
 		const fetchSpy = stubFetch(() => jsonResponse(200));
 		const { result } = renderHook(() =>
 			usePollingTexturePreview(
-				"/api/v1/texture-previews/hash/a.png",
+				"/api/v1/pub/texture-previews/hash/a.png",
 				"/textures/skin.png",
 			),
 		);
@@ -112,7 +112,7 @@ describe("usePollingTexturePreview", () => {
 		});
 		const { result } = renderHook(() =>
 			usePollingTexturePreview(
-				"/api/v1/texture-previews/hash/a.png",
+				"/api/v1/pub/texture-previews/hash/a.png",
 				"/textures/skin.png",
 			),
 		);
@@ -143,7 +143,7 @@ describe("usePollingTexturePreview", () => {
 		const fetchSpy = stubFetch(() => jsonResponse(202, { retryAfter: "1" }));
 		const { result } = renderHook(() =>
 			usePollingTexturePreview(
-				"/api/v1/texture-previews/hash/a.png",
+				"/api/v1/pub/texture-previews/hash/a.png",
 				"/textures/skin.png",
 			),
 		);
@@ -189,7 +189,7 @@ describe("usePollingTexturePreview", () => {
 		});
 		renderHook(() =>
 			usePollingTexturePreview(
-				"/api/v1/texture-previews/hash/a.png",
+				"/api/v1/pub/texture-previews/hash/a.png",
 				"/textures/skin.png",
 			),
 		);
@@ -210,7 +210,7 @@ describe("usePollingTexturePreview", () => {
 		const fetchSpy = stubFetch(() => jsonResponse(404));
 		const { result } = renderHook(() =>
 			usePollingTexturePreview(
-				"/api/v1/texture-previews/hash/a.png",
+				"/api/v1/pub/texture-previews/hash/a.png",
 				"/textures/skin.png",
 			),
 		);
@@ -233,7 +233,7 @@ describe("usePollingTexturePreview", () => {
 			const fetchSpy = stubFetch(() => jsonResponse(status));
 			const { result } = renderHook(() =>
 				usePollingTexturePreview(
-					"/api/v1/texture-previews/hash/a.png",
+					"/api/v1/pub/texture-previews/hash/a.png",
 					"/textures/skin.png",
 				),
 			);
@@ -262,7 +262,7 @@ describe("usePollingTexturePreview", () => {
 		});
 		const { result } = renderHook(() =>
 			usePollingTexturePreview(
-				"/api/v1/texture-previews/hash/a.png",
+				"/api/v1/pub/texture-previews/hash/a.png",
 				"/textures/skin.png",
 			),
 		);
@@ -286,7 +286,7 @@ describe("usePollingTexturePreview", () => {
 		stubFetch(() => jsonResponse(202, { retryAfter: "1" }));
 		const { result } = renderHook(() =>
 			usePollingTexturePreview(
-				"/api/v1/texture-previews/hash/a.png",
+				"/api/v1/pub/texture-previews/hash/a.png",
 				"/textures/skin.png",
 				{ maxAttempts: 2, maxTotalAttempts: 3 },
 			),

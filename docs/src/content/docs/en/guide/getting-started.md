@@ -95,9 +95,9 @@ Launchers that support ALI can use the site URL and discover the real Yggdrasil 
 After logging into the site account, users can create Minecraft profiles. A profile is the player identity seen by launchers and servers:
 
 ```text
-POST /api/v1/profiles/minecraft
-GET  /api/v1/profiles/minecraft
-PUT  /api/v1/profiles/minecraft/{uuid}/name
+POST /api/v1/me/minecraft-profiles
+GET  /api/v1/me/minecraft-profiles
+PUT  /api/v1/me/minecraft-profiles/{uuid}/name
 ```
 
 Profile names support controlled renames through the user or administrator APIs. A rename keeps the UUID, texture bindings, and audit trail, then temporarily invalidates bound Yggdrasil tokens so launchers can refresh into the new name. Do not edit names directly in the database.
@@ -107,11 +107,11 @@ Profile names support controlled renames through the user or administrator APIs.
 Current users can upload textures to their wardrobe first, then bind them to a profile:
 
 ```text
-GET    /api/v1/wardrobe/textures
-POST   /api/v1/wardrobe/textures/skin
-POST   /api/v1/wardrobe/textures/cape
-PUT    /api/v1/profiles/minecraft/{uuid}/textures/skin
-PUT    /api/v1/profiles/minecraft/{uuid}/textures/cape
+GET    /api/v1/me/wardrobe/textures
+POST   /api/v1/me/wardrobe/textures/skin
+POST   /api/v1/me/wardrobe/textures/cape
+PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/skin
+PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/cape
 ```
 
 Launchers and compatible tools can also use the Yggdrasil texture endpoints to write directly to a profile:

@@ -86,7 +86,7 @@ GET    /api/v1/admin/user-bans/{ban_id}/events
 Current-user lookup lives in `src/api/routes/account.rs`:
 
 ```text
-GET /api/v1/account/bans
+GET /api/v1/me/bans
 ```
 
 DTOs live in:

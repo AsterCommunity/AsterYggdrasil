@@ -1,6 +1,6 @@
 # 材质搜索
 
-材质列表的文本搜索(`q`):公开材质库(`GET /api/v1/texture-library/textures`)、拥有者的衣柜(`GET /api/v1/wardrobe/textures`)和管理端材质库列表(`GET /api/v1/admin/texture-library/textures`)。匹配衣柜展示名、标签名,以及上传者的用户名和资料展示名。邮箱地址永远不参与搜索。
+材质列表的文本搜索(`q`):公开材质库(`GET /api/v1/pub/texture-library/textures`)、拥有者的衣柜(`GET /api/v1/me/wardrobe/textures`)和管理端材质库列表(`GET /api/v1/admin/texture-library/textures`)。匹配衣柜展示名、标签名,以及上传者的用户名和资料展示名。邮箱地址永远不参与搜索。
 
 ## 索引由数据库维护
 

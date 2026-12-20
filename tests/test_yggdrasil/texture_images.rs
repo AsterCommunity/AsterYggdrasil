@@ -25,7 +25,7 @@ where
     let png = png_texture_with_color(64, 64, color);
     let (content_type, body) = texture_multipart_body_with_name(Some("default"), None, &png);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(owner_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -64,7 +64,7 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
     let texture_id = upload_wardrobe_skin(&app, &owner_access, color).await;
 
     let req = common::request::get()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/image"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}/image"))
         .insert_header(common::bearer_header(&owner_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -82,7 +82,7 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
     // Conditional request: the ETag is the texture content hash.
     let etag = format!("W/\"sha256-{}\"", aster_forge_crypto::sha256_hex(&png));
     let req = common::request::get()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/image"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}/image"))
         .insert_header(common::bearer_header(&owner_access))
         .insert_header((header::IF_NONE_MATCH, etag.clone()))
         .to_request();
@@ -93,7 +93,9 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
     // Preview: no render exists yet, so the miss enqueues the task and the
     // endpoint answers 202 like the public route does.
     let req = common::request::get()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
+        .uri(&format!(
+            "/api/v1/me/wardrobe/textures/{texture_id}/preview"
+        ))
         .insert_header(common::bearer_header(&owner_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -110,7 +112,7 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
     // default variant (the bytes are hash-addressed and unchanged) instead of
     // refusing a now-drifted row and terminally failing the variant.
     let req = common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&owner_access))
         .set_json(serde_json::json!({ "texture_model": "slim" }))
         .to_request();
@@ -130,7 +132,9 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
     // The row now says slim, so the next request addresses the slim variant
     // and renders it; the default validator must never answer 304 for it.
     let req = common::request::get()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
+        .uri(&format!(
+            "/api/v1/me/wardrobe/textures/{texture_id}/preview"
+        ))
         .insert_header(common::bearer_header(&owner_access))
         .insert_header((header::IF_NONE_MATCH, "W/\"nothing-yet\""))
         .to_request();
@@ -142,7 +146,9 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
         "the slim preview task must run"
     );
     let req = common::request::get()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
+        .uri(&format!(
+            "/api/v1/me/wardrobe/textures/{texture_id}/preview"
+        ))
         .insert_header(common::bearer_header(&owner_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -157,7 +163,9 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
 
     // Revalidating with the served object's own validator answers 304.
     let req = common::request::get()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
+        .uri(&format!(
+            "/api/v1/me/wardrobe/textures/{texture_id}/preview"
+        ))
         .insert_header(common::bearer_header(&owner_access))
         .insert_header((header::IF_NONE_MATCH, slim_preview_tag.clone()))
         .to_request();
@@ -169,14 +177,16 @@ async fn wardrobe_owner_reads_private_unbound_texture_image_and_preview() {
     // already published, under its own validator: the two variants never
     // share one.
     let req = common::request::patch()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
         .insert_header(common::bearer_header(&owner_access))
         .set_json(serde_json::json!({ "texture_model": "default" }))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
     let req = common::request::get()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/preview"))
+        .uri(&format!(
+            "/api/v1/me/wardrobe/textures/{texture_id}/preview"
+        ))
         .insert_header(common::bearer_header(&owner_access))
         .insert_header((header::IF_NONE_MATCH, slim_preview_tag.clone()))
         .to_request();
@@ -237,8 +247,8 @@ async fn wardrobe_texture_image_rejects_non_owner_and_anonymous() {
         upload_wardrobe_skin(&app, &owner_access, image::Rgba([12, 200, 77, 255])).await;
 
     for uri in [
-        format!("/api/v1/wardrobe/textures/{texture_id}/image"),
-        format!("/api/v1/wardrobe/textures/{texture_id}/preview"),
+        format!("/api/v1/me/wardrobe/textures/{texture_id}/image"),
+        format!("/api/v1/me/wardrobe/textures/{texture_id}/preview"),
     ] {
         let req = common::request::get()
             .uri(&uri)
@@ -268,7 +278,7 @@ async fn admin_reads_pending_review_and_withdrawn_texture_images() {
     // PendingReview: owner submitted, no review decision yet.
     let req = common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&owner_access))
         .to_request();
@@ -291,7 +301,7 @@ async fn admin_reads_pending_review_and_withdrawn_texture_images() {
     // The owner keeps reading the same pending texture through the wardrobe
     // route while it waits for review.
     let req = common::request::get()
-        .uri(&format!("/api/v1/wardrobe/textures/{texture_id}/image"))
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}/image"))
         .insert_header(common::bearer_header(&owner_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -304,7 +314,7 @@ async fn admin_reads_pending_review_and_withdrawn_texture_images() {
     // judgment would reject both routes — the authenticated ones must not.
     let req = common::request::delete()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&owner_access))
         .to_request();
@@ -314,7 +324,7 @@ async fn admin_reads_pending_review_and_withdrawn_texture_images() {
 
     for uri in [
         format!("/api/v1/admin/textures/{texture_id}/image"),
-        format!("/api/v1/wardrobe/textures/{texture_id}/image"),
+        format!("/api/v1/me/wardrobe/textures/{texture_id}/image"),
     ] {
         let access = if uri.starts_with("/api/v1/admin") {
             &admin_access
@@ -333,7 +343,7 @@ async fn admin_reads_pending_review_and_withdrawn_texture_images() {
     // withdrawn hash answers 404 without a grant.
     let body: Value = {
         let req = common::request::get()
-            .uri("/api/v1/wardrobe/textures")
+            .uri("/api/v1/me/wardrobe/textures")
             .insert_header(common::bearer_header(&owner_access))
             .to_request();
         let resp = test::call_service(&app, req).await;
@@ -410,7 +420,7 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     let cape_png = png_texture_with_color(64, 32, image::Rgba([3, 120, 230, 255]));
     let (content_type, body) = texture_multipart_body_with_name(Some("default"), None, &cape_png);
     let req = common::request::post()
-        .uri("/api/v1/wardrobe/textures/cape")
+        .uri("/api/v1/me/wardrobe/textures/cape")
         .insert_header(common::bearer_header(&owner_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -426,7 +436,7 @@ async fn metadata_projections_carry_audience_scoped_urls() {
 
     // Wardrobe projection: the site-scoped pair, keyed by texture id.
     let req = common::request::get()
-        .uri("/api/v1/wardrobe/textures")
+        .uri("/api/v1/me/wardrobe/textures")
         .insert_header(common::bearer_header(&owner_access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -438,12 +448,12 @@ async fn metadata_projections_carry_audience_scoped_urls() {
         let id = item["id"].as_i64().expect("texture id");
         assert_eq!(
             item["url"],
-            format!("/api/v1/wardrobe/textures/{id}/image"),
+            format!("/api/v1/me/wardrobe/textures/{id}/image"),
             "wardrobe metadata must carry the site-scoped image path"
         );
         let expected_preview = if item["texture_type"] == "skin" {
             Value::String(format!(
-                "/api/v1/wardrobe/textures/{id}/preview?model={}",
+                "/api/v1/me/wardrobe/textures/{id}/preview?model={}",
                 item["texture_model"].as_str().expect("texture model")
             ))
         } else {
@@ -455,7 +465,7 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     // Admin library projection: the admin pair on a PendingReview texture.
     let req = common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{skin_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{skin_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&owner_access))
         .to_request();
@@ -464,7 +474,7 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(
         body["data"]["url"],
-        format!("/api/v1/wardrobe/textures/{skin_id}/image"),
+        format!("/api/v1/me/wardrobe/textures/{skin_id}/image"),
         "the submit response keeps the wardrobe site pair"
     );
     let round_id = body["data"]["library_round_id"].as_i64().expect("round id");
@@ -516,7 +526,7 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     );
 
     let req = common::request::get()
-        .uri("/api/v1/texture-library/textures")
+        .uri("/api/v1/pub/texture-library/textures")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
@@ -539,16 +549,18 @@ async fn metadata_projections_carry_audience_scoped_urls() {
         published["preview_url"]
             .as_str()
             .expect("public preview url")
-            .contains("/api/v1/texture-previews/"),
+            .contains("/api/v1/pub/texture-previews/"),
         "public catalog metadata keeps the site preview route"
     );
 
     let req = common::request::post()
-        .uri(&format!(
-            "/api/v1/texture-library/textures/{skin_id}/reports"
-        ))
+        .uri("/api/v1/me/texture-reports")
         .insert_header(common::bearer_header(&reporter_access))
-        .set_json(serde_json::json!({ "reason": "inappropriate", "message": null }))
+        .set_json(serde_json::json!({
+            "texture_id": skin_id,
+            "reason": "inappropriate",
+            "message": null
+        }))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
@@ -586,7 +598,7 @@ async fn metadata_projections_carry_audience_scoped_urls() {
     // this metadata and must never load the launcher protocol pair, even
     // though the protocol byte route would also serve an active binding.
     let req = common::request::post()
-        .uri("/api/v1/profiles/minecraft")
+        .uri("/api/v1/me/minecraft-profiles")
         .insert_header(common::bearer_header(&owner_access))
         .set_json(serde_json::json!({ "name": "ImageProjection" }))
         .to_request();
@@ -600,7 +612,7 @@ async fn metadata_projections_carry_audience_scoped_urls() {
 
     let req = common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_uuid}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_uuid}/textures/skin"
         ))
         .insert_header(common::bearer_header(&owner_access))
         .set_json(serde_json::json!({ "texture_id": skin_id }))
@@ -639,7 +651,7 @@ async fn site_image_route_serves_active_binding() {
     let png = png_texture_with_color(64, 64, image::Rgba([71, 5, 90, 255]));
     let (content_type, body) = texture_multipart_body_with_name(Some("default"), None, &png);
     let req = common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&owner_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -662,7 +674,7 @@ async fn site_image_route_serves_active_binding() {
 
     let profile_uuid = {
         let req = common::request::post()
-            .uri("/api/v1/profiles/minecraft")
+            .uri("/api/v1/me/minecraft-profiles")
             .insert_header(common::bearer_header(&owner_access))
             .set_json(serde_json::json!({ "name": "SiteBind" }))
             .to_request();
@@ -676,7 +688,7 @@ async fn site_image_route_serves_active_binding() {
     };
     let req = common::request::put()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_uuid}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_uuid}/textures/skin"
         ))
         .insert_header(common::bearer_header(&owner_access))
         .set_json(serde_json::json!({ "texture_id": texture_id }))
@@ -715,7 +727,7 @@ async fn site_image_route_serves_active_binding() {
     // Unbinding revokes the only grant, per request, like the protocol route.
     let req = common::request::delete()
         .uri(&format!(
-            "/api/v1/profiles/minecraft/{profile_uuid}/textures/skin"
+            "/api/v1/me/minecraft-profiles/{profile_uuid}/textures/skin"
         ))
         .insert_header(common::bearer_header(&owner_access))
         .to_request();
@@ -758,7 +770,7 @@ async fn site_image_route_serves_published_round() {
 
     // The public catalog's byte URL must be the site image route.
     let req = common::request::get()
-        .uri("/api/v1/texture-library/textures")
+        .uri("/api/v1/pub/texture-library/textures")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);

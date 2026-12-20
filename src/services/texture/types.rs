@@ -126,7 +126,7 @@ pub struct StoredWardrobeTexture {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextureImageUrlAudience {
     /// The public texture library: site-scoped public image/preview URLs
-    /// (`/api/v1/texture-images/{hash}`, `/api/v1/texture-previews/…`).
+    /// (`/api/v1/texture-images/{hash}`, `/api/v1/pub/texture-previews/…`).
     PublicLibrary,
     /// The admin texture library: site-scoped authenticated URLs
     /// (`/api/v1/admin/textures/{id}/image|preview`).
@@ -225,7 +225,7 @@ pub struct MinecraftWardrobeTextureMetadata {
     /// MIME type; always `image/png` for accepted uploads.
     pub mime_type: String,
     /// Site-scoped authenticated image URL for the texture bytes
-    /// (`/api/v1/wardrobe/textures/{id}/image`).
+    /// (`/api/v1/me/wardrobe/textures/{id}/image`).
     pub url: String,
     /// Rendered preview image URL, if a preview has been generated.
     pub preview_url: Option<String>,

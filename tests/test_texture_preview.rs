@@ -141,7 +141,7 @@ async fn unknown_hash_and_stale_file_name_return_404_without_enqueueing() {
     let app = create_test_app!(state.clone());
 
     let unknown = format!(
-        "/api/v1/texture-previews/{}/stale.png",
+        "/api/v1/pub/texture-previews/{}/stale.png",
         "1111111111111111111111111111111111111111111111111111111111111111"
     );
     let resp = test::call_service(

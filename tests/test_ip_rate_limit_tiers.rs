@@ -77,10 +77,10 @@ const fn with_body(method: &'static str, uri: &'static str, body: &'static str) 
     }
 }
 
-const LIBRARY_TEXTURES: Endpoint = get("/api/v1/texture-library/textures");
-const FRONTEND_CONFIG: Endpoint = get("/api/v1/public/frontend-config");
-const ACCOUNT_OVERVIEW: Endpoint = get("/api/v1/account/overview");
-const WARDROBE_TEXTURES: Endpoint = get("/api/v1/wardrobe/textures");
+const LIBRARY_TEXTURES: Endpoint = get("/api/v1/pub/texture-library/textures");
+const FRONTEND_CONFIG: Endpoint = get("/api/v1/pub/frontend-config");
+const ACCOUNT_OVERVIEW: Endpoint = get("/api/v1/me/overview");
+const WARDROBE_TEXTURES: Endpoint = get("/api/v1/me/wardrobe/textures");
 const LOGIN: Endpoint = with_body(
     "POST",
     "/api/v1/auth/login",
@@ -92,8 +92,8 @@ const YGGDRASIL_UPLOAD: &str =
 /// Anonymous reads behind the `public` tier.
 const PUBLIC_LIMITED: &[Endpoint] = &[
     LIBRARY_TEXTURES,
-    get("/api/v1/texture-library/tags"),
-    get("/api/v1/texture-library/textures/1"),
+    get("/api/v1/pub/texture-library/tags"),
+    get("/api/v1/pub/texture-library/textures/1"),
     FRONTEND_CONFIG,
     get("/api/v1/auth/check"),
     get("/api/v1/auth/captcha/policy"),
@@ -106,14 +106,14 @@ const PUBLIC_LIMITED: &[Endpoint] = &[
 /// authentication).
 const API_LIMITED: &[Endpoint] = &[
     ACCOUNT_OVERVIEW,
-    get("/api/v1/account/audit-logs"),
-    get("/api/v1/permissions"),
-    get("/api/v1/profiles/minecraft"),
+    get("/api/v1/me/audit-logs"),
+    get("/api/v1/me/permissions"),
+    get("/api/v1/me/minecraft-profiles"),
     WARDROBE_TEXTURES,
-    with_body("POST", "/api/v1/texture-library/textures/1/copy", "{}"),
+    with_body("POST", "/api/v1/me/wardrobe/textures/1/copy", "{}"),
     with_body(
         "POST",
-        "/api/v1/texture-library/textures/1/reports",
+        "/api/v1/me/texture-reports",
         r#"{"reason":"other"}"#,
     ),
     get("/api/v1/auth/me"),
@@ -152,7 +152,7 @@ const EXEMPT: &[Endpoint] = &[
     ),
     get("/api/yggdrasil/textures/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
     get(
-        "/api/v1/texture-previews/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/front.png",
+        "/api/v1/pub/texture-previews/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/front.png",
     ),
 ];
 
@@ -397,7 +397,7 @@ async fn tiers_share_one_bucket_within_and_are_isolated_between() {
             &send(&app, request(WARDROBE_TEXTURES, peer)).await,
         );
     }
-    let other_api_route = send(&app, request(get("/api/v1/profiles/minecraft"), peer)).await;
+    let other_api_route = send(&app, request(get("/api/v1/me/minecraft-profiles"), peer)).await;
     assert_web_limited("another api route, same client", &other_api_route);
     let (status, ..) = send(&app, request(LOGIN, peer)).await;
     assert_eq!(

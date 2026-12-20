@@ -12,13 +12,13 @@ AsterYggdrasil 把 profile 单独建模，不把它混在用户表里。这样�
 当前用户 API：
 
 ```text
-GET    /api/v1/profiles/minecraft
-POST   /api/v1/profiles/minecraft
-PUT    /api/v1/profiles/minecraft/{uuid}/name
-GET    /api/v1/profiles/minecraft/{uuid}/textures
-PUT    /api/v1/profiles/minecraft/{uuid}/textures/{skin|cape}
-DELETE /api/v1/profiles/minecraft/{uuid}/textures/{skin|cape}
-DELETE /api/v1/profiles/minecraft/{uuid}
+GET    /api/v1/me/minecraft-profiles
+POST   /api/v1/me/minecraft-profiles
+PUT    /api/v1/me/minecraft-profiles/{uuid}/name
+GET    /api/v1/me/minecraft-profiles/{uuid}/textures
+PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
+DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
+DELETE /api/v1/me/minecraft-profiles/{uuid}
 ```
 
 管理员 API：
@@ -41,9 +41,9 @@ DELETE /api/v1/admin/minecraft-profiles/{uuid}
 用户可以先把 skin/cape 上传到 wardrobe：
 
 ```text
-GET    /api/v1/wardrobe/textures
-POST   /api/v1/wardrobe/textures/{skin|cape}
-DELETE /api/v1/wardrobe/textures/{texture_id}
+GET    /api/v1/me/wardrobe/textures
+POST   /api/v1/me/wardrobe/textures/{skin|cape}
+DELETE /api/v1/me/wardrobe/textures/{texture_id}
 ```
 
 然后再把 wardrobe 里的某个 texture 绑定到 profile 的 skin 或 cape 槽位。

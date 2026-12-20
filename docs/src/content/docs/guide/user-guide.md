@@ -27,11 +27,11 @@ Minecraft profile 是进服时使用的玩家身份。它包含协议里的 `id`
 当前用户可用的 profile 操作包括：
 
 ```text
-GET    /api/v1/profiles/minecraft
-POST   /api/v1/profiles/minecraft
-PUT    /api/v1/profiles/minecraft/{uuid}/name
-GET    /api/v1/profiles/minecraft/{uuid}/textures
-DELETE /api/v1/profiles/minecraft/{uuid}
+GET    /api/v1/me/minecraft-profiles
+POST   /api/v1/me/minecraft-profiles
+PUT    /api/v1/me/minecraft-profiles/{uuid}/name
+GET    /api/v1/me/minecraft-profiles/{uuid}/textures
+DELETE /api/v1/me/minecraft-profiles/{uuid}
 ```
 
 创建 profile 时只需要提供名称。名称支持受控改名；改名后 UUID、材质绑定和审计链路保持不变，已绑定旧名称的启动器 token 会暂时失效，重新 refresh 或重新登录即可拿到新名称。
@@ -46,11 +46,11 @@ DELETE /api/v1/profiles/minecraft/{uuid}
 第一条是“衣柜”路线：先把材质上传到自己的 wardrobe，再把其中一张绑定到某个 profile。这适合网页端管理体验，也适合以后给同一账号下多个 profile 复用材质。
 
 ```text
-GET    /api/v1/wardrobe/textures
-POST   /api/v1/wardrobe/textures/{skin|cape}
-DELETE /api/v1/wardrobe/textures/{texture_id}
-PUT    /api/v1/profiles/minecraft/{uuid}/textures/{skin|cape}
-DELETE /api/v1/profiles/minecraft/{uuid}/textures/{skin|cape}
+GET    /api/v1/me/wardrobe/textures
+POST   /api/v1/me/wardrobe/textures/{skin|cape}
+DELETE /api/v1/me/wardrobe/textures/{texture_id}
+PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
+DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
 ```
 
 第二条是 Yggdrasil/authlib-injector 的直接上传路线。它把材质直接写到目标 profile 上，适合启动器或兼容工具调用。

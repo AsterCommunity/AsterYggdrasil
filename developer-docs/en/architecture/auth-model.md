@@ -16,7 +16,7 @@ Refresh rotation checks the refresh `jti` against `auth_sessions.current_refresh
 
 - `Admin` — full backend access; protected from modification by other admins.
 - `Operator` — admin access restricted to granted areas.
-- `User` — player; only `/api/v1/account/*` and the Yggdrasil protocol surface.
+- `User` — player; only `/api/v1/me/*` and the Yggdrasil protocol surface.
 
 ## Operator Area Grants
 
@@ -35,7 +35,7 @@ user.role.is_admin()
 
 Planned migration (issue #13): the grants move from bare area names to the full namespaced ids above, carried by a `PermissionRegistry` (descriptor-first, modeled on the AsterACME `ProviderRegistry`) that validates ids at construction and lets the admin UI render unknown entries from descriptors. Role/scope changes bump `session_version`, so outstanding tokens die immediately.
 
-Descriptor labels are backend-owned. Each descriptor's `label_i18n_key` must have a translation in `BUILTIN_PERMISSION_MESSAGES`, declared with `permission_message!`, and every locale must carry the default `en` key set; otherwise registry construction fails startup. `GET /api/v1/permissions/localizations?locale=` serves one locale's bundle. Resolution goes exact, then parent tag, then `en`, and the response carries a strong ETag. The panel installs the bundle into the `aster_permissions` i18n namespace and falls back to its static keys, then to the descriptor's English `label`. This follows AsterDrive's storage-connector localization.
+Descriptor labels are backend-owned. Each descriptor's `label_i18n_key` must have a translation in `BUILTIN_PERMISSION_MESSAGES`, declared with `permission_message!`, and every locale must carry the default `en` key set; otherwise registry construction fails startup. `GET /api/v1/me/permissions/localizations?locale=` serves one locale's bundle. Resolution goes exact, then parent tag, then `en`, and the response carries a strong ETag. The panel installs the bundle into the `aster_permissions` i18n namespace and falls back to its static keys, then to the descriptor's English `label`. This follows AsterDrive's storage-connector localization.
 
 ## Player Capability Bans
 
@@ -67,10 +67,10 @@ The static `rate_limit.auth` tier (default: burst 5, one request refilled every 
 
 The same `IpRateLimits` set holds three more tiers, each one bucket per client IP shared by its routes and independent of every other tier. Every route carries at most one tier, and the tier runs before authentication (`JwtAuth` or the handler's `current_user`), so an over-limit client is rejected before its credentials are inspected.
 
-- **`rate_limit.public` (default burst 30, one per second), API envelope.** Anonymous site reads: `texture-library/tags`, `texture-library/textures` and `/textures/{id}`, `public/frontend-config`, `auth/check`, `auth/captcha/policy` and `POST auth/captcha`, and `auth/external-auth/providers` and `/{kind}/providers`.
-- **`rate_limit.api` (default burst 120, one per second), API envelope.** The session-authenticated site API: `account/*`, `permissions/*`, `profiles/*`, `wardrobe/*`, `texture-library/textures/{id}/copy` and `/reports`, `auth/me`, `auth/refresh`, `auth/logout`, `auth/profile/*`, `auth/sessions/*`, passkey listing, registration, rename and delete, `auth/external-auth/links/*`, and the admin API (`/api/v1/admin/*`), in the same bucket. One admin page loads several lists at once, so the admin API takes this tier's burst; it had a tighter tier of its own (`rate_limit.write`, burst 10) that a single page could drain.
+- **`rate_limit.public` (default burst 30, one per second), API envelope.** Anonymous site reads: `pub/texture-library/tags`, `pub/texture-library/textures` and `/textures/{id}`, `pub/frontend-config`, `auth/check`, `auth/captcha/policy` and `POST auth/captcha`, and `auth/external-auth/providers` and `/{kind}/providers`.
+- **`rate_limit.api` (default burst 120, one per second), API envelope.** The session-authenticated site API: `me/**` (the account, permissions, profiles and wardrobe subtrees, plus `me/texture-reports`), `me/wardrobe/textures/{id}/copy`, `auth/me`, `auth/refresh`, `auth/logout`, `auth/profile/*`, `auth/sessions/*`, passkey listing, registration, rename and delete, `auth/external-auth/links/*`, and the admin API (`/api/v1/admin/*`), in the same bucket. One admin page loads several lists at once, so the admin API takes this tier's burst; it had a tighter tier of its own (`rate_limit.write`, burst 10) that a single page could drain.
 - **Yggdrasil texture API, `rate_limit.api` thresholds in a separate bucket, protocol body.** `PUT`/`DELETE /api/user/profile/{uuid}/{texture_type}`: a launcher calls it only when the player changes a skin or cape, and an upload decodes and stores an image.
-- **No tier.** The rest of the Yggdrasil surface (metadata, sessionserver `join`/`hasJoined`/`profile`, bulk name lookup, `minecraftservices`, `blockedservers`, texture bytes): game clients, launchers and game servers call it on every launch, join and player render, and a game server resolves every joining player and every visible skin from one address, so any per-IP budget sized for one person would reject normal play. Generated texture previews (`/api/v1/texture-previews/*`) are content-addressed images the library and wardrobe grids request in bulk (one page shows more of them than the `public` burst); browsers revalidate them by `ETag`, and the render work behind a miss is bounded by the deduplicated preview task queue rather than by request rate.
+- **No tier.** The rest of the Yggdrasil surface (metadata, sessionserver `join`/`hasJoined`/`profile`, bulk name lookup, `minecraftservices`, `blockedservers`, texture bytes): game clients, launchers and game servers call it on every launch, join and player render, and a game server resolves every joining player and every visible skin from one address, so any per-IP budget sized for one person would reject normal play. Generated texture previews (`/api/v1/pub/texture-previews/*`) are content-addressed images the library and wardrobe grids request in bulk (one page shows more of them than the `public` burst); browsers revalidate them by `ETag`, and the render work behind a miss is bounded by the deduplicated preview task queue rather than by request rate.
 
 ## Login Failure Backoff
 

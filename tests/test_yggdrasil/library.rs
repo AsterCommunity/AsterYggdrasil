@@ -90,7 +90,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let tag_id = tag_body["data"]["id"].as_i64().unwrap();
 
     let req = crate::common::request::get()
-        .uri("/api/v1/texture-library/tags?limit=1")
+        .uri("/api/v1/pub/texture-library/tags?limit=1")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
@@ -111,7 +111,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/texture-library/tags?limit=30&keyword=fea")
+        .uri("/api/v1/pub/texture-library/tags?limit=30&keyword=fea")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
@@ -126,7 +126,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(filtered_public_tags[0]["id"], tag_id);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/texture-library/tags?limit=30&keyword=missing")
+        .uri("/api/v1/pub/texture-library/tags?limit=30&keyword=missing")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
@@ -142,7 +142,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/tags?limit=30&after_sort_order=1&after_name=Featured&after_id={tag_id}"
+            "/api/v1/pub/texture-library/tags?limit=30&after_sort_order=1&after_name=Featured&after_id={tag_id}"
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -162,7 +162,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let long_keyword = "a".repeat(97);
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/tags?keyword={long_keyword}"
+            "/api/v1/pub/texture-library/tags?keyword={long_keyword}"
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -174,7 +174,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let (content_type, body) =
         texture_multipart_body_with_name(Some("slim"), Some("  Public Jacket  "), &public_skin);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&publisher_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -190,7 +190,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{public_texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{public_texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&publisher_access))
         .to_request();
@@ -223,7 +223,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::put()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{public_texture_id}/tags"
+            "/api/v1/me/wardrobe/textures/{public_texture_id}/tags"
         ))
         .insert_header(common::bearer_header(&publisher_access))
         .set_json(serde_json::json!({ "tag_ids": [tag_id] }))
@@ -248,7 +248,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Fallback Skin"), &fallback_skin);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&fallback_publisher_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -261,7 +261,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{fallback_texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{fallback_texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&fallback_publisher_access))
         .to_request();
@@ -284,7 +284,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/textures?texture_type=skin&keyword=Public&tag_ids={tag_id}&tag_search_method=all"
+            "/api/v1/pub/texture-library/textures?texture_type=skin&keyword=Public&tag_ids={tag_id}&tag_search_method=all"
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -317,7 +317,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/textures?texture_type=skin&keyword=Public&tag_ids={tag_id},999999&tag_search_method=any"
+            "/api/v1/pub/texture-library/textures?texture_type=skin&keyword=Public&tag_ids={tag_id},999999&tag_search_method=any"
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -331,7 +331,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/textures?texture_type=skin&keyword=Public&tag_ids={tag_id},999999&tag_search_method=all"
+            "/api/v1/pub/texture-library/textures?texture_type=skin&keyword=Public&tag_ids={tag_id},999999&tag_search_method=all"
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -340,7 +340,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     assert_eq!(all_public_miss_body["data"]["total"], 0);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/texture-library/textures?tag_ids=-1")
+        .uri("/api/v1/pub/texture-library/textures?tag_ids=-1")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
@@ -349,7 +349,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{public_texture_id}"
+            "/api/v1/pub/texture-library/textures/{public_texture_id}"
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -378,7 +378,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/texture-library/textures?keyword=Fallback")
+        .uri("/api/v1/pub/texture-library/textures?keyword=Fallback")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
@@ -397,7 +397,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/textures?keyword={}",
+            "/api/v1/pub/texture-library/textures?keyword={}",
             &private_hash[..16]
         ))
         .to_request();
@@ -408,7 +408,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{private_texture_id}"
+            "/api/v1/pub/texture-library/textures/{private_texture_id}"
         ))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -420,7 +420,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     );
 
     let req = crate::common::request::get()
-        .uri("/api/v1/texture-library/textures/0")
+        .uri("/api/v1/pub/texture-library/textures/0")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
@@ -432,14 +432,14 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{public_texture_id}/copy"
+            "/api/v1/me/wardrobe/textures/{public_texture_id}/copy"
         ))
         .to_request();
     assert_service_status!(app, req, 401);
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{private_texture_id}/copy"
+            "/api/v1/me/wardrobe/textures/{private_texture_id}/copy"
         ))
         .insert_header(common::bearer_header(&consumer_access))
         .to_request();
@@ -450,7 +450,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{public_texture_id}/copy"
+            "/api/v1/me/wardrobe/textures/{public_texture_id}/copy"
         ))
         .insert_header(common::bearer_header(&invalid_consumer_access))
         .insert_header(("Content-Type", "application/json"))
@@ -463,7 +463,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{public_texture_id}/copy"
+            "/api/v1/me/wardrobe/textures/{public_texture_id}/copy"
         ))
         .insert_header(common::bearer_header(&legacy_consumer_access))
         .to_request();
@@ -477,7 +477,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Taken Name"), &conflict_skin);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&consumer_access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -487,7 +487,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{public_texture_id}/copy"
+            "/api/v1/me/wardrobe/textures/{public_texture_id}/copy"
         ))
         .insert_header(common::bearer_header(&consumer_access))
         .set_json(serde_json::json!({ "display_name": "  Taken Name  " }))
@@ -499,7 +499,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{public_texture_id}/copy"
+            "/api/v1/me/wardrobe/textures/{public_texture_id}/copy"
         ))
         .insert_header(common::bearer_header(&consumer_access))
         .set_json(serde_json::json!({ "display_name": "  Library Copy  " }))
@@ -516,7 +516,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{public_texture_id}/copy"
+            "/api/v1/me/wardrobe/textures/{public_texture_id}/copy"
         ))
         .insert_header(common::bearer_header(&consumer_access))
         .set_json(serde_json::json!({ "display_name": "Should Not Rename" }))
@@ -529,7 +529,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{public_texture_id}/copy"
+            "/api/v1/me/wardrobe/textures/{public_texture_id}/copy"
         ))
         .insert_header(common::bearer_header(&blank_consumer_access))
         .set_json(serde_json::json!({ "display_name": "   " }))
@@ -542,7 +542,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{fallback_texture_id}/copy"
+            "/api/v1/me/wardrobe/textures/{fallback_texture_id}/copy"
         ))
         .insert_header(common::bearer_header(&null_consumer_access))
         .set_json(serde_json::json!({ "display_name": null }))
@@ -556,7 +556,7 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/texture-library/textures/{public_texture_id}/copy"
+            "/api/v1/me/wardrobe/textures/{public_texture_id}/copy"
         ))
         .insert_header(common::bearer_header(&invalid_consumer_access))
         .set_json(serde_json::json!({ "display_name": "x".repeat(97) }))
@@ -566,8 +566,11 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let invalid_name_body: Value = test::read_body_json(resp).await;
     assert_eq!(invalid_name_body["code"], "wardrobe.texture_name_invalid");
 
-    let resp =
-        list_wardrobe_textures_req!(app, &consumer_access, "/api/v1/wardrobe/textures?limit=100");
+    let resp = list_wardrobe_textures_req!(
+        app,
+        &consumer_access,
+        "/api/v1/me/wardrobe/textures?limit=100"
+    );
     assert_eq!(resp.status(), 200);
     let wardrobe_body: Value = test::read_body_json(resp).await;
     let copied_items = wardrobe_body["data"]["items"]
@@ -590,7 +593,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     let (content_type, body) =
         texture_multipart_body_with_name(Some("default"), Some("Review Skin"), &skin);
     let req = crate::common::request::post()
-        .uri("/api/v1/wardrobe/textures/skin")
+        .uri("/api/v1/me/wardrobe/textures/skin")
         .insert_header(common::bearer_header(&access))
         .insert_header(("Content-Type", content_type))
         .set_payload(body)
@@ -602,7 +605,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -613,7 +616,9 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     let texture_round_id = pending_body["data"]["library_round_id"].as_i64().unwrap();
 
     let req = crate::common::request::get()
-        .uri(&format!("/api/v1/texture-library/textures/{texture_id}"))
+        .uri(&format!(
+            "/api/v1/pub/texture-library/textures/{texture_id}"
+        ))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
@@ -638,7 +643,7 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
 
     let req = crate::common::request::post()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -648,7 +653,9 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     assert_eq!(published_body["data"]["library_status"], "published");
 
     let req = crate::common::request::get()
-        .uri(&format!("/api/v1/texture-library/textures/{texture_id}"))
+        .uri(&format!(
+            "/api/v1/pub/texture-library/textures/{texture_id}"
+        ))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
@@ -656,7 +663,9 @@ async fn texture_library_submission_respects_review_and_enabled_config() {
     common::store_setting(&state, TEXTURE_LIBRARY_ENABLED.key(), "false").await;
 
     let req = crate::common::request::get()
-        .uri(&format!("/api/v1/texture-library/textures/{texture_id}"))
+        .uri(&format!(
+            "/api/v1/pub/texture-library/textures/{texture_id}"
+        ))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
@@ -707,7 +716,7 @@ async fn user_library_withdrawal_keeps_the_texture_wearable() {
     // protocol consumption grant — stays intact.
     let req = crate::common::request::delete()
         .uri(&format!(
-            "/api/v1/wardrobe/textures/{texture_id}/library-submission"
+            "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
         ))
         .insert_header(common::bearer_header(&publisher_access))
         .to_request();

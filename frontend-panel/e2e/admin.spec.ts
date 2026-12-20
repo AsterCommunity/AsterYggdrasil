@@ -125,7 +125,7 @@ test.describe("admin console", () => {
 		}>(
 			await apiGet(
 				request,
-				"/api/v1/texture-library/textures?library_status=published",
+				"/api/v1/pub/texture-library/textures?library_status=published",
 			),
 		);
 		expect(

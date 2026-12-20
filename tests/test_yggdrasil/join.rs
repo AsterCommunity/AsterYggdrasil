@@ -18,7 +18,7 @@ async fn yggdrasil_join_has_joined_and_profile_query_use_cache_session() {
     let access = setup_admin!(app);
 
     let req = crate::common::request::post()
-        .uri("/api/v1/profiles/minecraft")
+        .uri("/api/v1/me/minecraft-profiles")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "JoinUser" }))
         .to_request();

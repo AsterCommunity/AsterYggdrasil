@@ -12,9 +12,10 @@ import type {
  * without admin privileges.
  */
 export const permissionService = {
-	list: () => api.get<{ permissions: AdminPermissionInfo[] }>("/permissions"),
+	list: () =>
+		api.get<{ permissions: AdminPermissionInfo[] }>("/me/permissions"),
 	localizations: (locale: string) =>
 		api.get<PermissionLocalizationBundle>(
-			withQuery("/permissions/localizations", { locale }),
+			withQuery("/me/permissions/localizations", { locale }),
 		),
 };

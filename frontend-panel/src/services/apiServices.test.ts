@@ -433,11 +433,11 @@ describe("accountService", () => {
 
 		expect(apiMock.get).toHaveBeenNthCalledWith(
 			1,
-			"/account/audit-logs?limit=10&action=user_login&after_created_at=2026-06-18T00%3A00%3A00Z&after_id=9",
+			"/me/audit-logs?limit=10&action=user_login&after_created_at=2026-06-18T00%3A00%3A00Z&after_id=9",
 		);
 		expect(apiMock.get).toHaveBeenNthCalledWith(
 			2,
-			"/account/bans?limit=8&scope=com.astercosm.yggdrasil.capability.texture.upload&status=active&effective_only=true&after_created_at=2026-06-18T00%3A00%3A00Z&after_id=11",
+			"/me/bans?limit=8&scope=com.astercosm.yggdrasil.capability.texture.upload&status=active&effective_only=true&after_created_at=2026-06-18T00%3A00%3A00Z&after_id=11",
 		);
 	});
 });
@@ -1316,11 +1316,11 @@ describe("yggdrasilService", () => {
 		);
 
 		expect(apiMock.get).toHaveBeenCalledWith(
-			expect.stringContaining("/profiles/minecraft"),
+			expect.stringContaining("/me/minecraft-profiles"),
 			{ signal: controller.signal },
 		);
 		expect(apiMock.get).toHaveBeenCalledWith(
-			expect.stringContaining("/wardrobe/textures"),
+			expect.stringContaining("/me/wardrobe/textures"),
 			{ signal: controller.signal },
 		);
 	});
@@ -1382,7 +1382,7 @@ describe("yggdrasilService", () => {
 		).resolves.toEqual({ id: "profile-uuid", name: "NewName" });
 
 		expect(apiMock.put).toHaveBeenCalledWith(
-			"/profiles/minecraft/profile-uuid/name",
+			"/me/minecraft-profiles/profile-uuid/name",
 			{ name: "NewName" },
 		);
 	});
@@ -1396,7 +1396,7 @@ describe("yggdrasilService", () => {
 		).resolves.toBeUndefined();
 
 		expect(apiMock.deleteRequest).toHaveBeenCalledWith(
-			"/profiles/minecraft/profile-uuid",
+			"/me/minecraft-profiles/profile-uuid",
 		);
 	});
 
@@ -1457,7 +1457,7 @@ describe("yggdrasilService", () => {
 		});
 
 		expect(apiMock.post).toHaveBeenCalledWith(
-			"/wardrobe/textures/skin",
+			"/me/wardrobe/textures/skin",
 			expect.any(FormData),
 		);
 		const form = apiMock.post.mock.calls[0]?.[1] as FormData;
@@ -1515,7 +1515,7 @@ describe("yggdrasilService", () => {
 
 		const form = apiMock.post.mock.calls[0]?.[1] as FormData;
 		expect(form.has("name")).toBe(false);
-		expect(apiMock.patch).toHaveBeenCalledWith("/wardrobe/textures/10", {
+		expect(apiMock.patch).toHaveBeenCalledWith("/me/wardrobe/textures/10", {
 			display_name: null,
 		});
 	});
@@ -1565,25 +1565,27 @@ describe("yggdrasilService", () => {
 		await yggdrasilService.withdrawTextureLibrarySubmission(12);
 
 		expect(apiMock.get).toHaveBeenCalledWith(
-			"/texture-library/textures?limit=12&after_updated_at=2026-06-15T00%3A00%3A00Z&after_id=31&keyword=Shared&texture_type=skin&tag_ids=3&tag_search_method=all",
+			"/pub/texture-library/textures?limit=12&after_updated_at=2026-06-15T00%3A00%3A00Z&after_id=31&keyword=Shared&texture_type=skin&tag_ids=3&tag_search_method=all",
 		);
 		expect(apiMock.get).toHaveBeenCalledWith(
-			"/texture-library/tags?limit=30&keyword=Featured",
+			"/pub/texture-library/tags?limit=30&keyword=Featured",
 		);
-		expect(apiMock.get).toHaveBeenCalledWith("/texture-library/textures/12");
-		expect(apiMock.post).toHaveBeenCalledWith(
-			"/texture-library/textures/12/copy",
-			{ display_name: "Shared Copy" },
+		expect(apiMock.get).toHaveBeenCalledWith(
+			"/pub/texture-library/textures/12",
 		);
+		expect(apiMock.post).toHaveBeenCalledWith("/me/wardrobe/textures/12/copy", {
+			display_name: "Shared Copy",
+		});
+		expect(apiMock.post).toHaveBeenCalledWith("/me/texture-reports", {
+			texture_id: 12,
+			message: "copied from another site",
+			reason: "copyright",
+		});
 		expect(apiMock.post).toHaveBeenCalledWith(
-			"/texture-library/textures/12/reports",
-			{ message: "copied from another site", reason: "copyright" },
-		);
-		expect(apiMock.post).toHaveBeenCalledWith(
-			"/wardrobe/textures/12/library-submission",
+			"/me/wardrobe/textures/12/library-submission",
 		);
 		expect(apiMock.deleteRequest).toHaveBeenCalledWith(
-			"/wardrobe/textures/12/library-submission",
+			"/me/wardrobe/textures/12/library-submission",
 		);
 	});
 
@@ -1626,7 +1628,7 @@ describe("yggdrasilService", () => {
 			tag_ids: [3, 4],
 		});
 
-		expect(apiMock.put).toHaveBeenCalledWith("/wardrobe/textures/12/tags", {
+		expect(apiMock.put).toHaveBeenCalledWith("/me/wardrobe/textures/12/tags", {
 			tag_ids: [3, 4],
 		});
 	});

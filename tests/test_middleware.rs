@@ -48,6 +48,42 @@ async fn jwt_auth_invalid_token_returns_api_error() {
     assert!(body["internal_code"].is_null());
 }
 
+/// The `/me` scope keeps Forge's cookie-write contract under the scope-level
+/// `JwtAuth` wrap: an unsafe cookie request without the double-submit token is
+/// refused with the rendered `auth.csrf_missing` envelope (never a service
+/// error), and the same request carrying the CSRF cookie's value as the header
+/// succeeds. Pinning both sides guards the route-consolidation middleware: the
+/// rendered failure is what the panel's CSRF extraction depends on, and the
+/// success side proves the wrap adds no gate of its own.
+#[actix_web::test]
+async fn me_scope_cookie_writes_require_and_accept_the_csrf_token() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+
+    let (access_token, _refresh) = register_and_login!(app);
+    let cookies = common::access_cookie_header(&access_token);
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/me/minecraft-profiles")
+        .insert_header(("Cookie", cookies.clone()))
+        .set_json(serde_json::json!({ "name": "csrfpin" }))
+        .to_request();
+    let (status, body) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, 403);
+    assert_eq!(body["code"], AsterErrorCode::AuthCsrfMissing.as_str());
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/me/minecraft-profiles")
+        .insert_header(("Cookie", cookies))
+        .insert_header(common::csrf_header_for(&access_token))
+        .set_json(serde_json::json!({ "name": "csrfpin" }))
+        .to_request();
+    let (status, body) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, 200, "the CSRF-carrying write must succeed: {body}");
+    assert_eq!(body["code"], "success");
+    assert_eq!(body["data"]["name"], "csrfpin");
+}
+
 #[actix_web::test]
 async fn global_security_headers_are_applied() {
     let state = common::setup().await;

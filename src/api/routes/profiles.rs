@@ -5,11 +5,11 @@ use crate::api::dto::{
     RenameMinecraftProfileReq, validate_request,
 };
 use crate::api::error_code::AsterErrorCode;
-use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
-use crate::services::{auth::local, ops::audit, texture, yggdrasil::session_flow};
+use crate::services::auth::local::AuthUserInfo;
+use crate::services::{ops::audit, texture, yggdrasil::session_flow};
 use actix_web::{HttpRequest, HttpResponse, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::IdCursor;
@@ -19,40 +19,36 @@ use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureType;
 use aster_yggdrasil_protocol::YggdrasilProfile;
 use aster_yggdrasil_protocol::validation::validate_unsigned_uuid;
 
-/// Registers the authenticated `/profiles` scope where the logged-in user manages
-/// their Minecraft profiles, names, and per-profile skin/cape bindings.
-pub fn configure(cfg: &mut web::ServiceConfig, rate_limits: &IpRateLimits) {
+/// Registers the current-user `/minecraft-profiles` scope (under `/me`) where
+/// the logged-in user manages their Minecraft profiles, names, and per-profile
+/// skin/cape bindings. The `/me` scope carries the `JwtAuth` and `api`-tier
+/// wraps; this scope adds none of its own. The name mirrors the admin tree's
+/// `/admin/minecraft-profiles` so the two planes read symmetrically.
+pub fn configure(cfg: &mut web::ServiceConfig) {
     cfg.service(
-        web::scope("/profiles")
-            .wrap(rate_limits.api())
-            .route("/minecraft", web::get().to(list_minecraft_profiles))
-            .route("/minecraft", web::post().to(create_minecraft_profile))
+        web::scope("/minecraft-profiles")
+            .route("", web::get().to(list_minecraft_profiles))
+            .route("", web::post().to(create_minecraft_profile))
+            .route("/{uuid}/name", web::put().to(rename_minecraft_profile))
             .route(
-                "/minecraft/{uuid}/name",
-                web::put().to(rename_minecraft_profile),
-            )
-            .route(
-                "/minecraft/{uuid}/textures",
+                "/{uuid}/textures",
                 web::get().to(list_minecraft_profile_textures),
             )
             .route(
-                "/minecraft/{uuid}/textures/{texture_type}",
+                "/{uuid}/textures/{texture_type}",
                 web::put().to(bind_minecraft_profile_texture),
             )
             .route(
-                "/minecraft/{uuid}/textures/{texture_type}",
+                "/{uuid}/textures/{texture_type}",
                 web::delete().to(unbind_minecraft_profile_texture),
             )
-            .route(
-                "/minecraft/{uuid}",
-                web::delete().to(delete_minecraft_profile),
-            ),
+            .route("/{uuid}", web::delete().to(delete_minecraft_profile)),
     );
 }
 
 #[aster_forge_api_docs_macros::path(
     put,
-    path = "/api/v1/profiles/minecraft/{uuid}/textures/{texture_type}",
+    path = "/api/v1/me/minecraft-profiles/{uuid}/textures/{texture_type}",
     tag = "profiles",
     operation_id = "bind_current_user_minecraft_profile_texture",
     request_body = BindMinecraftTextureReq,
@@ -77,7 +73,9 @@ pub async fn bind_minecraft_profile_texture(
     req: HttpRequest,
     path: web::Path<(String, String)>,
     body: web::Json<BindMinecraftTextureReq>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
+    let user_id = user.id;
     tracing::debug!(
         texture_id = body.texture_id,
         "received current user minecraft profile texture bind request"
@@ -101,15 +99,11 @@ pub async fn bind_minecraft_profile_texture(
         ));
     }
     let texture_type = parse_profile_texture_type(&texture_type_raw)?;
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
     let profile =
-        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id())
-            .await?;
+        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user_id).await?;
     let stored = texture::bind_wardrobe_texture_to_profile(
         state.get_ref(),
-        user.id(),
+        user_id,
         &profile,
         body.texture_id,
         texture_type,
@@ -117,7 +111,7 @@ pub async fn bind_minecraft_profile_texture(
     .await
     .map_err(texture_error_to_api_error)?;
 
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+    let ctx = audit::AuditContext::from_request(&req, user_id);
     log_profile_texture_audit(
         state.get_ref(),
         &ctx,
@@ -127,7 +121,7 @@ pub async fn bind_minecraft_profile_texture(
     .await;
 
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         profile_id = stored.profile.id,
         profile_texture_id = stored.texture.binding.id,
         texture_id = stored.texture.texture.id,
@@ -148,7 +142,7 @@ pub async fn bind_minecraft_profile_texture(
 
 #[aster_forge_api_docs_macros::path(
     delete,
-    path = "/api/v1/profiles/minecraft/{uuid}/textures/{texture_type}",
+    path = "/api/v1/me/minecraft-profiles/{uuid}/textures/{texture_type}",
     tag = "profiles",
     operation_id = "unbind_current_user_minecraft_profile_texture",
     params(
@@ -171,7 +165,9 @@ pub async fn unbind_minecraft_profile_texture(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<(String, String)>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
+    let user_id = user.id;
     let (uuid, texture_type_raw) = path.into_inner();
     tracing::debug!(
         profile_uuid = %uuid,
@@ -189,17 +185,13 @@ pub async fn unbind_minecraft_profile_texture(
         ));
     }
     let texture_type = parse_profile_texture_type(&texture_type_raw)?;
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
     let profile =
-        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id())
-            .await?;
+        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user_id).await?;
     let deleted = texture::delete_texture_for_profile(state.get_ref(), &profile, texture_type)
         .await
         .map_err(texture_error_to_api_error)?;
 
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+    let ctx = audit::AuditContext::from_request(&req, user_id);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -229,7 +221,7 @@ pub async fn unbind_minecraft_profile_texture(
     .await;
 
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         profile_id = profile.id,
         texture_type = ?texture_type,
         deleted = deleted.is_some(),
@@ -240,7 +232,7 @@ pub async fn unbind_minecraft_profile_texture(
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/profiles/minecraft",
+    path = "/api/v1/me/minecraft-profiles",
     tag = "profiles",
     operation_id = "list_current_user_minecraft_profiles",
     params(LimitQuery, CurrentMinecraftProfileListQuery),
@@ -255,18 +247,16 @@ pub async fn unbind_minecraft_profile_texture(
 /// optional name query filter, returned as Yggdrasil profile summaries.
 pub async fn list_minecraft_profiles(
     state: web::Data<AppState>,
-    req: HttpRequest,
     page: web::Query<LimitQuery>,
     query: web::Query<CurrentMinecraftProfileListQuery>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
     validate_request(&*query)?;
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
+    let user_id = user.id;
     let after_id = parse_id_cursor(query.after_id, "minecraft profile")?;
     let limit = page.limit_or(50, 100);
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         limit = limit.get(),
         has_cursor = after_id.is_some(),
         has_query = query.query.is_some(),
@@ -274,7 +264,7 @@ pub async fn list_minecraft_profiles(
     );
     let slice = crate::services::user::profile::list_profiles_for_user(
         state.get_ref(),
-        user.id(),
+        user_id,
         query.query.clone(),
         limit,
         after_id,
@@ -286,7 +276,7 @@ pub async fn list_minecraft_profiles(
         .map(session_flow::profile_summary)
         .collect::<Vec<_>>();
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         returned = profiles.len(),
         total = slice.total,
         has_next_cursor = slice.next_cursor.is_some(),
@@ -302,7 +292,7 @@ pub async fn list_minecraft_profiles(
 
 #[aster_forge_api_docs_macros::path(
     post,
-    path = "/api/v1/profiles/minecraft",
+    path = "/api/v1/me/minecraft-profiles",
     tag = "profiles",
     operation_id = "create_current_user_minecraft_profile",
     request_body = CreateMinecraftProfileReq,
@@ -320,17 +310,16 @@ pub async fn create_minecraft_profile(
     state: web::Data<AppState>,
     req: HttpRequest,
     body: web::Json<CreateMinecraftProfileReq>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
+    let user_id = user.id;
     tracing::debug!(
         profile_name_len = body.name.len(),
         "received current user minecraft profile create request"
     );
     validate_request(&*body)?;
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
-    let profile = session_flow::create_profile(state.get_ref(), user.id(), &body.name).await?;
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+    let profile = session_flow::create_profile(state.get_ref(), user_id, &body.name).await?;
+    let ctx = audit::AuditContext::from_request(&req, user_id);
     audit::log_with_details(
         state.get_ref(),
         &ctx,
@@ -349,7 +338,7 @@ pub async fn create_minecraft_profile(
     )
     .await;
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         profile_id = profile.id,
         profile_uuid = %profile.uuid,
         "current user minecraft profile created"
@@ -359,7 +348,7 @@ pub async fn create_minecraft_profile(
 
 #[aster_forge_api_docs_macros::path(
     put,
-    path = "/api/v1/profiles/minecraft/{uuid}/name",
+    path = "/api/v1/me/minecraft-profiles/{uuid}/name",
     tag = "profiles",
     operation_id = "rename_current_user_minecraft_profile",
     request_body = RenameMinecraftProfileReq,
@@ -380,7 +369,9 @@ pub async fn rename_minecraft_profile(
     req: HttpRequest,
     path: web::Path<String>,
     body: web::Json<RenameMinecraftProfileReq>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
+    let user_id = user.id;
     tracing::debug!(
         new_profile_name_len = body.name.len(),
         "received current user minecraft profile rename request"
@@ -397,15 +388,11 @@ pub async fn rename_minecraft_profile(
             error.message.unwrap_or_default(),
         ));
     }
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
     let Some(renamed) =
-        session_flow::rename_profile_for_user(state.get_ref(), user.id(), &uuid, &body.name)
-            .await?
+        session_flow::rename_profile_for_user(state.get_ref(), user_id, &uuid, &body.name).await?
     else {
         tracing::debug!(
-            user_id = user.id(),
+            user_id,
             profile_uuid = %uuid,
             "minecraft profile rename rejected missing profile"
         );
@@ -415,11 +402,11 @@ pub async fn rename_minecraft_profile(
         ));
     };
 
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+    let ctx = audit::AuditContext::from_request(&req, user_id);
     log_profile_rename_audit(state.get_ref(), &ctx, &renamed).await;
 
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         profile_id = renamed.profile.id,
         profile_uuid = %renamed.profile.uuid,
         temporarily_invalidated_token_count = renamed.temporarily_invalidated_token_count,
@@ -434,7 +421,7 @@ pub async fn rename_minecraft_profile(
 
 #[aster_forge_api_docs_macros::path(
     get,
-    path = "/api/v1/profiles/minecraft/{uuid}/textures",
+    path = "/api/v1/me/minecraft-profiles/{uuid}/textures",
     tag = "profiles",
     operation_id = "list_current_user_minecraft_profile_textures",
     params(("uuid" = String, Path, description = "Unsigned Minecraft profile UUID")),
@@ -450,9 +437,10 @@ pub async fn rename_minecraft_profile(
 /// Lists the skin and cape textures currently bound to the given profile.
 pub async fn list_minecraft_profile_textures(
     state: web::Data<AppState>,
-    req: HttpRequest,
     path: web::Path<String>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
+    let user_id = user.id;
     let uuid = path.into_inner();
     tracing::debug!(
         profile_uuid = %uuid,
@@ -468,15 +456,11 @@ pub async fn list_minecraft_profile_textures(
             error.message.unwrap_or_default(),
         ));
     }
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
     let profile =
-        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user.id())
-            .await?;
+        crate::services::user::profile::find_owned_profile(state.get_ref(), &uuid, user_id).await?;
     let textures = texture::texture_metadata_for_profile(state.get_ref(), &profile).await?;
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         profile_id = profile.id,
         count = textures.len(),
         "listed current user minecraft profile textures"
@@ -486,7 +470,7 @@ pub async fn list_minecraft_profile_textures(
 
 #[aster_forge_api_docs_macros::path(
     delete,
-    path = "/api/v1/profiles/minecraft/{uuid}",
+    path = "/api/v1/me/minecraft-profiles/{uuid}",
     tag = "profiles",
     operation_id = "delete_current_user_minecraft_profile",
     params(("uuid" = String, Path, description = "Unsigned Minecraft profile UUID")),
@@ -505,7 +489,9 @@ pub async fn delete_minecraft_profile(
     state: web::Data<AppState>,
     req: HttpRequest,
     path: web::Path<String>,
+    user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
+    let user_id = user.id;
     let uuid = path.into_inner();
     tracing::debug!(
         profile_uuid = %uuid,
@@ -521,14 +507,11 @@ pub async fn delete_minecraft_profile(
             error.message.unwrap_or_default(),
         ));
     }
-    let user = local::current_user(state.get_ref(), &req)
-        .await?
-        .into_user();
     let Some(deleted) =
-        session_flow::delete_profile_for_user(state.get_ref(), user.id(), &uuid).await?
+        session_flow::delete_profile_for_user(state.get_ref(), user_id, &uuid).await?
     else {
         tracing::debug!(
-            user_id = user.id(),
+            user_id,
             profile_uuid = %uuid,
             "minecraft profile delete rejected missing profile"
         );
@@ -538,11 +521,11 @@ pub async fn delete_minecraft_profile(
         ));
     };
 
-    let ctx = audit::AuditContext::from_request(&req, user.id());
+    let ctx = audit::AuditContext::from_request(&req, user_id);
     log_profile_delete_audit(state.get_ref(), &ctx, &deleted).await;
 
     tracing::debug!(
-        user_id = user.id(),
+        user_id,
         profile_id = deleted.profile.id,
         profile_uuid = %deleted.profile.uuid,
         deleted_texture_count = deleted.deleted_texture_count,

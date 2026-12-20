@@ -16,7 +16,7 @@ async fn yggdrasil_actions_write_audit_entries_with_presentation() {
     let access = setup_admin!(app);
 
     let req = crate::common::request::post()
-        .uri("/api/v1/profiles/minecraft")
+        .uri("/api/v1/me/minecraft-profiles")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "AuditMc" }))
         .to_request();

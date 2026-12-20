@@ -23,7 +23,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
 
     for invalid_name in ["ab", "bad-name", "nonascii猫", "ABCDEFGHIJKLMNOPQ"] {
         let req = crate::common::request::post()
-            .uri("/api/v1/profiles/minecraft")
+            .uri("/api/v1/me/minecraft-profiles")
             .insert_header(common::bearer_header(&access))
             .set_json(serde_json::json!({ "name": invalid_name }))
             .to_request();
@@ -38,7 +38,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     let max_profile = create_profile!(app, &access, "ABCDEFGHIJKLMNOP");
 
     let req = crate::common::request::get()
-        .uri("/api/v1/profiles/minecraft")
+        .uri("/api/v1/me/minecraft-profiles")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -55,7 +55,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(items[1]["name"], "ABCDEFGHIJKLMNOP");
 
     let req = crate::common::request::get()
-        .uri("/api/v1/profiles/minecraft?limit=9999")
+        .uri("/api/v1/me/minecraft-profiles?limit=9999")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -66,7 +66,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(body["data"]["total"], 2);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/profiles/minecraft?limit=1")
+        .uri("/api/v1/me/minecraft-profiles?limit=1")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -84,7 +84,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
 
     let req = crate::common::request::get()
         .uri(&format!(
-            "/api/v1/profiles/minecraft?limit=1&after_id={profile_cursor_id}"
+            "/api/v1/me/minecraft-profiles?limit=1&after_id={profile_cursor_id}"
         ))
         .insert_header(common::bearer_header(&access))
         .to_request();
@@ -99,7 +99,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(page_items[0]["id"], max_profile);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/profiles/minecraft?query=Xy1")
+        .uri("/api/v1/me/minecraft-profiles?query=Xy1")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -112,7 +112,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(search_items[0]["name"], "Xy1");
 
     let req = crate::common::request::get()
-        .uri("/api/v1/profiles/minecraft?query=mnop")
+        .uri("/api/v1/me/minecraft-profiles?query=mnop")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -124,7 +124,9 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
 
     let uuid_fragment = &min_profile[..12];
     let req = crate::common::request::get()
-        .uri(&format!("/api/v1/profiles/minecraft?query={uuid_fragment}"))
+        .uri(&format!(
+            "/api/v1/me/minecraft-profiles?query={uuid_fragment}"
+        ))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -136,7 +138,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
 
     let long_query = "a".repeat(65);
     let req = crate::common::request::get()
-        .uri(&format!("/api/v1/profiles/minecraft?query={long_query}"))
+        .uri(&format!("/api/v1/me/minecraft-profiles?query={long_query}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -199,7 +201,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert_eq!(admin_page_items[0]["id"], max_profile);
 
     let req = crate::common::request::patch()
-        .uri(&format!("/api/v1/profiles/minecraft/{min_profile}"))
+        .uri(&format!("/api/v1/me/minecraft-profiles/{min_profile}"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "NewName" }))
         .to_request();
@@ -207,7 +209,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     assert!(!resp.status().is_success());
 
     let req = crate::common::request::get()
-        .uri("/api/v1/profiles/minecraft")
+        .uri("/api/v1/me/minecraft-profiles")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -226,7 +228,7 @@ async fn minecraft_profile_duplicate_names_are_rejected_until_deleted() {
     let first_profile = create_profile!(app, &access, "ReusedName");
 
     let req = crate::common::request::post()
-        .uri("/api/v1/profiles/minecraft")
+        .uri("/api/v1/me/minecraft-profiles")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "ReusedName" }))
         .to_request();
@@ -236,14 +238,14 @@ async fn minecraft_profile_duplicate_names_are_rejected_until_deleted() {
     assert_eq!(body["code"], "minecraft_profile.name_taken");
 
     let req = crate::common::request::delete()
-        .uri(&format!("/api/v1/profiles/minecraft/{first_profile}"))
+        .uri(&format!("/api/v1/me/minecraft-profiles/{first_profile}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
     let req = crate::common::request::post()
-        .uri("/api/v1/profiles/minecraft")
+        .uri("/api/v1/me/minecraft-profiles")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "ReusedName" }))
         .to_request();
@@ -263,7 +265,7 @@ async fn minecraft_profile_rename_updates_name_and_temporarily_invalidates_bound
     validate_ygg_token_status!(app, &login.access_token, "rename-client", 204);
 
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/name"))
+        .uri(&format!("/api/v1/me/minecraft-profiles/{profile_id}/name"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "RenameNew" }))
         .to_request();
@@ -374,7 +376,7 @@ async fn yggdrasil_profile_name_summary_cache_refreshes_after_rename() {
     assert_eq!(body[0]["name"], "NameCacheOld");
 
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/name"))
+        .uri(&format!("/api/v1/me/minecraft-profiles/{profile_id}/name"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "NameCacheNew" }))
         .to_request();
@@ -417,7 +419,9 @@ async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_
     );
 
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/profiles/minecraft/{first_profile}/name"))
+        .uri(&format!(
+            "/api/v1/me/minecraft-profiles/{first_profile}/name"
+        ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "bad-name" }))
         .to_request();
@@ -427,7 +431,9 @@ async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_
     assert_eq!(body["code"], "bad_request");
 
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/profiles/minecraft/{first_profile}/name"))
+        .uri(&format!(
+            "/api/v1/me/minecraft-profiles/{first_profile}/name"
+        ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "RenameTwo" }))
         .to_request();
@@ -437,7 +443,7 @@ async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_
     assert_eq!(body["code"], "minecraft_profile.name_taken");
 
     let req = crate::common::request::put()
-        .uri("/api/v1/profiles/minecraft/not-a-uuid/name")
+        .uri("/api/v1/me/minecraft-profiles/not-a-uuid/name")
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "RenameOk" }))
         .to_request();
@@ -447,7 +453,9 @@ async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_
     assert_eq!(body["code"], "minecraft_profile.uuid_invalid");
 
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/profiles/minecraft/{second_profile}/name"))
+        .uri(&format!(
+            "/api/v1/me/minecraft-profiles/{second_profile}/name"
+        ))
         .insert_header(common::bearer_header(&user_access))
         .set_json(serde_json::json!({ "name": "StolenName" }))
         .to_request();
@@ -458,7 +466,9 @@ async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_
 
     let missing_uuid = "00000000000000000000000000000000";
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/profiles/minecraft/{missing_uuid}/name"))
+        .uri(&format!(
+            "/api/v1/me/minecraft-profiles/{missing_uuid}/name"
+        ))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "RenameOk" }))
         .to_request();
@@ -477,7 +487,7 @@ async fn minecraft_profile_rename_same_name_is_noop_for_tokens() {
     let login = ygg_login!(app, "admin@example.com", "same-rename-client");
 
     let req = crate::common::request::put()
-        .uri(&format!("/api/v1/profiles/minecraft/{profile_id}/name"))
+        .uri(&format!("/api/v1/me/minecraft-profiles/{profile_id}/name"))
         .insert_header(common::bearer_header(&access))
         .set_json(serde_json::json!({ "name": "SameRename" }))
         .to_request();
@@ -527,14 +537,14 @@ async fn minecraft_profile_delete_unbinds_textures_keeps_wardrobe_revokes_tokens
     let texture_hash = texture_hash_from_property(&textures, "SKIN").to_string();
 
     let req = crate::common::request::delete()
-        .uri(&format!("/api/v1/profiles/minecraft/{profile_id}"))
+        .uri(&format!("/api/v1/me/minecraft-profiles/{profile_id}"))
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 204);
 
     let req = crate::common::request::get()
-        .uri("/api/v1/profiles/minecraft")
+        .uri("/api/v1/me/minecraft-profiles")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -560,7 +570,7 @@ async fn minecraft_profile_delete_unbinds_textures_keeps_wardrobe_revokes_tokens
     assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
 
     let req = crate::common::request::get()
-        .uri("/api/v1/wardrobe/textures")
+        .uri("/api/v1/me/wardrobe/textures")
         .insert_header(common::bearer_header(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
