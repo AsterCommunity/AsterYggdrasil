@@ -62,14 +62,32 @@ class PeerRefreshAuthFailedError extends Error {
 	}
 }
 
-export function isCrossTabRefreshAuthFailure(error: unknown): boolean {
-	return (
+/**
+ * How a peer tab's refresh attempt failed, when `error` carries a cross-tab
+ * peer failure: "auth" means the server definitively rejected the shared
+ * session and every tab must end it, "transient" means the peer could not
+ * produce a result worth reusing (offline, rate limited, wait timed out) and
+ * the session must survive. `null` when the error is not a peer failure.
+ */
+export function peerRefreshFailureKind(
+	error: unknown,
+): "auth" | "transient" | null {
+	if (
 		error instanceof PeerRefreshAuthFailedError ||
 		(typeof error === "object" &&
 			error !== null &&
 			"crossTabRefreshAuthFailure" in error &&
 			error.crossTabRefreshAuthFailure === true)
-	);
+	) {
+		return "auth";
+	}
+	if (
+		error instanceof PeerRefreshFailedError ||
+		error instanceof PeerRefreshTimedOutError
+	) {
+		return "transient";
+	}
+	return null;
 }
 
 function isRefreshLock(value: unknown): value is RefreshLock {
@@ -287,6 +305,29 @@ function getStoredEventForLock(
 		: null;
 }
 
+/**
+ * Whether a peer tab broadcast a successful refresh while this tab was
+ * waiting (queued for the Web Lock, say): the winner already rotated the
+ * shared cookie, so the waiter adopts that result instead of issuing a
+ * second refresh. Bounded to results produced during this wait — a stored
+ * event from an earlier round, this tab's own event, a failure, or a live
+ * lease (someone is mid-refresh again) is not reusable evidence.
+ */
+function peerRefreshSucceededSince(waitStartedAt: number): boolean {
+	const event = readJsonStorageItem<unknown>(
+		"local",
+		STORAGE_KEYS.refreshEvent,
+	);
+	return (
+		isRefreshEvent(event) &&
+		event.status === "success" &&
+		event.ownerId !== currentTabId &&
+		event.createdAt >= waitStartedAt &&
+		Date.now() - event.createdAt <= REFRESH_WAIT_TIMEOUT_MS &&
+		!lockIsActive(readLock())
+	);
+}
+
 function resultFromRefreshEvent(event: RefreshEvent): PeerWaitResult {
 	if (event.status === "failure" && event.failureKind === "auth") {
 		return "auth_failure";
@@ -475,9 +516,9 @@ async function refreshWithoutConfirmedLock(
 	}
 }
 
-export async function runWithCrossTabRefreshLock(
+async function runWithRefreshLease(
 	refresh: () => Promise<void>,
-	options: RunWithCrossTabRefreshLockOptions = {},
+	options: RunWithCrossTabRefreshLockOptions,
 ): Promise<boolean> {
 	if (typeof window === "undefined") {
 		await refresh();
@@ -525,4 +566,59 @@ export async function runWithCrossTabRefreshLock(
 	}
 
 	throw new PeerRefreshTimedOutError();
+}
+
+/** Web Locks provide a real origin-wide mutex where available, including tabs
+ * suspended past their lease. The heartbeat lease remains the fallback for
+ * older clients, and the backend same-client stale-refresh grace window stays
+ * the boundary for the races a best-effort browser lock cannot rule out. */
+export async function runWithCrossTabRefreshLock(
+	refresh: () => Promise<void>,
+	options: RunWithCrossTabRefreshLockOptions = {},
+): Promise<boolean> {
+	if (typeof navigator !== "undefined" && navigator.locks) {
+		// Recorded before requesting: a success event produced after this
+		// moment belongs to a refresh that answered for this tab while it
+		// sat in the lock queue.
+		const queuedSince = Date.now();
+		// The wait deadline must cover queueing for the Web Lock itself: the
+		// in-lease deadline below only starts once the lock is granted, so a
+		// hung holder would otherwise park every tab here indefinitely.
+		// Aborting a still-queued request gives up without refreshing — the
+		// holder keeps the lock and this tab keeps its session — and reports
+		// the same transient timeout the lease path reports.
+		const controller = new AbortController();
+		const deadline = setTimeout(
+			() => controller.abort(),
+			REFRESH_WAIT_TIMEOUT_MS,
+		);
+		try {
+			return await navigator.locks.request(
+				STORAGE_KEYS.refreshLock,
+				{ signal: controller.signal },
+				() => {
+					// Queued tabs are granted the lock only after the winner
+					// finished and released its lease, so the lease-based result
+					// reuse below never sees the winner's event. Check for it
+					// first: the loser adopts instead of rotating again.
+					if (peerRefreshSucceededSince(queuedSince)) {
+						return Promise.resolve(false);
+					}
+					return runWithRefreshLease(refresh, options);
+				},
+			);
+		} catch (error) {
+			if (
+				controller.signal.aborted &&
+				error instanceof DOMException &&
+				error.name === "AbortError"
+			) {
+				throw new PeerRefreshTimedOutError();
+			}
+			throw error;
+		} finally {
+			clearTimeout(deadline);
+		}
+	}
+	return runWithRefreshLease(refresh, options);
 }
