@@ -21,7 +21,7 @@ AsterYggdrasil 支持两种 metrics 出口，相互独立、可以同时启用�
 | `--features otlp-metrics` | OTLP exporter |
 | `--features full` | 全部能力（含 metrics 与 otlp-metrics） |
 
-关键语义：**配置不会逼构建编译它没有的 exporter**。加载配置时，本构建未编译的 exporter 段会被整体归零忽略——一份为 `full` 构建写的配置文件，拿到默认构建上不会启动失败，只是对应的段不生效。但如果某个构建显式编译了对应 feature，配置里 `enabled = true` 的段会照常启用。
+关键语义：**配置不会逼构建编译它没有的 exporter**。加载配置时，本构建未编译的 exporter 段会被整体归零忽略——一份为 `full` 构建写的配置文件，拿到默认构建上不会启动失败，只是对应的段不生效。但如果某个构建显式编译了对应 feature，配置里 `enabled = true` 的段会照常启用。归零发生时启动日志会留一条 `warn`（exporter 已配置但构建缺少对应 feature）——这是部署上发现“配置写了、指标没生效”的唯一线索。默认镜像不带这两个 feature：`-metrics` 镜像变体只补 Prometheus，OTLP 需要含 `otlp-metrics` 的自行构建。
 
 ## 基础段
 
