@@ -20,15 +20,18 @@ pub use asset::maintenance::{
     OrphanTextureCleanupResult, TextureStoreConsistencyIssue, TextureStoreConsistencyIssueKind,
     TextureStoreConsistencyReport, check_texture_storage_consistency, cleanup_orphan_texture_blobs,
 };
-pub(in crate::services::texture) use asset::query::latest_round_texture_library_metadata_by_texture_ids;
-pub use asset::query::{
+pub(in crate::services::texture) use asset::metadata::latest_round_texture_library_metadata_by_texture_ids;
+pub use asset::metadata::{
     admin_texture_library_metadata, admin_texture_library_metadata_by_texture_ids,
     admin_texture_library_metadata_from_rows, default_skin_metadata,
-    public_texture_library_metadata_for_published, read_texture_blob_bytes,
-    serving_texture_blob_by_hash, serving_texture_by_hash, texture_blob_by_hash, texture_by_hash,
-    texture_metadata, texture_metadata_for_profile, texture_tag_info, textures_for_profile,
-    wardrobe_texture_metadata, wardrobe_texture_metadata_by_texture_ids,
-    wardrobe_texture_metadata_from_rows, wardrobe_texture_metadata_with_tags_on,
+    public_texture_library_metadata_for_published, texture_metadata, texture_metadata_for_profile,
+    texture_tag_info, textures_for_profile, wardrobe_texture_metadata,
+    wardrobe_texture_metadata_by_texture_ids, wardrobe_texture_metadata_from_rows,
+    wardrobe_texture_metadata_with_tags_on,
+};
+pub use asset::query::{
+    read_texture_blob_bytes, serving_texture_blob_by_hash, serving_texture_by_hash,
+    texture_blob_by_hash, texture_by_hash,
 };
 pub use builtin::{
     DefaultSkin as EmbeddedDefaultSkin, by_hash as embedded_default_skin_by_hash,
