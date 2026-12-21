@@ -19,8 +19,11 @@ coverage:
   status:
     patch:
       default:
-        # Platform default for patch coverage.
-        target: 80%
+        # The platform's current behavior, stated explicitly: the patch status
+        # holds an automatic target (must not fall below the project's existing
+        # coverage), not a fixed percentage. Owner ruling 2026-12-22; changing
+        # this gate goes through the aster-automation#57 org-level sync.
+        target: auto
     project:
       default:
         # Platform default: no fixed percentage; the project status holds the
