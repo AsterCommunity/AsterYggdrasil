@@ -67,7 +67,10 @@ jobs:
       # (playwright.protocol.config.ts): same backend binary, its own port and
       # runtime directory, no browser contexts. The UI run above leaves the
       # built binary in target/e2e, so the server starts without a rebuild.
+      # always(): a UI failure must not mask the protocol suite, whose binary
+      # was already built before the UI run started.
       - name: Run protocol E2E tests
+        if: always()
         working-directory: frontend-panel
         run: PLAYWRIGHT_BROWSERS_PATH=.playwright ASTER_E2E_SKIP_BUILD=1 bun run test:e2e:protocol
 
