@@ -12,5 +12,5 @@ pub use session_flow::{
     minecraft_services_player_attributes, minecraft_services_privacy_blocklist,
     minecraft_services_privileges, profile_by_uuid, profile_info, profile_key_certificate,
     profile_summary, profiles_by_names, refresh, rename_profile, rename_profile_for_user, signout,
-    validate, validate_profile_name,
+    validate,
 };
