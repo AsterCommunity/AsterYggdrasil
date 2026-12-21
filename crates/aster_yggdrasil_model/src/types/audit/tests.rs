@@ -85,6 +85,10 @@ const ACTION_FIXTURES: &[(&str, AuditAction)] = &[
     ("user_passkey_rename", AuditAction::UserPasskeyRename),
     ("user_passkey_delete", AuditAction::UserPasskeyDelete),
     ("user_passkey_login", AuditAction::UserPasskeyLogin),
+    (
+        "user_passkey_counter_regression",
+        AuditAction::UserPasskeyCounterRegression,
+    ),
     ("admin_create_user", AuditAction::AdminCreateUser),
     ("admin_update_user", AuditAction::AdminUpdateUser),
     ("admin_disable_user", AuditAction::AdminDisableUser),

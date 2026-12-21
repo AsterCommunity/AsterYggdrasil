@@ -5,7 +5,7 @@
 )]
 
 use actix_web::http::Method;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{PASSWORD, admin_view, login, mailed_link, post, register, send, set_config};
 
@@ -114,6 +114,56 @@ async fn activation_refuses_unknown_and_blank_links() {
         blank.code(),
         "auth.link_not_valid",
         "validated before Forge"
+    );
+}
+
+/// A registration whose activation mail the stopped flow worker refuses still answers
+/// "check your mail" (the registration itself committed), and the refusal lands in the audit
+/// log as a mail delivery failure naming the account (review 2026-12-21 m13).
+#[actix_web::test]
+async fn a_registration_whose_activation_mail_is_refused_is_audited() {
+    let (state, _mailbox) = crate::common::setup_without_flow_worker().await;
+    super::serve_site(&state);
+    let app = create_test_app!(state.clone());
+    let admin = setup_admin!(app);
+    set_config(
+        &app,
+        &admin,
+        "auth_register_activation_enabled",
+        json!("true"),
+    )
+    .await;
+
+    let answer = register(&app, "lost_mail_user", "lost@example.org").await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(answer.body["data"]["requires_activation"], true);
+    assert!(answer.access.is_none(), "no session before activation");
+
+    let entries = crate::common::audit_entries(
+        &state,
+        aster_yggdrasil::services::ops::audit::AuditAction::MailDeliveryFailed,
+    )
+    .await;
+    assert_eq!(entries.len(), 1, "the refused mail is audited once");
+    // The account awaits activation, so the sign-in lookup does not see it; the admin view does.
+    let account_id = super::admin_view(&app, &admin, "lost_mail_user")
+        .await
+        .and_then(|view| view["id"].as_i64())
+        .expect("the registered account should show in the admin view");
+    assert_eq!(entries[0].user_id, account_id);
+    assert_eq!(entries[0].entity_type.as_str(), "mail");
+    let details: Value = serde_json::from_str(
+        entries[0]
+            .details
+            .as_deref()
+            .expect("the refused-mail entry carries details"),
+    )
+    .expect("audit details should be JSON");
+    assert_eq!(details["to_address"], "lost@example.org");
+    assert_eq!(details["template_code"], "register_activation");
+    assert_eq!(
+        details["error"], "the deferred mail worker is not running",
+        "the entry names the refusal"
     );
 }
 

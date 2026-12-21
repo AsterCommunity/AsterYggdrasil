@@ -71,6 +71,7 @@
 				"user_finish_access_review": "Finished account review",
 				"user_login": "User logged in",
 				"user_logout": "User logged out",
+				"user_passkey_counter_regression": "Suspicious passkey counter regression",
 				"user_passkey_delete": "Deleted passkey",
 				"user_passkey_login": "Passkey login",
 				"user_passkey_register": "Registered passkey",

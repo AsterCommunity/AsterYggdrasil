@@ -10,6 +10,7 @@ use crate::config::site_url;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{AccountRuntimeState as _, AppState};
 use crate::services::auth::local::AuthUserInfo;
+use crate::services::ops::audit;
 use crate::services::{auth::external, auth::local};
 use actix_web::http::header;
 use actix_web::{HttpRequest, HttpResponse, ResponseError as _, web};
@@ -579,13 +580,50 @@ pub async fn delete_link(
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
     let id = path.into_inner();
-    let proof = local::current_user(state.get_ref(), &req).await?.proof()?;
+    let signed_in = local::current_user(state.get_ref(), &req).await?;
+    let user_id = signed_in.user().id();
+    let proof = signed_in.proof()?;
+    // Snapshot before the unlink: afterwards the identity row is gone, and the entry names
+    // what was removed (AsterDrive's unlink audit does the same). The snapshot reads by id
+    // across every page of the account's identities, so it does not depend on the target
+    // sitting in the first page. A link another session removed between the snapshot and the
+    // delete is answered not-found and audits nothing.
+    let snapshot = external::find_link_by_id(state.get_ref(), user_id, id).await?;
     if let Unlink::NotLinked = external::delete_link(state.get_ref(), &proof, id).await? {
         return Err(AsterError::record_not_found(format!(
             "external auth identity link #{id}"
         )));
     }
+    audit::log_with_details(
+        state.get_ref(),
+        &audit::AuditContext::from_request(&req, user_id),
+        audit::AuditAction::UserExternalAuthUnlink,
+        audit::AuditEntityType::ExternalAuthIdentity,
+        Some(id),
+        snapshot.as_ref().map(|link| link.provider_key.as_str()),
+        || {
+            snapshot.as_ref().and_then(|link| {
+                audit::details(ExternalAuthUnlinkAuditDetails {
+                    provider_key: &link.provider_key,
+                    issuer: &link.issuer,
+                    subject: &link.subject,
+                })
+            })
+        },
+    )
+    .await;
     Ok(HttpResponse::Ok().json(ApiResponse::<()>::ok_empty()))
+}
+
+/// Audit details of one unlinked external identity, as the snapshot before the unlink saw it.
+#[derive(Serialize)]
+struct ExternalAuthUnlinkAuditDetails<'a> {
+    /// Provider row the identity linked through.
+    provider_key: &'a str,
+    /// Issuer namespace the identity was created under.
+    issuer: &'a str,
+    /// Subject the provider named the account by.
+    subject: &'a str,
 }
 
 /// A request's Forge cookies, as the external sign-in's steps read them: with the request's own

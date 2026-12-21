@@ -19,7 +19,7 @@ use aster_forge_validation::email::NormalizedEmail;
 use aster_forge_validation::identity::username::Username;
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionRegistry};
 use aster_yggdrasil_model::types::user::{UserRole, UserStatus};
-use sea_orm::{ActiveModelTrait, Set};
+use sea_orm::Set;
 
 use super::{
     AdminEmailStandingAction, AdminUpdateUserInput, AdminUserInfo, account_status, get_user,
@@ -328,7 +328,7 @@ where
                     profile.into_row().into();
                 active.role = Set(role);
                 active.updated_at = Set(now);
-                active.update(&txn).await?;
+                account_profile_repo::update(&txn, active).await?;
                 user_operator_scope_repo::replace_for_user(&txn, id, &scopes, now).await?;
             }
             Ok(Answer::Written { mailed })

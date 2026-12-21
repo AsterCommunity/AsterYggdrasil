@@ -117,3 +117,31 @@ pub async fn delete_link<S: SharedRuntimeState>(
     )
     .await
 }
+
+/// The account's identity `id` with its provider, paged through every page: the unlink's audit
+/// snapshot must not depend on the target sitting in the first page (an account's identities
+/// outnumber the store's 100-per-page cut once it links more providers). `None` when no page
+/// names it — not linked, or its provider row is gone, which the listing already leaves out.
+///
+/// # Errors
+///
+/// The store's or repository's database error.
+pub async fn find_link_by_id(
+    state: &impl SharedRuntimeState,
+    account: i64,
+    id: i64,
+) -> Result<Option<ExternalAuthLinkInfo>> {
+    let mut cursor = None;
+    loop {
+        let page =
+            list_links_paginated(state, account, PageLimit::new(u64::MAX, u64::MAX), cursor)
+                .await?;
+        if let Some(link) = page.items.into_iter().find(|link| link.id == id) {
+            return Ok(Some(link));
+        }
+        cursor = match page.next_cursor {
+            Some(next) => Some((next.value, next.id)),
+            None => return Ok(None),
+        };
+    }
+}

@@ -140,6 +140,104 @@ async fn auth_passkey_register_login_and_replay_protection() {
     assert_eq!(resp.status(), 401);
 }
 
+/// A passkey assertion whose signature counter fell back is refused, and recorded as a
+/// `user_passkey_counter_regression` audit entry before the standing refusal: the tamper
+/// below pushes the stored counter ahead of the authenticator's, so the next assertion
+/// stalls against it — the clone hallmark webauthn-rs rejects on its own.
+#[actix_web::test]
+async fn auth_passkey_login_audits_a_counter_regression_and_still_refuses() {
+    let state = common::setup_with_memory_cache().await;
+    configure_passkey_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
+
+    let (mut softpasskey, passkey) = register_test_passkey(&app, &access, &csrf, "Laptop").await;
+    let user_id = admin_user_id(&state).await;
+    let passkey_id = passkey["id"].as_i64().expect("passkey id should exist");
+    let stored_passkey = passkey_repo::find_by_id_for_user(state.writer_db(), passkey_id, user_id)
+        .await
+        .expect("stored passkey lookup should succeed")
+        .expect("stored passkey should exist");
+
+    // First login: the soft authenticator's counter moves 0 -> 1 and the stored credential
+    // follows it, so the counter check below starts from a genuinely advanced state.
+    let (flow_id, challenge) = passkey_login_start(&app, Some("admin")).await;
+    let (challenge, user_handle) = allow_test_passkey_credential(challenge, &stored_passkey);
+    let mut credential = softpasskey
+        .do_authentication(Url::parse(TEST_BROWSER_ORIGIN).unwrap(), challenge)
+        .expect("soft passkey authentication should succeed");
+    credential.response.user_handle = Some(user_handle.as_bytes().to_vec());
+    let credential = serde_json::to_value(credential).expect("credential should serialize");
+    let resp = passkey_login_finish(&app, &flow_id, credential).await;
+    assert_eq!(resp.status(), 200);
+
+    let after_first_login =
+        passkey_repo::find_by_id_for_user(state.writer_db(), passkey_id, user_id)
+            .await
+            .expect("stored passkey lookup should succeed")
+            .expect("stored passkey should survive the first login");
+    let mut credential_json: Value = serde_json::from_str(&after_first_login.credential.0)
+        .expect("stored credential should be JSON");
+    assert_eq!(
+        credential_json["cred"]["counter"], 1,
+        "the first login advances the stored counter to the assertion's"
+    );
+    // Simulate a cloned credential: the server's stored counter jumps ahead of the
+    // authenticator's (whose next assertion carries 2), which is the compromise signal.
+    credential_json["cred"]["counter"] = serde_json::json!(3);
+    let tampered = StoredPasskeyCredential(
+        serde_json::to_string(&credential_json).expect("tampered credential should serialize"),
+    );
+    passkey::ActiveModel {
+        id: Set(passkey_id),
+        credential: Set(tampered),
+        sign_count: Set(3),
+        ..Default::default()
+    }
+    .update(state.writer_db())
+    .await
+    .expect("tampered passkey should update");
+
+    let (flow_id, challenge) = passkey_login_start(&app, Some("admin")).await;
+    let (challenge, user_handle) = allow_test_passkey_credential(challenge, &after_first_login);
+    let mut credential = softpasskey
+        .do_authentication(Url::parse(TEST_BROWSER_ORIGIN).unwrap(), challenge)
+        .expect("soft passkey authentication should succeed");
+    credential.response.user_handle = Some(user_handle.as_bytes().to_vec());
+    let credential = serde_json::to_value(credential).expect("credential should serialize");
+    let resp = passkey_login_finish(&app, &flow_id, credential).await;
+    assert_eq!(resp.status(), 401);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::AuthCredentialsFailed.as_str());
+
+    let entries = common::audit_entries(
+        &state,
+        aster_yggdrasil::services::ops::audit::AuditAction::UserPasskeyCounterRegression,
+    )
+    .await;
+    assert_eq!(entries.len(), 1, "the stalled counter is audited once");
+    assert_eq!(entries[0].user_id, user_id);
+    assert_eq!(entries[0].entity_type.as_str(), "passkey");
+    assert_eq!(entries[0].entity_id, Some(passkey_id));
+    assert_eq!(entries[0].entity_name.as_deref(), Some("Laptop"));
+    let details: Value = serde_json::from_str(
+        entries[0]
+            .details
+            .as_deref()
+            .expect("the regression entry carries details"),
+    )
+    .expect("audit details should be JSON");
+    assert_eq!(
+        details["sign_count"], 3,
+        "the entry reports the stored counter"
+    );
+    assert!(
+        entries[0].ip_address.is_some(),
+        "the entry keeps the requesting client's address"
+    );
+}
+
 #[actix_web::test]
 async fn auth_passkey_conditional_login_preserves_mediation() {
     let state = common::setup_with_memory_cache().await;

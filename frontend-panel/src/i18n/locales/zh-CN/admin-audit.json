@@ -71,6 +71,7 @@
 				"user_finish_access_review": "完成账号访问审查",
 				"user_login": "用户登录",
 				"user_logout": "用户登出",
+				"user_passkey_counter_regression": "可疑的 Passkey 计数器回退",
 				"user_passkey_delete": "删除 Passkey",
 				"user_passkey_login": "Passkey 登录",
 				"user_passkey_register": "注册 Passkey",

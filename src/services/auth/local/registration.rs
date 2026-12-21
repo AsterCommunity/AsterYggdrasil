@@ -16,7 +16,7 @@ use aster_forge_auth::browser::SourceChecked;
 use aster_forge_auth::credentials::NewPasswordHash;
 use aster_forge_auth::flows::{
     AfterRegistration, DEFAULT_DELIVERY_DEADLINE, NewRegistration, NewStanding,
-    Registration as ForgeRegistration, RegistrationMail,
+    Registration as ForgeRegistration, RegistrationMail, RequestRefused,
 };
 use aster_forge_auth::sign_in::FirstFactor;
 use aster_forge_config::system::{ConfigValue, SystemConfigUpsert};
@@ -35,12 +35,14 @@ use super::sign_in::{FactorRecheck, RequestClient};
 use crate::api::error_code::AsterErrorCode;
 use crate::config::auth_runtime::{AUTH_ALLOW_USER_REGISTRATION, RuntimeAuthPolicy};
 use crate::config::definitions::CONFIG_REGISTRY;
+use crate::config::mail::MailTemplate;
 use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
 use crate::runtime::{ConfigSyncRuntimeState, SharedRuntimeState};
 use crate::services::auth::request::request_origin;
+use crate::services::mail::audit as mail_audit;
 use crate::services::ops::audit::{self, AuditRequestInfo};
 use crate::services::ops::config::runtime::map_config_core_error;
 use actix_web::HttpRequest;
@@ -377,9 +379,25 @@ where
     match registered {
         Registered::Created {
             account_id,
-            then: AfterRegistration::Activation(mail),
+            then: AfterRegistration::Activation(_),
         } => {
-            flows.queue_registration_mail(mail, info.clone());
+            // Queue the activation mail the reporting way instead of Forge's silent
+            // fire-and-forget: a stopped worker leaves the account waiting for "send the
+            // activation mail again", with a delivery-failure entry in the audit log saying
+            // why nothing went out (review 2026-12-21 m13). The registration itself already
+            // committed, so the answer stays "check your mail" either way.
+            if let Err(refused) =
+                flows.request_activation(registrant.email.as_str(), &request, info.clone())
+            {
+                audit_activation_mail_lost(
+                    state,
+                    &info,
+                    account_id,
+                    registrant.email.as_str(),
+                    &refused,
+                )
+                .await;
+            }
             audit_registration(state, &info, account_id, registrant.username.as_str()).await;
             Ok(RegisterOutcome::CheckYourMail)
         }
@@ -474,6 +492,36 @@ where
         Some(account_id),
         Some(username),
         None,
+    )
+    .await;
+}
+
+/// Records the activation mail the flows refused to queue: the account waits for "send the
+/// activation mail again", and the log says why nothing went out.
+async fn audit_activation_mail_lost<S>(
+    state: &S,
+    info: &AuditRequestInfo,
+    account_id: i64,
+    email: &str,
+    refused: &RequestRefused,
+) where
+    S: SharedRuntimeState,
+{
+    mail_audit::log_delivery_failed(
+        state,
+        mail_audit::MailAuditInput {
+            actor_user_id: account_id,
+            ip_address: info.ip_address.as_deref(),
+            user_agent: info.user_agent.as_deref(),
+            to_address: email,
+            to_name: None,
+            template_code: MailTemplate::RegisterActivation.code().as_str(),
+            subject: None,
+            outbox_id: None,
+            attempt_count: None,
+            error: Some(&refused.to_string()),
+            correlation_id: None,
+        },
     )
     .await;
 }
