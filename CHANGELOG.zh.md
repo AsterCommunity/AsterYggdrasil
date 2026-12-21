@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:外部身份解绑改走 Forge 的 flow;Forge pin 前进到包含 AsterForge#946** — 解绑路由此前在 Forge store 之上保留两处产品侧权宜：翻页遍历做快照（`find_link_by_id` 走遍账号身份的每一页，让审计能点名排不进 store 首页的链接），删除后自己写 `user_external_auth_unlink` 审计条目——因为这个 pin 的 store 没有 flow 级解绑。AsterForge#946 补齐两个缺口（`ExternalFlows::unlink_in`、`ExternalIdentityStore::find_for_account`）并从公共 API 移除 store 级 `unlink_in`，git pin 因此前进。解绑现在走 flow：路由锁会话（`Recency::Any`，不变），Forge 在同一事务里删除身份并审计移除，经产品的 `flow_audit` 钩子点名身份——条目保持管理端统计所用的 `user_external_auth_unlink` 动作，但形状变化：`entity_type` 为 `user`（账号，与所有 flow 事件条目一致），`entity_id`/`entity_name` 为账号的，身份细节移到 `details.identity`（provider 行 id、issuer、subject）；link 事件的条目现在同样点名身份。`external_auth_identity` 仍是合法的存量实体类型——已有审计行照常解析——只是不再有新写入方。注册激活邮件不再绕道 `request_activation` 换取拒绝报告：注册路径直接排队从事务里拿到的邮件，`queue_registration_mail` 现在报告 `WorkerStopped` 与新增的 `RequestRefused::Full`（延迟队列容量满），拒绝照旧落为审计中的投递失败——resend 端点可恢复。占址通知的排队拒绝只是一行日志、不落审计（Yggdrasil 不发占址通知，没有丢失的邮件可恢复）。resend 端点对队列满回答可重试的 `503`，与 worker 停止同类，消息各自准确。(#290)
+
 - **转发材质票据改用按用途派生的密钥签名** — 转发材质 URL（`/sessionserver/session/minecraft/forwardedTextures/…`）中的票据此前直接用实例 JWT 密钥（`auth.jwt_secret`）签名，启动器会话签名钥与材质代理票据钥是同一份材料身兼两职。票据现在改为对 JWT 密钥做 HMAC-SHA256 域分隔派生（标签 `forwarded-texture-ticket-v1`）后签名；签名与验证经由同一函数派生，用原始密钥或其他标签签出的票据一律拒绝（内部评审 2026-12-21 m1）。与 `exp` 必填（#251）一样，升级前签发的票据就此作废：票据是短时效代理凭证（一天），只存在于已下发给启动器的 profile URL 里，不做新旧钥双轨过渡——启动器拿着升级前的在途票据会得到一次查询未命中，并在下一次 `hasJoined`/profile 响应后自愈。修改标签即未来的轮换手段，会一次性作废全部已签发票据。
 
 - **Breaking:当前用户与公开读路由树收敛到 `/api/v1/me` 与 `/api/v1/pub`** — 当前用户表面散落在四个兄弟前缀（`/account/*`、`/profiles/minecraft…`、`/wardrobe/**`、`/permissions…`）里，甚至有两个鉴权动作住在公开的 `/texture-library/**` scope 内；公开读则分散在 `/texture-library`、`/texture-previews` 与 `/public/frontend-config`。路由树现在按其服务对象命名：`/api/v1/me/**` 是当前用户人格——单一 scope 携带 `JwtAuth` 加每 IP 的 `api` 档（档在鉴权检查外层包裹，超限客户端不会消耗一次 token 校验），handler 读取已解析的用户而不是重新鉴权；`/api/v1/pub/**` 是匿名读，按子树分档（`texture-library` 与 `frontend-config` 带 `public` 档；`texture-previews` 不设档）。两个动作按语义而非旧前缀移动：复制进衣柜是创建衣柜条目的动作（`POST /api/v1/me/wardrobe/textures/{texture_id}/copy`），举报以当前用户树为目标、材质 ID 放进请求体（`POST /api/v1/me/texture-reports`，body 新增 `texture_id`）。`GET /api/v1/me/wardrobe/tags` 留在原地但按其服务内容命名：衣柜过滤用的共享库标签字典。所有旧 URL 消失——没有重定向、没有别名：
@@ -51,6 +53,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **改写失败的转发 profile 改为拒绝，而不是带着上游原始 URL 应答** — 转发 `hasJoined` 在开启了材质转发的上游命中 profile 后，若改写其材质 URL 失败（上游 textures 属性解析不了、公开 base URL 或签名钥缺失），响应此前仍带着上游的原始材质 URL 下发，只有一条服务端 WARN：启动器就此绕开本实例的材质代理策略直连上游，forward-check 审计照记 `matched`，上游行照记健康成功。改写失败现在按该上游检查失败判定：不下发该 profile，编排转向下一个上游（与上游检查失败同一路径），上游行记录失败与改写错误，forward-check 审计以 `failed` 携带同一错误。只有配置出问题时才会走到这条路径，而把未改写的 profile 应答出去本来就是错误答案。(内部评审 2026-12-21 m2)
+
+- **公开材质预览解析共享哈希的每个模型** — 公开预览路由此前从哈希的任意单行材质推导渲染模型，并把请求的 file name 与该行模型单独比对：当多个玩家以不同皮肤模型绑定同一张图时，除首行模型外的所有模型 URL 都会永久 404。serving 判定是按哈希的决策，而预览 file name 本身已两重编码模型（模型段与渲染指纹），因此模型现在来自请求本身：路由将 file name 与每个模型的规范名全等比对，要求获准行中存在皮肤行，然后渲染声明变体。行模型继续驱动元数据投影的 URL；这些 URL 指到的每个模型 URL 现在都能解析。无 file name 格式变化，也不双轨接受新旧两种名字。(internal review 2026-12-21 m6)
+
+- **撤回拒绝判定移入绑定事务内** — 两条新绑定路径（衣柜绑定、上传+绑定）此前在写操作之外读取最新库轮次：撤回或重新提交若落在读取与 upsert 之间，判定在检查之后翻转，绑定照样落库。每次库轮次写入都持有材质行锁，因此绑定决策现在在单一事务内执行：锁材质行、读判定、写槽位；墙钟在锁后读取。语义不变：既有绑定继续穿着，`NotFound` / `wardrobe.texture_library_withdrawn` 错误形态与状态码相同，空槽并发绑定依旧互不冲突。(internal review 2026-12-21 m7)
 
 - **公开材质字节与预览遵循消费与撤回语义** — `GET /api/yggdrasil/textures/{hash}` 之前按哈希返回任意已上传材质的字节，并带一年期 `immutable` 缓存：被撤回的材质永远可下载，Private、未发布或被驳回的内容对任何持有哈希者泄露。字节层现在判定消费语义而非裸可见性：哈希在活跃 profile 绑定引用它（协议消费——上传默认 Private，启动器加载 Private 绑定的皮肤）或其库轮次为 Published 时提供，逐请求判定、先于任何缓存查询；其余一律回答不带可缓存头的 404。`/api/v1/texture-previews/{hash}/…` 路由在提供或入队渲染前执行同一判定；内嵌默认皮肤继续提供。面向拥有者的衣柜与管理端路径维持各自的鉴权。材质与预览响应改为缓存一天（`public, max-age=86400, immutable`）：哈希 URL 保持内容寻址与内容不可变，更短的时间窗限制被撤回内容在新响应下驻留缓存的时长——按上一年期响应已持有的副本维持原 TTL（RFC 9111），需要更早清除的部署应在边缘主动驱逐。(#245)
 

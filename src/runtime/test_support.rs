@@ -437,3 +437,35 @@ pub async fn failed_audit_writer() -> AuditWriter {
     );
     writer
 }
+
+/// Returns once a spawned call has reached the test database's pool acquire and
+/// pends there behind the held connection.
+///
+/// The interleaving tests hold the one writer connection and start the call
+/// under test on a task; this replaces a sleep that guessed when that call
+/// reached the pool. Tests run on the current-thread runtime, so yielding
+/// polls the spawned call deterministically: its first poll ends at the pool's
+/// acquire, which is pending while the holder keeps the only connection
+/// (`with_transaction`'s first await is the connection). Extra yields are
+/// idempotent — a pending task is not polled again without a wake — and the
+/// pool assertions below pin the premise: the call may be queued, but it
+/// cannot have taken the connection. SQLite keeps no lock-wait view (the
+/// `tests::common::row_locks` counterpart reads one from PostgreSQL and
+/// MySQL), so the pinned pool is the wait evidence.
+pub async fn until_call_is_queued_on_the_pool(database: &sea_orm::DatabaseConnection) {
+    let pool = database.get_sqlite_connection_pool();
+    for _ in 0..8 {
+        tokio::task::yield_now().await;
+    }
+    let max = pool.options().get_max_connections();
+    assert_eq!(
+        pool.size(),
+        max,
+        "the holder should still keep the only connection"
+    );
+    assert_eq!(
+        pool.num_idle(),
+        0,
+        "no connection should be idle while the holder keeps it"
+    );
+}

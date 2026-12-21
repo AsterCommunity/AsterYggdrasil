@@ -36,3 +36,32 @@ async fn a_refused_server_carries_forges_reason() {
     );
     assert_eq!(carried.code(), AsterError::config_error("").code());
 }
+
+/// A close that fails, the way a driver would report it.
+async fn a_failing_close() -> std::result::Result<(), sea_orm::DbErr> {
+    Err(sea_orm::DbErr::Custom("lock session close failed".into()))
+}
+
+/// The lock-session close cannot fail through sea-orm's drivers today (they close pools
+/// unconditionally), so the tail takes the close explicitly: a failed close is a warning
+/// and keeps the operation's result, success and failure alike.
+#[tokio::test]
+async fn a_failed_lock_close_keeps_the_operation_result() {
+    let survived = super::keep_result_through_close(Ok("migration report"), a_failing_close())
+        .await
+        .expect("a successful result survives a failed close");
+    assert_eq!(survived, "migration report");
+
+    let original = AsterError::database_operation("the original failure");
+    let error = super::keep_result_through_close::<()>(Err(original), a_failing_close())
+        .await
+        .expect_err("the original failure wins over the failed close");
+    let AsterError::DatabaseOperation(message) = &error else {
+        panic!("expected the database operation error, got: {error}")
+    };
+    assert_eq!(
+        message.as_str(),
+        "the original failure",
+        "the close must not replace the original failure"
+    );
+}

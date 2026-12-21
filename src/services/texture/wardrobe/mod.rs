@@ -16,9 +16,6 @@ use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::commit_effects::CommitEffects;
-use crate::services::texture::shared::{
-    invalidate_profile_texture_caches, invalidate_texture_hash_caches,
-};
 use crate::services::texture::validation::{
     normalize_texture_display_name, normalize_texture_tag_ids,
 };
@@ -385,64 +382,99 @@ where
             "Wardrobe texture type does not match the target slot.",
         ));
     }
-    // A texture whose latest library round is Withdrawn lost its public grant
-    // to a moderation verdict or an explicit departure: new bindings stay
-    // refused until resubmission. The round enum does not distinguish the two
-    // origins, so a deliberately unbound self-withdrawn texture also needs
-    // resubmission before it can be re-equipped; existing bindings keep
-    // wearing (the byte layer judges per request), and hash-level revocation
-    // across copies stays the admin hash-cleanup path.
-    if texture_library_round_repo::latest_round_is_withdrawn(state.reader_db(), wardrobe_texture.id)
-        .await
-        .map_err(TextureError::from)?
-    {
-        return Err(TextureError::with_detail(
-            TextureErrorKind::LibraryWithdrawn,
-            format!("wardrobe texture #{}", wardrobe_texture.id),
-        ));
-    }
-
-    let previous = minecraft_profile_texture_repo::find_by_profile_and_type(
-        state.reader_db(),
-        profile.id,
-        texture_type,
-    )
-    .await
-    .map_err(TextureError::from)?;
-    let texture = minecraft_profile_texture_repo::upsert_for_profile(
+    // The bind decision runs in one transaction under the texture row lock:
+    // the target row is locked, then the withdrawn verdict is read, then the
+    // slot is written. Every library-round write — submission, withdrawal,
+    // review — holds the same texture lock, so a verdict can no longer flip
+    // between an outside read and the write (review 2026-12-21 m7). The
+    // refusal keeps its shape: a texture whose latest round is `Withdrawn`
+    // lost its public grant to a moderation verdict or an explicit
+    // departure, so new bindings stay refused until resubmission (the round
+    // enum does not distinguish the two origins, and a deliberately unbound
+    // self-withdrawn texture also needs resubmission before it can be
+    // re-equipped); existing bindings keep wearing (the byte layer judges
+    // per request), and hash-level revocation across copies stays the admin
+    // hash-cleanup path.
+    let (texture, previous) = aster_forge_db::transaction::with_transaction_effects(
         state.writer_db(),
-        minecraft_profile_texture_repo::UpsertMinecraftProfileTexture {
-            profile_id: profile.id,
-            texture_id: wardrobe_texture.id,
-            texture_type,
-        },
-        // No lock: one upsert statement; waiting for the slot's writers only ages the stamp.
-        state
-            .clock()
-            .now_unlocked(TEXTURE_TRANSACTIONS)
-            .map_err(AsterError::from)?,
-    )
-    .await
-    .map_err(|error| {
-        // The ownership read above happens outside the write, so the texture
-        // can be deleted before the upsert: the upsert's own texture read
-        // reports it as RecordNotFound, and a deletion racing the write
-        // itself fails the binding's foreign key. Both mean the bind target
-        // is gone. Concurrent binds of an empty slot cannot conflict (the
-        // upsert resolves the slot's unique index itself), so every other
-        // failure stays an internal error.
-        let gone = matches!(error, AsterError::RecordNotFound(_))
-            || error.database_error_kind()
-                == Some(aster_forge_db::DatabaseErrorKind::ForeignKeyConstraint);
-        if gone {
-            TextureError::with_detail(
-                TextureErrorKind::NotFound,
-                format!("wardrobe texture #{}", wardrobe_texture.id),
+        CommitEffects::new(state),
+        async |txn,
+               effects|
+               -> std::result::Result<
+            (
+                minecraft_profile_texture_repo::ProfileTexture,
+                Option<minecraft_profile_texture_repo::ProfileTexture>,
+            ),
+            TextureError,
+        > {
+            let Some(locked) = minecraft_texture_repo::lock_by_id(txn, wardrobe_texture.id).await?
+            else {
+                return Err(TextureError::with_detail(
+                    TextureErrorKind::NotFound,
+                    format!("wardrobe texture #{}", wardrobe_texture.id),
+                ));
+            };
+            if texture_library_round_repo::latest_round_is_withdrawn(txn, wardrobe_texture.id)
+                .await?
+            {
+                return Err(TextureError::with_detail(
+                    TextureErrorKind::LibraryWithdrawn,
+                    format!("wardrobe texture #{}", wardrobe_texture.id),
+                ));
+            }
+            let previous = minecraft_profile_texture_repo::find_by_profile_and_type(
+                txn,
+                profile.id,
+                texture_type,
             )
-        } else {
-            TextureError::from(error)
-        }
-    })?;
+            .await?;
+            let texture = minecraft_profile_texture_repo::upsert_for_profile(
+                txn,
+                minecraft_profile_texture_repo::UpsertMinecraftProfileTexture {
+                    profile_id: profile.id,
+                    texture_id: wardrobe_texture.id,
+                    texture_type,
+                },
+                state
+                    .clock()
+                    .now(&locked)
+                    .map_err(|error| TextureError::from(AsterError::from(error)))?,
+            )
+            .await
+            .map_err(|error| {
+                // The locked read above reports a vanished bind target, and a
+                // deletion racing the write itself fails the binding's
+                // foreign key; both mean the target is gone. Concurrent binds
+                // of an empty slot cannot conflict (the upsert resolves the
+                // slot's unique index itself), so every other failure stays
+                // an internal error.
+                let gone = matches!(error, AsterError::RecordNotFound(_))
+                    || error.database_error_kind()
+                        == Some(aster_forge_db::DatabaseErrorKind::ForeignKeyConstraint);
+                if gone {
+                    TextureError::with_detail(
+                        TextureErrorKind::NotFound,
+                        format!("wardrobe texture #{}", wardrobe_texture.id),
+                    )
+                } else {
+                    TextureError::from(error)
+                }
+            })?;
+            // Cache invalidation rides the commit boundary: it runs when the
+            // commit is confirmed **and** when its outcome is unknown, so a
+            // committed-but-unreported bind never leaves a stale textures
+            // property behind.
+            effects.invalidate_profile_textures(profile.id);
+            effects.invalidate_texture_hash(&texture.texture.hash);
+            if let Some(previous) = previous.as_ref()
+                && previous.texture.id != texture.texture.id
+            {
+                effects.invalidate_texture_hash(&previous.texture.hash);
+            }
+            Ok((texture, previous))
+        },
+    )
+    .await?;
 
     if let Some(previous) = previous.as_ref()
         && previous.texture.id != texture.texture.id
@@ -455,11 +487,6 @@ where
         .await
     {
         tracing::warn!(?error, "unreferenced texture asset cleanup failed");
-    }
-    invalidate_profile_texture_caches(state, profile.id).await;
-    invalidate_texture_hash_caches(state, &texture.texture.hash).await;
-    if let Some(previous) = previous.as_ref() {
-        invalidate_texture_hash_caches(state, &previous.texture.hash).await;
     }
 
     tracing::debug!(

@@ -27,7 +27,7 @@ pub use link_page::{
     ExternalLinkAddress, ExternalLinkDescription, ExternalLinkStatus, complete_link, decline_link,
     describe_link,
 };
-pub use links::{delete_link, find_link_by_id, list_links_paginated};
+pub use links::{delete_link, list_links_paginated};
 pub use mail_step::{MailStepOutcome, confirm_mail_step, request_mail_step};
 pub use provider_config::{driver_config, provider_policy};
 pub use providers::{

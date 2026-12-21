@@ -318,3 +318,87 @@ async fn texture_preview_by_hash_follows_the_serving_judgment() {
     let body = test::read_body(resp).await;
     assert!(body.starts_with(b"\x89PNG"), "preview must be a PNG");
 }
+
+/// Two players bind the same image under different skin models; each panel
+/// URL carries its own model's file name. The public preview route must
+/// resolve both — the model comes from the requested file name, not from an
+/// arbitrary row's model column (review 2026-12-21 m6).
+#[actix_web::test]
+async fn texture_preview_by_hash_resolves_every_model_of_a_shared_hash() {
+    let (state, _storage_guard) = setup_yggdrasil_with_isolated_storage().await;
+    let app = create_test_app!(state.clone());
+    let admin_access = setup_admin!(app);
+    let classic_access = register_user!(app, "m6classic", "m6-classic@example.com", "password1234");
+    let slim_access = register_user!(app, "m6slim", "m6-slim@example.com", "lhvqkilp3304");
+
+    // The same bytes uploaded twice: one logical hash, two rows with
+    // different models.
+    let skin = png_texture_with_color(64, 64, image::Rgba([94, 0, 13, 255]));
+    let hash = sha256_hex(&skin);
+    let mut round_ids = Vec::new();
+    for (access, model) in [
+        (&classic_access, Some("default")),
+        (&slim_access, Some("slim")),
+    ] {
+        let resp = upload_wardrobe_texture_req!(app, access, "skin", model, &skin);
+        assert_eq!(resp.status(), 200);
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(body["data"]["hash"].as_str().unwrap(), hash);
+        let texture_id = body["data"]["id"].as_i64().unwrap();
+        let req = common::request::post()
+            .uri(&format!(
+                "/api/v1/me/wardrobe/textures/{texture_id}/library-submission"
+            ))
+            .insert_header(common::bearer_header(access))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: Value = test::read_body_json(resp).await;
+        round_ids.push(body["data"]["library_round_id"].as_i64().unwrap());
+    }
+    for round_id in &round_ids {
+        let resp = common::request::post()
+            .uri(&format!(
+                "/api/v1/admin/texture-library/rounds/{round_id}/approve"
+            ))
+            .insert_header(common::bearer_header(&admin_access))
+            .set_json(serde_json::json!({ "review_note": "shared hash preview" }))
+            .to_request();
+        let resp = test::call_service(&app, resp).await;
+        assert_eq!(resp.status(), 200);
+    }
+
+    for model in [
+        aster_yggdrasil::types::yggdrasil::MinecraftTextureModel::Default,
+        aster_yggdrasil::types::yggdrasil::MinecraftTextureModel::Slim,
+    ] {
+        let preview_url = aster_yggdrasil::services::texture::current_texture_preview_url(
+            state.runtime_config(),
+            &hash,
+            aster_yggdrasil::types::yggdrasil::MinecraftTextureType::Skin,
+            model,
+        )
+        .expect("each model maps to a preview url");
+        let resp =
+            test::call_service(&app, common::request::get().uri(&preview_url).to_request()).await;
+        assert_eq!(resp.status(), 202, "model {model:?} enqueues its variant");
+    }
+    assert_eq!(common::run_due_tasks(&state).await, 2);
+    for model in [
+        aster_yggdrasil::types::yggdrasil::MinecraftTextureModel::Default,
+        aster_yggdrasil::types::yggdrasil::MinecraftTextureModel::Slim,
+    ] {
+        let preview_url = aster_yggdrasil::services::texture::current_texture_preview_url(
+            state.runtime_config(),
+            &hash,
+            aster_yggdrasil::types::yggdrasil::MinecraftTextureType::Skin,
+            model,
+        )
+        .expect("each model maps to a preview url");
+        let resp =
+            test::call_service(&app, common::request::get().uri(&preview_url).to_request()).await;
+        assert_eq!(resp.status(), 200, "model {model:?} must serve");
+        let body = test::read_body(resp).await;
+        assert!(body.starts_with(b"\x89PNG"), "preview must be a PNG");
+    }
+}

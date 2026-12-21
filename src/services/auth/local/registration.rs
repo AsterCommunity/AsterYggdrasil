@@ -379,16 +379,15 @@ where
     match registered {
         Registered::Created {
             account_id,
-            then: AfterRegistration::Activation(_),
+            then: AfterRegistration::Activation(mail),
         } => {
-            // Queue the activation mail the reporting way instead of Forge's silent
-            // fire-and-forget: a stopped worker leaves the account waiting for "send the
-            // activation mail again", with a delivery-failure entry in the audit log saying
-            // why nothing went out (review 2026-12-21 m13). The registration itself already
-            // committed, so the answer stays "check your mail" either way.
-            if let Err(refused) =
-                flows.request_activation(registrant.email.as_str(), &request, info.clone())
-            {
+            // Queue the activation mail Forge handed out of the registration (it names the
+            // address and the origin the registration fixed): its refusal says the mail was
+            // not queued, not that the registration failed — the answer stays "check your
+            // mail", and the account recovers through "send the activation mail again". The
+            // refusal lands in the audit log as a delivery failure saying why nothing went
+            // out (review 2026-12-21 m13; Forge #946 made the queue report it).
+            if let Err(refused) = flows.queue_registration_mail(mail, info.clone()) {
                 audit_activation_mail_lost(
                     state,
                     &info,
@@ -416,7 +415,15 @@ where
             Ok(RegisterOutcome::SignedIn(session))
         }
         Registered::AddressTakenHidden(mail) => {
-            flows.queue_registration_mail(mail, info);
+            // Yggdrasil mails no taken-address notice (`admits_in` refuses the flow): queueing
+            // it only lets Forge's worker decide the same way. A refusal is a queue or worker
+            // condition, not a lost mail, so it is a log line, not a delivery-failure audit.
+            if let Err(refused) = flows.queue_registration_mail(mail, info) {
+                tracing::warn!(
+                    error = %refused,
+                    "the taken-address notice was not queued; the registration answer is unchanged"
+                );
+            }
             Ok(RegisterOutcome::CheckYourMail)
         }
         Registered::UsernameTaken => Err(AsterError::validation_error_code(
