@@ -19,6 +19,8 @@ description: "这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证
 
 仓库自带的 `docker-compose.yml` 默认引用 `edge`，跟随当前 beta 发行线。生产部署建议改用固定版本 tag 或固定 digest（见下文），让升级和回滚可复现。
 
+默认的 `edge` / `stable` / `latest` 镜像**不带** `metrics` / `otlp-metrics` feature：在配置里启用 Prometheus 或 OTLP 只会得到一条启动 `warn`，指标不会暴露。需要指标的部署改用 `-metrics` 变体 tag 或自行构建；详见 [Observability 的 feature 门控](/guide/observability.md#feature-门控)。
+
 ## 容器镜像与 Compose
 
 官方镜像发布在 `ghcr.io/astercommunity/asteryggdrasil`。仓库根目录的 `docker-compose.yml` 是最小可用部署的直接参照：

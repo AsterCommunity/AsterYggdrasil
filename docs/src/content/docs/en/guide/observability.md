@@ -21,7 +21,7 @@ Two build features decide which exporters exist:
 | `--features otlp-metrics` | the OTLP exporter |
 | `--features full` | everything, including metrics and otlp-metrics |
 
-Key semantics: **configuration never forces a build to have an exporter it was not compiled with**. When the config loads, an exporter section this build lacks is zeroed out and ignored — a config file written for a `full` build boots a default build without failing; the corresponding section just does not apply. A build that did compile a feature honors that section's `enabled = true` as usual.
+Key semantics: **configuration never forces a build to have an exporter it was not compiled with**. When the config loads, an exporter section this build lacks is zeroed out and ignored — a config file written for a `full` build boots a default build without failing; the corresponding section just does not apply. A build that did compile a feature honors that section's `enabled = true` as usual. The zeroing leaves a startup `warning` (the exporter is configured but this build lacks its feature) — the one signal that configured metrics do not apply. The default images ship without both features; deployments that need metrics use the `-metrics` image variants or build their own.
 
 ## The base section
 
