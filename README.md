@@ -49,7 +49,7 @@ It is probably not the right first choice when you need:
 
 ## Capabilities
 
-- **Site accounts** — registration, login, refresh, logout, first-admin setup, invitations, contact-verification flows, passkeys, external authentication (GitHub/Google/QQ/OIDC), bans, and scoped operators.
+- **Site accounts** — registration, login, refresh, logout, first-admin setup, invitations, access-review flows, passkeys, external authentication (OIDC/OAuth2/GitHub/Google/Microsoft/QQ), bans, and scoped operators.
 - **Yggdrasil protocol** — `authenticate`/`refresh`/`validate`/`invalidate`/`signout`, `join`/`hasJoined`, profile lookup, and signed texture properties with a rotatable signing key.
 - **Minecraft profiles** — multiple profiles per account, controlled renames that keep UUIDs and textures while invalidating launcher tokens.
 - **Textures** — skin/cape upload with PNG re-encoding and dimension checks, legacy cape compatibility, hash-addressed public reads, local/S3/MinIO storage, and forwarded-texture URLs for session-forward servers.
@@ -92,7 +92,7 @@ Test commands use [cargo-nextest](https://nexte.st/) (`cargo install cargo-nexte
 # backend
 cargo check
 cargo nextest run --profile ci --workspace --lib
-cargo clippy --workspace --all-features
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 # frontend
 cd frontend-panel
@@ -104,7 +104,7 @@ bun run test
 cd docs && bun install && bun run dev
 ```
 
-Project layout: the `aster_yggdrasil` crate owns the application (API, services, runtime assembly); `aster_yggdrasil_model` owns SeaORM entities and domain types; `aster_yggdrasil_migration` owns database migrations; `aster_yggdrasil_render` renders skin previews, and `aster_yggdrasil_protocol` owns the project-agnostic Yggdrasil wire model and error state machine, and `aster_yggdrasil_outbound` centralizes outbound HTTP policy. Shared runtime mechanics come from [`AsterForge`](https://github.com/AsterCommunity/AsterForge) crates pinned on crates.io.
+Project layout: the `aster_yggdrasil` crate owns the application (API, services, runtime assembly); `aster_yggdrasil_model` owns SeaORM entities and domain types; `aster_yggdrasil_migration` owns database migrations; `aster_yggdrasil_render` renders skin previews; `aster_yggdrasil_protocol` owns the project-agnostic Yggdrasil wire model and error state machine; `aster_yggdrasil_outbound` centralizes outbound HTTP policy; and `aster_yggdrasil_texture_storage` owns the texture object-storage contract (the `TextureStore` trait, its error type, and object-storage configuration types). Shared runtime mechanics come from [`AsterForge`](https://github.com/AsterCommunity/AsterForge) crates pinned on crates.io.
 
 ## License
 
