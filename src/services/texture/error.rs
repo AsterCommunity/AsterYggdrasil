@@ -220,6 +220,24 @@ impl From<AsterError> for TextureError {
     }
 }
 
+/// Lets a texture service closure run directly under
+/// `aster_forge_db::transaction::with_transaction`, whose error type must
+/// convert Forge's transaction-boundary failures. The mapping is the
+/// [`AsterError`] chain's, unchanged.
+impl From<aster_forge_db::DbError> for TextureError {
+    fn from(value: aster_forge_db::DbError) -> Self {
+        Self::from(AsterError::from(value))
+    }
+}
+
+/// The stable client-facing message; internal details stay server-side (see
+/// [`Self::protocol_message`]).
+impl std::fmt::Display for TextureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.protocol_message())
+    }
+}
+
 impl From<aster_yggdrasil_texture_storage::TextureStoreError> for TextureError {
     fn from(value: aster_yggdrasil_texture_storage::TextureStoreError) -> Self {
         tracing::warn!(error = %value, "texture object storage failed");
