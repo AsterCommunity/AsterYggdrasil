@@ -1,6 +1,9 @@
 services:
   asteryggdrasil:
-    image: ghcr.io/astercommunity/asteryggdrasil:latest
+    # `edge` follows the current beta release line. For reproducible
+    # deployments pin a version tag (vX.Y.Z) or an image digest instead;
+    # see docs/deployment/docker.md.
+    image: ghcr.io/astercommunity/asteryggdrasil:edge
     ports:
       - "3000:3000"
     volumes:

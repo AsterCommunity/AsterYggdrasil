@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **管理端封禁更新不再可能因未设置字段 panic** — 封禁更新仓储此前构建 SeaORM `ActiveModel` 并用 sea-orm 的 `ActiveValue::unwrap` 逐列取值：它对 not-set 值会 panic，且对 workspace 的 `unwrap_used` deny 不可见（那是 sea-orm 的固有方法，不是 `Option::unwrap`）。更新现在把每一列从补丁或已加载快照一次解析出来，不建 ActiveModel、无 panic 取值路径。（内部评审 2026-12-20 m19）
 - **激活关闭时注册会记录告警日志** — 激活关闭时，注册端点直接回答用户名或地址已被占用（文档化的账号存在性取舍）。每次此类注册现在记录一条显著的 `tracing` 告警点明该取舍，使从未主动选择它的运维能看到该端点的回答可以区分账号是否存在。（内部评审 2026-12-20 m5）
 - **转发上游响应体在有界预算下读取** — session-forward 的出站读取此前对上游响应体无大小上限：`GET /api/yggdrasil/sessionserver/session/minecraft/forwardedTextures/...` 用 `response.bytes()` 全量缓冲上游 PNG，`hasJoined` 的上游 profile 读取同样经 `.json()` 无界读取。上游是第三方皮肤站，恶意或被攻陷的上游可以用单个匿名请求推送任意大的响应体把实例打 OOM，而上传侧早已封顶 4 MiB——预算只防了一个方向。（内部评审 2026-12-21 M1）现在每次出站读取都经过同一个有界读取器：声明的 `Content-Length` 超过预算时在缓冲任何字节前拒绝，流式读取复检同一预算，撒谎或缺失的 Content-Length 无法绕过。预算取材质上传默认值（4 MiB），并且有意不做成配置项——它约束的是本实例对敌意上游的内存面，不是产品策略。材质代理回答 502；profile 读取把超限记为上游失败并在消息里点名预算，轮转继续走向下一个上游，攻击者得到的是明确拒绝而不是崩溃。
+- **随附的 docker-compose 引用流水线真正产出的镜像 tag** — `docker-compose.yml` 随附的是 `ghcr.io/astercommunity/asteryggdrasil:latest`，但镜像流水线只对非预发布 tag 推送 `latest` 与 `stable`，而本仓库只发布过预发布版本，因此引用的 tag 从不随发布更新——全新部署最多拉到旧流水线规则的遗留镜像，`docker compose pull` 完全不可依赖。（内部评审 2026-12-21 M7）compose 现在引用 `edge`——流水线在每次预发布时更新的滚动 tag——并注明需要可复现部署时改用版本 tag 或 digest；Docker 部署文档（中/英）补充了 tag 体系与 digest 固定部署的说明。
 
 ## [v0.1.0-beta.3] - 2026-12-19
 

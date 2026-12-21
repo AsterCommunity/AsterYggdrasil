@@ -7,6 +7,25 @@ description: "这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证
 
 如果尚未梳理上线检查顺序，请先看 [部署总览](/deployment/)。这页聚焦 Docker 场景下需要挂载和配置的内容。
 
+## 镜像 tag 与固定 digest
+
+`ghcr.io/astercommunity/asteryggdrasil` 上的 tag 分三类：
+
+| tag | 含义 | 更新时机 |
+| --- | --- | --- |
+| `vX.Y.Z`（如 `v0.1.0-beta.3`） | 固定版本，内容不可变 | 发布该版本时 |
+| `edge` / `edge-metrics` | 当前 beta 发行线的滚动 tag | 每次发布预发布版本时 |
+| `stable` / `latest` / `latest-metrics` | 稳定发行线 | 发布首个非预发布版本后才有内容 |
+
+仓库自带的 `docker-compose.yml` 默认引用 `edge`，跟随当前 beta 发行线。生产部署建议改用固定版本 tag 或固定 digest，让升级和回滚可复现：
+
+```bash
+docker pull ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+```
+
+`docker inspect` 输出形如 `ghcr.io/astercommunity/asteryggdrasil@sha256:...`。把 compose 的 `image` 改成这个 digest 形式后，`docker compose pull` 只会拉取这一个构建，升级就是有意识地修改 digest。发布流水线还会用 cosign 给镜像签名，可用 `cosign verify` 校验。
+
 ## 持久化目录
 
 容器内运行状态应挂载到 `/data`。至少需要持久化：

@@ -7,6 +7,25 @@ This page covers production deployment concerns for AsterYggdrasil as a Minecraf
 
 If you have not mapped the launch checklist yet, start with [Deployment Overview](/en/deployment/). This page focuses on what to mount and configure for Docker.
 
+## Image tags and digest pinning
+
+The tags on `ghcr.io/astercommunity/asteryggdrasil` come in three kinds:
+
+| Tag | Meaning | Updated |
+| --- | --- | --- |
+| `vX.Y.Z` (such as `v0.1.0-beta.3`) | Fixed release, immutable content | When that version is released |
+| `edge` / `edge-metrics` | Rolling tag of the current beta release line | On every pre-release |
+| `stable` / `latest` / `latest-metrics` | Stable release line | Only after the first non-prerelease ships |
+
+The bundled `docker-compose.yml` references `edge` by default, which follows the current beta release line. Production deployments should pin a version tag or an image digest instead, so upgrades and rollbacks are reproducible:
+
+```bash
+docker pull ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+```
+
+The `docker inspect` output looks like `ghcr.io/astercommunity/asteryggdrasil@sha256:...`. Point the compose `image` at that digest and `docker compose pull` will only ever fetch that one build; upgrading becomes a deliberate digest change. The release pipeline also signs images with cosign, which you can check with `cosign verify`.
+
 ## Persistent Data
 
 Runtime state inside the container should be mounted at `/data`. Persist at least:
