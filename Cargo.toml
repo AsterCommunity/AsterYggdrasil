@@ -332,7 +332,7 @@ aster_forge_config = { workspace = true, features = ["test-support"] }
 aster_forge_db = { workspace = true, features = ["test-support"] }
 aster_forge_db_migration = { workspace = true, features = ["test-support"] }
 aster_forge_logging = { workspace = true, features = ["test-support"] }
-# The synthetic pre-adoption rows (`adoption_fixture`) the seeded upgrade test writes.
+# The synthetic pre-adoption rows (`adoption_fixture`) the upgrade tests write.
 aster_yggdrasil_migration = { workspace = true, features = ["test-support"] }
 aster_forge_mail = { workspace = true, features = ["test-support"] }
 aster_forge_runtime = { workspace = true, features = ["test-support"] }

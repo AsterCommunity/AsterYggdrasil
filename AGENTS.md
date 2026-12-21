@@ -216,7 +216,7 @@ review 第二次发现同一类 bug 时，在同一个改动里把机械检查�
 - 新增后端行为至少补对应单元测试或集成测试。协议兼容、鉴权、安全、数据库迁移必须有测试。
 - 新增 Yggdrasil 端点时，测试要覆盖成功响应、错误响应、token 生命周期、profile/texture 字段、兼容性边界。
 - 修改迁移、repo 或 SQL 时，至少跑 SQLite 相关测试；跨数据库逻辑要考虑 `ASTER_TEST_DATABASE_BACKEND=postgres|mysql`。
-- 改动升级路径（migration、seeded 采纳、密封/恢复）时，保持合成种子库 fixture 在三后端矩阵每次跑通；真实旧库脚本只作手动入口，不进 CI 闸门。
+- 改动升级路径（migration、合成采纳 fixture、密封/恢复）时，保持合成 legacy fixture 在三后端矩阵每次跑通。历史种子库网（真实旧库 dump、守卫脚本与七个 `#[ignore]` seeded 测试）已于 2026-12-21 移除：beta.3 已带着验证过的迁移发布，进 tag 的 DDL 是冻结物，一次性验证已完成；升级保真断言由合成 fixture 接管并进 CI。
 - 修改前端服务层或关键 UI 流程时，跑 `bun run test`；涉及页面流程时补/跑 Playwright。
 - code review comments 进来时，先分辨真问题还是误报；真实问题分批修，修完每批都编译/测试。别被机器人牵着鼻子走。
 

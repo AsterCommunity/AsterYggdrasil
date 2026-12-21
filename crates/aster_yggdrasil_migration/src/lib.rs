@@ -23,8 +23,6 @@ pub mod adoption_fixture;
 #[cfg(test)]
 mod account_adoption_tests;
 mod coordination;
-#[cfg(test)]
-mod infra_adoption_tests;
 mod legacy_users;
 mod m20260606_000001_foundation_schema;
 mod m20260615_000001_yggdrasil_profiles;
