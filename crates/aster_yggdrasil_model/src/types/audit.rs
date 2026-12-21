@@ -76,6 +76,8 @@ aster_forge_macros::str_enum! {
         UserPasskeyDelete => "user_passkey_delete",
         /// Audit action stored and serialized as `user_passkey_login`.
         UserPasskeyLogin => "user_passkey_login",
+        /// Audit action stored and serialized as `user_passkey_counter_regression`.
+        UserPasskeyCounterRegression => "user_passkey_counter_regression",
         /// Audit action stored and serialized as `admin_create_user`.
         AdminCreateUser => "admin_create_user",
         /// Audit action stored and serialized as `admin_update_user`.
@@ -232,6 +234,7 @@ impl AuditAction {
             | Self::UserPasskeyRename
             | Self::UserPasskeyDelete
             | Self::UserPasskeyLogin
+            | Self::UserPasskeyCounterRegression
             | Self::UserReverify
             | Self::UserEmailProven
             | Self::MinecraftProfileCreate

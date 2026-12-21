@@ -5,10 +5,12 @@
 use actix_web::HttpRequest;
 use aster_forge_auth::sign_in::{FirstFactor, PasskeyVerification};
 
+use super::login::{
+    PasskeyLoginStartResp, serialize_login_options, store_login_challenge, verify_assertion,
+};
 use super::{
-    PasskeyAuthenticationChallenge, PasskeyLoginStartResp, build_webauthn,
-    ensure_passkey_login_enabled, new_flow_id, serialize_login_options, store_login_challenge,
-    verify_assertion, webauthn_error,
+    PasskeyAuthenticationChallenge, build_webauthn, ensure_passkey_login_enabled, new_flow_id,
+    webauthn_error,
 };
 use crate::errors::Result;
 use crate::runtime::SharedRuntimeState;
@@ -60,7 +62,7 @@ pub async fn finish_reverify(
     credential: serde_json::Value,
     req: &HttpRequest,
 ) -> Result<()> {
-    let asserted = verify_assertion(state, flow_id, credential).await?;
+    let asserted = verify_assertion(state, flow_id, credential, req).await?;
     // A passkey of another account is refused by Forge: the confirmation takes only a factor of
     // the locked account (`NoSecondFactors`), answered `401 auth.credentials_failed`.
     local::confirm_in_place(
