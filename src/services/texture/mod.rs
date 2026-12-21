@@ -30,7 +30,7 @@ pub use asset::metadata::{
     wardrobe_texture_metadata_with_tags_on,
 };
 pub use asset::query::{
-    read_texture_blob_bytes, serving_texture_blob_by_hash, serving_texture_by_hash,
+    read_texture_blob_bytes, serving_texture_blob_by_hash, serving_textures_by_hash,
     texture_blob_by_hash, texture_by_hash,
 };
 pub use builtin::{

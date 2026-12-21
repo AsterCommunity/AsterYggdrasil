@@ -141,22 +141,28 @@ where
     Ok(Some(blob))
 }
 
-/// [`texture_by_hash`] gated by the public serving judgment, for callers that
-/// need the full asset (preview resolution needs the texture type and model);
-/// `None` under the same conditions as
-/// [`serving_texture_blob_by_hash`].
-pub async fn serving_texture_by_hash<S: DatabaseRuntimeState>(
+/// Every active generation of `hash`, gated by the public serving judgment:
+/// empty when no row holds the hash or when no consumption grant applies.
+///
+/// One hash can hold several rows — the same image bound by different players
+/// under different skin models — so callers that derive render decisions from
+/// a row must read **all** of them instead of an arbitrary single row.
+pub async fn serving_textures_by_hash<S: DatabaseRuntimeState>(
     state: &S,
     hash: &str,
-) -> Result<Option<minecraft_texture_repo::TextureAsset>> {
-    let Some(texture) = texture_by_hash(state, hash).await? else {
-        return Ok(None);
-    };
-    if !texture_serving_granted(state.reader_db(), &texture.hash).await? {
-        tracing::debug!(hash, "texture serving judgment rejected the hash");
-        return Ok(None);
+) -> Result<Vec<minecraft_texture_repo::TextureAsset>> {
+    if !is_valid_texture_hash(hash) {
+        return Ok(Vec::new());
     }
-    Ok(Some(texture))
+    let textures = minecraft_texture_repo::list_by_hash(state.reader_db(), hash).await?;
+    if textures.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !texture_serving_granted(state.reader_db(), hash).await? {
+        tracing::debug!(hash, "texture serving judgment rejected the hash");
+        return Ok(Vec::new());
+    }
+    Ok(textures)
 }
 
 /// Reads a texture blob's bytes for serving, through the in-process LRU.
