@@ -364,6 +364,37 @@ class DbRuntime(unittest.TestCase):
         self.assertEqual(scan_file("src/api/routes/x.rs", "use crate::runtime::AppState;\n"), [])
 
 
+class DirectionRules(unittest.TestCase):
+    """The two remaining one-way bans (#255): a violating reference is reported
+    inside its own directory, and the same reference is legal elsewhere."""
+
+    def test_config_cannot_reach_services(self):
+        problems = scan_file(
+            "src/config/site_url.rs", "use crate::services::user::account::AccountUser;\n"
+        )
+        self.assertEqual(len(problems), 1)
+        self.assertIn("config-services violation", problems[0])
+
+    def test_config_rule_only_applies_to_config(self):
+        self.assertEqual(
+            scan_file("src/api/routes/x.rs", "use crate::services::user::account::AccountUser;\n"),
+            [],
+        )
+
+    def test_api_cannot_reach_db(self):
+        problems = scan_file(
+            "src/api/dto/mod.rs", "use crate::db::repository::texture_blob_repo;\n"
+        )
+        self.assertEqual(len(problems), 1)
+        self.assertIn("api-db violation", problems[0])
+
+    def test_api_rule_only_applies_to_api(self):
+        self.assertEqual(
+            scan_file("src/services/mod.rs", "use crate::db::repository::texture_blob_repo;\n"),
+            [],
+        )
+
+
 class TestSpans(unittest.TestCase):
     def test_cfg_test_module_is_found_by_brace_matching(self):
         code = lex("#[cfg(test)]\nmod tests {\n    fn f() { let x = '}'; }\n}\nfn after() {}\n")
