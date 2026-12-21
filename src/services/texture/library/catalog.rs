@@ -6,7 +6,7 @@ use crate::db::repository::{
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
-use crate::services::texture::asset::query::{
+use crate::services::texture::asset::metadata::{
     public_texture_library_metadata_for_published, wardrobe_texture_metadata_with_tags_on,
 };
 use crate::services::texture::validation::{

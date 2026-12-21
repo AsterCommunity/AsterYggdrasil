@@ -19,9 +19,7 @@ use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::commit_effects::CommitEffects;
-use crate::services::texture::shared::{
-    PNG_CONTENT_TYPE, invalidate_profile_texture_caches, invalidate_texture_hash_caches,
-};
+use crate::services::texture::shared::PNG_CONTENT_TYPE;
 use crate::services::user as user_services;
 use aster_forge_db::lock::Locked;
 use aster_forge_db::transaction::with_transaction_effects;
@@ -200,55 +198,91 @@ where
         },
     )
     .await?;
-    // Same rule as the wardrobe bind path: identical content reuses the
-    // existing texture row, so re-uploading a library-withdrawn texture would
-    // re-arm the serving grant a takedown removed. New bindings stay refused
+    // Same rule as the wardrobe bind path, judged the same way: identical
+    // content reuses the existing texture row, so re-uploading a
+    // library-withdrawn texture would re-arm the serving grant a takedown
+    // removed. The verdict is read inside the binding transaction under the
+    // texture row lock — every round write holds that lock — so a withdrawal
+    // committing after the upload finished cannot slip between an outside
+    // read and the write (review 2026-12-21 m7). New bindings stay refused
     // until resubmission; already-bound slots keep wearing.
-    if texture_library_round_repo::latest_round_is_withdrawn(state.reader_db(), wardrobe_texture.id)
-        .await
-        .map_err(TextureError::from)?
-    {
-        return Err(TextureError::with_detail(
-            TextureErrorKind::LibraryWithdrawn,
-            format!("wardrobe texture #{}", wardrobe_texture.id),
-        ));
-    }
-    let previous = minecraft_profile_texture_repo::find_by_profile_and_type(
-        state.reader_db(),
-        profile.id,
-        texture_type,
-    )
-    .await
-    .map_err(TextureError::from)?;
-
-    let texture = minecraft_profile_texture_repo::upsert_for_profile(
+    let outcome: std::result::Result<
+        (
+            minecraft_profile_texture_repo::ProfileTexture,
+            Option<minecraft_profile_texture_repo::ProfileTexture>,
+        ),
+        TextureError,
+    > = aster_forge_db::transaction::with_transaction_effects(
         state.writer_db(),
-        minecraft_profile_texture_repo::UpsertMinecraftProfileTexture {
-            profile_id: profile.id,
-            texture_id: wardrobe_texture.id,
-            texture_type,
-        },
-        // No lock: one upsert statement; waiting for the slot's writers only ages the stamp.
-        state
-            .clock()
-            .now_unlocked(TEXTURE_TRANSACTIONS)
-            .map_err(AsterError::from)?,
-    )
-    .await;
-    let texture = match texture {
-        Ok(texture) => texture,
-        Err(error) => {
-            if let Err(cleanup_error) = deletion::delete_asset(
-                state,
-                wardrobe_texture.id,
-                deletion::AssetDeletionGuard::Unreferenced,
-                "texture bind failure",
+        CommitEffects::new(state),
+        async |txn, effects| {
+            let Some(locked) = minecraft_texture_repo::lock_by_id(txn, wardrobe_texture.id).await?
+            else {
+                return Err(TextureError::with_detail(
+                    TextureErrorKind::NotFound,
+                    format!("wardrobe texture #{}", wardrobe_texture.id),
+                ));
+            };
+            if texture_library_round_repo::latest_round_is_withdrawn(txn, wardrobe_texture.id)
+                .await?
+            {
+                return Err(TextureError::with_detail(
+                    TextureErrorKind::LibraryWithdrawn,
+                    format!("wardrobe texture #{}", wardrobe_texture.id),
+                ));
+            }
+            let previous = minecraft_profile_texture_repo::find_by_profile_and_type(
+                txn,
+                profile.id,
+                texture_type,
+            )
+            .await?;
+            let texture = minecraft_profile_texture_repo::upsert_for_profile(
+                txn,
+                minecraft_profile_texture_repo::UpsertMinecraftProfileTexture {
+                    profile_id: profile.id,
+                    texture_id: wardrobe_texture.id,
+                    texture_type,
+                },
+                state
+                    .clock()
+                    .now(&locked)
+                    .map_err(|error| TextureError::from(AsterError::from(error)))?,
             )
             .await
+            .map_err(TextureError::from)?;
+            // Cache invalidation rides the commit boundary (committed and
+            // unknown alike), same as the wardrobe bind path.
+            effects.invalidate_profile_textures(profile.id);
+            effects.invalidate_texture_hash(&texture.texture.hash);
+            if let Some(previous) = previous.as_ref()
+                && previous.texture.id != texture.texture.id
+            {
+                effects.invalidate_texture_hash(&previous.texture.hash);
+            }
+            Ok((texture, previous))
+        },
+    )
+    .await;
+    let (texture, previous) = match outcome {
+        Ok(pair) => pair,
+        Err(error) => {
+            // A refusal carries no write; every other failure (a vanished
+            // bind target included) releases the just-stored asset when it
+            // truly has no other reference. A reused wardrobe asset is
+            // protected by its membership either way.
+            if error.kind() != TextureErrorKind::LibraryWithdrawn
+                && let Err(cleanup_error) = deletion::delete_asset(
+                    state,
+                    wardrobe_texture.id,
+                    deletion::AssetDeletionGuard::Unreferenced,
+                    "texture bind failure",
+                )
+                .await
             {
                 tracing::warn!(?cleanup_error, "unreferenced texture asset cleanup failed");
             }
-            return Err(TextureError::from(error));
+            return Err(error);
         }
     };
 
@@ -263,11 +297,6 @@ where
         .await
     {
         tracing::warn!(?cleanup_error, "unreferenced texture asset cleanup failed");
-    }
-    invalidate_profile_texture_caches(state, profile.id).await;
-    invalidate_texture_hash_caches(state, &texture.texture.hash).await;
-    if let Some(previous) = previous.as_ref() {
-        invalidate_texture_hash_caches(state, &previous.texture.hash).await;
     }
 
     tracing::debug!(

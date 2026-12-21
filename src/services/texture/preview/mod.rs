@@ -94,9 +94,10 @@ pub fn clear_texture_byte_caches_for_tests() {
 /// background task. Rendering never happens inline — the api process stays
 /// render-free and the worker process owns GPU-free projection work.
 ///
-/// The texture identity passes through the public serving judgment; owner and
-/// staff reads of unpublished textures go through
-/// [`texture_preview_for_texture`], which serves the same objects without it.
+/// The hash passes through the public serving judgment and the requested file
+/// name declares the render model; owner and staff reads of unpublished
+/// textures go through [`texture_preview_for_texture`], which serves the same
+/// objects without either.
 pub async fn texture_preview_by_hash<S>(
     state: &S,
     hash: &str,
@@ -112,22 +113,7 @@ where
     if !is_valid_texture_hash(hash) {
         return Err(texture_preview_not_found("invalid texture hash"));
     }
-
-    // The texture identity (existence, skin type, render model) comes from
-    // row fields alone, so the endpoint resolves it without touching object
-    // storage; the raw source bytes are only read by the render task path.
-    let texture_model = resolve_preview_texture_model(state, hash).await?;
-    let policy = state.runtime_config().texture_preview();
-    let expected_file_name = preview_file_name(&policy.spec, texture_model);
-    if file_name != expected_file_name {
-        tracing::debug!(
-            hash,
-            file_name,
-            expected_file_name,
-            "texture preview filename does not match current render spec"
-        );
-        return Err(texture_preview_not_found("texture preview variant"));
-    }
+    let texture_model = resolve_preview_texture_model(state, hash, file_name).await?;
     texture_preview_lookup(state, hash, texture_model).await
 }
 
@@ -275,25 +261,81 @@ struct PreviewSource {
     bytes: Vec<u8>,
 }
 
-/// Resolves the preview render model for a texture hash from database row
-/// fields (existence, skin type, model) without reading object storage.
-async fn resolve_preview_texture_model<S>(state: &S, hash: &str) -> Result<MinecraftTextureModel>
+/// Resolves the preview render model for a public hash-keyed request:
+/// which model the request may render, or an error shaped for the route's 404.
+///
+/// The serving judgment runs **per hash**, exactly like the byte route: one
+/// hash can hold several rows (the same image bound by different players
+/// under different skin models), and the judgment — an active binding or a
+/// published round — does not distinguish them. The model therefore cannot
+/// come from "the" row: it comes from the request itself. A preview file name
+/// already encodes the model twice (the model segment and the render
+/// fingerprint), so the declared model is recovered by matching the request
+/// against each model's canonical file name; no row field and no URL-shaped
+/// query parameter is involved. A hash whose granted rows contain a skin thus
+/// serves any model's canonical file name, which is what makes a second
+/// player's model URL resolve instead of dying against the first row's model
+/// (review 2026-12-21 m6).
+///
+/// Hashes without granted rows fall back to the embedded default skins,
+/// which pin their own model.
+async fn resolve_preview_texture_model<S>(
+    state: &S,
+    hash: &str,
+    file_name: &str,
+) -> Result<MinecraftTextureModel>
 where
-    S: DatabaseRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     // Owner and staff preview reads go through `texture_preview_for_texture`,
     // keyed by texture id behind their own auth checks. This public entry
     // keeps the serving judgment: a hash is only resolvable here while a
     // protocol grant applies.
-    if let Some(texture) = crate::services::texture::serving_texture_by_hash(state, hash).await? {
-        if texture.texture_type != MinecraftTextureType::Skin {
+    let textures = crate::services::texture::serving_textures_by_hash(state, hash).await?;
+    if !textures.is_empty() {
+        if textures
+            .iter()
+            .all(|texture| texture.texture_type != MinecraftTextureType::Skin)
+        {
             return Err(texture_preview_not_found("non-skin texture"));
         }
-        return Ok(texture.texture_model);
+        return declared_preview_model(state, file_name);
     }
-    default_skin::by_hash(hash)
-        .map(|skin| skin.model)
-        .ok_or_else(|| texture_preview_not_found("texture"))
+    match default_skin::by_hash(hash) {
+        Some(skin) => {
+            let policy = state.runtime_config().texture_preview();
+            if preview_file_name(&policy.spec, skin.model) == file_name {
+                Ok(skin.model)
+            } else {
+                Err(texture_preview_not_found("texture preview variant"))
+            }
+        }
+        None => Err(texture_preview_not_found("texture")),
+    }
+}
+
+/// The render model a preview file name declares, matched in full against
+/// each model's canonical name (engine, model, fingerprint) so a stale or
+/// forged name never resolves.
+fn declared_preview_model<S: RuntimeConfigRuntimeState>(
+    state: &S,
+    file_name: &str,
+) -> Result<MinecraftTextureModel> {
+    let policy = state.runtime_config().texture_preview();
+    let matches = |model| preview_file_name(&policy.spec, model) == file_name;
+    // One arm per `MinecraftTextureModel` variant: a new model becomes
+    // publicly servable only by adding it here.
+    if matches(MinecraftTextureModel::Default) {
+        return Ok(MinecraftTextureModel::Default);
+    }
+    if matches(MinecraftTextureModel::Slim) {
+        return Ok(MinecraftTextureModel::Slim);
+    }
+    tracing::debug!(
+        file_name,
+        "texture preview filename does not match current render spec"
+    );
+    Err(texture_preview_not_found("texture preview variant"))
 }
 
 async fn resolve_preview_source<S>(state: &S, hash: &str) -> Result<PreviewSource>
@@ -479,3 +521,6 @@ mod variant_identity_tests;
 
 #[cfg(test)]
 mod execution_paths_tests;
+
+#[cfg(test)]
+mod multi_model_tests;
