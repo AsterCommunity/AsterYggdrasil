@@ -739,8 +739,8 @@ pub async fn get_wardrobe_texture_preview(
 }
 
 /// Copies a published library texture into the current user's wardrobe,
-/// optionally renaming it; the request body may be empty to accept the
-/// defaults. The wardrobe-creating action on a public library texture: the
+/// optionally renaming it; an empty object (`{}`) accepts the defaults. The
+/// wardrobe-creating action on a public library texture: the
 /// source stays a public-library ID, the created row belongs to the caller
 /// (the service call is unchanged by the route move).
 #[aster_forge_api_docs_macros::path(
@@ -762,20 +762,11 @@ pub async fn get_wardrobe_texture_preview(
 pub async fn copy_public_texture(
     state: web::Data<AppState>,
     path: web::Path<i64>,
-    body: web::Bytes,
+    body: web::Json<CopyPublicTextureReq>,
     user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
     let texture_id = path.into_inner();
-    let body = if body.is_empty() {
-        CopyPublicTextureReq::default()
-    } else {
-        serde_json::from_slice::<CopyPublicTextureReq>(&body).map_err(|_| {
-            AsterError::validation_error_code(
-                AsterErrorCode::RequestMalformed,
-                "malformed copy texture request body",
-            )
-        })?
-    };
+    let body = body.into_inner();
     validate_request(&body)?;
     let texture = texture::copy_public_texture_to_wardrobe(
         state.get_ref(),

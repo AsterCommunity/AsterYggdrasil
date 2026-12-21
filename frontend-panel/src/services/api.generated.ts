@@ -2301,8 +2301,8 @@ export interface paths {
         put?: never;
         /**
          * Copies a published library texture into the current user's wardrobe,
-         *     optionally renaming it; the request body may be empty to accept the
-         *     defaults. The wardrobe-creating action on a public library texture: the
+         *     optionally renaming it; an empty object (`{}`) accepts the defaults. The
+         *     wardrobe-creating action on a public library texture: the
          *     source stays a public-library ID, the created row belongs to the caller
          *     (the service call is unchanged by the route move).
          */
