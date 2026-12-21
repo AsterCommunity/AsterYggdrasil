@@ -289,36 +289,119 @@ async fn a_plaintext_key_is_never_stored() {
     assert!(refused.is_err());
 }
 
-/// MANIFEST §13 on a restored pre-adoption database: after the upgrade the stored key is
-/// sealed, startup opens it without touching the published public key, and a property signed
-/// with it verifies against that public key.
+/// A temporary SQLite database file for a two-phase test: the fixture pool closes before the
+/// upgrade opens its own connection, and the file goes away when the test ends.
+struct UpgradeDatabaseFile(std::path::PathBuf);
+
+impl UpgradeDatabaseFile {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "aster-yggdrasil-signature-upgrade-{name}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        Self(path)
+    }
+
+    /// One connection, as SQLite migrations want (a single-connection writer).
+    async fn connect(&self) -> sea_orm::DatabaseConnection {
+        let mut options =
+            sea_orm::ConnectOptions::new(format!("sqlite://{}?mode=rwc", self.0.display()));
+        options.max_connections(1);
+        sea_orm::Database::connect(options).await.unwrap()
+    }
+}
+
+impl Drop for UpgradeDatabaseFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The upgrade on a synthetic pre-adoption database whose settings hold the plaintext signing
+/// key and the public key a release stored: the upgrade seals the key, startup opens it without
+/// touching the published public key, another master key is refused with zero changes, and a
+/// property signed with it verifies against that public key. The sealed round trip over every
+/// backend is the migration crate's infrastructure-fidelity test; this one signs with a real
+/// key, through the product's own signing path.
 #[tokio::test]
-#[ignore = "needs a restored pre-adoption database: YGG_SEEDED_DATABASE_URL"]
-async fn the_seeded_signing_key_still_verifies_after_the_upgrade() {
-    let url = std::env::var("YGG_SEEDED_DATABASE_URL").expect("YGG_SEEDED_DATABASE_URL");
-    let mut options = sea_orm::ConnectOptions::new(url);
-    options.max_connections(1);
-    let db = sea_orm::Database::connect(options).await.unwrap();
+async fn the_synthetic_signing_key_seals_and_verifies_after_the_upgrade() {
+    use aster_forge_db_migration::testing::{ProductMigrationStop, run_product_migrations_until};
+    use aster_yggdrasil_migration::Migrator;
+    use aster_yggdrasil_migration::adoption_fixture::FIRST_INFRASTRUCTURE_IMPORT;
+
+    let at = chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 6, 1, 12, 0, 0).unwrap();
     let keys = secret_keys();
-    let ready =
-        aster_yggdrasil_migration::Migrator::run(&db, crate::runtime::clock::system_clock(), &keys)
-            .await
-            .unwrap();
+    let file = UpgradeDatabaseFile::new("signing");
+    let private_key = generate_private_key_pem(2048).unwrap();
+    let public_key = public_key_pem_from_private_key_pem(&private_key).unwrap();
+    {
+        let fixture = file.connect().await;
+        run_product_migrations_until::<Migrator>(
+            &fixture,
+            aster_yggdrasil_migration::forge_migrations(),
+            &aster_yggdrasil_migration::database_migration_lock_options(),
+            ProductMigrationStop::Before(FIRST_INFRASTRUCTURE_IMPORT),
+            aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+                aster_forge_utils::time::ManualClock::new(at),
+            )),
+        )
+        .await
+        .expect("the legacy schema should migrate");
+        // The legacy settings table as the last release left it. SQLite only: the sealed round
+        // trip over all three backends is the migration crate's test.
+        for (key, value) in [
+            (YGGDRASIL_SIGNATURE_PRIVATE_KEY.key(), private_key.as_str()),
+            (YGGDRASIL_SIGNATURE_PUBLIC_KEY.key(), public_key.trim()),
+        ] {
+            use sea_orm::ConnectionTrait as _;
+            fixture
+                .execute_raw(sea_orm::Statement::from_sql_and_values(
+                    fixture.get_database_backend(),
+                    "INSERT INTO system_config \
+                     (key, value, category, description, updated_at) \
+                     VALUES (?, ?, 'general', 'fixture of a stored setting', ?)",
+                    [key.into(), value.into(), at.into()],
+                ))
+                .await
+                .unwrap();
+        }
+        fixture.close().await.unwrap();
+    }
+
+    let db = file.connect().await;
+    let ready = Migrator::run(
+        &db,
+        aster_forge_db::clock::Clock::new(std::sync::Arc::new(
+            aster_forge_utils::time::ManualClock::new(at),
+        )),
+        &keys,
+    )
+    .await
+    .unwrap();
     let store = crate::runtime::test_support::system_config_store(&ready);
     crate::services::ops::config::ensure_defaults(&store)
         .await
         .unwrap();
-    let public_key = stored_value(&store, YGGDRASIL_SIGNATURE_PUBLIC_KEY.key()).await;
-    assert!(
-        public_key.contains("BEGIN PUBLIC KEY"),
-        "the seeded public key"
+
+    let sealed = stored_value(&store, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key()).await;
+    assert!(!sealed.contains("PRIVATE KEY"), "the stored key is sealed");
+    assert_ne!(sealed, private_key);
+    assert_eq!(
+        open_private_key_pem(&sealed, &keys).unwrap(),
+        private_key,
+        "the sealed key opens to the original PEM"
+    );
+    assert_eq!(
+        stored_value(&store, YGGDRASIL_SIGNATURE_PUBLIC_KEY.key()).await,
+        public_key.trim(),
+        "the published key is unchanged"
     );
 
     // A start with another master key is refused, naming it, and changes nothing.
-    let sealed = stored_value(&store, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key()).await;
     let refused = ensure_signature_key(&store, &db, &SecretKeys::new(MasterKey::generate()))
         .await
         .unwrap_err();
+    assert!(matches!(refused, AsterError::ConfigError(_)));
     assert!(
         refused.message().contains("secrets.master_key"),
         "{refused}"
@@ -327,11 +410,10 @@ async fn the_seeded_signing_key_still_verifies_after_the_upgrade() {
         stored_value(&store, YGGDRASIL_SIGNATURE_PRIVATE_KEY.key()).await,
         sealed
     );
-
     assert!(!ensure_signature_key(&store, &db, &keys).await.unwrap());
     assert_eq!(
         stored_value(&store, YGGDRASIL_SIGNATURE_PUBLIC_KEY.key()).await,
-        public_key,
+        public_key.trim(),
         "the published key is unchanged"
     );
 
@@ -340,7 +422,8 @@ async fn the_seeded_signing_key_still_verifies_after_the_upgrade() {
     let policy = runtime_config.yggdrasil();
     let signature = sign_texture_property(&policy, &keys, "payload")
         .unwrap()
-        .expect("the seeded key signs");
-    assert!(verifies(&public_key, "payload", &signature));
+        .expect("the sealed key signs");
+    assert!(verifies(public_key.trim(), "payload", &signature));
+    assert!(!verifies(public_key.trim(), "other", &signature));
     db.close().await.unwrap();
 }

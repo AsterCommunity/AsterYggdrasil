@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:移除 `.env` 加载** — 进程启动不再加载 `.env` 文件。配置只有两条受支持通道：`config.toml` 与 `ASTER__*` 环境变量覆盖；`.env` 是通过改写进程环境绕过配置系统的第三条通道，不可读的 `.env` 可能让进程带着运维意料之外的环境启动（内部评审 2026-12）。请把条目移入 `config.toml` 或服务环境（`ASTER__SERVER__PORT=…` 等）。`dotenvy` crate 已在依赖层被禁（`cargo-deny`），重新引入 dotenv 加载器会直接构建失败。
 
+- **种子库升级测试网退役，合成升级 fixture 接管覆盖** — 七个 `#[ignore]` 升级测试只能跑在一份 gitignore 的本机数据库 dump（`tmp/ygg-pre-adoption-db`）上，且种子无法重建；驱动它们的守卫脚本（`scripts/check-seeded-adoption.sh`）从未被任何 CI 任务调用过——一张跑不起来的网只会制造覆盖的假象。beta.3 已发布，所有实例都完成了同一次已验证的迁移；进 tag 的发布 DDL 是冻结物（进 tag 后不再修改），采纳迁移的一次性验证已经成立，不需要常设网。此前只有真实 dump 覆盖的两类断言——基础设施表（设置、审计日志、邮件 outbox、租约、计划任务、后台任务）导入的逐字节保真，以及签名密钥升级（存量明文 PEM 在升级中被密封、仍以不变的已发布公钥验签、换 master key 启动被拒绝且零改动）——现在以合成测试的形式对着 migration crate `adoption_fixture` 写下的同一批 legacy 形态运行，进 CI、三后端矩阵全跑；它们的定位是未来新增迁移的开发期保底，而不是退役的真实库网的等价替代。用户名 collision 场景保留其合成形态（本来就有）；MySQL 的 legacy collation 天然存不下大小写不同的对，矩阵中该分支照旧按设计跳过。（内部评审 2026-12-21 M6）
+
 ### Fixed
 
 - **公开材质字节与预览遵循消费与撤回语义** — `GET /api/yggdrasil/textures/{hash}` 之前按哈希返回任意已上传材质的字节，并带一年期 `immutable` 缓存：被撤回的材质永远可下载，Private、未发布或被驳回的内容对任何持有哈希者泄露。字节层现在判定消费语义而非裸可见性：哈希在活跃 profile 绑定引用它（协议消费——上传默认 Private，启动器加载 Private 绑定的皮肤）或其库轮次为 Published 时提供，逐请求判定、先于任何缓存查询；其余一律回答不带可缓存头的 404。`/api/v1/texture-previews/{hash}/…` 路由在提供或入队渲染前执行同一判定；内嵌默认皮肤继续提供。面向拥有者的衣柜与管理端路径维持各自的鉴权。材质与预览响应改为缓存一天（`public, max-age=86400, immutable`）：哈希 URL 保持内容寻址与内容不可变，更短的时间窗限制被撤回内容在新响应下驻留缓存的时长——按上一年期响应已持有的副本维持原 TTL（RFC 9111），需要更早清除的部署应在边缘主动驱逐。(#245)
