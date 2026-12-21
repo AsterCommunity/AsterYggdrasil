@@ -3,6 +3,7 @@
 mod auth;
 mod cache;
 mod error;
+mod forward_body;
 mod login;
 mod metadata;
 mod minecraft_services;
@@ -14,6 +15,8 @@ mod token;
 pub use aster_yggdrasil_protocol::{YggdrasilError, YggdrasilErrorKind};
 pub use auth::{LauncherSignIn, authenticate, invalidate, refresh, signout, validate};
 pub(crate) use cache::invalidate_profile_properties;
+pub use forward_body::MAX_FORWARDED_BODY_BYTES;
+pub(crate) use forward_body::read_forwarded_body;
 pub use metadata::metadata;
 pub use minecraft_services::{
     minecraft_services_player_attributes, minecraft_services_privacy_blocklist,
