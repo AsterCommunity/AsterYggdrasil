@@ -92,12 +92,16 @@ function setRefreshEvent({
 	lockId = "peer-lock",
 	ownerId = "peer-tab",
 	status = "success",
+	expiresAt,
+	accessReviewRequired,
 }: {
 	createdAt?: number;
 	failureKind?: "auth" | "transient";
 	lockId?: string;
 	ownerId?: string;
 	status?: "success" | "failure";
+	expiresAt?: number;
+	accessReviewRequired?: boolean;
 } = {}) {
 	localStorage.setItem(
 		"aster-auth-refresh-event",
@@ -106,6 +110,8 @@ function setRefreshEvent({
 			lockId,
 			status,
 			...(failureKind ? { failureKind } : {}),
+			...(expiresAt !== undefined ? { expiresAt } : {}),
+			...(accessReviewRequired !== undefined ? { accessReviewRequired } : {}),
 			createdAt,
 		}),
 	);
@@ -192,7 +198,7 @@ describe("cross-tab refresh handover", () => {
 			ownerId: "second-peer",
 		});
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -227,7 +233,7 @@ describe("cross-tab refresh handover", () => {
 			ownerId: "second-peer",
 		});
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -241,7 +247,7 @@ describe("cross-tab refresh handover", () => {
 		const pending = runWithCrossTabRefreshLock(refresh);
 		await vi.advanceTimersByTimeAsync(1_000);
 
-		await expect(pending).resolves.toBe(true);
+		await expect(pending).resolves.toEqual({ refreshedLocally: true });
 		expect(refresh).toHaveBeenCalledTimes(1);
 		expect(localStorage.getItem("aster-auth-refresh-event")).toContain(
 			'"status":"success"',
@@ -260,7 +266,7 @@ describe("cross-tab refresh handover", () => {
 		setRefreshEvent();
 		await vi.advanceTimersByTimeAsync(100);
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -324,7 +330,9 @@ describe("cross-tab refresh handover", () => {
 
 		const results = await Promise.all([pendingA, pendingB]);
 		expect(results).toEqual(
-			takeoverOwner === "waiter-a" ? [true, false] : [false, true],
+			takeoverOwner === "waiter-a"
+				? [{ refreshedLocally: true }, { refreshedLocally: false }]
+				: [{ refreshedLocally: false }, { refreshedLocally: true }],
 		);
 		expect(refreshA.mock.calls.length + refreshB.mock.calls.length).toBe(1);
 		expect(localStorage.getItem("aster-auth-refresh-lock")).toBeNull();
@@ -354,7 +362,7 @@ describe("cross-tab refresh handover", () => {
 		expect(renewedLock.expiresAt).toBeGreaterThan(firstLock.expiresAt);
 
 		resolveRefresh?.();
-		await expect(pending).resolves.toBe(true);
+		await expect(pending).resolves.toEqual({ refreshedLocally: true });
 		expect(localStorage.getItem("aster-auth-refresh-lock")).toBeNull();
 
 		await vi.advanceTimersByTimeAsync(5_000);
@@ -384,7 +392,7 @@ describe("cross-tab refresh handover", () => {
 
 		expect(readRefreshLock()).toEqual(stolenLock);
 		resolveRefresh?.();
-		await expect(pending).resolves.toBe(true);
+		await expect(pending).resolves.toEqual({ refreshedLocally: true });
 		expect(readRefreshLock()).toEqual(stolenLock);
 		expect(localStorage.getItem("aster-auth-refresh-event")).toBeNull();
 	});
@@ -399,7 +407,9 @@ describe("cross-tab refresh handover", () => {
 			received.push(event.data);
 		});
 
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(true);
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: true,
+		});
 
 		expect(received).toEqual([
 			expect.objectContaining({
@@ -416,7 +426,9 @@ describe("cross-tab refresh handover", () => {
 		const { runWithCrossTabRefreshLock } = await loadModule();
 		const refresh = vi.fn(async () => undefined);
 
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(true);
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: true,
+		});
 
 		expect(refresh).toHaveBeenCalledTimes(1);
 		expect(localStorage.getItem("aster-auth-refresh-event")).toContain(
@@ -433,7 +445,7 @@ describe("cross-tab refresh handover", () => {
 		const pending = runWithCrossTabRefreshLock(refresh);
 		dispatchRefreshEvent({ lockId: "fresh-lock" });
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -454,7 +466,7 @@ describe("cross-tab refresh handover", () => {
 			ownerId: "peer-tab",
 		});
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -463,7 +475,9 @@ describe("cross-tab refresh handover", () => {
 		const refresh = vi.fn(async () => undefined);
 
 		localStorage.setItem("aster-auth-refresh-lock", "{");
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(true);
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: true,
+		});
 		expect(refresh).toHaveBeenCalledTimes(1);
 
 		refresh.mockClear();
@@ -472,7 +486,7 @@ describe("cross-tab refresh handover", () => {
 		const pending = runWithCrossTabRefreshLock(refresh);
 		dispatchRefreshEvent();
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -488,7 +502,9 @@ describe("cross-tab refresh handover", () => {
 			}),
 		);
 
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(true);
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: true,
+		});
 
 		expect(refresh).toHaveBeenCalledTimes(1);
 		expect(localStorage.getItem("aster-auth-refresh-lock")).toBeNull();
@@ -535,7 +551,7 @@ describe("cross-tab refresh handover", () => {
 		});
 
 		resolveRefresh?.();
-		await expect(pending).resolves.toBe(true);
+		await expect(pending).resolves.toEqual({ refreshedLocally: true });
 
 		expect(
 			JSON.parse(localStorage.getItem("aster-auth-refresh-lock") ?? "{}"),
@@ -566,12 +582,265 @@ describe("cross-tab refresh handover", () => {
 		});
 
 		resolveRefresh?.();
-		await expect(pending).resolves.toBe(true);
+		await expect(pending).resolves.toEqual({ refreshedLocally: true });
 
 		expect(readRefreshLock()).toMatchObject({
 			ownerId: "other-tab",
 			lockId: "stolen-lock",
 		});
 		expect(localStorage.getItem("aster-auth-refresh-event")).toBeNull();
+	});
+
+	it("propagates a peer refresh result through the Web Locks callback", async () => {
+		const request = vi.fn(
+			(
+				_name: string,
+				_options: { signal: AbortSignal },
+				callback: () => Promise<boolean>,
+			) =>
+				new Promise<boolean>((resolve, reject) => {
+					_options.signal.addEventListener("abort", () => {
+						reject(new DOMException("aborted", "AbortError"));
+					});
+					void Promise.resolve(callback()).then(resolve, reject);
+				}),
+		);
+		vi.stubGlobal("navigator", { locks: { request } });
+		const { runWithCrossTabRefreshLock } = await loadModule();
+		const refresh = vi.fn(async () => undefined);
+		setRefreshLock();
+		setRefreshEvent();
+
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: false,
+		});
+
+		expect(refresh).not.toHaveBeenCalled();
+		expect(request).toHaveBeenCalledTimes(1);
+	});
+
+	it("gives up as a transient timeout when queueing for the Web Lock exceeds the deadline", async () => {
+		vi.useFakeTimers();
+
+		const request = vi.fn(
+			(
+				_name: string,
+				options: { signal: AbortSignal },
+				_callback: () => Promise<boolean>,
+			) =>
+				new Promise<boolean>((_resolve, reject) => {
+					options.signal.addEventListener("abort", () => {
+						reject(new DOMException("aborted", "AbortError"));
+					});
+					// The lock holder never finishes: the callback is never invoked.
+				}),
+		);
+		vi.stubGlobal("navigator", { locks: { request } });
+		const { runWithCrossTabRefreshLock } = await loadModule();
+		const refresh = vi.fn(async () => undefined);
+
+		const pending = expect(runWithCrossTabRefreshLock(refresh)).rejects.toThrow(
+			"peer auth refresh timed out",
+		);
+		await vi.advanceTimersByTimeAsync(45_000);
+		await pending;
+
+		expect(refresh).not.toHaveBeenCalled();
+	});
+
+	it("reuses a peer result that landed while queued for the Web Lock", async () => {
+		// Serialize grants the way the browser does: each queued callback runs
+		// only after the previous one's promise settles.
+		const queued: Array<() => Promise<boolean>> = [];
+		const request = vi.fn(
+			(
+				_name: string,
+				_options: { signal: AbortSignal },
+				callback: () => Promise<boolean>,
+			) =>
+				new Promise<boolean>((resolve, reject) => {
+					queued.push(() => Promise.resolve(callback()).then(resolve, reject));
+				}),
+		);
+		vi.stubGlobal("navigator", { locks: { request } });
+		const owner = await loadModuleForTab("owner");
+		const waiter = await loadModuleForTab("waiter");
+		const ownerRefresh = vi.fn(async () => undefined);
+		const waiterRefresh = vi.fn(async () => undefined);
+
+		const ownerPending = owner.runWithCrossTabRefreshLock(ownerRefresh);
+		const waiterPending = waiter.runWithCrossTabRefreshLock(waiterRefresh);
+
+		// The owner finishes while the waiter sits in the queue: it writes its
+		// result and releases the lease.
+		await queued[0]?.();
+		expect(ownerRefresh).toHaveBeenCalledTimes(1);
+		expect(
+			JSON.parse(localStorage.getItem("aster-auth-refresh-event") ?? "{}"),
+		).toMatchObject({ status: "success" });
+
+		// The waiter is granted the lock afterwards: the owner's result
+		// answers for it, so no second refresh goes out.
+		await queued[1]?.();
+
+		await expect(ownerPending).resolves.toEqual({ refreshedLocally: true });
+		await expect(waiterPending).resolves.toEqual({ refreshedLocally: false });
+		expect(waiterRefresh).not.toHaveBeenCalled();
+	});
+
+	it("passes the winner's session facts to a queued tab that adopts them", async () => {
+		const queued: Array<() => Promise<boolean>> = [];
+		const request = vi.fn(
+			(
+				_name: string,
+				_options: { signal: AbortSignal },
+				callback: () => Promise<boolean>,
+			) =>
+				new Promise<boolean>((resolve, reject) => {
+					queued.push(() => Promise.resolve(callback()).then(resolve, reject));
+				}),
+		);
+		vi.stubGlobal("navigator", { locks: { request } });
+		const owner = await loadModuleForTab("owner");
+		const waiter = await loadModuleForTab("waiter");
+		const winnerExpiresAt = Date.now() + 1800 * 1000;
+		const ownerRefresh = vi.fn(async () => ({
+			expiresAt: winnerExpiresAt,
+			accessReviewRequired: false,
+		}));
+		const waiterRefresh = vi.fn(async () => undefined);
+
+		const ownerPending = owner.runWithCrossTabRefreshLock(ownerRefresh);
+		const waiterPending = waiter.runWithCrossTabRefreshLock(waiterRefresh);
+		await queued[0]?.();
+		await queued[1]?.();
+
+		await expect(ownerPending).resolves.toEqual({ refreshedLocally: true });
+		await expect(waiterPending).resolves.toEqual({
+			refreshedLocally: false,
+			peerSession: { expiresAt: winnerExpiresAt, accessReviewRequired: false },
+		});
+		expect(waiterRefresh).not.toHaveBeenCalled();
+	});
+
+	it("reports a peer failure that landed while queued instead of re-refreshing", async () => {
+		const queued: Array<() => Promise<boolean>> = [];
+		const request = vi.fn(
+			(
+				_name: string,
+				_options: { signal: AbortSignal },
+				callback: () => Promise<boolean>,
+			) =>
+				new Promise<boolean>((resolve, reject) => {
+					queued.push(() => Promise.resolve(callback()).then(resolve, reject));
+				}),
+		);
+		vi.stubGlobal("navigator", { locks: { request } });
+		const owner = await loadModuleForTab("owner");
+		const waiter = await loadModuleForTab("waiter");
+		const ownerRefresh = vi.fn(async () => {
+			throw new Error("owner failed");
+		});
+		const waiterRefresh = vi.fn(async () => undefined);
+
+		const ownerPending = expect(
+			owner.runWithCrossTabRefreshLock(ownerRefresh, {
+				classifyError: () => "transient",
+			}),
+		).rejects.toThrow("owner failed");
+		const waiterPending = waiter.runWithCrossTabRefreshLock(waiterRefresh);
+
+		await queued[0]?.();
+		await ownerPending;
+		expect(
+			JSON.parse(localStorage.getItem("aster-auth-refresh-event") ?? "{}"),
+		).toMatchObject({ status: "failure", failureKind: "transient" });
+
+		await queued[1]?.();
+
+		// The waiter reports the peer's transient failure as its own typed
+		// error instead of issuing a redundant second refresh.
+		await expect(waiterPending).rejects.toSatisfy((error) => {
+			return waiter.peerRefreshFailureKind(error) === "transient";
+		});
+		expect(waiterRefresh).not.toHaveBeenCalled();
+	});
+
+	it("marks a queued peer auth failure so callers can clear the session", async () => {
+		const queued: Array<() => Promise<boolean>> = [];
+		const request = vi.fn(
+			(
+				_name: string,
+				_options: { signal: AbortSignal },
+				callback: () => Promise<boolean>,
+			) =>
+				new Promise<boolean>((resolve, reject) => {
+					queued.push(() => Promise.resolve(callback()).then(resolve, reject));
+				}),
+		);
+		vi.stubGlobal("navigator", { locks: { request } });
+		const owner = await loadModuleForTab("owner");
+		const waiter = await loadModuleForTab("waiter");
+		const ownerRefresh = vi.fn(async () => {
+			throw new Error("owner rejected");
+		});
+		const waiterRefresh = vi.fn(async () => undefined);
+
+		const ownerPending = expect(
+			owner.runWithCrossTabRefreshLock(ownerRefresh, {
+				classifyError: () => "auth",
+			}),
+		).rejects.toThrow("owner rejected");
+		const waiterPending = waiter.runWithCrossTabRefreshLock(waiterRefresh);
+		await queued[0]?.();
+		await queued[1]?.();
+
+		await ownerPending;
+		await expect(waiterPending).rejects.toSatisfy((error) => {
+			return waiter.peerRefreshFailureKind(error) === "auth";
+		});
+		expect(waiterRefresh).not.toHaveBeenCalled();
+	});
+
+	it("carries the winner's session facts in its success event", async () => {
+		vi.useFakeTimers();
+		try {
+			const { runWithCrossTabRefreshLock } = await loadModule();
+			const refresh = vi.fn(async () => ({
+				expiresAt: Date.now() + 1800 * 1000,
+				accessReviewRequired: true,
+			}));
+
+			await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+				refreshedLocally: true,
+			});
+
+			expect(
+				JSON.parse(localStorage.getItem("aster-auth-refresh-event") ?? "{}"),
+			).toMatchObject({
+				status: "success",
+				expiresAt: Date.now() + 1800 * 1000,
+				accessReviewRequired: true,
+			});
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("passes the winner's session facts to a lease waiter that adopts them", async () => {
+		const { runWithCrossTabRefreshLock } = await loadModule();
+		const refresh = vi.fn(async () => undefined);
+		const winnerExpiresAt = Date.now() + 1800 * 1000;
+		setRefreshLock();
+		setRefreshEvent({
+			expiresAt: winnerExpiresAt,
+			accessReviewRequired: false,
+		});
+
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: false,
+			peerSession: { expiresAt: winnerExpiresAt, accessReviewRequired: false },
+		});
+		expect(refresh).not.toHaveBeenCalled();
 	});
 });

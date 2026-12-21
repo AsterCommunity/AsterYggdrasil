@@ -409,15 +409,24 @@ client.interceptors.response.use(
 				// A peer tab's refresh answers for this tab too: a peer the server
 				// definitively rejected ends the session here as well, while a peer
 				// that failed transiently (offline, rate limited, wait timed out)
-				// keeps the still-valid refresh cookie. Either way the caller sees
-				// its own 401 again, not the peer's internals.
+				// keeps the still-valid refresh cookie.
 				const peerFailure = peerRefreshFailureKind(refreshError);
-				if (peerFailure !== null) {
-					if (peerFailure === "auth") {
-						const { useAuthStore } = await import("@/stores/authStore");
-						useAuthStore.getState().clear();
-					}
+				if (peerFailure === "auth") {
+					const { useAuthStore } = await import("@/stores/authStore");
+					useAuthStore.getState().clear();
 					return Promise.reject(apiError ?? error);
+				}
+				if (peerFailure === "transient") {
+					// The peer's answer stands in for this tab's refresh, so the
+					// caller must not see its own definitive 401: reject a retryable
+					// transport error instead, which callers that keep the session
+					// for transport failures (the boot hydration) read as "the
+					// refresh cookie is still valid, try again".
+					return Promise.reject(
+						new ApiError("network_error", "Network error", {
+							retryable: true,
+						}),
+					);
 				}
 				const apiRefreshError = extractApiError(refreshError) ?? refreshError;
 				// Only a refresh the server rejected ends the session. A transient

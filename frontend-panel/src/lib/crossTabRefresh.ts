@@ -16,6 +16,31 @@ const REFRESH_WAIT_TIMEOUT_MS = 45_000;
 
 type RefreshFailureKind = "auth" | "transient";
 
+/**
+ * Non-sensitive session facts a winning tab shares with the tabs that adopt
+ * its result. Optional members keep events written by tabs that predate a
+ * member valid.
+ */
+export type CrossTabSessionFacts = {
+	/** Epoch ms at which the rotated access token expires; absolute, so an
+	 * adopting tab does not re-derive it and inherit the handover delay. */
+	expiresAt?: number;
+	/** Whether the rotated session is restricted to the access review. */
+	accessReviewRequired?: boolean;
+};
+
+/** The refresh a lock caller runs; its return value is broadcast on success. */
+type RefreshTask = () => Promise<CrossTabSessionFacts | undefined>;
+
+/**
+ * What `runWithCrossTabRefreshLock` reports: this tab ran the refresh, or a
+ * peer's result answered for it (with the session facts the winner broadcast,
+ * when its event carried them).
+ */
+export type CrossTabRefreshOutcome =
+	| { refreshedLocally: true }
+	| { refreshedLocally: false; peerSession?: CrossTabSessionFacts };
+
 type RefreshLock = {
 	ownerId: string;
 	lockId: string;
@@ -29,11 +54,19 @@ type RefreshEvent = {
 	status: "success" | "failure";
 	failureKind?: RefreshFailureKind;
 	fallback?: true;
+	expiresAt?: number;
+	accessReviewRequired?: boolean;
 	createdAt: number;
 };
 
 type PeerWaitResult =
 	RefreshEvent["status"] | "auth_failure" | "expired" | "stale" | "timeout";
+
+/** The results a refresh event itself carries (no expiry or staleness). */
+type PeerEventResult = Extract<
+	PeerWaitResult,
+	"success" | "failure" | "auth_failure"
+>;
 
 type RunWithCrossTabRefreshLockOptions = {
 	classifyError?: (error: unknown) => RefreshFailureKind;
@@ -121,6 +154,12 @@ function isRefreshEvent(value: unknown): value is RefreshEvent {
 			record.failureKind === "auth" ||
 			record.failureKind === "transient") &&
 		(record.fallback === undefined || record.fallback === true) &&
+		(record.expiresAt === undefined ||
+			(typeof record.expiresAt === "number" &&
+				Number.isFinite(record.expiresAt) &&
+				record.expiresAt > 0)) &&
+		(record.accessReviewRequired === undefined ||
+			typeof record.accessReviewRequired === "boolean") &&
 		typeof record.createdAt === "number" &&
 		Number.isFinite(record.createdAt)
 	);
@@ -249,6 +288,7 @@ function writeRefreshEvent(
 	status: RefreshEvent["status"],
 	acquiredLock: RefreshLock,
 	failureKind?: RefreshFailureKind,
+	session?: CrossTabSessionFacts,
 ) {
 	const currentLock = readLock();
 	if (
@@ -264,6 +304,7 @@ function writeRefreshEvent(
 		lockId: currentLock.lockId,
 		status,
 		...(failureKind ? { failureKind } : {}),
+		...(session ?? {}),
 		createdAt: Date.now(),
 	});
 }
@@ -306,33 +347,86 @@ function getStoredEventForLock(
 }
 
 /**
- * Whether a peer tab broadcast a successful refresh while this tab was
- * waiting (queued for the Web Lock, say): the winner already rotated the
- * shared cookie, so the waiter adopts that result instead of issuing a
- * second refresh. Bounded to results produced during this wait — a stored
- * event from an earlier round, this tab's own event, a failure, or a live
- * lease (someone is mid-refresh again) is not reusable evidence.
+ * What a finished peer refresh resolves with: the result, and the session
+ * facts the matched event carried (so the waiter adopts the event it
+ * actually received, not a re-read of storage that a later round may have
+ * overwritten).
  */
-function peerRefreshSucceededSince(waitStartedAt: number): boolean {
-	const event = readJsonStorageItem<unknown>(
-		"local",
-		STORAGE_KEYS.refreshEvent,
-	);
-	return (
-		isRefreshEvent(event) &&
-		event.status === "success" &&
-		event.ownerId !== currentTabId &&
-		event.createdAt >= waitStartedAt &&
-		Date.now() - event.createdAt <= REFRESH_WAIT_TIMEOUT_MS &&
-		!lockIsActive(readLock())
-	);
+type PeerWaitResolution = {
+	status: PeerWaitResult;
+	facts?: CrossTabSessionFacts;
+};
+
+function resolutionFromEvent(event: RefreshEvent): PeerWaitResolution {
+	const facts = sessionFactsFromEvent(event);
+	return { status: resultFromRefreshEvent(event), ...(facts ? { facts } : {}) };
 }
 
-function resultFromRefreshEvent(event: RefreshEvent): PeerWaitResult {
+function resultFromRefreshEvent(event: RefreshEvent): PeerEventResult {
 	if (event.status === "failure" && event.failureKind === "auth") {
 		return "auth_failure";
 	}
 	return event.status;
+}
+
+/**
+ * The session facts a success event carries, or `undefined` when it carries
+ * none (an event from a tab predating the members).
+ */
+function sessionFactsFromEvent(
+	event: RefreshEvent,
+): CrossTabSessionFacts | undefined {
+	const facts: CrossTabSessionFacts = {};
+	if (event.expiresAt !== undefined) facts.expiresAt = event.expiresAt;
+	if (event.accessReviewRequired !== undefined) {
+		facts.accessReviewRequired = event.accessReviewRequired;
+	}
+	return facts.expiresAt === undefined &&
+		facts.accessReviewRequired === undefined
+		? undefined
+		: facts;
+}
+
+/** The adopt outcome a waiter reports for a peer's finished refresh. */
+function adoptedResult(session?: CrossTabSessionFacts): CrossTabRefreshOutcome {
+	return {
+		refreshedLocally: false,
+		...(session ? { peerSession: session } : {}),
+	};
+}
+
+/**
+ * The full result of a peer refresh that finished while this tab was waiting
+ * (queued for the Web Lock, say), with the session facts the winner
+ * broadcast. The winner already settled the shared cookie, so the waiter
+ * adopts that result instead of issuing a second refresh: it adopts a
+ * success, and it reports a failure as the same typed error the lease
+ * waiters get (an auth failure ends in the same state either way). Bounded
+ * to results produced during this wait — a stored event from an earlier
+ * round, this tab's own event, or a live lease (someone is mid-refresh
+ * again) is not reusable evidence.
+ */
+function peerRefreshResultSince(
+	waitStartedAt: number,
+): { result: PeerEventResult; peerSession?: CrossTabSessionFacts } | null {
+	const event = readJsonStorageItem<unknown>(
+		"local",
+		STORAGE_KEYS.refreshEvent,
+	);
+	if (
+		!isRefreshEvent(event) ||
+		event.ownerId === currentTabId ||
+		event.createdAt < waitStartedAt ||
+		Date.now() - event.createdAt > REFRESH_WAIT_TIMEOUT_MS ||
+		lockIsActive(readLock())
+	) {
+		return null;
+	}
+	const peerSession = sessionFactsFromEvent(event);
+	return {
+		result: resultFromRefreshEvent(event),
+		...(peerSession ? { peerSession } : {}),
+	};
 }
 
 function waitForPeerRefresh(
@@ -340,7 +434,7 @@ function waitForPeerRefresh(
 	deadline: number,
 	waitStartedAt: number,
 ) {
-	return new Promise<PeerWaitResult>((resolve) => {
+	return new Promise<PeerWaitResolution>((resolve) => {
 		let settled = false;
 		let expiryTimeout: ReturnType<typeof setTimeout> | null = null;
 		let staleTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -358,11 +452,11 @@ function waitForPeerRefresh(
 			if (timeout !== null) clearTimeout(timeout);
 		};
 
-		const finish = (status: PeerWaitResult) => {
+		const finish = (resolution: PeerWaitResolution) => {
 			if (settled) return;
 			settled = true;
 			cleanup();
-			resolve(status);
+			resolve(resolution);
 		};
 
 		const handleEvent = (event: RefreshEvent | null) => {
@@ -373,7 +467,7 @@ function waitForPeerRefresh(
 			) {
 				return;
 			}
-			finish(resultFromRefreshEvent(event));
+			finish(resolutionFromEvent(event));
 		};
 
 		const scheduleExpiry = (expiresAt: number) => {
@@ -382,10 +476,10 @@ function waitForPeerRefresh(
 				() => {
 					const latestEvent = getStoredEventForLock(peerLock, waitStartedAt);
 					if (latestEvent) {
-						finish(resultFromRefreshEvent(latestEvent));
+						finish(resolutionFromEvent(latestEvent));
 						return;
 					}
-					finish("expired");
+					finish({ status: "expired" });
 				},
 				Math.max(0, expiresAt - Date.now()),
 			);
@@ -398,10 +492,10 @@ function waitForPeerRefresh(
 				() => {
 					const latestEvent = getStoredEventForLock(peerLock, waitStartedAt);
 					if (latestEvent) {
-						finish(resultFromRefreshEvent(latestEvent));
+						finish(resolutionFromEvent(latestEvent));
 						return;
 					}
-					finish("stale");
+					finish({ status: "stale" });
 				},
 				Math.max(0, updatedAt + REFRESH_LOCK_STALE_MS - Date.now()),
 			);
@@ -419,7 +513,7 @@ function waitForPeerRefresh(
 
 			if (event.newValue === null) {
 				handleEvent(getStoredEventForLock(peerLock, waitStartedAt));
-				finish("expired");
+				finish({ status: "expired" });
 				return;
 			}
 
@@ -441,7 +535,7 @@ function waitForPeerRefresh(
 
 		const latestEvent = getStoredEventForLock(peerLock, waitStartedAt);
 		if (latestEvent) {
-			finish(resultFromRefreshEvent(latestEvent));
+			finish(resolutionFromEvent(latestEvent));
 			return;
 		}
 
@@ -451,7 +545,7 @@ function waitForPeerRefresh(
 		scheduleStale(lockUpdatedAt(peerLock));
 		timeout = setTimeout(
 			() => {
-				finish("timeout");
+				finish({ status: "timeout" });
 			},
 			Math.max(0, deadline - Date.now()),
 		);
@@ -460,9 +554,9 @@ function waitForPeerRefresh(
 
 async function refreshWithLock(
 	initialLock: RefreshLock,
-	refresh: () => Promise<void>,
+	refresh: RefreshTask,
 	options: RunWithCrossTabRefreshLockOptions,
-) {
+): Promise<CrossTabRefreshOutcome> {
 	let currentLock = initialLock;
 	const renewalTimer = setInterval(() => {
 		const renewedLock = refreshLockLease(currentLock);
@@ -472,9 +566,9 @@ async function refreshWithLock(
 	}, REFRESH_LOCK_HEARTBEAT_MS);
 
 	try {
-		await refresh();
-		writeRefreshEvent("success", currentLock);
-		return true;
+		const session = await refresh();
+		writeRefreshEvent("success", currentLock, undefined, session);
+		return { refreshedLocally: true };
 	} catch (error) {
 		writeRefreshEvent(
 			"failure",
@@ -489,20 +583,21 @@ async function refreshWithLock(
 }
 
 async function refreshWithoutConfirmedLock(
-	refresh: () => Promise<void>,
+	refresh: RefreshTask,
 	options: RunWithCrossTabRefreshLockOptions,
-) {
+): Promise<CrossTabRefreshOutcome> {
 	const directLockId = lockId();
 	try {
-		await refresh();
+		const session = await refresh();
 		broadcastRefreshEvent({
 			ownerId: currentTabId,
 			lockId: directLockId,
 			status: "success",
+			...(session ?? {}),
 			fallback: true,
 			createdAt: Date.now(),
 		});
-		return true;
+		return { refreshedLocally: true };
 	} catch (error) {
 		broadcastRefreshEvent({
 			ownerId: currentTabId,
@@ -517,12 +612,12 @@ async function refreshWithoutConfirmedLock(
 }
 
 async function runWithRefreshLease(
-	refresh: () => Promise<void>,
+	refresh: RefreshTask,
 	options: RunWithCrossTabRefreshLockOptions,
-): Promise<boolean> {
+): Promise<CrossTabRefreshOutcome> {
 	if (typeof window === "undefined") {
 		await refresh();
-		return true;
+		return { refreshedLocally: true };
 	}
 
 	const deadline = Date.now() + REFRESH_WAIT_TIMEOUT_MS;
@@ -551,16 +646,16 @@ async function runWithRefreshLease(
 			deadline,
 			waitStartedAt,
 		);
-		if (peerResult === "success") {
-			return false;
+		if (peerResult.status === "success") {
+			return adoptedResult(peerResult.facts);
 		}
-		if (peerResult === "failure") {
+		if (peerResult.status === "failure") {
 			throw new PeerRefreshFailedError();
 		}
-		if (peerResult === "auth_failure") {
+		if (peerResult.status === "auth_failure") {
 			throw new PeerRefreshAuthFailedError();
 		}
-		if (peerResult === "timeout") {
+		if (peerResult.status === "timeout") {
 			throw new PeerRefreshTimedOutError();
 		}
 	}
@@ -573,13 +668,13 @@ async function runWithRefreshLease(
  * older clients, and the backend same-client stale-refresh grace window stays
  * the boundary for the races a best-effort browser lock cannot rule out. */
 export async function runWithCrossTabRefreshLock(
-	refresh: () => Promise<void>,
+	refresh: RefreshTask,
 	options: RunWithCrossTabRefreshLockOptions = {},
-): Promise<boolean> {
+): Promise<CrossTabRefreshOutcome> {
 	if (typeof navigator !== "undefined" && navigator.locks) {
-		// Recorded before requesting: a success event produced after this
-		// moment belongs to a refresh that answered for this tab while it
-		// sat in the lock queue.
+		// Recorded before requesting: a result produced after this moment
+		// belongs to a refresh that answered for this tab while it sat in the
+		// lock queue.
 		const queuedSince = Date.now();
 		// The wait deadline must cover queueing for the Web Lock itself: the
 		// in-lease deadline below only starts once the lock is granted, so a
@@ -600,11 +695,21 @@ export async function runWithCrossTabRefreshLock(
 					// Queued tabs are granted the lock only after the winner
 					// finished and released its lease, so the lease-based result
 					// reuse below never sees the winner's event. Check for it
-					// first: the loser adopts instead of rotating again.
-					if (peerRefreshSucceededSince(queuedSince)) {
-						return Promise.resolve(false);
+					// first: adopt a success instead of rotating again, and
+					// report a failure instead of issuing a redundant refresh
+					// (an auth failure ends in the same state through the typed
+					// error either way).
+					const peerResult = peerRefreshResultSince(queuedSince);
+					if (peerResult === null) {
+						return runWithRefreshLease(refresh, options);
 					}
-					return runWithRefreshLease(refresh, options);
+					if (peerResult.result === "success") {
+						return adoptedResult(peerResult.peerSession);
+					}
+					if (peerResult.result === "failure") {
+						return Promise.reject(new PeerRefreshFailedError());
+					}
+					return Promise.reject(new PeerRefreshAuthFailedError());
 				},
 			);
 		} catch (error) {

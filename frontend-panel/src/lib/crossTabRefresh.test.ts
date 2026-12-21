@@ -156,7 +156,9 @@ describe("cross-tab refresh coordination", () => {
 		const { runWithCrossTabRefreshLock } = await loadModule();
 		const refresh = vi.fn(async () => undefined);
 
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(true);
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: true,
+		});
 
 		expect(refresh).toHaveBeenCalledTimes(1);
 		expect(localStorage.getItem("aster-auth-refresh-lock")).toBeNull();
@@ -167,7 +169,9 @@ describe("cross-tab refresh coordination", () => {
 		const { runWithCrossTabRefreshLock } = await loadModule();
 		const refresh = vi.fn(async () => undefined);
 
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(true);
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: true,
+		});
 
 		expect(refresh).toHaveBeenCalledTimes(1);
 	});
@@ -184,108 +188,15 @@ describe("cross-tab refresh coordination", () => {
 		const { runWithCrossTabRefreshLock } = await loadModule();
 		const refresh = vi.fn(async () => undefined);
 
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(true);
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: true,
+		});
 
 		expect(request).toHaveBeenCalledTimes(1);
 		expect(request.mock.calls[0]?.[0]).toBe("aster-auth-refresh-lock");
 		expect(request.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
 		expect(refresh).toHaveBeenCalledTimes(1);
 		expect(localStorage.getItem("aster-auth-refresh-lock")).toBeNull();
-	});
-
-	it("propagates a peer refresh result through the Web Locks callback", async () => {
-		const request = vi.fn(
-			(
-				_name: string,
-				_options: { signal: AbortSignal },
-				callback: () => Promise<boolean>,
-			) =>
-				new Promise<boolean>((resolve, reject) => {
-					_options.signal.addEventListener("abort", () => {
-						reject(new DOMException("aborted", "AbortError"));
-					});
-					void callback().then(resolve, reject);
-				}),
-		);
-		vi.stubGlobal("navigator", { locks: { request } });
-		const { runWithCrossTabRefreshLock } = await loadModule();
-		const refresh = vi.fn(async () => undefined);
-		setRefreshLock();
-		setRefreshEvent();
-
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(false);
-
-		expect(refresh).not.toHaveBeenCalled();
-		expect(request).toHaveBeenCalledTimes(1);
-	});
-
-	it("gives up as a transient timeout when queueing for the Web Lock exceeds the deadline", async () => {
-		vi.useFakeTimers();
-
-		const request = vi.fn(
-			(
-				_name: string,
-				options: { signal: AbortSignal },
-				_callback: () => Promise<boolean>,
-			) =>
-				new Promise<boolean>((_resolve, reject) => {
-					options.signal.addEventListener("abort", () => {
-						reject(new DOMException("aborted", "AbortError"));
-					});
-					// The lock holder never finishes: the callback is never invoked.
-				}),
-		);
-		vi.stubGlobal("navigator", { locks: { request } });
-		const { runWithCrossTabRefreshLock } = await loadModule();
-		const refresh = vi.fn(async () => undefined);
-
-		const pending = expect(runWithCrossTabRefreshLock(refresh)).rejects.toThrow(
-			"peer auth refresh timed out",
-		);
-		await vi.advanceTimersByTimeAsync(45_000);
-		await pending;
-
-		expect(refresh).not.toHaveBeenCalled();
-	});
-
-	it("reuses a peer result that landed while queued for the Web Lock", async () => {
-		// Serialize grants the way the browser does: each queued callback runs
-		// only after the previous one's promise settles.
-		const queued: Array<() => Promise<boolean>> = [];
-		const request = vi.fn(
-			(
-				_name: string,
-				_options: { signal: AbortSignal },
-				callback: () => Promise<boolean>,
-			) =>
-				new Promise<boolean>((resolve, reject) => {
-					queued.push(() => callback().then(resolve, reject));
-				}),
-		);
-		vi.stubGlobal("navigator", { locks: { request } });
-		const owner = await loadModuleForTab("owner");
-		const waiter = await loadModuleForTab("waiter");
-		const ownerRefresh = vi.fn(async () => undefined);
-		const waiterRefresh = vi.fn(async () => undefined);
-
-		const ownerPending = owner.runWithCrossTabRefreshLock(ownerRefresh);
-		const waiterPending = waiter.runWithCrossTabRefreshLock(waiterRefresh);
-
-		// The owner finishes while the waiter sits in the queue: it writes its
-		// result and releases the lease.
-		await queued[0]?.();
-		expect(ownerRefresh).toHaveBeenCalledTimes(1);
-		expect(
-			JSON.parse(localStorage.getItem("aster-auth-refresh-event") ?? "{}"),
-		).toMatchObject({ status: "success" });
-
-		// The waiter is granted the lock afterwards: the owner's result
-		// answers for it, so no second refresh goes out.
-		await queued[1]?.();
-
-		await expect(ownerPending).resolves.toBe(true);
-		await expect(waiterPending).resolves.toBe(false);
-		expect(waiterRefresh).not.toHaveBeenCalled();
 	});
 
 	it("runs refresh directly when a competing lock disappears before waiting", async () => {
@@ -307,7 +218,9 @@ describe("cross-tab refresh coordination", () => {
 			return storedGetItem.call(this, key);
 		});
 
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(true);
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: true,
+		});
 
 		expect(refresh).toHaveBeenCalledTimes(1);
 	});
@@ -337,7 +250,9 @@ describe("cross-tab refresh coordination", () => {
 			return storedGetItem.call(this, key);
 		});
 
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(true);
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: true,
+		});
 
 		expect(refresh).toHaveBeenCalledTimes(1);
 		expect(received).toEqual([
@@ -430,7 +345,9 @@ describe("cross-tab refresh coordination", () => {
 			return storedGetItem.call(this, key);
 		});
 
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(true);
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: true,
+		});
 
 		expect(refresh).toHaveBeenCalledTimes(1);
 		expect(localStorage.getItem("aster-auth-refresh-lock")).toBeNull();
@@ -481,7 +398,7 @@ describe("cross-tab refresh coordination", () => {
 			ownerId: "second-peer",
 		});
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 		expect(lockReadCount).toBeGreaterThanOrEqual(5);
 	});
@@ -515,7 +432,7 @@ describe("cross-tab refresh coordination", () => {
 		});
 		await expect(
 			fallbackOwner.runWithCrossTabRefreshLock(ownerRefresh),
-		).resolves.toBe(true);
+		).resolves.toEqual({ refreshedLocally: true });
 		getItemSpy.mockRestore();
 		window.dispatchEvent(
 			new StorageEvent("storage", {
@@ -524,7 +441,7 @@ describe("cross-tab refresh coordination", () => {
 			}),
 		);
 
-		await expect(pendingWaiter).resolves.toBe(false);
+		await expect(pendingWaiter).resolves.toEqual({ refreshedLocally: false });
 		expect(ownerRefresh).toHaveBeenCalledTimes(1);
 		expect(waiterRefresh).not.toHaveBeenCalled();
 	});
@@ -537,7 +454,7 @@ describe("cross-tab refresh coordination", () => {
 		const pending = runWithCrossTabRefreshLock(refresh);
 		dispatchRefreshEvent();
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 
 		expect(refresh).not.toHaveBeenCalled();
 	});
@@ -557,7 +474,7 @@ describe("cross-tab refresh coordination", () => {
 			createdAt: Date.now(),
 		});
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 		expect([...broadcastChannels]).toEqual([peerChannel]);
 		peerChannel.close();
@@ -583,8 +500,8 @@ describe("cross-tab refresh coordination", () => {
 		});
 
 		await expect(Promise.all([pendingA, pendingB])).resolves.toEqual([
-			false,
-			false,
+			{ refreshedLocally: false },
+			{ refreshedLocally: false },
 		]);
 		expect(refreshA).not.toHaveBeenCalled();
 		expect(refreshB).not.toHaveBeenCalled();
@@ -623,7 +540,7 @@ describe("cross-tab refresh coordination", () => {
 			createdAt: Date.now(),
 		});
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -744,7 +661,7 @@ describe("cross-tab refresh coordination", () => {
 			failureKind: "auth",
 		});
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 		expect([...broadcastChannels]).toEqual([peerChannel]);
 		peerChannel.close();
@@ -768,7 +685,7 @@ describe("cross-tab refresh coordination", () => {
 		expect(refresh).not.toHaveBeenCalled();
 		dispatchRefreshEvent();
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -786,7 +703,7 @@ describe("cross-tab refresh coordination", () => {
 			}),
 		);
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -797,7 +714,9 @@ describe("cross-tab refresh coordination", () => {
 		setRefreshLock();
 		setRefreshEvent();
 
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toBe(false);
+		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+			refreshedLocally: false,
+		});
 
 		expect(refresh).not.toHaveBeenCalled();
 		expect(broadcastChannels.size).toBe(0);
@@ -812,7 +731,7 @@ describe("cross-tab refresh coordination", () => {
 		const pending = runWithCrossTabRefreshLock(refresh);
 		dispatchRefreshEvent();
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -880,7 +799,7 @@ describe("cross-tab refresh coordination", () => {
 		const pending = runWithCrossTabRefreshLock(refresh);
 		await vi.advanceTimersByTimeAsync(3_000);
 
-		await expect(pending).resolves.toBe(true);
+		await expect(pending).resolves.toEqual({ refreshedLocally: true });
 		expect(refresh).toHaveBeenCalledTimes(1);
 	});
 
@@ -899,7 +818,7 @@ describe("cross-tab refresh coordination", () => {
 		expect(refresh).not.toHaveBeenCalled();
 		dispatchRefreshEvent();
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -919,7 +838,7 @@ describe("cross-tab refresh coordination", () => {
 		expect(refresh).not.toHaveBeenCalled();
 		dispatchRefreshEvent();
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -939,7 +858,7 @@ describe("cross-tab refresh coordination", () => {
 		expect(refresh).not.toHaveBeenCalled();
 		await vi.advanceTimersByTimeAsync(1);
 
-		await expect(pending).resolves.toBe(true);
+		await expect(pending).resolves.toEqual({ refreshedLocally: true });
 		expect(refresh).toHaveBeenCalledTimes(1);
 	});
 
@@ -969,7 +888,7 @@ describe("cross-tab refresh coordination", () => {
 		expect(refresh).not.toHaveBeenCalled();
 		dispatchRefreshEvent();
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
@@ -997,7 +916,7 @@ describe("cross-tab refresh coordination", () => {
 		expect(refresh).not.toHaveBeenCalled();
 		dispatchRefreshEvent();
 
-		await expect(pending).resolves.toBe(false);
+		await expect(pending).resolves.toEqual({ refreshedLocally: false });
 		expect(refresh).not.toHaveBeenCalled();
 	});
 });

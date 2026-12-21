@@ -1,5 +1,8 @@
 import { create } from "zustand";
-import { runWithCrossTabRefreshLock } from "@/lib/crossTabRefresh";
+import {
+	type CrossTabSessionFacts,
+	runWithCrossTabRefreshLock,
+} from "@/lib/crossTabRefresh";
 import {
 	firstAdminPathForScopes,
 	LEGACY_OPERATOR_SCOPE_IDS,
@@ -325,6 +328,30 @@ function persistSession(response: TokenResponse): number | null {
 	const expiresAt = expiresAtFromToken(response);
 	persistExpiresAt(expiresAt);
 	persistAccessReview(response.status === "access_review_required");
+	return expiresAt;
+}
+
+/**
+ * Applies a winning tab's session facts to this tab's persisted session state
+ * (the adopt path of `refresh`), with the same persistence rules as
+ * `persistSession`. Only facts the success event actually carries are
+ * written: an event from a tab predating a member must not clear this tab's
+ * own stored value. Returns the adopted expiry, or `undefined` when the event
+ * carried none (the caller keeps its own stored expiry). The expiry is the
+ * winner's absolute moment, applied as broadcast — not re-derived here, so
+ * the handover delay cannot extend it.
+ */
+function persistPeerSessionFacts(
+	facts: CrossTabSessionFacts,
+): number | undefined {
+	let expiresAt: number | undefined;
+	if (facts.expiresAt !== undefined) {
+		expiresAt = facts.expiresAt;
+		persistExpiresAt(expiresAt);
+	}
+	if (facts.accessReviewRequired !== undefined) {
+		persistAccessReview(facts.accessReviewRequired);
+	}
 	return expiresAt;
 }
 
@@ -752,11 +779,20 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		// the interceptor's refresh retry (it is in the skip list), while the
 		// identity read below can, so it must run outside the lock.
 		let expiresAt: number | null = null;
-		const refreshedLocally = await runWithCrossTabRefreshLock(
+		const outcome = await runWithCrossTabRefreshLock(
 			async () => {
 				sessionGeneration += 1;
 				const response = await authService.refresh();
 				expiresAt = persistSession(response);
+				// The winner's session facts ride with its success event, so the
+				// tabs adopting its result do not keep their own pre-rotation
+				// expiry and access-review state. The expiry goes out as the
+				// absolute moment persistSession computed, so an adopting tab
+				// does not re-derive it from its own (later) now.
+				return {
+					expiresAt: expiresAt ?? undefined,
+					accessReviewRequired: response.status === "access_review_required",
+				};
 			},
 			{
 				// A refresh the server definitively rejected ends the shared session
@@ -766,7 +802,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 					isTokenAuthError(error) ? "auth" : "transient",
 			},
 		);
-		if (refreshedLocally) {
+		if (outcome.refreshedLocally) {
 			await syncIdentityAfterRefresh(set, get, expiresAt);
 			return;
 		}
@@ -776,10 +812,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		// cookie, so the adopt read must go to the server.
 		sessionGeneration += 1;
 		invalidateMeCache();
+		// The winner's facts carry the rotated expiry and access-review state;
+		// an older tab's event without them leaves this tab's stored values.
+		const adoptedExpiresAt = outcome.peerSession
+			? persistPeerSessionFacts(outcome.peerSession)
+			: undefined;
 		await syncIdentityAfterRefresh(
 			set,
 			get,
-			get().expiresAt ?? readStoredExpiresAt(),
+			adoptedExpiresAt ?? get().expiresAt ?? readStoredExpiresAt(),
 		);
 	},
 	async logout() {
