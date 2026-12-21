@@ -16,9 +16,6 @@ use crate::runtime::{
     CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::commit_effects::CommitEffects;
-use crate::services::texture::shared::{
-    invalidate_profile_texture_caches, invalidate_texture_hash_caches,
-};
 use crate::services::texture::validation::{
     normalize_texture_display_name, normalize_texture_tag_ids,
 };
@@ -398,9 +395,12 @@ where
     // re-equipped); existing bindings keep wearing (the byte layer judges
     // per request), and hash-level revocation across copies stays the admin
     // hash-cleanup path.
-    let (texture, previous) = aster_forge_db::transaction::with_transaction(
+    let (texture, previous) = aster_forge_db::transaction::with_transaction_effects(
         state.writer_db(),
-        async |txn| -> std::result::Result<
+        CommitEffects::new(state),
+        async |txn,
+               effects|
+               -> std::result::Result<
             (
                 minecraft_profile_texture_repo::ProfileTexture,
                 Option<minecraft_profile_texture_repo::ProfileTexture>,
@@ -460,6 +460,17 @@ where
                     TextureError::from(error)
                 }
             })?;
+            // Cache invalidation rides the commit boundary: it runs when the
+            // commit is confirmed **and** when its outcome is unknown, so a
+            // committed-but-unreported bind never leaves a stale textures
+            // property behind.
+            effects.invalidate_profile_textures(profile.id);
+            effects.invalidate_texture_hash(&texture.texture.hash);
+            if let Some(previous) = previous.as_ref()
+                && previous.texture.id != texture.texture.id
+            {
+                effects.invalidate_texture_hash(&previous.texture.hash);
+            }
             Ok((texture, previous))
         },
     )
@@ -476,11 +487,6 @@ where
         .await
     {
         tracing::warn!(?error, "unreferenced texture asset cleanup failed");
-    }
-    invalidate_profile_texture_caches(state, profile.id).await;
-    invalidate_texture_hash_caches(state, &texture.texture.hash).await;
-    if let Some(previous) = previous.as_ref() {
-        invalidate_texture_hash_caches(state, &previous.texture.hash).await;
     }
 
     tracing::debug!(
