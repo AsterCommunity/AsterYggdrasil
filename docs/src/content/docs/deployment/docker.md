@@ -7,6 +7,38 @@ description: "这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证
 
 如果尚未梳理上线检查顺序，请先看 [部署总览](/deployment/)。这页聚焦 Docker 场景下需要挂载和配置的内容。
 
+## 容器镜像与 Compose
+
+官方镜像发布在 `ghcr.io/astercommunity/asteryggdrasil`，`latest` 跟随最新发布。仓库根目录的 `docker-compose.yml` 是最小可用部署的直接参照：
+
+```yaml
+services:
+  asteryggdrasil:
+    image: ghcr.io/astercommunity/asteryggdrasil:latest
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/data
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      - ASTER__SERVER__HOST=0.0.0.0
+      - ASTER__DATABASE__URL=sqlite:///data/asteryggdrasil.db?mode=rwc
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 45s
+    restart: unless-stopped
+```
+
+要点：
+
+- `ASTER__SERVER__HOST`、`ASTER__DATABASE__URL` 这类 `ASTER__<节>__<键>` 环境变量覆盖 `config.toml` 里的同名静态配置，这里把监听地址开放到容器网络、把 SQLite 文件放进 `/data` 持久化卷。环境变量适合容器场景的单点覆盖，成规模配置仍以 `config.toml` 为准。
+- 健康检查打 `GET /health/ready`：数据库不可用或进程未完成启动装配时返回 503。
+- `stop_grace_period: 45s` 给优雅关闭留出排空时间；`docker compose down` / `stop` 时不要把它调得比应用排空所需时间更短。
+
 ## 持久化目录
 
 容器内运行状态应挂载到 `/data`。至少需要持久化：

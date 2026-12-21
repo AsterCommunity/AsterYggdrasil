@@ -13,6 +13,7 @@ This page helps you decide what to check before going live. For concrete Docker 
 | --- | --- |
 | Run it locally first | [Getting Started](/en/guide/getting-started/) |
 | Deploy with Docker | [Docker Deployment](/en/deployment/docker/) |
+| Look up operations commands and options | [Operations CLI](/en/deployment/cli/) |
 | Configure public URLs | [Config and Keys](/en/guide/configuration/) |
 | Diagnose launcher, skin, or join issues | [Troubleshooting](/en/guide/troubleshooting/) |
 | Understand texture and uploaded-avatar persistence | [Object Storage](/en/guide/storage/) |
@@ -71,7 +72,7 @@ Use `[deployment].profile = "single"` (the default) for an instance-local deploy
 
 ## Offline Database Migration
 
-Default builds include `aster_yggdrasil database-migrate` for copying all database tables between SQLite, PostgreSQL, and MySQL. Stop all API and worker instances, back up the source, and prepare an empty target database. Keep both database services reachable throughout migration and verification, while all API instances, workers, and other writers remain stopped.
+Default builds include `aster_yggdrasil database-migrate` for copying all database tables between SQLite, PostgreSQL, and MySQL. The full command reference — options, output formats, confirmation semantics, exit codes — is in the [Operations CLI](/en/deployment/cli/). Stop all API and worker instances, back up the source, and prepare an empty target database. Keep both database services reachable throughout migration and verification, while all API instances, workers, and other writers remain stopped.
 
 Keep the source unchanged during interruptions as well, until resume and verification finish. Checkpoints compare schema and row counts, not a data snapshot or field-by-field fingerprint. If source writes resumed during an interruption, migrate again into a new empty target rather than resuming the old checkpoint.
 
@@ -84,6 +85,8 @@ read -r -s -p "Source database URL: " ASTER_CLI_SOURCE_DATABASE_URL; printf '\n'
 read -r -s -p "Target database URL: " ASTER_CLI_TARGET_DATABASE_URL; printf '\n'
 export ASTER_CLI_SOURCE_DATABASE_URL ASTER_CLI_TARGET_DATABASE_URL
 ```
+
+The command also needs the instance's `secrets.master_key` (the key generated with the Forge beta.1 upgrade and backed up alongside the database): the target's schema migrations seal with it. Supply it with `--master-key` or `ASTER_CLI_MASTER_KEY`. The instance that later serves the target must use the same key; a shipped sample value, a key padded with whitespace, or a malformed key is refused before any database is contacted.
 
 Typing a full URL in an `export` command can still save its password in shell history. Start with a preview:
 
