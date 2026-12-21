@@ -111,6 +111,41 @@ async fn has_table(db: &DatabaseConnection, table: &str) -> bool {
     SchemaManager::new(db).has_table(table).await.unwrap()
 }
 
+/// The scheduled-task rows as `(name, display name, next run)`, in name order. The namespace
+/// moves to the reverse-DNS form and the legacy numeric task id becomes Forge's
+/// `namespace:name` key, so both are asserted through [`scheduled_ids`] instead.
+async fn scheduled(db: &DatabaseConnection, table: &str) -> Vec<Vec<Option<String>>> {
+    let backend = db.get_database_backend();
+    rows(
+        db,
+        &format!(
+            "SELECT task_name, display_name, {} FROM {table} ORDER BY task_name",
+            text(backend, "next_run_at"),
+        ),
+        3,
+    )
+    .await
+}
+
+/// The `(namespace, task id)` pair of every scheduled task, in id order.
+async fn scheduled_ids(db: &DatabaseConnection, table: &str) -> Vec<(String, String)> {
+    let backend = db.get_database_backend();
+    db.query_all_raw(Statement::from_string(
+        backend,
+        format!("SELECT namespace, task_id FROM {table} ORDER BY task_id"),
+    ))
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| {
+        (
+            row.try_get_by_index::<String>(0).unwrap(),
+            row.try_get_by_index::<String>(1).unwrap(),
+        )
+    })
+    .collect()
+}
+
 /// The synthetic pre-adoption database of the fixture, before the first infrastructure import.
 async fn fixture_database(
     prefix: &str,
@@ -137,6 +172,7 @@ async fn the_upgrade_imports_the_infrastructure_tables_byte_for_byte() {
     let audit_before = audit(&db, "audit_logs").await;
     let mut config_before = config(&db, "system_config").await;
     let outbox_before = outbox(&db, "mail_outbox").await;
+    let scheduled_before = scheduled(&db, "scheduled_tasks").await;
     assert_eq!(audit_before.len(), 4, "the fixture wrote four audit rows");
     assert_eq!(
         config_before.len(),
@@ -251,24 +287,25 @@ async fn the_upgrade_imports_the_infrastructure_tables_byte_for_byte() {
     .await;
     assert_eq!(leases, vec![vec![Some("0".to_owned())]]);
 
-    // The schedule moved to the reverse-DNS namespace, keeping its ids, names and next runs.
-    let scheduled = rows(
-        &db,
-        &format!(
-            "SELECT {}, task_name, task_id, {} FROM aster_forge_scheduled_tasks \
-             ORDER BY aster_forge_scheduled_tasks.task_id",
-            text(db.get_database_backend(), "namespace"),
-            text(db.get_database_backend(), "next_run_at"),
-        ),
-        4,
-    )
-    .await;
-    assert_eq!(scheduled.len(), 2, "{scheduled:?}");
-    for row in &scheduled {
-        assert_eq!(row[0].as_deref(), Some("com.astercosm.yggdrasil"));
-    }
-    assert_eq!(scheduled[0][1].as_deref(), Some("refresh_builtin_previews"));
-    assert_eq!(scheduled[1][1].as_deref(), Some("texture_maintenance"));
+    // The schedule moved to the reverse-DNS namespace, whose `namespace:name` key replaces the
+    // legacy numeric id; name, display name and next run arrive byte for byte.
+    assert_eq!(
+        scheduled(&db, "aster_forge_scheduled_tasks").await,
+        scheduled_before
+    );
+    assert_eq!(
+        scheduled_ids(&db, "aster_forge_scheduled_tasks").await,
+        vec![
+            (
+                "com.astercosm.yggdrasil".to_owned(),
+                "com.astercosm.yggdrasil:refresh_builtin_previews".to_owned()
+            ),
+            (
+                "com.astercosm.yggdrasil".to_owned(),
+                "com.astercosm.yggdrasil:texture_maintenance".to_owned()
+            ),
+        ]
+    );
 
     // The preview tasks (3 and 4 succeeded, 17 pending) move to the product's namespace with
     // their status and token; the scheduled-run history row (99) is not copied.
@@ -303,14 +340,24 @@ async fn the_upgrade_imports_the_infrastructure_tables_byte_for_byte() {
         ]
     );
 
-    // A restart finds nothing left to import, and the sealed key stays byte for byte.
+    // A restart finds nothing left to import, and the imported tables keep every byte: the
+    // settings (the sealed key included), the audit rows and the kept mail as the first run
+    // left them.
+    let config_after_first = config(&db, "aster_forge_system_config").await;
+    let audit_after_first = audit(&db, "aster_forge_audit_logs").await;
+    let kept_after_first = outbox(&db, "aster_forge_mail_outbox").await;
     crate::Migrator::run(&db, clock, &keys).await.unwrap();
     assert_eq!(
-        config(&db, "aster_forge_system_config")
-            .await
-            .get(signing_key)
-            .cloned(),
-        Some(sealed_key)
+        config(&db, "aster_forge_system_config").await,
+        config_after_first,
+    );
+    assert_eq!(
+        audit(&db, "aster_forge_audit_logs").await,
+        audit_after_first
+    );
+    assert_eq!(
+        outbox(&db, "aster_forge_mail_outbox").await,
+        kept_after_first
     );
     db.close().await.unwrap();
     database.cleanup().await;
