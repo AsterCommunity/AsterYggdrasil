@@ -24,13 +24,15 @@ description: AsterYggdrasil 能力封禁指南，说明管理员如何按 scope 
 
 | Scope | 影响范围 | 不影响 |
 | --- | --- | --- |
-| `yggdrasil_access` | Yggdrasil/authlib-injector 登录、refresh/validate 等 token 使用 | 站点网页登录 |
-| `yggdrasil_join` | `join`、`hasJoined` 命中、Minecraft services multiplayer 状态 | 站点网页登录、材质浏览 |
-| `minecraft_profile_manage` | 创建、删除、改名 Minecraft profile，以及需要改写 profile 材质绑定的操作 | 查看自己已有 profile |
-| `texture_upload` | wardrobe 上传、Yggdrasil 直接上传、更新 wardrobe 材质元数据、绑定/删除 profile 材质 | 公共材质库浏览 |
-| `texture_library_interact` | 提交/撤回公共材质库审核、举报、以及用户侧公共库交互动作 | 公共材质库浏览 |
+| `yggdrasil_access`（`…capability.yggdrasil.access`） | Yggdrasil/authlib-injector 登录、refresh/validate 等 token 使用 | 站点网页登录 |
+| `yggdrasil_join`（`…capability.yggdrasil.join`） | `join`、`hasJoined` 命中、Minecraft services multiplayer 状态 | 站点网页登录、材质浏览 |
+| `minecraft_profile_manage`（`…capability.profile.manage`） | 创建、删除、改名 Minecraft profile，以及需要改写 profile 材质绑定的操作 | 查看自己已有 profile |
+| `texture_upload`（`…capability.texture.upload`） | wardrobe 上传、Yggdrasil 直接上传、更新 wardrobe 材质元数据、绑定/删除 profile 材质 | 公共材质库浏览 |
+| `texture_library_interact`（`…capability.texture_library.interact`） | 提交/撤回公共材质库审核、举报、以及用户侧公共库交互动作 | 公共材质库浏览 |
 
 `texture_upload` 会在接收上传文件前检查。被限制的用户不能先把图片写到磁盘或创建材质记录后再失败。
+
+上表使用简称。API 请求体和查询参数中的 scope 必须使用完整 capability ID（`com.astercosm.yggdrasil.capability.<域>.<名>`），例如 `com.astercosm.yggdrasil.capability.texture.upload`。
 
 ## 管理入口
 
@@ -82,7 +84,10 @@ GET    /api/v1/admin/user-bans/{ban_id}/events
 
 ```json
 {
-  "scopes": ["texture_upload", "minecraft_profile_manage"],
+  "scopes": [
+    "com.astercosm.yggdrasil.capability.texture.upload",
+    "com.astercosm.yggdrasil.capability.profile.manage"
+  ],
   "reason": "repeated invalid uploads",
   "public_reason": "Texture upload is temporarily restricted.",
   "admin_note": "review again after appeal",
@@ -91,12 +96,12 @@ GET    /api/v1/admin/user-bans/{ban_id}/events
 }
 ```
 
-`scopes` 必须是非空数组。接口不接受旧的单个 `scope` 字段。
+`scopes` 必须是非空数组，每项是完整 capability ID。接口不接受旧的单个 `scope` 字段。
 
 列表接口可以用单个 `scope` 查询包含该 scope 的记录：
 
 ```text
-GET /api/v1/admin/user-bans?user_id=123&scope=texture_upload&effective_only=true
+GET /api/v1/admin/user-bans?user_id=123&scope=com.astercosm.yggdrasil.capability.texture.upload&effective_only=true
 ```
 
 用户自查 API：

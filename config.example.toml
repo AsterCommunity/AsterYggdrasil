@@ -43,7 +43,8 @@ password_hash_max_concurrency = 2
 # secrets). It is generated on first start and written back to config.toml.
 # Every instance sharing the database uses the same key; losing it loses those
 # secrets. To set your own: 32 to 1024 printable ASCII characters, no
-# surrounding whitespace, such as 64 hex characters from 32 random bytes.
+# surrounding whitespace, at least 8 distinct characters, such as 64 hex
+# characters from 32 random bytes.
 
 [cache]
 backend = "memory"
@@ -53,7 +54,6 @@ default_ttl = 3600
 [config_sync]
 backend = "disabled"
 endpoint = ""
-topic = "aster_yggdrasil.config_reload"
 
 [object_storage]
 backend = "local"
@@ -68,12 +68,23 @@ access_key_id = ""
 secret_access_key = ""
 force_path_style = false
 
+# The reload topic is not configurable: the channel is derived from the
+# product namespace and the Redis database number of endpoint.
+
 [logging]
+# Level for every target not listed in `targets`.
 level = "info"
-format = "text"
-file = ""
-enable_rotation = true
-max_backups = 5
+# Per-target levels, keyed by module path (the longest match wins):
+# targets = { aster_forge_db = "warn" }
+
+# Events default to one text console output. A file output, optionally
+# rotated, is one [[logging.outputs]] entry:
+# [[logging.outputs]]
+# kind = "file"
+# path = "logs/aster.log"
+# format = "text"        # or "json"
+# rotation = "daily"     # never | hourly | daily
+# retention = 5          # rotated files kept; only with rotation
 
 # Exporters are off by default, including when upgrading a metrics-enabled build.
 # Changes take effect at restart. Environment overrides use ASTER__OBSERVABILITY__*.

@@ -80,6 +80,7 @@ const sidebar = assertUniqueSidebarLinks([
 			{ label: "管理员指南", translations: { "en-US": "Admin Guide" }, link: "/guide/admin-guide/" },
 			{ label: "能力封禁", translations: { "en-US": "Capability Bans" }, link: "/guide/user-bans/" },
 			{ label: "配置和密钥", translations: { "en-US": "Config and Keys" }, link: "/guide/configuration/" },
+			{ label: "可观测性", translations: { "en-US": "Observability" }, link: "/guide/observability/" },
 			{ label: "对象存储", translations: { "en-US": "Object Storage" }, link: "/guide/storage/" },
 			{ label: "自定义前端", translations: { "en-US": "Custom Frontend" }, link: "/guide/custom-frontend/" },
 			{ label: "审计与后台任务", translations: { "en-US": "Audit and Tasks" }, link: "/guide/audit-tasks/" },
@@ -92,6 +93,7 @@ const sidebar = assertUniqueSidebarLinks([
 		items: [
 			{ label: "部署总览", translations: { "en-US": "Deployment Overview" }, link: "/deployment/" },
 			{ label: "Docker", link: "/deployment/docker/" },
+			{ label: "运维 CLI", translations: { "en-US": "Operations CLI" }, link: "/deployment/cli/" },
 			{
 				label: "升级到 Forge beta.1",
 				translations: { "en-US": "Upgrading to Forge beta.1" },

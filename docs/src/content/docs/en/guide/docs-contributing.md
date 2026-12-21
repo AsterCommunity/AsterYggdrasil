@@ -50,6 +50,15 @@ The sidebar is fixed for the whole docs site and is not sorted by filename. Defa
 
 Insert new pages where readers first need them.
 
+## New Pages Touch Two Navigation Sources
+
+Site navigation has two sources of truth, and adding or moving a page must update both:
+
+1. The `sidebar` in `docs/astro.config.mjs`: the Chinese `label` plus `translations["en-US"]`; this decides sidebar grouping and order.
+2. `docs/src/lib/nav-menu.ts`: one entry each in `chineseNavigation` and the English array; this decides the top navigation dropdowns.
+
+Missing either one leaves the two locales, or the sidebar and the top navigation, inconsistent. After editing both, run the build from the validation section below and click through the entries on the Chinese and English sites.
+
 ## Keep Terminology Domain-Specific
 
 Prefer product and UI terms. Add English or internal names on first use only when helpful.
@@ -124,6 +133,10 @@ The documentation build checks internal links, anchors, and URL slash format. Ke
 - Link to related pages instead of duplicating large blocks.
 - Keep Yggdrasil protocol APIs separate from `/api/v1` site APIs; they use different response formats.
 
+## Granularity for Configuration Docs
+
+When documenting static configuration (the sections and keys of `config.toml`), give each section one "Option / Default / Effect" table instead of prose paragraphs. Every default in the table must match the comments in `config.example.toml` and the serde defaults in `src/config/schema.rs`; when the two sources of truth disagree, stop and check the code first instead of filling the table from memory. Runtime configuration (the settings in the admin panel) follows the declarations of the per-domain modules under `src/config/`.
+
 ## Validate Changes
 
 After editing docs, run at least:
@@ -138,6 +151,13 @@ If you changed navigation, sidebar, or the homepage, also run:
 ```bash
 cd docs
 bun run docs:dev
+```
+
+The docs site and `developer-docs/` are two Astro sites; `docs:build` builds the user docs site only. When a change affects both sites (navigation conventions, shared components, build configuration), verify with the full build chain:
+
+```bash
+cd docs
+bun run docs:build:all
 ```
 
 Then click through:

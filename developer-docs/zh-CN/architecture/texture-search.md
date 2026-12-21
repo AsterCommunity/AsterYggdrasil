@@ -16,11 +16,11 @@
 
 MySQL 索引在 `innodb_ft_enable_stopword = OFF` 下创建。ngram 解析器会丢弃所有*包含*停用词的 token,而 InnoDB 默认停用词表含有 `a` 和 `i`,开启停用词时大多数拉丁字母名称会丢掉大部分二元组,`ali` 之类的搜索会找不到 `Alice`。该设置在表的 `FULLTEXT` 索引创建时固定。
 
-启动流程(`db::runtime::prepare_database_handles`)在迁移后执行 `ensure_texture_search_ready`;缺少任何表、触发器、索引或 `pg_trgm` 扩展,或 SQLite 不支持带 trigram 分词器的 FTS5 时,拒绝启动并列出缺失对象。离线 `database-migrate` 命令忽略 SQLite FTS 表及其影子表,目标库自行重建索引。
+启动流程(`db::runtime::prepare_database`)在迁移后执行 `ensure_texture_search_ready`;缺少任何表、触发器、索引或 `pg_trgm` 扩展,或 SQLite 不支持带 trigram 分词器的 FTS5 时,拒绝启动并列出缺失对象。离线 `database-migrate` 命令忽略 SQLite FTS 表及其影子表,目标库自行重建索引。
 
 ## 可见性过滤留在查询层
 
-索引只负责筛选候选。每个列表都在同一查询里应用自己的过滤:公开材质库只返回公开、库轮次已发布且在衣柜中的材质;衣柜只返回调用者自己的材质;管理端覆盖所有已收藏的材质。因此过期或损坏的索引条目也不可能暴露私有、未发布、被拒或已撤回的材质(`stale_sqlite_index_entries_cannot_leak_hidden_textures`)。
+索引只负责筛选候选。每个列表都在同一查询里应用自己的过滤:公开材质库只返回库轮次已发布且在衣柜中的材质;衣柜只返回调用者自己的材质;管理端覆盖所有已收藏的材质。因此过期或损坏的索引条目也不可能暴露未发布、被拒或已撤回的材质(`stale_sqlite_index_entries_cannot_leak_hidden_textures`)。
 
 ## 匹配语义
 

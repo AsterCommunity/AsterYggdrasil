@@ -41,9 +41,8 @@ The first account becomes administrator. Administrators can manage users, runtim
 - `texture_library`
 - `audit`
 - `tasks`
-- `settings`
 
-External sign-in providers are managed by administrators only; no operator scope covers them.
+Runtime config, external sign-in providers, and Yggdrasil session forward servers are managed by administrators only; no operator scope covers them.
 
 When creating or updating users, administrators can set role and operator scopes. Operators without the required scope cannot access the related admin API and will not see the corresponding frontend navigation entry.
 
@@ -117,23 +116,23 @@ Deletion goes through service-layer reference counting. Do not delete storage fi
 
 ## Public Texture Library
 
-The public texture library is the publishing layer on top of wardrobe. Users upload textures to their own wardrobe first, then make a texture public and submit it to the public library.
+The public texture library is the publishing layer on top of wardrobe. Users upload textures to their own wardrobe first, then submit them to the public library; submitting is itself the intent to publish, there is no separate "public" toggle, and publicness follows the review outcome.
 
 The admin UI is split into several workflows:
 
-- All textures: inspect textures uploaded to the system and filter by public library status, visibility, published state, and related fields.
+- All textures: inspect textures uploaded to the system and filter by public library status, published state, type, tags, and related fields.
 - Review queue: handle user submissions waiting for administrator review.
 - Report queue: handle signed-in user reports against published public textures.
 - Tags: maintain public texture library tags.
 
-Admin APIs:
+Review decisions address the publishing round; when a texture is submitted several times, each submission carries its own review outcome. Admin APIs:
 
 ```text
 GET  /api/v1/admin/texture-library/textures
 GET  /api/v1/admin/texture-library/textures/{texture_id}
-POST /api/v1/admin/texture-library/textures/{texture_id}/approve
-POST /api/v1/admin/texture-library/textures/{texture_id}/reject
-POST /api/v1/admin/texture-library/textures/{texture_id}/unpublish
+POST /api/v1/admin/texture-library/rounds/{round_id}/approve
+POST /api/v1/admin/texture-library/rounds/{round_id}/reject
+POST /api/v1/admin/texture-library/rounds/{round_id}/unpublish
 
 GET  /api/v1/admin/texture-library/reports
 GET  /api/v1/admin/texture-library/reports/{report_id}
@@ -146,7 +145,7 @@ PATCH  /api/v1/admin/texture-library/tags/{tag_id}
 DELETE /api/v1/admin/texture-library/tags/{tag_id}
 ```
 
-Approval sets a texture to `published`. Rejection sets it to `rejected` and exposes the review note to the texture owner. Unpublishing removes a published texture from the public library, while the owner's wardrobe texture remains available with the unpublish note.
+Approval sets a texture to `published`. Rejection sets it to `rejected` and exposes the review note to the texture owner. Unpublishing removes a published texture from the public library and releases every profile binding of the texture (upheld violating content must not stay wearable); the owner's wardrobe texture remains available with the unpublish note. A withdrawn texture must be resubmitted and approved before it can be bound again.
 
 Accepting a report unpublishes the reported texture. Rejecting a report does not change the texture publish state. If an administrator directly unpublishes a published texture, the system also marks that texture's unresolved pending reports as accepted, so the report queue does not retain stale pending records.
 

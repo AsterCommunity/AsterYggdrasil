@@ -7,10 +7,10 @@ This document describes the current Yggdrasil/authlib-injector implementation in
 | Layer | Location | Contract |
 | --- | --- | --- |
 | Routes | `src/api/routes/yggdrasil.rs`, `src/api/routes/yggdrasil/texture.rs`, `src/api/routes/yggdrasil/minecraft_services.rs` | Handlers extract HTTP input, perform protocol authentication, call services, and return protocol-shaped responses. |
-| DTOs | `src/api/dto/yggdrasil.rs` | All protocol wire fields belong here. Keep authlib-injector/Mojang wire names stable; do not build protocol responses with ad hoc `json!` in handlers. |
-| Services | `src/services/yggdrasil_service.rs`, `src/services/yggdrasil_service/*` | Token, profile, session, metadata, and minecraftservices behavior lives here. |
-| Textures | `src/services/texture_service/`, `src/texture_storage/` | PNG validation, re-encoding, hashing, storage, and public reads go through texture services plus shared object storage. |
-| Config | `src/config/definitions.rs`, `src/config/yggdrasil.rs` | Runtime Yggdrasil settings are defined and normalized here. |
+| DTOs | `crates/aster_yggdrasil_protocol` (`request.rs`, `response.rs`, `profile.rs`, `textures.rs`) | All protocol wire fields are pure wire models here. Keep authlib-injector/Mojang wire names stable; do not build protocol responses with ad hoc `json!` in handlers. |
+| Services | `src/services/yggdrasil/session_flow/` | Token, profile, session, metadata, and minecraftservices behavior lives here. |
+| Textures | `src/services/texture/`, `src/texture_storage/` | PNG validation, re-encoding, hashing, storage, and public reads go through texture services plus shared object storage. |
+| Config | `src/config/definitions/`, `src/config/yggdrasil.rs` | Runtime Yggdrasil settings are defined and normalized here. |
 | OpenAPI | `src/api/openapi.rs` | Register every changed protocol path and schema. |
 | Tests | `tests/test_yggdrasil.rs` | Covers protocol compatibility, error bodies, token lifecycle, textures, and minecraftservices endpoints. |
 
@@ -87,7 +87,7 @@ Metadata uses `Cache-Control: no-cache, no-store, must-revalidate`. Clients shou
 Implementation:
 
 - route: `src/api/routes/yggdrasil.rs`
-- service: `src/services/yggdrasil_service/auth.rs`, `login.rs`, `token.rs`
+- service: `src/services/yggdrasil/session_flow/auth.rs`, `login.rs`, `token.rs`
 
 Important contracts:
 
@@ -106,13 +106,15 @@ Important contracts:
 | `POST` | `/api/yggdrasil/sessionserver/session/minecraft/join` | request body access token | `204` | `400`/`403` + `YggdrasilErrorBody` |
 | `GET` | `/api/yggdrasil/sessionserver/session/minecraft/hasJoined` | None | `200` + `YggdrasilProfile` | miss `204`, invalid request `400` |
 | `GET` | `/api/yggdrasil/sessionserver/session/minecraft/profile/{uuid}` | None | `200` + `YggdrasilProfile` | miss `204`, invalid request `400` |
+| `GET` | `/api/yggdrasil/sessionserver/session/minecraft/forwardedTextures/{upstream_id}/{texture_hash}/{ticket}` | signed ticket | `200 image/png` | invalid/expired ticket or missing upstream texture `404`, upstream failure `502` |
 | `GET` | `/api/yggdrasil/sessionserver/blockedservers` | None | No current `200` | `404` + `MinecraftServicesPathError` |
 
 Implementation:
 
 - route: `src/api/routes/yggdrasil.rs`
 - blocked servers route: `src/api/routes/yggdrasil/minecraft_services.rs`
-- service: `src/services/yggdrasil_service/session.rs`, `properties.rs`
+- forwarded textures route: `src/api/routes/yggdrasil/texture.rs`
+- service: `src/services/yggdrasil/session_flow/session.rs`, `properties.rs`, `cache.rs`; server management in `session_forward.rs`
 
 Important contracts:
 
@@ -120,6 +122,17 @@ Important contracts:
 - `hasJoined` matches by username, serverId, and optional IP.
 - `profile/{uuid}` defaults `unsigned` to `true`. With `unsigned=false`, the `textures` property is signed.
 - `blockedservers` currently returns 404, equivalent to not providing a Mojang blocked server list. A future moderation system must not rely only on this endpoint; bans must also be enforced through `authenticate`, `refresh`, `validate`, `join`, and `hasJoined`.
+
+## Session Forward
+
+Session forwarding lets this site's profiles reference upstream session servers' textures under the right conditions: an administrator explicitly registers upstreams through the admin API (authlib-injector or Mojang session server protocol); on `join` the enabled servers are picked by ascending priority groups with weighted-random order inside a group, and a hit hands the client a texture URL pointing at `forwardedTextures/{upstream_id}/{texture_hash}/{ticket}`, where this site proxies the upstream bytes while holding a signed ticket.
+
+- Admin API (envelope responses; the whole group sits behind `RequireAdmin` — administrators only, no operator scope): `GET/POST /api/v1/admin/yggdrasil/session-forward-servers`, `GET/PATCH/DELETE /api/v1/admin/yggdrasil/session-forward-servers/{id}` (service in `src/services/yggdrasil/session_forward.rs`, routes in `src/api/routes/admin/yggdrasil.rs`).
+- Two builtin rows: this site (local, cannot be deleted or retargeted) and the Mojang session server (seeded **disabled**). `ensure_builtin_servers` seeds idempotently; forwarding happens only after an administrator explicitly enables an upstream.
+- The enabled-server list is cached under the fixed key `yggdrasil:session-forward:enabled:v1` (TTL 60s); admin changes invalidate it through `session_flow::invalidate_session_forward_server_cache`.
+- The `forwardedTextures` ticket is a signed credential that expires one day after signing, and expiry validation is mandatory (#251); an invalid or expired ticket always answers `404`, and an upstream fetch failure maps to `502`.
+
+Trust boundary (maintainer decision, 2026-12-21): session-forward is not a user-facing mechanism — it is an administrator responsibility surface. Upstreams are enabled explicitly by administrators through the admin session-forward-servers API; trusting an administrator-configured upstream means trusting every outbound target that upstream declares — profile content, and the URLs inside it, are decided by the upstream in the first place. Blocking private/loopback outbound destinations is therefore deliberately not implemented: it would break the administrator's special deployment paths (an upstream texture service living on the same private network). This is an intentional design boundary, not a defect — future reviews should not re-report it as a vulnerability.
 
 ## Profile Lookup
 
@@ -142,7 +155,7 @@ Missing names are omitted from the response array.
 Implementation:
 
 - route: `src/api/routes/yggdrasil/texture.rs`
-- service: `src/services/texture_service/`
+- service: `src/services/texture/`
 
 Upload contracts:
 
@@ -171,7 +184,7 @@ These endpoints represent `api.minecraftservices.com` after authlib-injector red
 Implementation:
 
 - route: `src/api/routes/yggdrasil/minecraft_services.rs`
-- service: `src/services/yggdrasil_service/minecraft_services.rs`
+- service: `src/services/yggdrasil/session_flow/minecraft_services.rs`
 
 Error body follows the Mojang shape:
 
@@ -349,12 +362,14 @@ Ordinary Yggdrasil error body:
 }
 ```
 
-Mapping lives in `src/services/yggdrasil_service/error.rs`:
+Mapping lives in `crates/aster_yggdrasil_protocol/src/error.rs` (a pure protocol layer with no DB/HTTP dependencies):
 
 | Kind | HTTP | `error` |
 | --- | --- | --- |
 | `InvalidToken` | `403` | `ForbiddenOperationException` |
 | `InvalidCredentials` | `403` | `ForbiddenOperationException` |
+| `AccessReviewPending` | `403` | `ForbiddenOperationException` |
+| `PasswordChangeRequired` | `403` | `ForbiddenOperationException` |
 | `ForbiddenProfile` | `403` | `ForbiddenOperationException` |
 | `BadRequest` | `400` | `IllegalArgumentException` |
 | `AccessTokenAlreadyHasProfile` | `400` | `IllegalArgumentException` |
@@ -367,7 +382,7 @@ Minecraft services endpoints are the exception: non-internal errors map to `401 
 
 ## Runtime Config
 
-All keys belong to `CONFIG_CATEGORY_YGGDRASIL`:
+All keys belong to the three yggdrasil categories (`yggdrasil.metadata`, `yggdrasil.auth`, `yggdrasil.textures`, declared in `src/config/definitions/categories.rs`):
 
 | Key | Purpose |
 | --- | --- |
@@ -389,7 +404,7 @@ All keys belong to `CONFIG_CATEGORY_YGGDRASIL`:
 
 When changing config, update:
 
-- `src/config/definitions.rs`
+- `src/config/definitions/`
 - `src/config/yggdrasil.rs`
 - `frontend-panel/src/i18n/locales/*/settings.json`
 - OpenAPI/generated types when DTOs expose new contract
