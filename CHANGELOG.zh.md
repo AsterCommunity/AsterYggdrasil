@@ -52,6 +52,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **面板 CSP 不再放行内联脚本** — 启动占位屏曾带一个语言探测的内联 `<script>`(在应用 bundle 加载前把占位屏的无障碍名称改写为中文访客的“加载中”),迫使两个 CSP 载体的 `script-src` 都带着 `'unsafe-inline'`,CSP 对脚本的核心 XSS 防线因此失效。探测脚本整体删除——占位屏保持静态的 "Loading" 标签,读屏用户与 Minecraft 启动器皮肤站的人群交集撑不起一个专用脚本(评审 2026-12-21 m19;Drive 无同款物)。`index.html` 现在零脚本,meta 与 header 两个载体的 `script-src` 收紧为 `'self'`。
 - **以邮箱固定的 passkey 登录匹配大小写输错的地址** — passkey 登录 `finish` 此前把固定的邮箱标识符与存储地址逐字节比对：用大小写输错的地址登录，断言会被 "passkey does not match requested identifier" 拒绝，尽管账号毫无歧义就是这把 passkey 的。固定标识符现在按注册与改邮箱时存储地址的同一方式归一化（`NormalizedEmail::parse`）：大小写输错的形态可以匹配，解析不了的地址永不匹配。用户名固定行为不变（用户名是规范小写 ASCII，按不区分大小写比对）。
 
 - **改写失败的转发 profile 改为拒绝，而不是带着上游原始 URL 应答** — 转发 `hasJoined` 在开启了材质转发的上游命中 profile 后，若改写其材质 URL 失败（上游 textures 属性解析不了、公开 base URL 或签名钥缺失），响应此前仍带着上游的原始材质 URL 下发，只有一条服务端 WARN：启动器就此绕开本实例的材质代理策略直连上游，forward-check 审计照记 `matched`，上游行照记健康成功。改写失败现在按该上游检查失败判定：不下发该 profile，编排转向下一个上游（与上游检查失败同一路径），上游行记录失败与改写错误，forward-check 审计以 `failed` 携带同一错误。只有配置出问题时才会走到这条路径，而把未改写的 profile 应答出去本来就是错误答案。(内部评审 2026-12-21 m2)

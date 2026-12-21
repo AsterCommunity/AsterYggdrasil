@@ -97,42 +97,13 @@
 	</head>
 	<body>
 		<div id="root">
-			<div
-				class="aster-boot-loading"
-				data-asteryggdrasil-boot-loading
-				role="status"
-				aria-label="Loading"
-			>
+			<div class="aster-boot-loading" role="status" aria-label="Loading">
 				<div aria-hidden="true" class="aster-boot-card">
 					<div class="aster-boot-line aster-boot-block-hero"></div>
 					<div class="aster-boot-line"></div>
 					<div class="aster-boot-line"></div>
 				</div>
 			</div>
-			<script>
-				// The boot placeholder renders before the app bundle and its i18n
-				// runtime, so the status name follows the stored or browser
-				// language directly.
-				(() => {
-					var stored = null;
-					try {
-						stored = window.localStorage.getItem(
-							"asteryggdrasil-language-preference",
-						);
-					} catch {
-						stored = null;
-					}
-					var language = stored || navigator.language || "en-US";
-					var label =
-						language && language.toLowerCase().indexOf("zh") === 0
-							? "加载中"
-							: "Loading";
-					var status = document.querySelector("[data-asteryggdrasil-boot-loading]");
-					if (status) {
-						status.setAttribute("aria-label", label);
-					}
-				})();
-			</script>
 		</div>
 		<script type="module" src="/src/main.tsx"></script>
 	</body>
