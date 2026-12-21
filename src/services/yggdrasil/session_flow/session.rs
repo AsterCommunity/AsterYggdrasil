@@ -346,29 +346,33 @@ where
                 .await
             }
         };
-        match result {
-            Ok(Some(mut profile)) => {
-                if upstream.texture_forward_enabled {
-                    match rewrite_forwarded_texture_urls(state, &upstream, &mut profile).await {
-                        Ok(rewritten_count) => {
-                            tracing::debug!(
-                                upstream_id = upstream.id,
-                                upstream_name = %upstream.display_name,
-                                profile_uuid = %profile.id,
-                                rewritten_count,
-                                "finished forwarded yggdrasil texture URL rewrite"
-                            );
-                        }
-                        Err(error) => {
-                            tracing::warn!(
-                                error = %error,
-                                upstream_id = upstream.id,
-                                upstream_name = %upstream.display_name,
-                                "failed to rewrite forwarded yggdrasil texture URLs"
-                            );
-                        }
+        // A matched profile from an upstream with texture forwarding is only
+        // complete once its texture URLs point at this instance's proxy:
+        // serving the raw upstream URLs would bypass the policy the operator
+        // configured (and the property would keep the upstream's signature,
+        // which clients verify against this instance's public key). A failed
+        // rewrite is therefore judged this upstream's failure, the same path
+        // a failed upstream check takes below.
+        let result = match result {
+            Ok(Some(mut profile)) if upstream.texture_forward_enabled => {
+                match rewrite_forwarded_texture_urls(state, &upstream, &mut profile).await {
+                    Ok(rewritten_count) => {
+                        tracing::debug!(
+                            upstream_id = upstream.id,
+                            upstream_name = %upstream.display_name,
+                            profile_uuid = %profile.id,
+                            rewritten_count,
+                            "finished forwarded yggdrasil texture URL rewrite"
+                        );
+                        Ok(Some(profile))
                     }
+                    Err(error) => Err(error),
                 }
+            }
+            other => other,
+        };
+        match result {
+            Ok(Some(profile)) => {
                 if let Err(error) = yggdrasil_session_forward_server_repo::mark_success(
                     state.writer_db(),
                     upstream.id,
