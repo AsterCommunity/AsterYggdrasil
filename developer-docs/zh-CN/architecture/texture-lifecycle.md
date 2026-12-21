@@ -12,7 +12,7 @@
 | 公开库审核轮次 | `texture_library_rounds` 行(`texture_id` **不唯一**——一轮一行) | 资产在公开库的审核历史;每纹理至多一个**活跃**轮次(`pending_review` 或 `published`),由提交路径在纹理行锁下保证 |
 | 装备 | `minecraft_profile_texture` 行 | 哪个角色穿哪个槽位(多个角色可共享一件资产) |
 
-资产行(`minecraft_textures`)承载拥有者、`blob_id`、尺寸、模型与可见性；hash、对象键、MIME、大小和引用计数归 `minecraft_texture_blobs`。衣柜展示名存放在 `wardrobe_items` 条目上。
+资产行(`minecraft_textures`)承载拥有者、`blob_id`、尺寸与模型——它没有任何公开性旗标:公开与否由公开库轮次表达(#264 移除了 `visibility` 列)。hash、对象键、MIME、大小和引用计数归 `minecraft_texture_blobs`。衣柜展示名存放在 `wardrobe_items` 条目上。
 
 ## 衣柜成员规则
 
@@ -43,7 +43,7 @@
 ```
 
 - **轮次一旦被取代即不可变。**round id 永远精确指向一次提交;审核决定不可能落在更新的轮次上,重新提交也从不刷新旧行——它把旧行关闭为 `Withdrawn`,并以递增的纹理内 `round_no` 打开新轮次。
-- 提交要求 `visibility = public`,并在提交事务内的锁定资产行上重新校验;runtime 配置关闭审核时,提交直接落在 `Published`(`reviewed_at` 同一写入内落章)。对已 `Published` 的纹理再次提交会被拒绝:先撤回。
+- 提交本身即发布意图(资产行没有可见性列):提交在事务内的锁定资产行上校验活跃轮次——已 `Published` 的纹理再次提交会被拒绝:先撤回;runtime 配置关闭审核时,提交直接落在 `Published`(`reviewed_at` 同一写入内落章)。重绑已撤回的公开库材质会被 `wardrobe.texture_library_withdrawn` 拒绝,直到重新提交。
 - 审批 / 拒绝 / 下架通过 `round_id` 寻址,并以条件 `UPDATE` 落地(匹配 `id + status + submitted_at`,对历史回填的 NULL 提交时间戳显式感知),在纹理行锁下执行,轮次在同一事务内锁定重读并校验状态。它们记录 `reviewed_at`、`reviewer_user_id` 与可选审核备注。
 - 下架与举报处置将轮次移到 `Withdrawn`;对外协议映射为 `Private`。
 - 用户撤回同样把活跃轮次标记为 `Withdrawn`(保留为历史——与管理员下架同一语义);对没有活跃轮次的纹理是幂等 no-op。

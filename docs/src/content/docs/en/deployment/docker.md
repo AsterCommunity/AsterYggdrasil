@@ -7,6 +7,64 @@ This page covers production deployment concerns for AsterYggdrasil as a Minecraf
 
 If you have not mapped the launch checklist yet, start with [Deployment Overview](/en/deployment/). This page focuses on what to mount and configure for Docker.
 
+## Image tag system
+
+The tags on `ghcr.io/astercommunity/asteryggdrasil` come in three kinds:
+
+| Tag | Meaning | Updated |
+| --- | --- | --- |
+| `vX.Y.Z` (such as `v0.1.0-beta.3`) | Fixed release, immutable content | When that version is released |
+| `edge` / `edge-metrics` | Rolling tag of the current beta release line | On every pre-release |
+| `stable` / `latest` / `latest-metrics` | Stable release line | Only after the first non-prerelease ships |
+
+The bundled `docker-compose.yml` references `edge` by default, which follows the current beta release line. Production deployments should pin a version tag or an image digest instead (see below), so upgrades and rollbacks are reproducible.
+
+## Container Image and Compose
+
+The official image is published at `ghcr.io/astercommunity/asteryggdrasil`. The `docker-compose.yml` in the repository root is the direct reference for a minimal working deployment:
+
+```yaml
+services:
+  asteryggdrasil:
+    image: ghcr.io/astercommunity/asteryggdrasil:edge
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/data
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      - ASTER__SERVER__HOST=0.0.0.0
+      - ASTER__DATABASE__URL=sqlite:///data/asteryggdrasil.db?mode=rwc
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 45s
+    restart: unless-stopped
+```
+
+Notes:
+
+- Environment variables shaped `ASTER__<SECTION>__<KEY>` (here `ASTER__SERVER__HOST` and `ASTER__DATABASE__URL`) override the same-named static settings in `config.toml`; this exposes the listener on the container network and keeps the SQLite file on the persisted `/data` volume. Environment variables suit single-value overrides in containers; larger configurations still belong in `config.toml`.
+- `stop_grace_period: 45s` leaves room for graceful shutdown; do not set it shorter than the drain the application needs when running `docker compose down` / `stop`.
+
+## Digest-pinned deployment
+
+Production deployments should point the compose `image` at a fixed version tag or a digest:
+
+```bash
+docker pull ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+```
+
+The `docker inspect` output looks like `ghcr.io/astercommunity/asteryggdrasil@sha256:...`. With the `image` at that digest, `docker compose pull` will only ever fetch that one build; upgrading becomes a deliberate digest change. The release pipeline also signs images with cosign, which you can check with `cosign verify`.
+
+## Health check
+
+The compose healthcheck hits `GET /health/ready`, which returns 503 while the database is unavailable or startup assembly has not finished.
+
 ## Persistent Data
 
 Runtime state inside the container should be mounted at `/data`. Persist at least:

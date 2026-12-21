@@ -24,13 +24,15 @@ To block the entire site account, use user status or session revocation. Capabil
 
 | Scope | Blocks | Does not block |
 | --- | --- | --- |
-| `yggdrasil_access` | Yggdrasil/authlib-injector login and token use such as refresh/validate | Site web login |
-| `yggdrasil_join` | `join`, `hasJoined` matches, Minecraft services multiplayer state | Site web login and texture browsing |
-| `minecraft_profile_manage` | Creating, deleting, renaming Minecraft profiles, and operations that rewrite profile texture bindings | Viewing existing own profiles |
-| `texture_upload` | Wardrobe upload, direct Yggdrasil texture upload, wardrobe texture metadata updates, profile texture bind/delete | Public texture library browsing |
-| `texture_library_interact` | Submitting or withdrawing public texture library reviews, reporting, and user-side public library interaction actions | Public texture library browsing |
+| `yggdrasil_access` (`…capability.yggdrasil.access`) | Yggdrasil/authlib-injector login and token use such as refresh/validate | Site web login |
+| `yggdrasil_join` (`…capability.yggdrasil.join`) | `join`, `hasJoined` matches, Minecraft services multiplayer state | Site web login and texture browsing |
+| `minecraft_profile_manage` (`…capability.profile.manage`) | Creating, deleting, renaming Minecraft profiles, and operations that rewrite profile texture bindings | Viewing existing own profiles |
+| `texture_upload` (`…capability.texture.upload`) | Wardrobe upload, direct Yggdrasil texture upload, wardrobe texture metadata updates, profile texture bind/delete | Public texture library browsing |
+| `texture_library_interact` (`…capability.texture_library.interact`) | Submitting or withdrawing public texture library reviews, reporting, and user-side public library interaction actions | Public texture library browsing |
 
 `texture_upload` is checked before receiving the uploaded file. A restricted user cannot write an image to disk or create a texture record before the request fails.
+
+The table above uses short names. API request bodies and query parameters take the full capability ID (`com.astercosm.yggdrasil.capability.<area>.<name>`), for example `com.astercosm.yggdrasil.capability.texture.upload`.
 
 ## Admin Entry Point
 
@@ -82,7 +84,10 @@ Create request example:
 
 ```json
 {
-  "scopes": ["texture_upload", "minecraft_profile_manage"],
+  "scopes": [
+    "com.astercosm.yggdrasil.capability.texture.upload",
+    "com.astercosm.yggdrasil.capability.profile.manage"
+  ],
   "reason": "repeated invalid uploads",
   "public_reason": "Texture upload is temporarily restricted.",
   "admin_note": "review again after appeal",
@@ -91,12 +96,12 @@ Create request example:
 }
 ```
 
-`scopes` must be a non-empty array. The API does not accept the old single `scope` request field.
+`scopes` must be a non-empty array of full capability IDs. The API does not accept the old single `scope` request field.
 
 List endpoints can use one `scope` query parameter to find records that contain that scope:
 
 ```text
-GET /api/v1/admin/user-bans?user_id=123&scope=texture_upload&effective_only=true
+GET /api/v1/admin/user-bans?user_id=123&scope=com.astercosm.yggdrasil.capability.texture.upload&effective_only=true
 ```
 
 Current user lookup:

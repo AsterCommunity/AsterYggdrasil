@@ -118,6 +118,32 @@ jobs:
       - name: Check each crate on its own
         run: python3 scripts/check-crates-alone.py --locked
 
+  msrv-clippy:
+    # The workspace declares rust-version = 1.95.0. Lint on exactly that
+    # toolchain so the declared floor is real: a newer default would silently
+    # raise the true MSRV. RUSTUP_TOOLCHAIN overrides the repo's
+    # rust-toolchain.toml, which pins stable for local development.
+    name: Clippy (MSRV 1.95.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          components: clippy
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: msrv-clippy-v1
+
+      - name: Clippy on MSRV
+        env:
+          RUSTUP_TOOLCHAIN: "1.95.0"
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
   cli-feature-matrix:
     name: CLI (${{ matrix.name }})
     runs-on: ubuntu-latest

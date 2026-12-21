@@ -128,6 +128,8 @@ describe("csrf header attachment", () => {
 describe("token refresh failures", () => {
 	afterEach(() => {
 		api.client.defaults.adapter = originalAdapter;
+		localStorage.removeItem("aster-auth-refresh-lock");
+		localStorage.removeItem("aster-auth-refresh-event");
 	});
 
 	async function signedInStore() {
@@ -137,6 +139,32 @@ describe("token refresh failures", () => {
 			user: { id: 1, username: "player" } as never,
 		});
 		return useAuthStore;
+	}
+
+	/** A live refresh lease and its broadcast result, held by another tab. */
+	function seedPeerRefresh(
+		status: "success" | "failure",
+		failureKind?: "auth" | "transient",
+	) {
+		localStorage.setItem(
+			"aster-auth-refresh-lock",
+			JSON.stringify({
+				ownerId: "peer-tab",
+				lockId: "peer-lock",
+				expiresAt: Date.now() + 10_000,
+				updatedAt: Date.now(),
+			}),
+		);
+		localStorage.setItem(
+			"aster-auth-refresh-event",
+			JSON.stringify({
+				ownerId: "peer-tab",
+				lockId: "peer-lock",
+				status,
+				...(failureKind ? { failureKind } : {}),
+				createdAt: Date.now(),
+			}),
+		);
 	}
 
 	function respond(refreshStatus: number, refreshBody: object) {
@@ -178,6 +206,95 @@ describe("token refresh failures", () => {
 			code: "auth.token_invalid",
 		});
 		expect(store.getState().isAuthenticated).toBe(false);
+	});
+
+	it("keeps the session when another tab's refresh failed transiently", async () => {
+		const store = await signedInStore();
+		seedPeerRefresh("failure", "transient");
+		let refreshReached = false;
+		api.client.defaults.adapter = (config) => {
+			const refresh = (config.url ?? "").endsWith("/auth/refresh");
+			if (refresh) refreshReached = true;
+			return Promise.reject(
+				new AxiosError("failed", "ERR_BAD_RESPONSE", config, null, {
+					config,
+					data: refresh
+						? { code: "rate_limited", msg: "Too Many Requests" }
+						: { code: "auth.token_expired", msg: "token expired" },
+					headers: {},
+					status: refresh ? 429 : 401,
+					statusText: "",
+				}),
+			);
+		};
+
+		// The peer's transient failure stands in for this tab's refresh: the
+		// cookie is untouched, so the session survives and the caller sees its
+		// own 401 again.
+		await expect(api.get("/auth/me")).rejects.toMatchObject({
+			code: "auth.token_expired",
+		});
+		expect(refreshReached).toBe(false);
+		expect(store.getState().isAuthenticated).toBe(true);
+	});
+
+	it("ends the session when another tab's refresh was definitively rejected", async () => {
+		const store = await signedInStore();
+		seedPeerRefresh("failure", "auth");
+		respond(401, { code: "auth.token_invalid", msg: "token invalid" });
+
+		await expect(api.get("/auth/me")).rejects.toMatchObject({
+			code: "auth.token_expired",
+		});
+		expect(store.getState().isAuthenticated).toBe(false);
+	});
+
+	it("adopts another tab's successful refresh and retries the request", async () => {
+		const store = await signedInStore();
+		seedPeerRefresh("success");
+		let guardedRequests = 0;
+		api.client.defaults.adapter = (config) => {
+			if ((config.url ?? "").endsWith("/auth/refresh")) {
+				return Promise.reject(
+					new AxiosError("refresh reached", "ERR_BAD_RESPONSE", config, null, {
+						config,
+						data: { code: "internal_server_error", msg: "must not refresh" },
+						headers: {},
+						status: 500,
+						statusText: "",
+					}),
+				);
+			}
+			if ((config.url ?? "").endsWith("/auth/me")) {
+				guardedRequests += 1;
+				if (guardedRequests === 1) {
+					return Promise.reject(
+						new AxiosError("failed", "ERR_BAD_RESPONSE", config, null, {
+							config,
+							data: { code: "auth.token_expired", msg: "token expired" },
+							headers: {},
+							status: 401,
+							statusText: "",
+						}),
+					);
+				}
+			}
+			return Promise.resolve({
+				config,
+				data: { code: "success", msg: "", data: { id: 1 } },
+				headers: {},
+				status: 200,
+				statusText: "",
+			});
+		};
+
+		await expect(api.get("/auth/me")).resolves.toMatchObject({ id: 1 });
+
+		// The peer tab's refresh answered for this one: no second refresh went
+		// out. The identity re-read and the retried request are the only
+		// follow-up traffic.
+		expect(guardedRequests).toBe(3);
+		expect(store.getState().isAuthenticated).toBe(true);
 	});
 });
 

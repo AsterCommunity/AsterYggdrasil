@@ -9,9 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **站点自身的公开材质图片路由；面板停止加载协议路由** — 面板的库卡片和 profile 材质视图仍在从启动器协议对（`/api/yggdrasil/textures/<hash>`）加载图片：#270 修好了衣柜拥有者与管理端审核读取，但公开库投影仍在发出协议对，面向面板的 profile DTO 同样如此，站点表面因此依赖启动器专属路由。新增按哈希寻址的公开端点 `GET /api/v1/texture-images/{hash}`，应用与协议路由完全一致的 serving 判定——活跃 profile 绑定或 Published 库轮次、逐请求判定、内嵌默认皮肤继续提供——沿用同一 `public, max-age=86400, immutable` 缓存策略与 ETag 纪律；被拒哈希回答不带可缓存头的裸 404。公开库投影（`TextureImageUrlAudience::PublicLibrary`）与面向面板的 `MinecraftTextureMetadata` URL（绑定材质与默认皮肤替身）现在发出站点路由；Yggdrasil 协议响应本身不变——启动器继续消费同样的 URL。CI 守卫（`scripts/check-frontend-protocol-routes.py`，接入 Frontend CI 与自动化契约）对 `frontend-panel/src` 中任何不在收缩白名单内的 `api/yggdrasil` 出现直接失败（白名单只剩生成的 OpenAPI SDK 与启动器服务器地址展示配置）。(#272)
+
 - **面板新增站点自身的材质图片端点（带鉴权）** — 此前 web 面板借用 Yggdrasil 协议字节路由，#258 之后用户自己的私有未绑定衣柜材质、以及管理员的 PendingReview / Rejected / Withdrawn 审核素材都会渲染成裂图（serving 判定在那里正确回答 404——面板一直在蹭启动器的协议面）。新增四个按材质 id 寻址、按身份而非公开 serving 判定的鉴权端点：`GET /api/v1/wardrobe/textures/{id}/image` 与 `/preview`（会话鉴权加所有权校验，`texture.user_id == 调用者`）对拥有者的材质无视可见性与库状态渲染；`GET /api/v1/admin/textures/{id}/image` 与 `/preview`（材质库运营 scope）对任意状态的审核素材渲染。四者一律返回 `Cache-Control: private, max-age=86400`（绝不进共享缓存或 CDN），并带基于材质哈希的 ETag；预览在渲染任务执行期间保留公开路由的 202 + `Retry-After` 契约。面向面板的元数据投影不再发出协议 URL：衣柜元数据改带站点自身的一对 URL，管理端库列表与举报快照投影改带管理端一对，公开目录保留协议一对（其内容为 Published，协议路由本来就会提供），Yggdrasil profile 响应与绑定 profile 的 DTO 保持不动——启动器继续消费同样的 URL。面板页面无需改动：DTO 字段名不变，`<img>` 请求走同源 cookie 会话。(#261)
 
 ### Changed
+
+- **Breaking:当前用户与公开读路由树收敛到 `/api/v1/me` 与 `/api/v1/pub`** — 当前用户表面散落在四个兄弟前缀（`/account/*`、`/profiles/minecraft…`、`/wardrobe/**`、`/permissions…`）里，甚至有两个鉴权动作住在公开的 `/texture-library/**` scope 内；公开读则分散在 `/texture-library`、`/texture-previews` 与 `/public/frontend-config`。路由树现在按其服务对象命名：`/api/v1/me/**` 是当前用户人格——单一 scope 携带 `JwtAuth` 加每 IP 的 `api` 档（档在鉴权检查外层包裹，超限客户端不会消耗一次 token 校验），handler 读取已解析的用户而不是重新鉴权；`/api/v1/pub/**` 是匿名读，按子树分档（`texture-library` 与 `frontend-config` 带 `public` 档；`texture-previews` 不设档）。两个动作按语义而非旧前缀移动：复制进衣柜是创建衣柜条目的动作（`POST /api/v1/me/wardrobe/textures/{texture_id}/copy`），举报以当前用户树为目标、材质 ID 放进请求体（`POST /api/v1/me/texture-reports`，body 新增 `texture_id`）。`GET /api/v1/me/wardrobe/tags` 留在原地但按其服务内容命名：衣柜过滤用的共享库标签字典。所有旧 URL 消失——没有重定向、没有别名：
+
+  | 旧 | 新 |
+  |---|---|
+  | `GET/POST /api/v1/account/overview` … | `… /api/v1/me/overview`（另有 `me/audit-logs`、`me/bans`） |
+  | `GET/POST /api/v1/profiles/minecraft` | `GET/POST /api/v1/me/minecraft-profiles` |
+  | `PUT /api/v1/profiles/minecraft/{uuid}/name` | `PUT /api/v1/me/minecraft-profiles/{uuid}/name` |
+  | `GET /api/v1/profiles/minecraft/{uuid}/textures` | `GET /api/v1/me/minecraft-profiles/{uuid}/textures` |
+  | `PUT/DELETE /api/v1/profiles/minecraft/{uuid}/textures/{texture_type}` | `PUT/DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{texture_type}` |
+  | `DELETE /api/v1/profiles/minecraft/{uuid}` | `DELETE /api/v1/me/minecraft-profiles/{uuid}` |
+  | `GET /api/v1/wardrobe/tags` | `GET /api/v1/me/wardrobe/tags`（衣柜过滤用的库标签字典） |
+  | `GET/POST /api/v1/wardrobe/textures…`、`PATCH/DELETE …/{texture_id}`、`PUT …/{texture_id}/tags`、`GET …/{texture_id}/image`/`/preview`、`POST/DELETE …/{texture_id}/library-submission` | 同形状，移至 `/api/v1/me/wardrobe/…` |
+  | `POST /api/v1/texture-library/textures/{texture_id}/copy` | `POST /api/v1/me/wardrobe/textures/{texture_id}/copy` |
+  | `POST /api/v1/texture-library/textures/{texture_id}/reports` | `POST /api/v1/me/texture-reports`（body 新增 `texture_id`） |
+  | `GET /api/v1/texture-library/tags`/`textures`/`textures/{texture_id}` | `GET /api/v1/pub/texture-library/…` |
+  | `GET /api/v1/texture-previews/{hash}/{file_name}` | `GET /api/v1/pub/texture-previews/{hash}/{file_name}` |
+  | `GET /api/v1/public/frontend-config` | `GET /api/v1/pub/frontend-config` |
+  | `GET /api/v1/permissions[/localizations]` | `GET /api/v1/me/permissions[/localizations]`（两个端点一直都要求会话） |
+
+  `/api/yggdrasil/**`、`/api/v1/auth/**`（含 `/auth/external-auth/**`，其 URL 逐字节不变——该子树现在嵌套进 `/auth` scope，actix 的前缀优先匹配不再依赖兄弟注册顺序）、`/api/v1/admin/**` 与 `/api/v1/texture-images/{hash}` 不变。衣柜元数据投影（`url`/`preview_url`）与预览 URL 构造器现在发出新路径，面板页面除服务层外无需代码改动即可渲染。随附面板是这些路由的唯一已知消费者并与本变更同波发布；启动器不受影响——协议树逐字节一致。`scripts/check-route-doc-paths.py` 守卫（PR #279）把每个文档路径钉到注册树上，注解与注册不再可能漂移。(#277)
 
 - **Breaking:存储的「通配符 + 凭据」CORS 组合现在拒绝配置，而不是静默降级** — 运行时配置里对这个会把凭据泄露给所有 origin 的组合存在三处本地防护：两个写检查（每个键一个，各自读同组值），以及 `build_cors_policy` 里一处静默降级——它让已存储的 `*` + 凭据组合继续运行但拒绝一切 origin。该规则现在归 AsterForge 所有（#911）：内核的 `RuntimeCorsPolicy::validate()` 在策略构建处运行，被拒绝的组合通过内核的 fail-closed 引擎使配置变更失败——启动期拒绝启动，运行期继续使用上一个良好值。两个写检查、其 `.validated_with` 接线、降级分支和 `SettingValueProblem::CredentialsWithWildcard` 变体一并退役；拒绝以点名 `cors_allow_credentials` 的键控配置错误呈现，附内核的可操作文本。存储中已有该组合的部署（只有绕过存储自身检查才写得进去）必须在升级前列出明确的 origin 列表或关闭凭据。Forge git 修订前进到包含 AsterForge#911 与 #933。(#254)
 
@@ -20,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **直连对象存储的材质链接改为启动时告警，而不是静默通过** — `yggdrasil_texture_public_base_url` 设置继续可用（上传材质的 properties 返回 `{base}/{storage_key}` URL，即带宽卸载路径），但直链绕过服务器，撤回、可见性与审核决定都不再作用于桶内内容——在内容寻址下，被撤回的材质只要对象存在就一直可达。该设置被配置时，启动会记录一条显著的 `tracing` 告警说明此事，配置指南（中/英）也明确写出取舍：需要源站级撤回能力的部署不得配置它。(#245)
 
 - **Breaking:移除 `.env` 加载** — 进程启动不再加载 `.env` 文件。配置只有两条受支持通道：`config.toml` 与 `ASTER__*` 环境变量覆盖；`.env` 是通过改写进程环境绕过配置系统的第三条通道，不可读的 `.env` 可能让进程带着运维意料之外的环境启动（内部评审 2026-12）。请把条目移入 `config.toml` 或服务环境（`ASTER__SERVER__PORT=…` 等）。`dotenvy` crate 已在依赖层被禁（`cargo-deny`），重新引入 dotenv 加载器会直接构建失败。
+
+- **种子库升级测试网退役，合成升级 fixture 接管覆盖** — 七个 `#[ignore]` 升级测试只能跑在一份 gitignore 的本机数据库 dump（`tmp/ygg-pre-adoption-db`）上，且种子无法重建；驱动它们的守卫脚本（`scripts/check-seeded-adoption.sh`）从未被任何 CI 任务调用过——一张跑不起来的网只会制造覆盖的假象。beta.3 已发布，所有实例都完成了同一次已验证的迁移；进 tag 的发布 DDL 是冻结物（进 tag 后不再修改），采纳迁移的一次性验证已经成立，不需要常设网。此前只有真实 dump 覆盖的两类断言——基础设施表（设置、审计日志、邮件 outbox、租约、计划任务、后台任务）导入的逐字节保真，以及签名密钥升级（存量明文 PEM 在升级中被密封、仍以不变的已发布公钥验签、换 master key 启动被拒绝且零改动）——现在以合成测试的形式对着 migration crate `adoption_fixture` 写下的同一批 legacy 形态运行，进 CI、三后端矩阵全跑；它们的定位是未来新增迁移的开发期保底，而不是退役的真实库网的等价替代。用户名 collision 场景保留其合成形态（本来就有）；MySQL 的 legacy collation 天然存不下大小写不同的对，矩阵中该分支照旧按设计跳过。（内部评审 2026-12-21 M6）
 
 ### Fixed
 
@@ -40,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **渲染 crate 强制像素预算与解码上限** — `aster_yggdrasil_render` 的公共入口此前接受任意输出尺寸，并在校验前解码任意 PNG：调用方可控的 `width × height`、或声明了巨大尺寸的恶意皮肤 PNG，都会无界分配缓冲。现在每次渲染都拒绝最终或超采样画布超过 4,194,304 像素（`RenderError::OutputBudgetExceeded`），PNG 解码器把尺寸封顶在 16384 像素、解码分配封顶在 64 MiB，超限按既有的无效 PNG 错误回答。内置预设（430×430、超采样至 3）不受影响。（内部评审 2026-12-20 m9）
 - **管理端封禁更新不再可能因未设置字段 panic** — 封禁更新仓储此前构建 SeaORM `ActiveModel` 并用 sea-orm 的 `ActiveValue::unwrap` 逐列取值：它对 not-set 值会 panic，且对 workspace 的 `unwrap_used` deny 不可见（那是 sea-orm 的固有方法，不是 `Option::unwrap`）。更新现在把每一列从补丁或已加载快照一次解析出来，不建 ActiveModel、无 panic 取值路径。（内部评审 2026-12-20 m19）
 - **激活关闭时注册会记录告警日志** — 激活关闭时，注册端点直接回答用户名或地址已被占用（文档化的账号存在性取舍）。每次此类注册现在记录一条显著的 `tracing` 告警点明该取舍，使从未主动选择它的运维能看到该端点的回答可以区分账号是否存在。（内部评审 2026-12-20 m5）
+- **转发上游响应体在有界预算下读取** — session-forward 的出站读取此前对上游响应体无大小上限：`GET /api/yggdrasil/sessionserver/session/minecraft/forwardedTextures/...` 用 `response.bytes()` 全量缓冲上游 PNG，`hasJoined` 的上游 profile 读取同样经 `.json()` 无界读取。上游是第三方皮肤站，恶意或被攻陷的上游可以用单个匿名请求推送任意大的响应体把实例打 OOM，而上传侧早已封顶 4 MiB——预算只防了一个方向。（内部评审 2026-12-21 M1）现在每次出站读取都经过同一个有界读取器：声明的 `Content-Length` 超过预算时在缓冲任何字节前拒绝，流式读取复检同一预算，撒谎或缺失的 Content-Length 无法绕过。预算取材质上传默认值（4 MiB），并且有意不做成配置项——它约束的是本实例对敌意上游的内存面，不是产品策略。材质代理回答 502；profile 读取把超限记为上游失败并在消息里点名预算，轮转继续走向下一个上游，攻击者得到的是明确拒绝而不是崩溃。
+- **随附的 docker-compose 引用流水线真正产出的镜像 tag** — `docker-compose.yml` 随附的是 `ghcr.io/astercommunity/asteryggdrasil:latest`，但镜像流水线只对非预发布 tag 推送 `latest` 与 `stable`，而本仓库只发布过预发布版本，因此引用的 tag 从不随发布更新——全新部署最多拉到旧流水线规则的遗留镜像，`docker compose pull` 完全不可依赖。（内部评审 2026-12-21 M7）compose 现在引用 `edge`——流水线在每次预发布时更新的滚动 tag——并注明需要可复现部署时改用版本 tag 或 digest；Docker 部署文档（中/英）补充了 tag 体系与 digest 固定部署的说明。
 - **passkey 断言的签名计数器回退会落审计** — webauthn-rs 本就会拒绝签名计数器对存储值回退或持平的断言（凭据被克隆的标志），但它拒绝的方式与任何错误凭据完全相同，安全信号淹没在噪音里。验证现在把该拒绝记录为 `user_passkey_counter_regression` 审计条目——操作者、passkey、存储的计数值、请求来源地址——然后照旧回答既定拒绝；凭据保持可用，吊销仍是运维的裁决，因为计数器持平也可能是认证器固件的怪癖。（内部评审 2026-12-21 m11）
 - **外部身份解绑与被拒的注册激活邮件会落审计** — 解绑外部身份此前只回一个成功应答，`user_external_auth_unlink` 审计动作存在却没有任何写入点；解绑现在在存储确认移除后记录操作者与被移除的内容（provider key、issuer、subject），补全链接建立时已留下的审计链。注册激活邮件被延迟邮件 worker 拒绝（worker 已停止）时，此前邮件丢失只留在 Forge 自己的 episode 日志里，应答仍是「检查收件箱」；拒绝现在以邮件投递失败条目落入审计日志并点名账号，账号可经既有的重发端点恢复。占用地址的通知保持 Forge 的静默路径——本 pin 上没有可用的上报 API。passkey 注册与管理端角色更新也改为经各自的 repository 持久化，不再由 services 直写 entity。（内部评审 2026-12-21 m12、m13、m14）
 

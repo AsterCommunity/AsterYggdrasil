@@ -7,6 +7,64 @@ description: "这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证
 
 如果尚未梳理上线检查顺序，请先看 [部署总览](/deployment/)。这页聚焦 Docker 场景下需要挂载和配置的内容。
 
+## 镜像 tag 体系
+
+`ghcr.io/astercommunity/asteryggdrasil` 上的 tag 分三类：
+
+| tag | 含义 | 更新时机 |
+| --- | --- | --- |
+| `vX.Y.Z`（如 `v0.1.0-beta.3`） | 固定版本，内容不可变 | 发布该版本时 |
+| `edge` / `edge-metrics` | 当前 beta 发行线的滚动 tag | 每次发布预发布版本时 |
+| `stable` / `latest` / `latest-metrics` | 稳定发行线 | 发布首个非预发布版本后才有内容 |
+
+仓库自带的 `docker-compose.yml` 默认引用 `edge`，跟随当前 beta 发行线。生产部署建议改用固定版本 tag 或固定 digest（见下文），让升级和回滚可复现。
+
+## 容器镜像与 Compose
+
+官方镜像发布在 `ghcr.io/astercommunity/asteryggdrasil`。仓库根目录的 `docker-compose.yml` 是最小可用部署的直接参照：
+
+```yaml
+services:
+  asteryggdrasil:
+    image: ghcr.io/astercommunity/asteryggdrasil:edge
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./data:/data
+      - /etc/localtime:/etc/localtime:ro
+    environment:
+      - ASTER__SERVER__HOST=0.0.0.0
+      - ASTER__DATABASE__URL=sqlite:///data/asteryggdrasil.db?mode=rwc
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health/ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 45s
+    restart: unless-stopped
+```
+
+要点：
+
+- `ASTER__SERVER__HOST`、`ASTER__DATABASE__URL` 这类 `ASTER__<节>__<键>` 环境变量覆盖 `config.toml` 里的同名静态配置，这里把监听地址开放到容器网络、把 SQLite 文件放进 `/data` 持久化卷。环境变量适合容器场景的单点覆盖，成规模配置仍以 `config.toml` 为准。
+- `stop_grace_period: 45s` 给优雅关闭留出排空时间；`docker compose down` / `stop` 时不要把它调得比应用排空所需时间更短。
+
+## 固定 digest 部署
+
+生产环境把 compose 的 `image` 换成固定版本 tag 或 digest：
+
+```bash
+docker pull ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+```
+
+`docker inspect` 输出形如 `ghcr.io/astercommunity/asteryggdrasil@sha256:...`。`image` 用 digest 形式后，`docker compose pull` 只会拉取这一个构建，升级就是有意识地修改 digest。发布流水线还会用 cosign 给镜像签名，可用 `cosign verify` 校验。
+
+## 健康检查
+
+compose 里的健康检查打 `GET /health/ready`：数据库不可用或进程未完成启动装配时返回 503。
+
 ## 持久化目录
 
 容器内运行状态应挂载到 `/data`。至少需要持久化：

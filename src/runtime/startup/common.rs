@@ -227,7 +227,7 @@ async fn create_runtime_cache(
 }
 
 #[cfg(test)]
-mod seeded_tests;
+mod upgrade_startup_tests;
 
 #[cfg(test)]
 mod observability_startup_tests {

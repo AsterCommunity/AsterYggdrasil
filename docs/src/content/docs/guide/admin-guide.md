@@ -41,9 +41,8 @@ POST /api/v1/auth/setup
 - `texture_library`
 - `audit`
 - `tasks`
-- `settings`
 
-外部登录提供方只有管理员能管理，没有对应的 operator scope。
+运行时配置、外部登录提供方和 Yggdrasil 会话转发服务器只有管理员能管理，没有对应的 operator scope。
 
 创建或更新用户时可以设置角色和 operator scopes。没有对应 scope 的 operator 不能访问相关管理 API，也不会在前端看到对应管理入口。
 
@@ -117,23 +116,23 @@ DELETE /api/v1/admin/minecraft-textures/{hash}
 
 ## 管公共材质库
 
-公共材质库是 wardrobe 之上的发布层。用户先把材质上传到自己的 wardrobe，再把材质设置为公开并提交到公共库。
+公共材质库是 wardrobe 之上的发布层。用户先把材质上传到自己的 wardrobe，再把材质提交到公共库；提交即发布意图，没有单独的"公开"开关，是否公开由审核结果决定。
 
 管理员后台目前分成几类页面：
 
-- 全部材质：查看用户上传到系统的材质，按公开库状态、可见性、是否发布等条件筛选。
+- 全部材质：查看用户上传到系统的材质，按公开库状态、是否发布、类型和标签等条件筛选。
 - 审核队列：处理用户提交的待审核材质。
 - 举报队列：处理登录用户对已发布公共材质的举报。
 - 标签管理：维护公共材质库标签。
 
-管理员 API：
+审核针对发布轮次（round）进行，同一材质的多次提交各自有独立的审核结果。管理员 API：
 
 ```text
 GET  /api/v1/admin/texture-library/textures
 GET  /api/v1/admin/texture-library/textures/{texture_id}
-POST /api/v1/admin/texture-library/textures/{texture_id}/approve
-POST /api/v1/admin/texture-library/textures/{texture_id}/reject
-POST /api/v1/admin/texture-library/textures/{texture_id}/unpublish
+POST /api/v1/admin/texture-library/rounds/{round_id}/approve
+POST /api/v1/admin/texture-library/rounds/{round_id}/reject
+POST /api/v1/admin/texture-library/rounds/{round_id}/unpublish
 
 GET  /api/v1/admin/texture-library/reports
 GET  /api/v1/admin/texture-library/reports/{report_id}
@@ -146,7 +145,7 @@ PATCH  /api/v1/admin/texture-library/tags/{tag_id}
 DELETE /api/v1/admin/texture-library/tags/{tag_id}
 ```
 
-审核通过会把材质设为 `published`。审核打回会把材质设为 `rejected`，并把审核意见展示给材质所有者。下架会把已发布材质移出公共库，用户 wardrobe 中仍保留该材质，并能看到下架说明。
+审核通过会把材质设为 `published`。审核打回会把材质设为 `rejected`，并把审核意见展示给材质所有者。下架会把已发布材质移出公共库，释放该材质的所有 profile 绑定（违规内容不应继续被穿戴）；用户 wardrobe 中仍保留该材质，并能看到下架说明。被下架的材质需要重新提交审核，通过后才能再次绑定。
 
 举报成立会下架对应材质；举报驳回不会改变材质发布状态。如果管理员直接下架一个已发布材质，系统会把该材质尚未处理的 pending 举报同步标记为成立，避免举报队列残留过期记录。
 

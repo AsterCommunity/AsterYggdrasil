@@ -36,7 +36,7 @@ No per-log configuration is needed; tune `RUST_LOG` when debugging.
 | `error` | Failures that should page someone | runtime component startup failure |
 | `trace` | Almost never | — |
 
-Baseline: `info` stays rare (15 call sites today, all lifecycle events); `debug` is the workhorse; `warn` covers everything "failed but the process continues". Per-request access logs **do not exist** — request observability is Prometheus metrics (`MetricsMiddleware`) plus the request id middleware. Do not reintroduce `middleware::Logger`-style per-request logging.
+Baseline: `info` stays rare (14 call sites today, all process/migration milestones or one-time state declarations); `debug` is the workhorse; `warn` covers everything "failed but the process continues". Per-request access logs **do not exist** — request observability is Prometheus metrics (`MetricsMiddleware`) plus the request id middleware. Do not reintroduce `middleware::Logger`-style per-request logging.
 
 ## Field discipline
 

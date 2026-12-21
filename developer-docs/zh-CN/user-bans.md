@@ -6,31 +6,30 @@
 
 ## 领域模型
 
-核心类型在 `src/types/user.rs`：
+核心类型在 `crates/aster_yggdrasil_model/src/types/user.rs`：
 
-- `UserBanScope`
+- `UserBanScopes`（`Vec<PermissionId>` 的存储 wrapper：排序、去重、拒绝空集合）
 - `UserBanStatus`
 - `UserBanEventType`
-- `UserBanScopes`
 
-`UserBanScope` 当前包含：
+封禁 scope 是命名空间化的能力标识符（`PermissionId`，定义在 `crates/aster_yggdrasil_model/src/types/permission.rs` 的 `capability` 模块），当前包含：
 
 | Scope | 代码语义 |
 | --- | --- |
-| `yggdrasil_access` | Yggdrasil authenticate 和 token 使用 |
-| `yggdrasil_join` | join/hasJoined 和 Minecraft services multiplayer 状态 |
-| `minecraft_profile_manage` | profile 创建、删除、改名，以及 profile 材质绑定改写 |
-| `texture_upload` | wardrobe 上传、Yggdrasil 直接上传、材质元数据更新、profile 材质绑定/删除 |
-| `texture_library_interact` | 用户侧公共材质库提交、撤回、举报等交互动作 |
+| `capability.yggdrasil.access` | Yggdrasil authenticate 和 token 使用 |
+| `capability.yggdrasil.join` | join/hasJoined 和 Minecraft services multiplayer 状态 |
+| `capability.profile.manage` | profile 创建、删除、改名，以及 profile 材质绑定改写 |
+| `capability.texture.upload` | wardrobe 上传、Yggdrasil 直接上传、材质元数据更新、profile 材质绑定/删除 |
+| `capability.texture_library.interact` | 用户侧公共材质库提交、撤回、举报等交互动作 |
 
-不要把 scope 当裸 `String` 在 service/repository 之间传递。新增 scope 时先扩展 `UserBanScope`，再补服务检查点、前端文案、OpenAPI、测试和本文档。
+scope 与 operator 授权共用 `PermissionId` 类型但词汇表从不相交（`permission.admin.*` vs `capability.*`）。不要把 scope 当裸 `String` 在 service/repository 之间传递。新增 scope 时先在 `permission.rs` 的 `capability` 模块扩展 `PermissionId` 常量并登记 `BUILTIN_DESCRIPTORS`，再补服务检查点、前端文案、OpenAPI、测试和本文档。
 
 ## 存储
 
-迁移在 `migration/src/m20260620_000002_user_bans.rs`，实体在：
+迁移在 `crates/aster_yggdrasil_migration/src/m20260620_000002_user_bans.rs`，实体在：
 
-- `src/entities/user_ban.rs`
-- `src/entities/user_ban_event.rs`
+- `crates/aster_yggdrasil_model/src/entities/user_ban.rs`
+- `crates/aster_yggdrasil_model/src/entities/user_ban_event.rs`
 
 表：
 
@@ -43,18 +42,18 @@
 ["texture_upload","minecraft_profile_manage"]
 ```
 
-代码层必须通过 `UserBanScopes` wrapper 读写。`UserBanScopes::new(Vec<UserBanScope>)` 会排序、去重并拒绝空数组。数据库允许 TEXT 存储 JSON 数组，但业务层不允许空 scope 集合，也不允许绕过 wrapper 写裸字符串。
+代码层必须通过 `UserBanScopes` wrapper 读写。`UserBanScopes::new(Vec<PermissionId>)` 会排序、去重并拒绝空数组。数据库允许 TEXT 存储 JSON 数组，但业务层不允许空 scope 集合，也不允许绕过 wrapper 写裸字符串。
 
 ## Service 边界
 
-业务逻辑集中在 `src/services/ban_service.rs`。
+业务逻辑集中在 `src/services/user/ban.rs`。
 
 主要输入和输出：
 
-- `CreateUserBanInput.scopes: Vec<UserBanScope>`
-- `UpdateUserBanInput.scopes: Option<Vec<UserBanScope>>`
-- `ListUserBansInput.scope: Option<UserBanScope>`
-- `UserBanInfo.scopes: Vec<UserBanScope>`
+- `CreateUserBanInput.scopes: Vec<PermissionId>`
+- `UpdateUserBanInput.scopes: Option<Vec<PermissionId>>`
+- `ListUserBansInput.scope: Option<PermissionId>`
+- `UserBanInfo.scopes: Vec<PermissionId>`
 - `UserBanEventInfo.previous_scopes / next_scopes`
 
 列表筛选仍使用单个 `scope` query 参数，语义是“返回 scopes 数组中包含这个 scope 的记录”。创建、更新和响应使用 `scopes` 数组。不要恢复旧的单数 `scope` 请求字段。
@@ -101,7 +100,7 @@ DTO 在：
 新增受限能力时优先使用：
 
 ```rust
-ban_service::ensure_user_not_banned(state, user_id, UserBanScope::...)
+user::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD)
 ```
 
 需要协议兼容错误体时使用 `is_user_banned` 并映射到协议错误。
@@ -136,7 +135,7 @@ ban_service::ensure_user_not_banned(state, user_id, UserBanScope::...)
 
 Texture service 有自己的 `TextureErrorKind::UserBanForbidden`。项目 API route 需要把它映射回 `AsterErrorCode::UserBanForbidden`，不要退化成 `minecraft_texture.upload_disabled`。
 
-Yggdrasil 协议端点必须保持协议错误形状，不包项目 envelope。封禁错误在协议面通常映射成 invalid token/credentials 或 `ForbiddenOperationException`，具体由 `src/services/yggdrasil_service/*` 和 `src/services/texture_service/error.rs` 负责。
+Yggdrasil 协议端点必须保持协议错误形状，不包项目 envelope。封禁错误在协议面通常映射成 invalid token/credentials 或 `ForbiddenOperationException`，具体由 `src/services/yggdrasil/session_flow/` 和 `src/services/texture/error.rs` 负责。
 
 ## Audit 和事件
 

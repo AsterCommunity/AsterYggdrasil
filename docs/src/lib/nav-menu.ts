@@ -27,6 +27,7 @@ const chineseNavigation: NavEntry[] = [
 		items: [
 			{ label: "管理员指南", href: "/guide/admin-guide/" },
 			{ label: "配置和密钥", href: "/guide/configuration/" },
+			{ label: "可观测性", href: "/guide/observability/" },
 			{ label: "审计与后台任务", href: "/guide/audit-tasks/" },
 			{ label: "能力封禁", href: "/guide/user-bans/" },
 			{ label: "对象存储", href: "/guide/storage/" },
@@ -37,6 +38,7 @@ const chineseNavigation: NavEntry[] = [
 		items: [
 			{ label: "部署总览", href: "/deployment/" },
 			{ label: "Docker 部署", href: "/deployment/docker/" },
+			{ label: "运维 CLI", href: "/deployment/cli/" },
 			{ label: "故障排查", href: "/guide/troubleshooting/" },
 		],
 	},
@@ -70,6 +72,7 @@ const englishNavigation: NavEntry[] = [
 		items: [
 			{ label: "Admin Guide", href: "/en/guide/admin-guide/" },
 			{ label: "Config and Keys", href: "/en/guide/configuration/" },
+			{ label: "Observability", href: "/en/guide/observability/" },
 			{ label: "Audit and Background Tasks", href: "/en/guide/audit-tasks/" },
 			{ label: "User Capability Bans", href: "/en/guide/user-bans/" },
 			{ label: "Object Storage", href: "/en/guide/storage/" },
@@ -80,6 +83,7 @@ const englishNavigation: NavEntry[] = [
 		items: [
 			{ label: "Deployment Overview", href: "/en/deployment/" },
 			{ label: "Docker Deployment", href: "/en/deployment/docker/" },
+			{ label: "Operations CLI", href: "/en/deployment/cli/" },
 			{ label: "Troubleshooting", href: "/en/guide/troubleshooting/" },
 		],
 	},

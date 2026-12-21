@@ -6,6 +6,7 @@ import type {
 } from "axios";
 import axios, { AxiosHeaders } from "axios";
 import { config } from "@/config/app";
+import { peerRefreshFailureKind } from "@/lib/crossTabRefresh";
 import { skipTokenRefreshApiPaths } from "@/router/routePaths";
 import type { ApiResponse, AsterErrorCode } from "@/types/api";
 import { CSRF_HEADER_NAME, getCsrfToken, hasCsrfCookieName } from "./csrf";
@@ -157,7 +158,10 @@ export function isTransientApiFailure(error: unknown) {
 	);
 }
 
-function isTokenAuthError(error: unknown) {
+/** The refresh the server definitively refused (`auth.token_invalid` or
+ * `auth.token_expired`): the shared session is dead, unlike a transient
+ * failure. Also drives the cross-tab refresh failure classification. */
+export function isTokenAuthError(error: unknown) {
 	return (
 		error instanceof ApiError &&
 		(error.code === "auth.token_invalid" || error.code === "auth.token_expired")
@@ -402,6 +406,19 @@ client.interceptors.response.use(
 				await refreshPromise;
 				return client(original);
 			} catch (refreshError) {
+				// A peer tab's refresh answers for this tab too: a peer the server
+				// definitively rejected ends the session here as well, while a peer
+				// that failed transiently (offline, rate limited, wait timed out)
+				// keeps the still-valid refresh cookie. Either way the caller sees
+				// its own 401 again, not the peer's internals.
+				const peerFailure = peerRefreshFailureKind(refreshError);
+				if (peerFailure !== null) {
+					if (peerFailure === "auth") {
+						const { useAuthStore } = await import("@/stores/authStore");
+						useAuthStore.getState().clear();
+					}
+					return Promise.reject(apiError ?? error);
+				}
 				const apiRefreshError = extractApiError(refreshError) ?? refreshError;
 				// Only a refresh the server rejected ends the session. A transient
 				// failure (offline, timeout, rate limited, temporarily unavailable)

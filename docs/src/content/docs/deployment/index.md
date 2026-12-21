@@ -13,6 +13,7 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 | --- | --- |
 | 先在本机跑通 | [快速开始](/guide/getting-started/) |
 | 用 Docker 上线 | [Docker 部署](/deployment/docker/) |
+| 查运维命令的参数和用法 | [运维 CLI](/deployment/cli/) |
 | 配公开访问地址 | [配置和密钥](/guide/configuration/) |
 | 排查启动器、皮肤、进服问题 | [故障排查](/guide/troubleshooting/) |
 | 理解材质和上传头像保存在哪里 | [对象存储](/guide/storage/) |
@@ -71,7 +72,7 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 ## 离线数据库迁移
 
-默认构建提供 `aster_yggdrasil database-migrate`，可在 SQLite、PostgreSQL 和 MySQL 之间复制全部数据库数据。迁移前停止所有 API 和 worker 实例，备份源数据库，并准备一个空目标库。迁移及验证期间停止 API、worker 和其他写入方，源库和目标库服务保持可连接。
+默认构建提供 `aster_yggdrasil database-migrate`，可在 SQLite、PostgreSQL 和 MySQL 之间复制全部数据库数据。命令参数、输出格式、确认语义和退出码的完整参考见[运维 CLI](/deployment/cli/)。迁移前停止所有 API 和 worker 实例，备份源数据库，并准备一个空目标库。迁移及验证期间停止 API、worker 和其他写入方，源库和目标库服务保持可连接。
 
 发生中断后也必须保持源库不变，直到续跑和验证结束。checkpoint 校验表结构和行数，不是数据快照或逐字段指纹；若中断期间恢复过源库写入，应使用新的空目标库重新迁移，而不是续跑旧 checkpoint。
 
@@ -84,6 +85,8 @@ read -r -s -p "Source database URL: " ASTER_CLI_SOURCE_DATABASE_URL; printf '\n'
 read -r -s -p "Target database URL: " ASTER_CLI_TARGET_DATABASE_URL; printf '\n'
 export ASTER_CLI_SOURCE_DATABASE_URL ASTER_CLI_TARGET_DATABASE_URL
 ```
+
+命令还需要实例的 `secrets.master_key`（升级到 Forge beta.1 后生成、和数据库一起备份的那个密钥）：目标库的 schema 迁移用它密封暂存密钥，通过 `--master-key` 或 `ASTER_CLI_MASTER_KEY` 传入。之后服务目标库的实例必须使用同一个密钥；示例值、带首尾空白或格式不合法的密钥会在连接数据库之前被拒绝。
 
 直接输入带完整 URL 的 `export` 命令仍可能把密码写进 shell 历史。先预览，再执行：
 

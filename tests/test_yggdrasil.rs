@@ -609,6 +609,8 @@ mod rate_limit;
 mod session;
 #[path = "test_yggdrasil/session_forward.rs"]
 mod session_forward;
+#[path = "test_yggdrasil/session_forward_budget.rs"]
+mod session_forward_budget;
 #[path = "test_yggdrasil/signature.rs"]
 mod signature;
 #[path = "test_yggdrasil/texture.rs"]

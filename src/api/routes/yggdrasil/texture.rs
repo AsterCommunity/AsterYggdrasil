@@ -443,10 +443,14 @@ async fn proxy_forwarded_texture_url(
         );
         return HttpResponse::BadGateway().finish();
     }
-    let bytes = match response.bytes().await {
+    let bytes = match session_flow::read_forwarded_body(response).await {
         Ok(bytes) => bytes,
         Err(error) => {
-            tracing::warn!(error = %error, texture_ref, "failed to read forwarded yggdrasil texture body");
+            tracing::warn!(
+                error = %error,
+                texture_ref,
+                "forwarded yggdrasil texture body refused by the size budget"
+            );
             return HttpResponse::BadGateway().finish();
         }
     };

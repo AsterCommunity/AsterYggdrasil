@@ -49,7 +49,7 @@ AsterYggdrasil 是面向 Minecraft 私有部署的自托管身份与材质服务
 
 ## 能力总览
 
-- **站点账号**：注册、登录、刷新、登出、首个管理员初始化、邀请、联系方式验证流程、Passkey、外部认证（GitHub/Google/QQ/OIDC）、封禁、分权 operator。
+- **站点账号**：注册、登录、刷新、登出、首个管理员初始化、邀请、访问检查流程、Passkey、外部认证（OIDC/OAuth2/GitHub/Google/Microsoft/QQ）、封禁、分权 operator。
 - **Yggdrasil 协议**：`authenticate`/`refresh`/`validate`/`invalidate`/`signout`、`join`/`hasJoined`、profile 查询，以及带可轮换签名密钥的材质属性签名。
 - **Minecraft 档案**：每账号多档案，受控改名保持 UUID 与材质绑定并失效启动器令牌。
 - **材质**：皮肤/披风上传（PNG 重编码、尺寸校验）、旧版披风兼容、哈希寻址公开读取、本地/S3/MinIO 存储、session-forward 的材质 URL 重写。
@@ -92,7 +92,7 @@ cargo run
 # 后端
 cargo check
 cargo nextest run --profile ci --workspace --lib
-cargo clippy --workspace --all-features
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 # 前端
 cd frontend-panel
@@ -104,7 +104,7 @@ bun run test
 cd docs && bun install && bun run dev
 ```
 
-项目布局：`aster_yggdrasil` 主 crate 承载应用（API、服务、运行时装配）；`aster_yggdrasil_model` 承载 SeaORM 实体与领域类型；`aster_yggdrasil_migration` 承载数据库迁移；`aster_yggdrasil_render` 负责皮肤预览渲染，`aster_yggdrasil_protocol` 承载与项目无关的 Yggdrasil 协议 wire 模型和错误状态机，`aster_yggdrasil_outbound` 统一出站 HTTP 策略。共享运行时机制来自 crates.io 上精确锁定的 [`AsterForge`](https://github.com/AsterCommunity/AsterForge) crate。
+项目布局：`aster_yggdrasil` 主 crate 承载应用（API、服务、运行时装配）；`aster_yggdrasil_model` 承载 SeaORM 实体与领域类型；`aster_yggdrasil_migration` 承载数据库迁移；`aster_yggdrasil_render` 负责皮肤预览渲染；`aster_yggdrasil_protocol` 承载与项目无关的 Yggdrasil 协议 wire 模型和错误状态机；`aster_yggdrasil_outbound` 统一出站 HTTP 策略；`aster_yggdrasil_texture_storage` 承载材质对象存储契约（`TextureStore` trait、错误类型与对象存储配置类型）。共享运行时机制来自 crates.io 上精确锁定的 [`AsterForge`](https://github.com/AsterCommunity/AsterForge) crate。
 
 ## 许可证
 
