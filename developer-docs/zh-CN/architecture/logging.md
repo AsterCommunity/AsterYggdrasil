@@ -36,7 +36,7 @@
 | `error` | 需要报警的失败 | 运行时组件启动失败 |
 | `trace` | 几乎不用 | — |
 
-纪律基线：`info` 极少（当前全库 15 条，全部是生命周期事件）；`debug` 是主力；`warn` 用于一切"失败了但进程继续"。逐请求 access log **不存在**——请求可观测走 Prometheus 指标（`MetricsMiddleware`）+ request id 中间件，不要重新引入 `middleware::Logger` 之类的逐请求日志。
+纪律基线：`info` 极少（当前全库 14 条，都是进程/迁移里程碑或一次性状态声明）；`debug` 是主力；`warn` 用于一切"失败了但进程继续"。逐请求 access log **不存在**——请求可观测走 Prometheus 指标（`MetricsMiddleware`）+ request id 中间件，不要重新引入 `middleware::Logger` 之类的逐请求日志。
 
 ## 字段纪律
 

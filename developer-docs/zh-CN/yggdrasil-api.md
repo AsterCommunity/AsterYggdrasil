@@ -7,10 +7,10 @@
 | 层 | 位置 | 约定 |
 | --- | --- | --- |
 | 路由 | `src/api/routes/yggdrasil.rs`、`src/api/routes/yggdrasil/texture.rs`、`src/api/routes/yggdrasil/minecraft_services.rs` | handler 只做参数提取、协议鉴权、调用 service 和组装协议响应。 |
-| DTO | `src/api/dto/yggdrasil.rs` | 所有协议字段都放这里，保持 wire name 和 authlib-injector/Mojang 兼容。不要在 handler 里临时 `json!` 拼协议响应。 |
-| Service | `src/services/yggdrasil_service.rs`、`src/services/yggdrasil_service/*` | token、profile、session、metadata、minecraftservices 行为在这里实现。 |
-| 材质处理 | `src/services/texture_service/`、`src/texture_storage/` | PNG 校验、重编码、hash、存储、公开读取走 texture service 和共享对象存储。 |
-| 配置 | `src/config/definitions.rs`、`src/config/yggdrasil.rs` | Yggdrasil 运行时配置必须在这里定义和规范化。 |
+| DTO | `crates/aster_yggdrasil_protocol`（`request.rs`、`response.rs`、`profile.rs`、`textures.rs`） | 所有协议字段都是纯 wire 模型，保持 wire name 和 authlib-injector/Mojang 兼容。不要在 handler 里临时 `json!` 拼协议响应。 |
+| Service | `src/services/yggdrasil/session_flow/` | token、profile、session、metadata、minecraftservices 行为在这里实现。 |
+| 材质处理 | `src/services/texture/`、`src/texture_storage/` | PNG 校验、重编码、hash、存储、公开读取走 texture service 和共享对象存储。 |
+| 配置 | `src/config/definitions/`、`src/config/yggdrasil.rs` | Yggdrasil 运行时配置必须在这里定义和规范化。 |
 | OpenAPI | `src/api/openapi.rs` | 新增或改动协议 DTO/端点后要注册 path 和 schema。 |
 | 测试 | `tests/test_yggdrasil.rs` | 协议兼容、错误体、token 生命周期、材质和 minecraftservices 端点都在这里覆盖。 |
 
@@ -87,7 +87,7 @@ metadata 使用 `Cache-Control: no-cache, no-store, must-revalidate`。签名密
 实现入口：
 
 - route: `src/api/routes/yggdrasil.rs`
-- service: `src/services/yggdrasil_service/auth.rs`、`login.rs`、`token.rs`
+- service: `src/services/yggdrasil/session_flow/auth.rs`、`login.rs`、`token.rs`
 
 关键约定：
 
@@ -106,13 +106,15 @@ metadata 使用 `Cache-Control: no-cache, no-store, must-revalidate`。签名密
 | `POST` | `/api/yggdrasil/sessionserver/session/minecraft/join` | request body access token | `204` | `400`/`403` + `YggdrasilErrorBody` |
 | `GET` | `/api/yggdrasil/sessionserver/session/minecraft/hasJoined` | 无 | `200` + `YggdrasilProfile` | 未命中 `204`，非法请求 `400` |
 | `GET` | `/api/yggdrasil/sessionserver/session/minecraft/profile/{uuid}` | 无 | `200` + `YggdrasilProfile` | 未命中 `204`，非法请求 `400` |
+| `GET` | `/api/yggdrasil/sessionserver/session/minecraft/forwardedTextures/{upstream_id}/{texture_hash}/{ticket}` | 签名 ticket | `200 image/png` | ticket 无效/过期或上游缺材质 `404`，上游失败 `502` |
 | `GET` | `/api/yggdrasil/sessionserver/blockedservers` | 无 | 当前无 `200` | `404` + `MinecraftServicesPathError` |
 
 实现入口：
 
 - route: `src/api/routes/yggdrasil.rs`
 - blocked servers route: `src/api/routes/yggdrasil/minecraft_services.rs`
-- service: `src/services/yggdrasil_service/session.rs`、`properties.rs`
+- forwarded textures route: `src/api/routes/yggdrasil/texture.rs`
+- service: `src/services/yggdrasil/session_flow/session.rs`、`properties.rs`、`cache.rs`；服务器管理在 `session_forward.rs`
 
 关键约定：
 
@@ -120,6 +122,17 @@ metadata 使用 `Cache-Control: no-cache, no-store, must-revalidate`。签名密
 - `hasJoined` 按 username、serverId 和可选 IP 匹配 join 记录。
 - `profile/{uuid}` 的 `unsigned` 默认是 `true`。传 `unsigned=false` 时 `textures` property 会带签名。
 - `blockedservers` 目前返回 404 空路径响应，等价于不提供 Mojang 阻止服务器列表。以后如果做封禁/风控系统，不要只依赖这个端点；真正的封禁还要在 `authenticate`、`refresh`、`validate`、`join`、`hasJoined` 等链路强制执行。
+
+## 会话转发（session forward）
+
+session-forward 让本站的 profile 在合适条件下引用上游会话服务器的材质：管理员通过管理端 API 显式注册上游（authlib-injector 或 Mojang session server 协议），`join` 时按 priority 分组、组内 weight 加权随机选择启用的服务器，命中后给客户端返回指向 `forwardedTextures/{upstream_id}/{texture_hash}/{ticket}` 的材质 URL，由本站持签名 ticket 代理拉取上游字节。
+
+- 管理端 API（envelope 响应；整组挂在 `RequireAdmin` 下，仅管理员可用，不走 operator scope）：`GET/POST /api/v1/admin/yggdrasil/session-forward-servers`、`GET/PATCH/DELETE /api/v1/admin/yggdrasil/session-forward-servers/{id}`（service 在 `src/services/yggdrasil/session_forward.rs`，路由在 `src/api/routes/admin/yggdrasil.rs`）。
+- 内置两条记录：本站（local，不可删除/改指向）与 Mojang session server（种子为**禁用**）。`ensure_builtin_servers` 幂等播种；转发只在管理员显式启用某个上游后发生。
+- 启用的服务器集合缓存在固定键 `yggdrasil:session-forward:enabled:v1`（TTL 60s），管理端变更时由 `session_flow::invalidate_session_forward_server_cache` 主动失效。
+- `forwardedTextures` 的 ticket 是签名凭据，签发后 1 天过期且过期校验强制（#251）；无效或过期的 ticket 一律 `404`，上游拉取失败映射 `502`。
+
+信任边界（2026-12-21 维护者裁决）：session-forward 不是用户侧机制，是管理员责任面。上游由管理员通过管理端 session-forward-servers API 显式配置开启；信任了一个管理员配置的上游，就信任该上游声明的全部出站目标——profile 内容与其中的 URL 本来就由上游决定。因此有意不做内网/环回出站目标拦截：那会挡住管理员的特殊部署路径（上游 texture 服务就在同一内网的场景）。这是有意的设计边界而非缺陷，未来评审请勿把它当漏洞再报。
 
 ## Profile Lookup
 
@@ -142,7 +155,7 @@ metadata 使用 `Cache-Control: no-cache, no-store, must-revalidate`。签名密
 实现入口：
 
 - route: `src/api/routes/yggdrasil/texture.rs`
-- service: `src/services/texture_service/`
+- service: `src/services/texture/`
 
 上传约定：
 
@@ -171,7 +184,7 @@ authlib-injector 明确要求材质上传/删除缺失或错误 token 返回 `40
 实现入口：
 
 - route: `src/api/routes/yggdrasil/minecraft_services.rs`
-- service: `src/services/yggdrasil_service/minecraft_services.rs`
+- service: `src/services/yggdrasil/session_flow/minecraft_services.rs`
 
 错误体匹配 Mojang 风格：
 
@@ -349,12 +362,14 @@ authlib-injector 明确要求材质上传/删除缺失或错误 token 返回 `40
 }
 ```
 
-映射在 `src/services/yggdrasil_service/error.rs`：
+映射在 `crates/aster_yggdrasil_protocol/src/error.rs`（纯协议层，无 DB/HTTP 依赖）：
 
 | Kind | HTTP | `error` |
 | --- | --- | --- |
 | `InvalidToken` | `403` | `ForbiddenOperationException` |
 | `InvalidCredentials` | `403` | `ForbiddenOperationException` |
+| `AccessReviewPending` | `403` | `ForbiddenOperationException` |
+| `PasswordChangeRequired` | `403` | `ForbiddenOperationException` |
 | `ForbiddenProfile` | `403` | `ForbiddenOperationException` |
 | `BadRequest` | `400` | `IllegalArgumentException` |
 | `AccessTokenAlreadyHasProfile` | `400` | `IllegalArgumentException` |
@@ -367,7 +382,7 @@ Minecraft services 端点是例外：非内部错误统一映射成 `401 { "path
 
 ## 运行时配置
 
-相关 key 都在 `CONFIG_CATEGORY_YGGDRASIL`：
+相关 key 都在 yggdrasil 三个类别（`yggdrasil.metadata`、`yggdrasil.auth`、`yggdrasil.textures`，定义在 `src/config/definitions/categories.rs`）：
 
 | Key | 作用 |
 | --- | --- |
@@ -389,7 +404,7 @@ Minecraft services 端点是例外：非内部错误统一映射成 `401 { "path
 
 改配置项时要同时更新：
 
-- `src/config/definitions.rs`
+- `src/config/definitions/`
 - `src/config/yggdrasil.rs`
 - `frontend-panel/src/i18n/locales/*/settings.json`
 - 相关 OpenAPI/生成类型，如 DTO 对外暴露发生变化

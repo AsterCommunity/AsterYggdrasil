@@ -18,7 +18,7 @@ If you add a new transition, update this page in the same change.
 | Equipment | `minecraft_profile_texture` rows | Which profile wears which slot (many profiles may share one asset) |
 
 The asset row (`minecraft_textures`) itself carries only identity and
-content data: owner, blob_id, dimensions, model and visibility. Hash, storage key, MIME, size and reference accounting belong to minecraft_texture_blobs. Wardrobe
+content data: owner, blob_id, dimensions and model — it carries no publicity flag at all; publicness is expressed by the library round (#264 removed the `visibility` column). Hash, storage key, MIME, size and reference accounting belong to minecraft_texture_blobs. Wardrobe
 display names live on the `wardrobe_items` entry.
 
 ## Wardrobe membership rules
@@ -27,8 +27,8 @@ display names live on the `wardrobe_items` entry.
   display name normalized inside the store transaction),
   moderation conversion (the registration sweep that turns profile-bound
   non-wardrobe textures into wardrobe entries), library copy (picking a
-  published texture into your own wardrobe — the source row is re-checked
-  for public visibility under the row lock), and the reuse backfill in
+  published texture into your own wardrobe — the source row's published
+  round is re-checked under the row lock), and the reuse backfill in
   `store_or_reuse_wardrobe_texture`.
 - **One entry per owner and fingerprint** (`{texture_type}:{texture_model}:{hash}`),
   enforced by `idx_wardrobe_items_user_fingerprint` (migration
@@ -91,11 +91,14 @@ reviewer rendered.
   a resubmission never re-stamps an old row — it closes it
   (`Withdrawn`) and opens the next round under the next per-texture
   `round_no`.
-- Submitting requires `visibility = public`, re-checked on the locked
+- Submission is itself the intent to publish (the asset row has no
+  visibility column): the submit validates the active round on the locked
   asset row inside the submit transaction; with review disabled in
   runtime config, submit lands directly on `Published` (with
   `reviewed_at` stamped in the same write). Submitting an
-  already-published texture is refused: withdraw it first.
+  already-published texture is refused: withdraw it first. Rebinding a
+  library-withdrawn texture is refused with `wardrobe.texture_library_withdrawn`
+  until it is resubmitted.
 - Approve / reject / unpublish address the round by id and are
   conditional `UPDATE`s matching `id + status + submitted_at` (NULL-aware
   for historical backfilled rounds), executed under the texture row lock

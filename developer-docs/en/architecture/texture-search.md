@@ -16,11 +16,11 @@ Migration `m20261201_000001_texture_search_indexes` creates the indexes; the nam
 
 MySQL indexes are created with `innodb_ft_enable_stopword = OFF`. The ngram parser drops every token that *contains* a stopword, and the default InnoDB list holds `a` and `i`, so with stopwords most Latin-script names would lose most of their bigrams and searches like `ali` would miss `Alice`. The setting is fixed per table when its `FULLTEXT` index is created.
 
-Startup (`db::runtime::prepare_database_handles`) runs `ensure_texture_search_ready` after migrations and refuses to start, naming the missing objects, when a table, trigger, index or the `pg_trgm` extension is missing, or when SQLite lacks FTS5 with the trigram tokenizer. The offline `database-migrate` command ignores the SQLite FTS tables and their shadow tables: the target rebuilds its own indexes.
+Startup (`db::runtime::prepare_database`) runs `ensure_texture_search_ready` after migrations and refuses to start, naming the missing objects, when a table, trigger, index or the `pg_trgm` extension is missing, or when SQLite lacks FTS5 with the trigram tokenizer. The offline `database-migrate` command ignores the SQLite FTS tables and their shadow tables: the target rebuilds its own indexes.
 
 ## Visibility Stays in the Query
 
-Indexes only select candidates. Every listing applies its own filters in the same query: the public library returns only public textures with a published library round and a wardrobe entry; the wardrobe returns only the caller's textures; the admin listing covers every collected texture. A stale or corrupted index entry can therefore never surface a private, unpublished, rejected or withdrawn texture (`stale_sqlite_index_entries_cannot_leak_hidden_textures`).
+Indexes only select candidates. Every listing applies its own filters in the same query: the public library returns only textures with a published library round and a wardrobe entry; the wardrobe returns only the caller's textures; the admin listing covers every collected texture. A stale or corrupted index entry can therefore never surface an unpublished, rejected or withdrawn texture (`stale_sqlite_index_entries_cannot_leak_hidden_textures`).
 
 ## Matching Semantics
 

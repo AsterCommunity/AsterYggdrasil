@@ -37,8 +37,8 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 - Minecraft profile 创建、查询、删除和材质绑定。
 - Wardrobe 材质库，支持皮肤/披风上传、校验、存储、绑定和删除。
 - 公共材质库，支持 wardrobe 材质提交、审核、发布、下架、标签和登录用户举报。
-- Yggdrasil/authlib-injector 协议接口，包括 metadata、authenticate、refresh、validate、invalidate、signout、join、hasJoined、profile、textures。
-- 管理后台 API，包括配置、用户、Minecraft profile、审计、外部认证 provider、后台任务和系统信息。
+- Yggdrasil/authlib-injector 协议接口，包括 metadata、authenticate、refresh、validate、invalidate、signout、join、hasJoined、profile、textures，以及可选的会话转发（管理员配置的上游与 `forwardedTextures` 代理）。
+- 管理后台 API，包括配置、用户、Minecraft profile、审计、外部认证 provider、后台任务、Yggdrasil 会话转发和系统信息。
 - 运行时配置、邮件 outbox、审计、后台任务、metrics、CORS/CSRF、安全头和限流。
 
 前端已经落地这些主要页面：
@@ -67,33 +67,33 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 新增后端能力时按这个形状走：
 
 ```text
-src/entities/                  SeaORM model
-migration/                     schema migration
 src/db/repository/             数据库访问
 src/services/                  业务行为
 src/api/dto/                   request/response DTO
 src/api/routes/                HTTP handler 和路由注册
 src/api/openapi.rs             OpenAPI path 和 schema
+crates/aster_yggdrasil_model/  SeaORM model（实体 + 共享强类型）
+crates/aster_yggdrasil_migration/  schema migration
 tests/                         集成测试
 frontend-panel/src/services/   前端 service wrapper
 frontend-panel/src/pages/      需要时增加页面
 ```
 
-材质文件存储走 `src/texture_storage/`，不要复活旧云盘文件模型。Yggdrasil 业务逻辑集中在 `src/services/yggdrasil_service/`，材质业务逻辑集中在 `src/services/texture_service/`，handler 只做认证、参数提取、调用 service、返回响应。
+材质文件存储走 `src/texture_storage/`，不要复活旧云盘文件模型。Yggdrasil 业务逻辑集中在 `src/services/yggdrasil/`（协议流程在 `session_flow/`），材质业务逻辑集中在 `src/services/texture/`，handler 只做认证、参数提取、调用 service、返回响应。
 
 ## Runtime Startup
 
 启动拆在 `src/runtime/startup/`：
 
 - `common.rs` 准备运行时目录、metrics、数据库句柄、migration、runtime config、cache、audit manager。
-- `state.rs` 构建 `AppState` 需要的产品运行时资源。
+- `src/runtime/state.rs` 构建 `AppState` 需要的产品运行时资源。
 - `mod.rs` 串行执行 startup phase，并记录 `server_start`。
 
 进程入口在 `src/runtime/entrypoint.rs`，实际装配在 `src/runtime/assembly.rs`：
 
 1. bootstrap 加载静态配置、日志、panic hook 和 startup state。
 2. assembly 创建 shutdown token、Actix HTTP service component。
-3. `src/runtime/components.rs` 构建产品 runtime bundle，并注册后台任务、mail outbox、audit 和 database component。
+3. `src/components.rs` 构建产品 runtime bundle，并注册后台任务、mail outbox、audit 和 database component。
 4. `AsterRuntime::builder().component(http).component(product_components).run().await` 运行服务，等待退出信号并按 component dependency graph 关闭。
 
 当前使用 `[deployment].profile = "single" | "cluster"` 选择部署策略，不维护 primary/follower 启动分支。`cluster` 要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO；Forge runtime 的 lease/claim 负责协调多实例后台任务：定时维护任务组只在持有 `aster_yggdrasil.background_tasks` runtime lease 的实例上运行（其他实例 standby 重试），队列消费者以带 token 栅栏的租约认领单个任务。`tests/test_scheduled_lease_takeover.rs` 用两个应用实例（各自的连接池与缓存、共享一个数据库）钉住这一点：同时运行时只有一个主实例，主实例优雅停止会把 lease 交给 standby，崩溃的持有者在 TTL 过期后被接管。lease 没有 fencing：续租卡住超过 TTL 的主实例会一直运行到续租返回，因此需要保持实例时钟同步，且数据库在 TTL 内可达。配置同步断线重连后会从 writer DB 全量 reconcile。
@@ -151,7 +151,7 @@ Yggdrasil/authlib-injector 协议端点、鉴权、错误形状、Minecraft serv
 
 ## Audit Service
 
-Audit 代码在 `src/services/audit_service/`，稳定枚举在 `src/types/audit.rs`。
+Audit 代码在 `src/services/ops/audit/`，稳定枚举在 `crates/aster_yggdrasil_model/src/types/audit.rs`。
 
 这些场景要写 audit：
 
@@ -184,7 +184,7 @@ Audit entry 应包含结构化 details 和 presentation metadata。前端优先�
 
 客户端可见失败暴露稳定的 `AsterErrorCode`。错误码已经覆盖 auth、external auth、mail、config、audit log、task、Minecraft profile、Minecraft texture、wardrobe、passkey、avatar 和 frontend config。
 
-Yggdrasil/authlib-injector 协议端点是例外：它们按协议返回状态码、字段和错误体，不包项目 envelope。协议错误映射留在 `src/services/yggdrasil_service/error.rs` 和 `src/api/routes/yggdrasil.rs` 周边，不要污染全局错误系统。
+Yggdrasil/authlib-injector 协议端点是例外：它们按协议返回状态码、字段和错误体，不包项目 envelope。协议错误映射留在 `crates/aster_yggdrasil_protocol/src/error.rs`，由 `src/api/routes/yggdrasil.rs` 周边的路由层落成响应，不要污染全局错误系统。
 
 API contract 改动流程：
 
@@ -210,7 +210,7 @@ bun run generate-api
 
 - `src/services/` 放 API wrapper。
 - `src/services/api.generated.ts` 是生成类型，`src/types/api.ts` 做统一 re-export 和别名。
-- `src/lib/presentation.ts` 放稳定 audit/task 展示格式化。
+- `src/lib/audit.ts` 放稳定 audit 展示格式化，`src/lib/tasks.ts` 放任务展示。
 - `src/pages/account/` 放登录后账号页面。
 - `src/pages/admin/` 放管理员页面。
 - `src/components/yggdrasil/` 放 launcher、Minecraft preview、复制字段等 Yggdrasil/Minecraft 组件。
@@ -242,12 +242,11 @@ cargo nextest run --profile ci --test test_yggdrasil
 cargo nextest run --profile ci --test test_admin_tasks
 cargo nextest run --profile ci --test test_audit
 cargo nextest run --profile ci --test test_auth
-cargo nextest run --profile ci --test test_external_auth
+cargo nextest run --profile ci --test test_external_sign_in
 cargo nextest run --profile ci --test test_database_backends
 cargo nextest run --profile ci mail_template
 cargo nextest run --profile ci services::texture::
 cargo nextest run --profile ci task::presentation
-cargo nextest run --profile ci shutdown_release_returns_processing_task_to_retry_without_failure_update
 ```
 
 改 migration、repository 或 SQL 时至少跑 SQLite 相关测试；涉及跨库语义时，对两个容器各跑一遍同一目标：

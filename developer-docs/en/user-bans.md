@@ -6,33 +6,32 @@ User-facing documentation lives in `docs/src/content/docs/en/guide/user-bans.md`
 
 ## Domain Model
 
-Core types live in `src/types/user.rs`:
+Core types live in `crates/aster_yggdrasil_model/src/types/user.rs`:
 
-- `UserBanScope`
+- `UserBanScopes` (the storage wrapper over `Vec<PermissionId>`: sorts, deduplicates, rejects empty sets)
 - `UserBanStatus`
 - `UserBanEventType`
-- `UserBanScopes`
 
-Current `UserBanScope` values:
+Ban scopes are namespaced capability identifiers (`PermissionId`, declared in the `capability` module of `crates/aster_yggdrasil_model/src/types/permission.rs`). Current values:
 
 | Scope | Code meaning |
 | --- | --- |
-| `yggdrasil_access` | Yggdrasil authenticate and token use |
-| `yggdrasil_join` | join/hasJoined and Minecraft services multiplayer state |
-| `minecraft_profile_manage` | Profile create, delete, rename, and profile texture binding rewrites |
-| `texture_upload` | Wardrobe upload, direct Yggdrasil upload, texture metadata updates, profile texture bind/delete |
-| `texture_library_interact` | User-side public texture library submit, withdraw, report, and similar interaction actions |
+| `capability.yggdrasil.access` | Yggdrasil authenticate and token use |
+| `capability.yggdrasil.join` | join/hasJoined and Minecraft services multiplayer state |
+| `capability.profile.manage` | Profile create, delete, rename, and profile texture binding rewrites |
+| `capability.texture.upload` | Wardrobe upload, direct Yggdrasil upload, texture metadata updates, profile texture bind/delete |
+| `capability.texture_library.interact` | User-side public texture library submit, withdraw, report, and similar interaction actions |
 
-Do not pass scopes as raw `String` values between service and repository layers. Add new capabilities by extending `UserBanScope`, then update service checks, frontend labels, OpenAPI, tests, and this document.
+Scopes share the `PermissionId` type with operator grants but the vocabularies never intersect (`permission.admin.*` vs `capability.*`). Do not pass scopes as raw `String` values between service and repository layers. Add new capabilities by extending the `PermissionId` constants in the `capability` module and registering them in `BUILTIN_DESCRIPTORS`, then update service checks, frontend labels, OpenAPI, tests, and this document.
 
 ## Storage
 
-Migration: `migration/src/m20260620_000002_user_bans.rs`.
+Migration: `crates/aster_yggdrasil_migration/src/m20260620_000002_user_bans.rs`.
 
 Entities:
 
-- `src/entities/user_ban.rs`
-- `src/entities/user_ban_event.rs`
+- `crates/aster_yggdrasil_model/src/entities/user_ban.rs`
+- `crates/aster_yggdrasil_model/src/entities/user_ban_event.rs`
 
 Tables:
 
@@ -45,18 +44,18 @@ Tables:
 ["texture_upload","minecraft_profile_manage"]
 ```
 
-Code must read and write these columns through the `UserBanScopes` wrapper. `UserBanScopes::new(Vec<UserBanScope>)` sorts, deduplicates, and rejects empty arrays. The database stores JSON-array text, but the business layer must not allow empty scope sets or bypass the wrapper with raw strings.
+Code must read and write these columns through the `UserBanScopes` wrapper. `UserBanScopes::new(Vec<PermissionId>)` sorts, deduplicates, and rejects empty arrays. The database stores JSON-array text, but the business layer must not allow empty scope sets or bypass the wrapper with raw strings.
 
 ## Service Boundary
 
-Business logic lives in `src/services/ban_service.rs`.
+Business logic lives in `src/services/user/ban.rs`.
 
 Important inputs and outputs:
 
-- `CreateUserBanInput.scopes: Vec<UserBanScope>`
-- `UpdateUserBanInput.scopes: Option<Vec<UserBanScope>>`
-- `ListUserBansInput.scope: Option<UserBanScope>`
-- `UserBanInfo.scopes: Vec<UserBanScope>`
+- `CreateUserBanInput.scopes: Vec<PermissionId>`
+- `UpdateUserBanInput.scopes: Option<Vec<PermissionId>>`
+- `ListUserBansInput.scope: Option<PermissionId>`
+- `UserBanInfo.scopes: Vec<PermissionId>`
 - `UserBanEventInfo.previous_scopes / next_scopes`
 
 List filtering still uses one `scope` query parameter, meaning "return records whose `scopes` array contains this scope". Create, update, and response bodies use the plural `scopes` array. Do not restore the old singular `scope` request field.
@@ -103,7 +102,7 @@ Admin responses include internal fields such as `admin_note`, `created_by_user_i
 For new project API capabilities, prefer:
 
 ```rust
-ban_service::ensure_user_not_banned(state, user_id, UserBanScope::...)
+user::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD)
 ```
 
 When a protocol-compatible error body is required, use `is_user_banned` and map to the protocol error.
@@ -138,7 +137,7 @@ Stable error codes live in `src/api/error_code.rs`:
 
 Texture service has `TextureErrorKind::UserBanForbidden`. Project API routes must map that back to `AsterErrorCode::UserBanForbidden`, not to `minecraft_texture.upload_disabled`.
 
-Yggdrasil protocol endpoints must keep protocol response shapes and must not use the project envelope. Ban errors usually map to invalid token/credentials or `ForbiddenOperationException` at the protocol surface, handled around `src/services/yggdrasil_service/*` and `src/services/texture_service/error.rs`.
+Yggdrasil protocol endpoints must keep protocol response shapes and must not use the project envelope. Ban errors usually map to invalid token/credentials or `ForbiddenOperationException` at the protocol surface, handled around `src/services/yggdrasil/session_flow/` and `src/services/texture/error.rs`.
 
 ## Audit And Events
 
