@@ -52,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **以邮箱固定的 passkey 登录匹配大小写输错的地址** — passkey 登录 `finish` 此前把固定的邮箱标识符与存储地址逐字节比对：用大小写输错的地址登录，断言会被 "passkey does not match requested identifier" 拒绝，尽管账号毫无歧义就是这把 passkey 的。固定标识符现在按注册与改邮箱时存储地址的同一方式归一化（`NormalizedEmail::parse`）：大小写输错的形态可以匹配，解析不了的地址永不匹配。用户名固定行为不变（用户名是规范小写 ASCII，按不区分大小写比对）。
+
 - **改写失败的转发 profile 改为拒绝，而不是带着上游原始 URL 应答** — 转发 `hasJoined` 在开启了材质转发的上游命中 profile 后，若改写其材质 URL 失败（上游 textures 属性解析不了、公开 base URL 或签名钥缺失），响应此前仍带着上游的原始材质 URL 下发，只有一条服务端 WARN：启动器就此绕开本实例的材质代理策略直连上游，forward-check 审计照记 `matched`，上游行照记健康成功。改写失败现在按该上游检查失败判定：不下发该 profile，编排转向下一个上游（与上游检查失败同一路径），上游行记录失败与改写错误，forward-check 审计以 `failed` 携带同一错误。只有配置出问题时才会走到这条路径，而把未改写的 profile 应答出去本来就是错误答案。(内部评审 2026-12-21 m2)
 
 - **公开材质预览解析共享哈希的每个模型** — 公开预览路由此前从哈希的任意单行材质推导渲染模型，并把请求的 file name 与该行模型单独比对：当多个玩家以不同皮肤模型绑定同一张图时，除首行模型外的所有模型 URL 都会永久 404。serving 判定是按哈希的决策，而预览 file name 本身已两重编码模型（模型段与渲染指纹），因此模型现在来自请求本身：路由将 file name 与每个模型的规范名全等比对，要求获准行中存在皮肤行，然后渲染声明变体。行模型继续驱动元数据投影的 URL；这些 URL 指到的每个模型 URL 现在都能解析。无 file name 格式变化，也不双轨接受新旧两种名字。(internal review 2026-12-21 m6)
