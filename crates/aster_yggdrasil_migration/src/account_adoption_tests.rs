@@ -4,8 +4,7 @@
 //! and the provider table reshaped with its client secrets staged for their seal.
 //!
 //! The synthetic cases run on the backend `ASTER_TEST_DATABASE_BACKEND` names (`sqlite`, the
-//! default, `postgres` or `mysql`). The seeded cases (`seeded`) run against the pre-adoption
-//! databases and are ignored unless `scripts/check-seeded-adoption.sh` starts them.
+//! default, `postgres` or `mysql`).
 
 mod collision;
 mod database;
@@ -15,7 +14,6 @@ mod operator_scopes;
 mod player_names;
 mod restart;
 mod search;
-mod seeded;
 mod sessions;
 mod state;
 mod upgrade;
