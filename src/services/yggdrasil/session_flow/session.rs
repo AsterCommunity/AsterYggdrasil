@@ -620,7 +620,9 @@ where
                 .iter()
                 .any(|domain| skin_domain_matches_host(domain, host))
         });
-        tracing::warn!(
+        // Per-texture routine logging: this runs on every successful rewrite,
+        // so it stays at debug to keep the WARN channel for real failures.
+        tracing::debug!(
             upstream_id = upstream.id,
             upstream_name = %upstream.display_name,
             profile_uuid = %profile.id,
@@ -661,7 +663,8 @@ where
                 .to_string(),
         );
     };
-    tracing::warn!(
+    // Routine re-signing of every rewritten property: debug, not WARN.
+    tracing::debug!(
         upstream_id = upstream.id,
         upstream_name = %upstream.display_name,
         profile_uuid = %profile.id,
