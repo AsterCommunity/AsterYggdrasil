@@ -15,6 +15,7 @@ use aster_forge_auth::sign_in::{FirstFactor, PasskeyVerification};
 use aster_forge_cache::CacheExt;
 use aster_forge_db::clock::WaitBound;
 use aster_forge_utils::numbers::u32_to_i64;
+use aster_forge_validation::email::NormalizedEmail;
 use serde::Serialize;
 use webauthn_rs::prelude::{PublicKeyCredential, RequestChallengeResponse, WebauthnError};
 
@@ -116,10 +117,14 @@ fn normalize_login_identifier(identifier: Option<&str>) -> Option<String> {
 }
 
 /// Whether the passkey's account is the one the sign-in named. Usernames are canonical
-/// lowercase ASCII, so a name matches whatever its case.
+/// lowercase ASCII, so a name matches whatever its case. The stored email is normalized at
+/// registration and change, so an email identifier is parsed the same way before comparing:
+/// a case-mistyped address still matches, and one that cannot parse never does.
 fn ensure_login_identifier_matches(account: &Account, identifier: &str) -> Result<()> {
     let matches = if identifier.contains('@') {
-        account.email() == identifier
+        NormalizedEmail::parse(identifier)
+            .map(|email| email.into_string() == account.email())
+            .unwrap_or(false)
     } else {
         account.username().eq_ignore_ascii_case(identifier)
     };

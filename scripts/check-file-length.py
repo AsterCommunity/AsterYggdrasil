@@ -77,11 +77,28 @@ def errors(lengths, baseline=BASELINE):
     return problems
 
 
+def parse_root(argv):
+    """The repository root from `--root <path>`, or the script's own repo.
+
+    Pure so the self-test can cover both branches without a git checkout. A
+    bare `--root` with no following path is a usage error: the caller named a
+    tree explicitly, and silently scanning the script's own checkout instead
+    would repeat the wrong-tree failure mode the flag exists to prevent.
+    """
+    for index, argument in enumerate(argv):
+        if argument == "--root":
+            if index + 1 < len(argv):
+                return pathlib.Path(argv[index + 1]).resolve()
+            raise SystemExit("usage: --root <repository> (a path must follow --root)")
+    return pathlib.Path(__file__).resolve().parents[1]
+
+
 def main(argv=None):
-    if "--self-test" in (argv if argv is not None else sys.argv[1:]):
+    arguments = argv if argv is not None else sys.argv[1:]
+    if "--self-test" in arguments:
         unittest.main(argv=[pathlib.Path(sys.argv[0]).name])
         return 0
-    root = pathlib.Path(__file__).resolve().parents[1]
+    root = parse_root(arguments)
     lengths = tracked_lengths(root)
     problems = errors(lengths)
     for problem in problems:
@@ -145,6 +162,23 @@ class Errors(unittest.TestCase):
     def test_stale_baseline_entry_when_the_file_is_gone(self):
         (error,) = errors({}, {"tests/gone.rs": "known (#246)"})
         self.assertIn("stale baseline entry for tests/gone.rs", error)
+
+
+class Root(unittest.TestCase):
+    def test_root_argument_selects_the_given_repository(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(parse_root(["--root", tmp]), pathlib.Path(tmp).resolve())
+
+    def test_root_defaults_to_the_script_repository(self):
+        self.assertEqual(parse_root([]), pathlib.Path(__file__).resolve().parents[1])
+
+    def test_a_bare_root_without_a_path_is_a_usage_error(self):
+        with self.assertRaises(SystemExit) as caught:
+            parse_root(["--root"])
+        self.assertNotEqual(caught.exception.code, 0)
+        self.assertIn("--root", str(caught.exception.code))
 
 
 if __name__ == "__main__":

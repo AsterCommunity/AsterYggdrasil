@@ -84,6 +84,7 @@ pub enum TexturePreviewLookup {
 /// a cache miss or a failure path. Tests exercising those paths call this
 /// first.
 #[doc(hidden)]
+#[cfg(feature = "test-support")]
 pub fn clear_texture_byte_caches_for_tests() {
     preview_cache::clear_for_tests();
     crate::services::texture::cache::bytes::clear_for_tests();

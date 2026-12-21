@@ -272,6 +272,76 @@ async fn auth_passkey_conditional_login_preserves_mediation() {
     assert_eq!(body["code"], AsterErrorCode::Success.as_str());
 }
 
+/// The pinned email identifier is normalized the same way the stored address was at
+/// registration: a case-mistyped form of the account's address matches, while a foreign or
+/// unparsable address never does.
+#[actix_web::test]
+async fn auth_passkey_login_matches_a_case_mistyped_email_identifier() {
+    let state = common::setup_with_memory_cache().await;
+    configure_passkey_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
+
+    let (mut softpasskey, passkey) = register_test_passkey(&app, &access, &csrf, "Laptop").await;
+    let user_id = admin_user_id(&state).await;
+    let passkey_id = passkey["id"].as_i64().expect("passkey id should exist");
+    let stored_passkey = passkey_repo::find_by_id_for_user(state.writer_db(), passkey_id, user_id)
+        .await
+        .expect("stored passkey lookup should succeed")
+        .expect("stored passkey should exist");
+
+    let (flow_id, challenge) = passkey_login_start(&app, Some("Admin@Example.COM")).await;
+    let (challenge, user_handle) = allow_test_passkey_credential(challenge, &stored_passkey);
+    let mut credential = softpasskey
+        .do_authentication(Url::parse(TEST_BROWSER_ORIGIN).unwrap(), challenge)
+        .expect("soft passkey authentication should succeed");
+    credential.response.user_handle = Some(user_handle.as_bytes().to_vec());
+    let credential = serde_json::to_value(credential).expect("credential should serialize");
+
+    let resp = passkey_login_finish(&app, &flow_id, credential).await;
+    assert_eq!(resp.status(), 200);
+    assert!(common::extract_cookie(&resp, "ygg-access").is_some());
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::Success.as_str());
+}
+
+#[actix_web::test]
+async fn auth_passkey_login_rejects_a_foreign_or_unparsable_email_identifier() {
+    let state = common::setup_with_memory_cache().await;
+    configure_passkey_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
+
+    let (mut softpasskey, passkey) = register_test_passkey(&app, &access, &csrf, "Laptop").await;
+    let user_id = admin_user_id(&state).await;
+    let passkey_id = passkey["id"].as_i64().expect("passkey id should exist");
+    let stored_passkey = passkey_repo::find_by_id_for_user(state.writer_db(), passkey_id, user_id)
+        .await
+        .expect("stored passkey lookup should succeed")
+        .expect("stored passkey should exist");
+
+    for identifier in ["other@example.com", "not-an-email@"] {
+        let (flow_id, challenge) = passkey_login_start(&app, Some(identifier)).await;
+        let (challenge, user_handle) = allow_test_passkey_credential(challenge, &stored_passkey);
+        let mut credential = softpasskey
+            .do_authentication(Url::parse(TEST_BROWSER_ORIGIN).unwrap(), challenge)
+            .expect("soft passkey authentication should succeed");
+        credential.response.user_handle = Some(user_handle.as_bytes().to_vec());
+        let credential = serde_json::to_value(credential).expect("credential should serialize");
+
+        let resp = passkey_login_finish(&app, &flow_id, credential).await;
+        assert_eq!(resp.status(), 401, "{identifier}");
+        assert!(
+            common::extract_cookie(&resp, "ygg-access").is_none(),
+            "{identifier}"
+        );
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(body["code"], AsterErrorCode::AuthCredentialsFailed.as_str());
+    }
+}
+
 #[actix_web::test]
 async fn auth_passkey_login_policy_disables_start_and_finish_without_deleting_credentials() {
     let state = common::setup_with_memory_cache().await;

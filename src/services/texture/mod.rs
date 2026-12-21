@@ -41,9 +41,12 @@ pub use error::{TextureError, TextureErrorKind};
 pub(crate) use preview::generate_preview_object;
 pub use preview::{
     TEXTURE_PREVIEW_CACHE_CONTROL, TexturePreviewBytes, TexturePreviewLookup,
-    clear_texture_byte_caches_for_tests, current_texture_preview_url, texture_preview_by_hash,
-    texture_preview_for_texture,
+    current_texture_preview_url, texture_preview_by_hash, texture_preview_for_texture,
 };
+// Test hook: only the crate's dev-dependency on itself enables `test-support`, so the
+// release build never exposes it.
+#[cfg(feature = "test-support")]
+pub use preview::clear_texture_byte_caches_for_tests;
 pub use types::{
     DeletedMinecraftTexture, MinecraftTextureMetadata, MinecraftTextureMetadataSource,
     MinecraftTextureTagInfo, MinecraftTextureUploaderInfo, MinecraftWardrobeTextureMetadata,
