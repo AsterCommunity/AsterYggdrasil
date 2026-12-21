@@ -317,9 +317,11 @@ async fn yggdrasil_has_joined_refuses_oversized_upstream_profile_body() {
         "the oversized profile body must be recorded as an upstream failure"
     );
     let message = row.last_failure_message.as_deref().unwrap_or_default();
+    // The mock answers with a real Content-Length, so this names the
+    // declared-length precheck specifically, not the streamed re-check.
     assert!(
-        message.contains("byte budget"),
-        "failure message should name the size budget: {message}"
+        message.contains("declared Content-Length"),
+        "failure message should name the declared-length precheck: {message}"
     );
 
     handle.stop(true).await;
