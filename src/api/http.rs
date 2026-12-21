@@ -9,12 +9,33 @@ use std::io;
 
 use actix_web::body::MessageBody;
 use actix_web::dev::{ServiceFactory, ServiceRequest, ServiceResponse};
-use actix_web::{App, HttpServer, middleware, web};
+use actix_web::error::JsonPayloadError;
+use actix_web::{App, Error, HttpRequest, HttpServer, middleware, web};
 use aster_forge_runtime::{
     RuntimeComponentKind, RuntimeServiceComponent, TryRuntimeComponentWithShutdown,
 };
 use aster_forge_utils::net::TrustedProxies;
 use tokio_util::sync::CancellationToken;
+
+/// Default JSON request body size limit in bytes (1 MiB), matching AsterDrive.
+const JSON_BODY_LIMIT: usize = 1024 * 1024;
+
+/// Maps JSON payload failures onto the product's error envelope: every
+/// `web::Json` route answers malformed bodies with the same
+/// `request.malformed` code instead of actix's bare-text default, keeping the
+/// documented API contract uniform across extractors.
+fn json_payload_error_handler(error: JsonPayloadError, _req: &HttpRequest) -> Error {
+    let detail = match &error {
+        JsonPayloadError::ContentType => "request content type must be application/json",
+        JsonPayloadError::Serialize(_) => "request could not be serialized",
+        _ => "malformed JSON request body",
+    };
+    crate::errors::AsterError::validation_error_code(
+        crate::api::error_code::AsterErrorCode::RequestMalformed,
+        detail,
+    )
+    .into()
+}
 
 /// Configuration needed to build the HTTP service component.
 pub struct HttpRuntimeConfig<'a> {
@@ -73,6 +94,11 @@ pub fn product_app(
     >,
 > {
     App::new()
+        .app_data(
+            web::JsonConfig::default()
+                .limit(JSON_BODY_LIMIT)
+                .error_handler(json_payload_error_handler),
+        )
         .wrap(middleware::Compress::default())
         .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
         .wrap(crate::api::middleware::cors::RuntimeCors)

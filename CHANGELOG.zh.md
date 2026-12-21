@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.0-beta.4] - 2026-12-22
+
 ### Added
 
 - **站点自身的公开材质图片路由；面板停止加载协议路由** — 面板的库卡片和 profile 材质视图仍在从启动器协议对（`/api/yggdrasil/textures/<hash>`）加载图片：#270 修好了衣柜拥有者与管理端审核读取，但公开库投影仍在发出协议对，面向面板的 profile DTO 同样如此，站点表面因此依赖启动器专属路由。新增按哈希寻址的公开端点 `GET /api/v1/texture-images/{hash}`，应用与协议路由完全一致的 serving 判定——活跃 profile 绑定或 Published 库轮次、逐请求判定、内嵌默认皮肤继续提供——沿用同一 `public, max-age=86400, immutable` 缓存策略与 ETag 纪律；被拒哈希回答不带可缓存头的裸 404。公开库投影（`TextureImageUrlAudience::PublicLibrary`）与面向面板的 `MinecraftTextureMetadata` URL（绑定材质与默认皮肤替身）现在发出站点路由；Yggdrasil 协议响应本身不变——启动器继续消费同样的 URL。CI 守卫（`scripts/check-frontend-protocol-routes.py`，接入 Frontend CI 与自动化契约）对 `frontend-panel/src` 中任何不在收缩白名单内的 `api/yggdrasil` 出现直接失败（白名单只剩生成的 OpenAPI SDK 与启动器服务器地址展示配置）。(#272)
@@ -15,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: `POST /me/wardrobe/textures/{id}/copy` 现在要求 JSON body** — 拷贝端点此前手动解析请求字节,把裸 `POST`(无 body)静默当作"按默认值拷贝";现改用标准 `web::Json` extractor,调用方发送显式的 `{}`(或 `{"display_name": ...}`)。畸形 JSON body 现在经由共享的 `JsonConfig` 错误处理器(1 MiB body 上限)返回与其他 JSON 路由一致的 `request.malformed` envelope(顺带统一了此前其他 JSON 路由泄漏 actix 纯文本默认格式的畸形响应)。该改动同时消除 CodeQL 在该路由上的"反序列化用户控制数据"发现。
 - **Breaking:外部身份解绑改走 Forge 的 flow;Forge pin 前进到包含 AsterForge#946** — 解绑路由此前在 Forge store 之上保留两处产品侧权宜：翻页遍历做快照（`find_link_by_id` 走遍账号身份的每一页，让审计能点名排不进 store 首页的链接），删除后自己写 `user_external_auth_unlink` 审计条目——因为这个 pin 的 store 没有 flow 级解绑。AsterForge#946 补齐两个缺口（`ExternalFlows::unlink_in`、`ExternalIdentityStore::find_for_account`）并从公共 API 移除 store 级 `unlink_in`，git pin 因此前进。解绑现在走 flow：路由锁会话（`Recency::Any`，不变），Forge 在同一事务里删除身份并审计移除，经产品的 `flow_audit` 钩子点名身份——条目保持管理端统计所用的 `user_external_auth_unlink` 动作，但形状变化：`entity_type` 为 `user`（账号，与所有 flow 事件条目一致），`entity_id`/`entity_name` 为账号的，身份细节移到 `details.identity`（provider 行 id、issuer、subject）；link 事件的条目现在同样点名身份。`external_auth_identity` 仍是合法的存量实体类型——已有审计行照常解析——只是不再有新写入方。注册激活邮件不再绕道 `request_activation` 换取拒绝报告：注册路径直接排队从事务里拿到的邮件，`queue_registration_mail` 现在报告 `WorkerStopped` 与新增的 `RequestRefused::Full`（延迟队列容量满），拒绝照旧落为审计中的投递失败——resend 端点可恢复。占址通知的排队拒绝只是一行日志、不落审计（Yggdrasil 不发占址通知，没有丢失的邮件可恢复）。resend 端点对队列满回答可重试的 `503`，与 worker 停止同类，消息各自准确。(#290)
 
 - **转发材质票据改用按用途派生的密钥签名** — 转发材质 URL（`/sessionserver/session/minecraft/forwardedTextures/…`）中的票据此前直接用实例 JWT 密钥（`auth.jwt_secret`）签名，启动器会话签名钥与材质代理票据钥是同一份材料身兼两职。票据现在改为对 JWT 密钥做 HMAC-SHA256 域分隔派生（标签 `forwarded-texture-ticket-v1`）后签名；签名与验证经由同一函数派生，用原始密钥或其他标签签出的票据一律拒绝（内部评审 2026-12-21 m1）。与 `exp` 必填（#251）一样，升级前签发的票据就此作废：票据是短时效代理凭证（一天），只存在于已下发给启动器的 profile URL 里，不做新旧钥双轨过渡——启动器拿着升级前的在途票据会得到一次查询未命中，并在下一次 `hasJoined`/profile 响应后自愈。修改标签即未来的轮换手段，会一次性作废全部已签发票据。

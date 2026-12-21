@@ -84,6 +84,12 @@ function mergeFileInto(
 ) {
 	for (const [key, value] of Object.entries(source)) {
 		const keyPath = [...path, key].join(".");
+		// Prototype-pollution defense: locale keys come from trusted repo files
+		// today, but the merge is generic — `__proto__`/`constructor` as data
+		// keys would poison every object built here. Fail loudly instead.
+		if (key === "__proto__" || key === "constructor" || key === "prototype") {
+			throw new Error(`Invalid i18n key "${keyPath}"`);
+		}
 		const existing = target[key];
 		if (existing === undefined) {
 			if (isPlainObject(value)) {
