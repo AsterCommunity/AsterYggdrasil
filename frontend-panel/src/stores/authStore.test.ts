@@ -6,6 +6,7 @@ const authServiceMock = vi.hoisted(() => ({
 	register: vi.fn(),
 	setup: vi.fn(),
 	finishPasskeyLogin: vi.fn(),
+	confirmPasswordReset: vi.fn(),
 	refresh: vi.fn(),
 	logout: vi.fn(),
 	updateProfile: vi.fn(),
@@ -86,6 +87,7 @@ describe("authStore persistence", () => {
 		authServiceMock.register.mockReset();
 		authServiceMock.setup.mockReset();
 		authServiceMock.finishPasskeyLogin.mockReset();
+		authServiceMock.confirmPasswordReset.mockReset();
 		authServiceMock.refresh.mockReset();
 		authServiceMock.logout.mockReset();
 		authServiceMock.updateProfile.mockReset();
@@ -304,6 +306,93 @@ describe("authStore persistence", () => {
 		expect(authServiceMock.invalidateMeCache).toHaveBeenCalledTimes(1);
 		expect(useAuthStore.getState().user?.username).toBe("alex");
 		expect(useAuthStore.getState().isAuthenticated).toBe(true);
+	});
+
+	it("applies the winner's session facts to the adopted session", async () => {
+		vi.useFakeTimers();
+		try {
+			const { useAuthStore } = await loadStore();
+			authServiceMock.confirmPasswordReset.mockResolvedValueOnce({
+				session: { expires_in: 3600, status: "access_review_required" },
+			});
+			await useAuthStore
+				.getState()
+				.confirmPasswordReset("reset-token", "new-password");
+			expect(useAuthStore.getState().accessReviewRequired).toBe(true);
+
+			authServiceMock.me.mockClear();
+			authServiceMock.refresh.mockClear();
+			authServiceMock.invalidateMeCache.mockClear();
+			seedPeerRefreshLock();
+			localStorage.setItem(
+				"aster-auth-refresh-event",
+				JSON.stringify({
+					ownerId: "peer-tab",
+					lockId: "peer-lock",
+					status: "success",
+					expiresIn: 1800,
+					accessReviewRequired: false,
+					createdAt: Date.now(),
+				}),
+			);
+			authServiceMock.me.mockResolvedValueOnce(fullUser);
+
+			await useAuthStore.getState().refresh();
+
+			// The winner's event carries its session facts: the adopted session
+			// takes the winner's expiry and access-review state, not this tab's
+			// pre-rotation ones.
+			const adopted = useAuthStore.getState();
+			expect(adopted.accessReviewRequired).toBe(false);
+			expect(
+				sessionStorage.getItem("asteryggdrasil-auth-access-review"),
+			).toBeNull();
+			expect(adopted.expiresAt).toBe(Date.now() + 1800 * 1000);
+			expect(sessionStorage.getItem("asteryggdrasil-auth-expires-at")).toBe(
+				String(Date.now() + 1800 * 1000),
+			);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("keeps its own session facts when the winner's event carries none", async () => {
+		vi.useFakeTimers();
+		try {
+			const { useAuthStore } = await loadStore();
+			authServiceMock.confirmPasswordReset.mockResolvedValueOnce({
+				session: { expires_in: 3600, status: "access_review_required" },
+			});
+			await useAuthStore
+				.getState()
+				.confirmPasswordReset("reset-token", "new-password");
+			const storedExpiry = sessionStorage.getItem(
+				"asteryggdrasil-auth-expires-at",
+			);
+
+			authServiceMock.me.mockClear();
+			authServiceMock.refresh.mockClear();
+			seedPeerRefreshLock();
+			// An event from a tab predating the session facts: no members.
+			seedPeerRefreshEvent("success");
+			authServiceMock.me.mockResolvedValueOnce(fullUser);
+
+			await useAuthStore.getState().refresh();
+
+			// Without facts the adopt keeps this tab's own expiry and review
+			// state instead of clearing them.
+			const adopted = useAuthStore.getState();
+			expect(adopted.accessReviewRequired).toBe(true);
+			expect(sessionStorage.getItem("asteryggdrasil-auth-access-review")).toBe(
+				"1",
+			);
+			expect(adopted.expiresAt).toBe(Date.now() + 3600 * 1000);
+			expect(sessionStorage.getItem("asteryggdrasil-auth-expires-at")).toBe(
+				storedExpiry,
+			);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("reads the post-refresh identity only after the cross-tab lock is released", async () => {

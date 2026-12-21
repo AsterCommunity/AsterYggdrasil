@@ -229,13 +229,53 @@ describe("token refresh failures", () => {
 		};
 
 		// The peer's transient failure stands in for this tab's refresh: the
-		// cookie is untouched, so the session survives and the caller sees its
-		// own 401 again.
+		// cookie is untouched, so the session survives and the caller gets a
+		// retryable transport error instead of its own definitive 401.
 		await expect(api.get("/auth/me")).rejects.toMatchObject({
-			code: "auth.token_expired",
+			code: "network_error",
+			retryable: true,
 		});
 		expect(refreshReached).toBe(false);
 		expect(store.getState().isAuthenticated).toBe(true);
+	});
+
+	it("keeps the boot session when the refresh loses to a peer's transient failure", async () => {
+		localStorage.setItem(
+			"asteryggdrasil-cached-user",
+			JSON.stringify({
+				id: 1,
+				username: "player",
+				role: "user",
+				status: "active",
+			}),
+		);
+		const store = await signedInStore();
+		seedPeerRefresh("failure", "transient");
+		api.client.defaults.adapter = (config) => {
+			const refresh = (config.url ?? "").endsWith("/auth/refresh");
+			return Promise.reject(
+				new AxiosError("failed", "ERR_BAD_RESPONSE", config, null, {
+					config,
+					data: refresh
+						? { code: "rate_limited", msg: "Too Many Requests" }
+						: { code: "auth.token_expired", msg: "token expired" },
+					headers: {},
+					status: refresh ? 429 : 401,
+					statusText: "",
+				}),
+			);
+		};
+
+		// At boot a 401 hydrates the session: the refresh losing to a peer's
+		// transient failure must not read as a definitive rejection and clear
+		// the valid refresh cookie's session.
+		await store.getState().bootstrap();
+
+		const state = store.getState();
+		expect(state.isAuthenticated).toBe(true);
+		expect(state.isAuthStale).toBe(true);
+		expect(state.errorCode).toBe("network_error");
+		expect(localStorage.getItem("asteryggdrasil-cached-user")).not.toBeNull();
 	});
 
 	it("ends the session when another tab's refresh was definitively rejected", async () => {
