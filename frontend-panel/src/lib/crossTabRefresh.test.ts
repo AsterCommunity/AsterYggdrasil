@@ -248,6 +248,46 @@ describe("cross-tab refresh coordination", () => {
 		expect(refresh).not.toHaveBeenCalled();
 	});
 
+	it("reuses a peer result that landed while queued for the Web Lock", async () => {
+		// Serialize grants the way the browser does: each queued callback runs
+		// only after the previous one's promise settles.
+		const queued: Array<() => Promise<boolean>> = [];
+		const request = vi.fn(
+			(
+				_name: string,
+				_options: { signal: AbortSignal },
+				callback: () => Promise<boolean>,
+			) =>
+				new Promise<boolean>((resolve, reject) => {
+					queued.push(() => callback().then(resolve, reject));
+				}),
+		);
+		vi.stubGlobal("navigator", { locks: { request } });
+		const owner = await loadModuleForTab("owner");
+		const waiter = await loadModuleForTab("waiter");
+		const ownerRefresh = vi.fn(async () => undefined);
+		const waiterRefresh = vi.fn(async () => undefined);
+
+		const ownerPending = owner.runWithCrossTabRefreshLock(ownerRefresh);
+		const waiterPending = waiter.runWithCrossTabRefreshLock(waiterRefresh);
+
+		// The owner finishes while the waiter sits in the queue: it writes its
+		// result and releases the lease.
+		await queued[0]?.();
+		expect(ownerRefresh).toHaveBeenCalledTimes(1);
+		expect(
+			JSON.parse(localStorage.getItem("aster-auth-refresh-event") ?? "{}"),
+		).toMatchObject({ status: "success" });
+
+		// The waiter is granted the lock afterwards: the owner's result
+		// answers for it, so no second refresh goes out.
+		await queued[1]?.();
+
+		await expect(ownerPending).resolves.toBe(true);
+		await expect(waiterPending).resolves.toBe(false);
+		expect(waiterRefresh).not.toHaveBeenCalled();
+	});
+
 	it("runs refresh directly when a competing lock disappears before waiting", async () => {
 		const { runWithCrossTabRefreshLock } = await loadModule();
 		const refresh = vi.fn(async () => undefined);
