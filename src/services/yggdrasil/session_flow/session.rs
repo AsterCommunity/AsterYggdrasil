@@ -872,8 +872,8 @@ where
         exp: aster_forge_utils::numbers::i64_to_u64(now.timestamp(), "ticket exp")?
             .saturating_add(FORWARD_TEXTURE_TICKET_TTL_SECS),
     };
-    let encoding_key = EncodingKey::from_secret(&forwarded_texture_ticket_key(state)?)
-        .map_err(|error| {
+    let encoding_key =
+        EncodingKey::from_secret(&forwarded_texture_ticket_key(state)?).map_err(|error| {
             crate::errors::AsterError::internal_error(format!("jwt encoding key: {error}"))
         })?;
     encode(&Header::new(Algorithm::HS256), &ticket, &encoding_key).map_err(|error| {
@@ -894,8 +894,8 @@ where
     // (the window is `FORWARD_TEXTURE_TICKET_TTL_SECS`), so an expired or
     // exp-less ticket is rejected.
     let validation = Validation::new(Algorithm::HS256);
-    let decoding_key = DecodingKey::from_secret(&forwarded_texture_ticket_key(state)?)
-        .map_err(|error| {
+    let decoding_key =
+        DecodingKey::from_secret(&forwarded_texture_ticket_key(state)?).map_err(|error| {
             crate::errors::AsterError::internal_error(format!("jwt decoding key: {error}"))
         })?;
     decode::<ForwardedTextureTicket>(ticket, &decoding_key, &validation)

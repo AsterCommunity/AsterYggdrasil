@@ -74,8 +74,12 @@ async fn a_ticket_signed_with_the_raw_jwt_secret_is_rejected() {
         "the derived-key ticket must resolve"
     );
 
-    let raw_ticket = encode(&Header::new(Algorithm::HS256), &ticket_claims(now), &raw_key)
-        .expect("a raw-key ticket should encode");
+    let raw_ticket = encode(
+        &Header::new(Algorithm::HS256),
+        &ticket_claims(now),
+        &raw_key,
+    )
+    .expect("a raw-key ticket should encode");
     let rejected = forwarded_texture_url(&state, UPSTREAM_ID, TEXTURE_HASH, &raw_ticket)
         .await
         .expect("a ticket signed with another key is a lookup miss, not an error");

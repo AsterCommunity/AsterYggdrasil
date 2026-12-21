@@ -40,7 +40,8 @@ async fn yggdrasil_join_cache_records_for_one_server_are_overwritten_not_merged(
     let access = setup_admin!(app);
     let first_profile = create_profile!(app, &access, "RaceJoinOne");
     let second_profile = create_profile!(app, &access, "RaceJoinTwo");
-    let first_login = ygg_login_selected!(app, "race-join-client-one", first_profile, "RaceJoinOne");
+    let first_login =
+        ygg_login_selected!(app, "race-join-client-one", first_profile, "RaceJoinOne");
     let second_login =
         ygg_login_selected!(app, "race-join-client-two", second_profile, "RaceJoinTwo");
 
@@ -108,9 +109,10 @@ async fn yggdrasil_join_cache_records_for_one_server_are_overwritten_not_merged(
         .expect("invalidate should run");
     }
     for username in ["RaceJoinOne", "RaceJoinTwo"] {
-        let miss = session_flow::has_joined(&state, username, "race-join-server", None, audit_info())
-            .await
-            .expect("hasJoined should not error");
+        let miss =
+            session_flow::has_joined(&state, username, "race-join-server", None, audit_info())
+                .await
+                .expect("hasJoined should not error");
         assert!(
             miss.is_none(),
             "{username} must miss once its launcher session is revoked"

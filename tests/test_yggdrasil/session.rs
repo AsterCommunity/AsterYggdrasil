@@ -273,16 +273,19 @@ async fn yggdrasil_concurrent_refreshes_of_one_token_deterministically_win_and_l
     let holder_task = tokio::spawn({
         let sid = sid.clone();
         async move {
-            with_transaction(&holder, async move |txn| -> aster_yggdrasil::errors::Result<()> {
-                let Some(_row_lock) = yggdrasil_session_repo::lock_by_session_id(txn, &sid)
-                    .await?
-                else {
-                    panic!("the launcher session has its extras row");
-                };
-                locked.send(()).expect("the test waits for the lock");
-                released.await.expect("the test releases the extras row");
-                Ok(())
-            })
+            with_transaction(
+                &holder,
+                async move |txn| -> aster_yggdrasil::errors::Result<()> {
+                    let Some(_row_lock) =
+                        yggdrasil_session_repo::lock_by_session_id(txn, &sid).await?
+                    else {
+                        panic!("the launcher session has its extras row");
+                    };
+                    locked.send(()).expect("the test waits for the lock");
+                    released.await.expect("the test releases the extras row");
+                    Ok(())
+                },
+            )
             .await
             .expect("the holder transaction should commit");
         }

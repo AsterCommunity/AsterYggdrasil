@@ -395,15 +395,15 @@ async fn yggdrasil_has_joined_refuses_an_upstream_profile_whose_texture_rewrite_
     );
 
     let row = yggdrasil_session_forward_server::Entity::find()
-        .filter(
-            yggdrasil_session_forward_server::Column::DisplayName
-                .eq("rewrite-fail upstream"),
-        )
+        .filter(yggdrasil_session_forward_server::Column::DisplayName.eq("rewrite-fail upstream"))
         .one(state.writer_db())
         .await
         .unwrap()
         .expect("rewrite-fail upstream row should exist");
-    assert!(row.last_failure_at.is_some(), "the rewrite failure is recorded on the upstream");
+    assert!(
+        row.last_failure_at.is_some(),
+        "the rewrite failure is recorded on the upstream"
+    );
     assert!(row.last_success_at.is_none());
     let failure_message = row.last_failure_message.as_deref().unwrap_or_default();
     assert!(
