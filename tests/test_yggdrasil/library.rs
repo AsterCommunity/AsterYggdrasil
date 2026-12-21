@@ -442,6 +442,8 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
             "/api/v1/me/wardrobe/textures/{private_texture_id}/copy"
         ))
         .insert_header(common::bearer_header(&consumer_access))
+        .insert_header(("Content-Type", "application/json"))
+        .set_payload("{}")
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);

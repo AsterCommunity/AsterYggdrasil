@@ -461,7 +461,6 @@ macro_rules! create_test_app {
         test::init_service(
             aster_yggdrasil::api::http::product_app(trusted_proxies)
                 .app_data(web::PayloadConfig::new(10 * 1024 * 1024))
-                .app_data(web::JsonConfig::default().limit(1024 * 1024))
                 .app_data(web::Data::new(metrics))
                 .app_data(web::Data::new(state))
                 .service(
