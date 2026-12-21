@@ -6,10 +6,6 @@
 //! static boot settings such as database, cache, and startup-only auth values
 //! are loaded once into `Config`.
 
-/// Fixed JWT secret for test-built runtime states; production reads the secret
-/// from the static configuration file instead.
-pub const TEST_JWT_SECRET: &str = "aster-yggdrasil-test-jwt-secret-0123456789abcdef";
-
 /// The product's reverse-DNS namespace: the config reload channel, the
 /// metrics service namespace and other Forge identities derive from it.
 pub const PRODUCT_NAMESPACE: aster_forge_utils::reverse_dns::ReverseDns =
