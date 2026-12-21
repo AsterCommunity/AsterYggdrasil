@@ -26,7 +26,7 @@ pub(crate) use profile::delete_profile_on;
 pub use profile::{
     DeleteMinecraftProfileResult, MinecraftProfileInfo, RenameMinecraftProfileResult,
     create_profile, delete_profile_as_admin, delete_profile_for_user, profile_info,
-    profile_summary, rename_profile, rename_profile_for_user, validate_profile_name,
+    profile_summary, rename_profile, rename_profile_for_user,
 };
 pub(crate) use session::invalidate_session_forward_server_cache;
 pub use session::{forwarded_texture_url, has_joined, join};

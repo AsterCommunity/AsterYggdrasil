@@ -6,12 +6,21 @@ The directions (AGENTS.md "项目结构"):
 * `src/db/**` must not reference `crate::runtime`                 [db-runtime]
 * `src/config/**` must not reference `crate::services`            [config-services]
 * `src/api/**` must not reference `crate::db`                     [api-db]
+* `src/api/**` must not reference the `sea_orm` crate             [api-sea-orm]
 * `src/services/**` may reference `crate::api` only as
   `crate::api::error_code`                                        [services-api]
 
 A grouped `use crate::api::{...}` from services is a services-api violation: split it so the
 import names error_code directly. Aliasing or re-exporting a forbidden path can evade a
 lexical check; code review remains the last line of defense.
+
+The api-sea-orm rule is lexical over the crate name, not a `crate::` path: api handlers must
+reach the database through services, so any mention of `sea_orm` in `src/api/**` code (a use,
+a path, a trait bound) means a direct SeaORM dependency. Comments and string literals are
+ignored (the lexer blanks them); legitimate names that merely contain "Entity" or similar
+(`AuditEntityType`, `TaskKind`) never name the crate and cannot trigger it. The rule does not
+try to detect builder chains (`.find()`/`.filter()`) or aliases of the crate: an api handler
+cannot use SeaORM without naming it, and chasing contrived bypasses is review's job.
 
 Declared exemptions (each list only shrinks: a stale entry fails the guard):
 
@@ -218,6 +227,23 @@ RULES = {
     "services-api": ("services", ("api",)),
 }
 
+# External-crate rules: (directory, forbidden crate names). Unlike RULES these are not
+# `crate::` paths — an external crate is named directly (`use sea_orm::…`), so the lexical
+# check matches the crate name anywhere in lexed code.
+FORBIDDEN_EXTERNAL_CRATES = {
+    "api-sea-orm": ("api", ("sea_orm",)),
+}
+
+
+def external_crate_violations(code, crates):
+    """The (offset, detail) of every mention of a forbidden external crate."""
+    found = []
+    for crate in crates:
+        pattern = re.compile(r"\b" + re.escape(crate) + r"\b")
+        for match in pattern.finditer(code):
+            found.append((match.start(), f"the {crate} crate"))
+    return found
+
 
 def scan_file(relative, source, baseline=BASELINE, test_allow=TEST_RUNTIME_ALLOW):
     """The problems for one file: every rule violation not covered by the declared
@@ -228,22 +254,33 @@ def scan_file(relative, source, baseline=BASELINE, test_allow=TEST_RUNTIME_ALLOW
     problems = []
     seen_rules = set()
 
-    checks = [(name, RULES[name][1]) for name in RULES]
-    for name, denied in checks:
-        directory = relative.split("/")[1] if relative.startswith("src/") else None
-        if directory is None or directory != RULES[name][0]:
-            continue
-        for offset, detail in violations_in(code, name, denied):
-            seen_rules.add(name)
-            if name == "db-runtime" and _in_spans(test_spans, offset):
-                if relative in test_allow:
-                    continue  # test-only, declared in TEST_RUNTIME_ALLOW
-                detail += " (test module: declare the file in TEST_RUNTIME_ALLOW or inline the fixture)"
-            if (relative, name) in baseline:
+    directory = relative.split("/")[1] if relative.startswith("src/") else None
+    if directory is not None:
+        for name, (rule_dir, denied) in RULES.items():
+            if directory != rule_dir:
                 continue
-            problems.append(
-                f"{relative}:{line_of(starts, offset)}: {name} violation: {detail}"
-            )
+            for offset, detail in violations_in(code, name, denied):
+                seen_rules.add(name)
+                if name == "db-runtime" and _in_spans(test_spans, offset):
+                    if relative in test_allow:
+                        continue  # test-only, declared in TEST_RUNTIME_ALLOW
+                    detail += (
+                        " (test module: declare the file in TEST_RUNTIME_ALLOW"
+                        " or inline the fixture)"
+                    )
+                if (relative, name) in baseline:
+                    continue
+                problems.append(
+                    f"{relative}:{line_of(starts, offset)}: {name} violation: {detail}"
+                )
+        for name, (rule_dir, crates) in FORBIDDEN_EXTERNAL_CRATES.items():
+            if directory != rule_dir:
+                continue
+            for offset, detail in external_crate_violations(code, crates):
+                seen_rules.add(name)
+                problems.append(
+                    f"{relative}:{line_of(starts, offset)}: {name} violation: {detail}"
+                )
 
     if relative.startswith("src/db/") and "db-runtime" not in seen_rules:
         if relative in test_allow:
@@ -337,6 +374,36 @@ class ServicesApi(unittest.TestCase):
 
     def test_rule_only_applies_to_services(self):
         self.assertEqual(scan_file("src/api/routes/x.rs", "use crate::api::dto::Thing;\n"), [])
+
+
+class ApiSeaOrm(unittest.TestCase):
+    def test_sea_orm_use_in_api_is_reported(self):
+        problems = scan_file("src/api/routes/x.rs", "use sea_orm::EntityTrait;\n")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("api-sea-orm violation", problems[0])
+
+    def test_sea_orm_path_reference_in_api_is_reported(self):
+        problems = scan_file(
+            "src/api/dto/x.rs", "fn f() -> Option<sea_orm::Value> { None }\n"
+        )
+        self.assertEqual(len(problems), 1)
+        self.assertIn("api-sea-orm violation", problems[0])
+
+    def test_rule_only_applies_to_api(self):
+        source = "use sea_orm::EntityTrait;\n"
+        self.assertEqual(scan_file("src/services/yggdrasil/x.rs", source), [])
+        self.assertEqual(scan_file("src/db/repository/x.rs", source), [])
+
+    def test_comments_and_strings_do_not_trigger(self):
+        source = '// sea_orm::EntityTrait mention\nfn f() { let s = "sea_orm"; }\n'
+        self.assertEqual(scan_file("src/api/routes/x.rs", source), [])
+
+    def test_entity_named_types_do_not_trigger(self):
+        source = (
+            "use crate::services::AuditEntityType;\n"
+            "fn f(t: AuditEntityType) { let n = t.len(); }\n"
+        )
+        self.assertEqual(scan_file("src/api/routes/x.rs", source), [])
 
 
 class DbRuntime(unittest.TestCase):

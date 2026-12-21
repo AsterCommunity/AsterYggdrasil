@@ -21,18 +21,12 @@ pub(crate) fn validate_auth_email(value: &str) -> std::result::Result<(), Valida
     crate::services::auth::local::validate_email(value).map_err(aster_to_validation_error)
 }
 
-pub(crate) fn validate_minecraft_profile_name(
-    value: &str,
-) -> std::result::Result<(), ValidationError> {
-    crate::services::yggdrasil::session_flow::validate_profile_name(value)
-        .map_err(aster_to_validation_error)
-}
-
-pub(crate) fn validate_optional_minecraft_profile_name(
-    value: &str,
-) -> std::result::Result<(), ValidationError> {
-    validate_minecraft_profile_name(value)
-}
+// The protocol crate owns both the rule (`minecraft_profile_name_is_valid`)
+// and the validator message; these re-exports keep the DTO layer free of a
+// second copy of either.
+pub(crate) use aster_yggdrasil_protocol::validation::{
+    validate_minecraft_profile_name, validate_optional_minecraft_profile_name,
+};
 
 fn aster_to_validation_error(error: AsterError) -> ValidationError {
     let mut validation_error = ValidationError::new("invalid");
@@ -110,6 +104,26 @@ mod tests {
     struct SizeReq {
         #[validate(range(min = 1, message = "page_size must be positive"))]
         page_size: i64,
+    }
+
+    #[derive(validator::Validate)]
+    struct ProfileNameReq {
+        #[validate(custom(
+            function = "crate::api::dto::validation::validate_minecraft_profile_name"
+        ))]
+        name: String,
+    }
+
+    #[test]
+    fn profile_name_message_comes_from_the_protocol_rule() {
+        let err = validate_request(&ProfileNameReq {
+            name: "has space".to_string(),
+        })
+        .unwrap_err();
+        assert_eq!(
+            err.message(),
+            "profile name must be 3-16 ASCII letters, numbers, or underscores"
+        );
     }
 
     #[test]
