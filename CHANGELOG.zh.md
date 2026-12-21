@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **渲染 crate 强制像素预算与解码上限** — `aster_yggdrasil_render` 的公共入口此前接受任意输出尺寸，并在校验前解码任意 PNG：调用方可控的 `width × height`、或声明了巨大尺寸的恶意皮肤 PNG，都会无界分配缓冲。现在每次渲染都拒绝最终或超采样画布超过 4,194,304 像素（`RenderError::OutputBudgetExceeded`），PNG 解码器把尺寸封顶在 16384 像素、解码分配封顶在 64 MiB，超限按既有的无效 PNG 错误回答。内置预设（430×430、超采样至 3）不受影响。（内部评审 2026-12-20 m9）
 - **管理端封禁更新不再可能因未设置字段 panic** — 封禁更新仓储此前构建 SeaORM `ActiveModel` 并用 sea-orm 的 `ActiveValue::unwrap` 逐列取值：它对 not-set 值会 panic，且对 workspace 的 `unwrap_used` deny 不可见（那是 sea-orm 的固有方法，不是 `Option::unwrap`）。更新现在把每一列从补丁或已加载快照一次解析出来，不建 ActiveModel、无 panic 取值路径。（内部评审 2026-12-20 m19）
 - **激活关闭时注册会记录告警日志** — 激活关闭时，注册端点直接回答用户名或地址已被占用（文档化的账号存在性取舍）。每次此类注册现在记录一条显著的 `tracing` 告警点明该取舍，使从未主动选择它的运维能看到该端点的回答可以区分账号是否存在。（内部评审 2026-12-20 m5）
+- **passkey 断言的签名计数器回退会落审计** — webauthn-rs 本就会拒绝签名计数器对存储值回退或持平的断言（凭据被克隆的标志），但它拒绝的方式与任何错误凭据完全相同，安全信号淹没在噪音里。验证现在把该拒绝记录为 `user_passkey_counter_regression` 审计条目——操作者、passkey、存储的计数值、请求来源地址——然后照旧回答既定拒绝；凭据保持可用，吊销仍是运维的裁决，因为计数器持平也可能是认证器固件的怪癖。（内部评审 2026-12-21 m11）
+- **外部身份解绑与被拒的注册激活邮件会落审计** — 解绑外部身份此前只回一个成功应答，`user_external_auth_unlink` 审计动作存在却没有任何写入点；解绑现在在存储确认移除后记录操作者与被移除的内容（provider key、issuer、subject），补全链接建立时已留下的审计链。注册激活邮件被延迟邮件 worker 拒绝（worker 已停止）时，此前邮件丢失只留在 Forge 自己的 episode 日志里，应答仍是「检查收件箱」；拒绝现在以邮件投递失败条目落入审计日志并点名账号，账号可经既有的重发端点恢复。占用地址的通知保持 Forge 的静默路径——本 pin 上没有可用的上报 API。passkey 注册与管理端角色更新也改为经各自的 repository 持久化，不再由 services 直写 entity。（内部评审 2026-12-21 m12、m13、m14）
 
 ## [v0.1.0-beta.3] - 2026-12-19
 
