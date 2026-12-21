@@ -66,6 +66,10 @@ fn account_events_keep_the_actions_recorded_before_the_adoption() {
         AuditAction::UserExternalAuthLink
     );
     assert_eq!(
+        audit_action(AccountEvent::IdentityUnlinked),
+        AuditAction::UserExternalAuthUnlink
+    );
+    assert_eq!(
         audit_action(AccountEvent::AccessReviewFinished),
         AuditAction::UserFinishAccessReview
     );

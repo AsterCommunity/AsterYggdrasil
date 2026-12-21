@@ -1333,7 +1333,12 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Unlinks one external identity from the current user's account. */
+        /**
+         * Unlinks one external identity from the current user's account. Forge's flow-level unlink
+         *     audits the removal itself (as `identity_unlinked`, naming the provider, issuer and subject
+         *     it saw on the identity's row); the route only refuses an identity that is not this
+         *     account's.
+         */
         delete: operations["auth_external_auth_delete_link"];
         options?: never;
         head?: never;
