@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **渲染 crate 强制像素预算与解码上限** — `aster_yggdrasil_render` 的公共入口此前接受任意输出尺寸，并在校验前解码任意 PNG：调用方可控的 `width × height`、或声明了巨大尺寸的恶意皮肤 PNG，都会无界分配缓冲。现在每次渲染都拒绝最终或超采样画布超过 4,194,304 像素（`RenderError::OutputBudgetExceeded`），PNG 解码器把尺寸封顶在 16384 像素、解码分配封顶在 64 MiB，超限按既有的无效 PNG 错误回答。内置预设（430×430、超采样至 3）不受影响。（内部评审 2026-12-20 m9）
 - **管理端封禁更新不再可能因未设置字段 panic** — 封禁更新仓储此前构建 SeaORM `ActiveModel` 并用 sea-orm 的 `ActiveValue::unwrap` 逐列取值：它对 not-set 值会 panic，且对 workspace 的 `unwrap_used` deny 不可见（那是 sea-orm 的固有方法，不是 `Option::unwrap`）。更新现在把每一列从补丁或已加载快照一次解析出来，不建 ActiveModel、无 panic 取值路径。（内部评审 2026-12-20 m19）
 - **激活关闭时注册会记录告警日志** — 激活关闭时，注册端点直接回答用户名或地址已被占用（文档化的账号存在性取舍）。每次此类注册现在记录一条显著的 `tracing` 告警点明该取舍，使从未主动选择它的运维能看到该端点的回答可以区分账号是否存在。（内部评审 2026-12-20 m5）
+- **转发上游响应体在有界预算下读取** — session-forward 的出站读取此前对上游响应体无大小上限：`GET /api/yggdrasil/sessionserver/session/minecraft/forwardedTextures/...` 用 `response.bytes()` 全量缓冲上游 PNG，`hasJoined` 的上游 profile 读取同样经 `.json()` 无界读取。上游是第三方皮肤站，恶意或被攻陷的上游可以用单个匿名请求推送任意大的响应体把实例打 OOM，而上传侧早已封顶 4 MiB——预算只防了一个方向。（内部评审 2026-12-21 M1）现在每次出站读取都经过同一个有界读取器：声明的 `Content-Length` 超过预算时在缓冲任何字节前拒绝，流式读取复检同一预算，撒谎或缺失的 Content-Length 无法绕过。预算取材质上传默认值（4 MiB），并且有意不做成配置项——它约束的是本实例对敌意上游的内存面，不是产品策略。材质代理回答 502；profile 读取把超限记为上游失败并在消息里点名预算，轮转继续走向下一个上游，攻击者得到的是明确拒绝而不是崩溃。
 
 ## [v0.1.0-beta.3] - 2026-12-19
 

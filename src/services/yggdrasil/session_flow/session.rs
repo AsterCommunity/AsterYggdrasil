@@ -25,6 +25,7 @@ use aster_yggdrasil_protocol::{YggdrasilJoinReq, YggdrasilProfile, YggdrasilProf
 use secrecy::ExposeSecret;
 
 use super::error::{YggdrasilError, YggdrasilErrorKind};
+use super::forward_body::read_forwarded_body;
 use super::properties;
 use super::token::{TokenUse, live};
 
@@ -730,9 +731,10 @@ async fn query_forward_server(
         return Err(format!("upstream returned HTTP {status}"));
     }
 
-    let profile = response
-        .json::<YggdrasilProfile>()
+    let body = read_forwarded_body(response)
         .await
+        .map_err(|error| format!("upstream profile body rejected: {error}"))?;
+    let profile = serde_json::from_slice::<YggdrasilProfile>(&body)
         .map_err(|error| format!("invalid profile JSON: {error}"))?;
     profile
         .validate()
