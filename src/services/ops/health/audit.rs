@@ -138,15 +138,35 @@ fn audit_writer_health_report(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aster_forge_audit::{AuditLogCreate, AuditLogStore};
+    use aster_forge_audit::testing::AuditWriterFault;
+    use aster_forge_audit::{
+        AuditLogBufferConfig, AuditLogCreate, AuditLogStore, AuditRecordError,
+    };
     use aster_forge_db::schema::ForgeStore as _;
-    use aster_forge_runtime::HealthStatus;
+    use aster_forge_runtime::{HealthStatus, OverflowPolicy, WriteFailureClass};
     use aster_forge_utils::idempotency_key::IdempotencyKey;
     use aster_yggdrasil_model::types::audit::AuditEntityType;
+    use tokio::time::Instant;
 
-    /// A started writer whose admission was closed with `begin_drain`: the
-    /// product-visible surface alone, no Forge-table surgery, so every further
-    /// record is refused as NotRunning and counted.
+    /// A started writer in the production shape (`AuditWriter::new`: the
+    /// default buffer config with the direct-write overflow policy).
+    async fn started_writer() -> Arc<AuditWriter> {
+        let database = crate::runtime::test_support::connect_in_memory().await;
+        let store = AuditLogStore::connect(
+            &database.ready,
+            aster_forge_db::DbHandles::single(database.db.clone()),
+        )
+        .expect("the test audit store should connect");
+        let writer = Arc::new(AuditWriter::new(store));
+        writer
+            .start()
+            .await
+            .expect("the test audit writer should start");
+        writer
+    }
+
+    /// A started writer whose admission was closed with `begin_drain`, so
+    /// every further record is refused as NotRunning and counted.
     async fn draining_writer() -> Arc<AuditWriter> {
         let database = crate::runtime::test_support::connect_in_memory().await;
         let store = AuditLogStore::connect(
@@ -203,6 +223,134 @@ mod tests {
             "the historical count stays readable: {}",
             report.message
         );
+    }
+
+    #[tokio::test]
+    async fn an_injected_full_refusal_degrades_and_recovers_when_admission_resumes() {
+        let writer = started_writer().await;
+        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
+        let faults = writer.faults();
+
+        faults.arm(AuditWriterFault::Full);
+        writer
+            .record(record("audit-full-fault-refused"))
+            .await
+            .expect_err("the armed fault refuses admission as Full");
+        let report = audit_writer_health_report(&writer, &baseline);
+        assert_eq!(report.status, HealthStatus::Degraded);
+        assert!(
+            report.message.contains("refused_full 1"),
+            "the injected refusal must be visible: {}",
+            report.message
+        );
+
+        // Clearing the fault resumes admission; the cumulative counter stays
+        // named but stops growing, so the report recovers.
+        faults.clear();
+        writer
+            .record(record("audit-full-fault-accepted"))
+            .await
+            .expect("clearing the fault resumes admission");
+        let report = audit_writer_health_report(&writer, &baseline);
+        assert_eq!(report.status, HealthStatus::Healthy);
+        assert!(
+            report.message.contains("refused_full 1"),
+            "the historical count stays readable: {}",
+            report.message
+        );
+    }
+
+    #[tokio::test]
+    async fn an_injected_batch_write_failure_degrades_and_recovery_persists_the_held_record() {
+        let writer = started_writer().await;
+        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
+        let faults = writer.faults();
+
+        faults.arm(AuditWriterFault::WriteFailure(
+            WriteFailureClass::NotCommitted,
+        ));
+        writer
+            .record(record("audit-batch-fault-held"))
+            .await
+            .expect("admission still accepts while a write fault is armed");
+        // A short deadline: the forced batch attempt fails and the record
+        // stays queued for retry, which is exactly the state the snapshot
+        // reports — the failure never reaches the table.
+        writer
+            .flush(Instant::now() + Duration::from_millis(200))
+            .await
+            .expect_err("the injected failure keeps the record unacknowledged");
+        let report = audit_writer_health_report(&writer, &baseline);
+        assert_eq!(report.status, HealthStatus::Degraded);
+        assert!(
+            report.message.contains("queued 1"),
+            "the held record must be visible: {}",
+            report.message
+        );
+
+        // Clearing the fault lets the retry store the held record: nothing
+        // was lost to the failure, and the report recovers.
+        faults.clear();
+        writer
+            .flush(Instant::now() + Duration::from_secs(5))
+            .await
+            .expect("the retried record persists once the fault is cleared");
+        assert_eq!(writer.snapshot().writer.persisted, 1);
+        let report = audit_writer_health_report(&writer, &baseline);
+        assert_eq!(report.status, HealthStatus::Healthy);
+    }
+
+    #[tokio::test]
+    async fn an_injected_direct_write_failure_degrades_and_recovery_persists_both_records() {
+        let database = crate::runtime::test_support::connect_in_memory().await;
+        let store = AuditLogStore::connect(
+            &database.ready,
+            aster_forge_db::DbHandles::single(database.db.clone()),
+        )
+        .expect("the test audit store should connect");
+        // One queue slot, the production overflow policy: the second record
+        // overflows onto the direct lane.
+        let writer = Arc::new(AuditWriter::with_config(
+            store,
+            AuditLogBufferConfig::new(1, 100, Duration::from_secs(30)),
+            OverflowPolicy::DirectWrite,
+            None,
+        ));
+        writer
+            .start()
+            .await
+            .expect("the test audit writer should start");
+        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
+        let faults = writer.faults();
+
+        writer
+            .record(record("audit-direct-fault-queued"))
+            .await
+            .expect("the queue still has a slot");
+        faults.arm(AuditWriterFault::WriteFailure(
+            WriteFailureClass::UnknownCommit,
+        ));
+        let error = writer
+            .record(record("audit-direct-fault-overflow"))
+            .await
+            .expect_err("the overflow record's first attempt fails while the fault is armed");
+        assert!(
+            matches!(error, AuditRecordError::DirectFailed(_)),
+            "an overflow record fails on the direct lane: {error:?}"
+        );
+        let report = audit_writer_health_report(&writer, &baseline);
+        assert_eq!(report.status, HealthStatus::Degraded);
+
+        // Clearing the fault lets both lanes store their records.
+        faults.clear();
+        writer.begin_drain();
+        writer
+            .flush(Instant::now() + Duration::from_secs(5))
+            .await
+            .expect("both records persist once the fault is cleared");
+        assert_eq!(writer.snapshot().writer.persisted, 2);
+        let report = audit_writer_health_report(&writer, &baseline);
+        assert_eq!(report.status, HealthStatus::Healthy);
     }
 
     #[tokio::test]
