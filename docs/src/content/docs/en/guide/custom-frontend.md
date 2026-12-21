@@ -86,8 +86,8 @@ These anonymous endpoints are a stable contract:
 | `GET /api/v1/pub/frontend-config` | Site title, description, icons, registration switch, texture library switch, Yggdrasil settings |
 | `GET /api/v1/auth/check` | Whether the site has been initialized |
 | `GET /api/v1/pub/texture-library/tags`, `/textures`, `/textures/{id}` | Public texture library: tags, the published textures, one texture |
-| `GET /api/v1/pub/texture-previews/{hash}/{file}` | Server-rendered texture previews |
-| `GET /api/yggdrasil/textures/{hash}` | Texture image bytes (a library texture's `url`) |
+| `GET /api/v1/pub/texture-previews/{hash}/{file_name}` | Server-rendered texture previews |
+| `GET /api/v1/texture-images/{hash}` | Texture image bytes (a library texture's `url`) |
 | `/api/yggdrasil/**` | The Yggdrasil / authlib-injector protocol |
 
 Other `/api/v1/**` endpoints serve the built-in app; they can be called but carry no compatibility promise. The full OpenAPI description is attached to every release.
