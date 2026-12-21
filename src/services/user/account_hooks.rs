@@ -182,12 +182,25 @@ fn no_mail(what: &str) -> AsterError {
     AsterError::internal_error(format!("Yggdrasil sends no mail for {what}"))
 }
 
-/// The audit entry's details: Forge's own name of the event, and whether a link was mailed again.
+/// The audit entry's details: Forge's own name of the event, whether a link was mailed again,
+/// and the external identity a link or unlink event names (Forge #946).
 #[derive(Serialize)]
-struct FlowAuditDetails {
+struct FlowAuditDetails<'a> {
     event: &'static str,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     repeat: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    identity: Option<IdentityAuditDetails<'a>>,
+}
+
+/// The linked or unlinked identity, as Forge's flow saw it: the provider row, who issued the
+/// subject and the subject itself. The provider is the row's id; the admin audit view shows the
+/// details as they are stored.
+#[derive(Serialize)]
+struct IdentityAuditDetails<'a> {
+    provider: i64,
+    issuer: &'a str,
+    subject: &'a str,
 }
 
 /// The audit action an account event is recorded as.
@@ -212,6 +225,7 @@ const fn audit_action(event: AccountEvent) -> AuditAction {
         AccountEvent::CreatedThroughProvider => AuditAction::UserExternalAuthCreate,
         AccountEvent::ProvenThroughProvider => AuditAction::UserExternalAuthEmailProven,
         AccountEvent::IdentityLinked => AuditAction::UserExternalAuthLink,
+        AccountEvent::IdentityUnlinked => AuditAction::UserExternalAuthUnlink,
         // As before the adoption: accepting an invitation registers the account.
         AccountEvent::CreatedThroughInvitation => AuditAction::UserRegister,
         AccountEvent::Administered(action) => administered_action(action),
@@ -412,6 +426,11 @@ impl AccountHooks for YggdrasilAccountHooks {
         let details = serde_json::to_string(&FlowAuditDetails {
             event: event.as_str(),
             repeat: audit.is_repeat(),
+            identity: audit.identity().map(|identity| IdentityAuditDetails {
+                provider: identity.provider().get(),
+                issuer: identity.namespace(),
+                subject: identity.subject(),
+            }),
         })
         .map_err(|error| AsterError::internal_error(format!("audit details: {error}")))?;
         Ok(Some(AuditLogCreate {

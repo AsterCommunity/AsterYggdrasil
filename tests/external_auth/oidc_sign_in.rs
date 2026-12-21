@@ -539,6 +539,9 @@ async fn links_are_listed_and_removed_by_their_account() {
     assert_eq!(links[0]["provider_key"], key);
     assert_eq!(links[0]["subject"], "oidc-subject-1");
     let id = links[0]["id"].as_i64().expect("a link has an id");
+    let provider_id = links[0]["provider_id"]
+        .as_i64()
+        .expect("a link names its provider");
 
     // Another account can't remove it.
     let (_, other) = {
@@ -568,8 +571,9 @@ async fn links_are_listed_and_removed_by_their_account() {
     assert_eq!(test::call_service(&app, req).await.status(), 200);
     assert!(flow::links(&app, &owner).await.is_empty());
 
-    // The unlink names what it removed: the actor, the identity and the snapshot's provider,
-    // issuer and subject (review 2026-12-21 m12).
+    // The unlink is Forge's flow-level audit now (`identity_unlinked`): the owner as the user,
+    // the account as the entity, and the identity (provider row, issuer, subject) in the
+    // details — the same shape as every flow event's entry (Forge #946).
     let entries = common::audit_entries(&state, AuditAction::UserExternalAuthUnlink).await;
     assert_eq!(entries.len(), 1, "the unlink is audited once");
     let owner_id = common::accounts::account_by_identifier(&state, "testuser")
@@ -577,9 +581,9 @@ async fn links_are_listed_and_removed_by_their_account() {
         .expect("the linking account should exist")
         .id();
     assert_eq!(entries[0].user_id, owner_id);
-    assert_eq!(entries[0].entity_type.as_str(), "external_auth_identity");
-    assert_eq!(entries[0].entity_id, Some(id));
-    assert_eq!(entries[0].entity_name.as_deref(), Some(key.as_str()));
+    assert_eq!(entries[0].entity_type.as_str(), "user");
+    assert_eq!(entries[0].entity_id, Some(owner_id));
+    assert_eq!(entries[0].entity_name.as_deref(), Some("testuser"));
     let details: Value = serde_json::from_str(
         entries[0]
             .details
@@ -587,8 +591,9 @@ async fn links_are_listed_and_removed_by_their_account() {
             .expect("the unlink entry carries details"),
     )
     .expect("audit details should be JSON");
-    assert_eq!(details["provider_key"], key.as_str());
-    assert_eq!(details["issuer"], mock.issuer);
-    assert_eq!(details["subject"], "oidc-subject-1");
+    assert_eq!(details["event"], "identity_unlinked");
+    assert_eq!(details["identity"]["provider"], provider_id);
+    assert_eq!(details["identity"]["issuer"], mock.issuer);
+    assert_eq!(details["identity"]["subject"], "oidc-subject-1");
     server.stop(true).await;
 }

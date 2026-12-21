@@ -109,6 +109,11 @@ pub(super) fn request_refused(refused: RequestRefused) -> AsterError {
         RequestRefused::WorkerStopped => {
             AsterError::runtime_unavailable_retryable("the mail worker is not running")
         }
+        // A full deferred queue answers retryable too (Forge #946): the request was not
+        // queued, and asking again later is the fix.
+        RequestRefused::Full => {
+            AsterError::runtime_unavailable_retryable("the mail queue is full; try again shortly")
+        }
         // Yggdrasil never switches password sign-in off.
         RequestRefused::Disabled => {
             AsterError::internal_error("a flow answered disabled, which Yggdrasil keeps on")
