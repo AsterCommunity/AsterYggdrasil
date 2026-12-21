@@ -37,7 +37,17 @@ impl SealedClientToken {
     ///
     /// # Errors
     ///
-    /// An internal error when sealing fails.
+    /// An internal error when sealing fails. For a constructed key set the
+    /// failure is unreachable by construction — recorded here so the branch's
+    /// coverage gap is a documented fact, not an oversight: the master key is
+    /// validated at construction (printable ASCII, 32–1024 bytes, 8 distinct
+    /// bytes), HKDF-SHA256 expansion to 32 bytes and AES-256-GCM key setup
+    /// from those derived bytes cannot fail, and every subject's context is a
+    /// non-empty constant. The mapping exists so a future crypto change fails
+    /// loudly here instead of storing a plaintext token; there is no keyless
+    /// state (the configuration refuses to start without a valid master key),
+    /// so no test can inject this failure without test-only plumbing in
+    /// production code.
     pub fn seal(keys: &SecretKeys, session_id: &str, client_token: &str) -> Result<Self> {
         let sealed = keys
             .seal(

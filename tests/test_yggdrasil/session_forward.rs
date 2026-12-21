@@ -336,6 +336,112 @@ async fn yggdrasil_has_joined_forwards_to_ordered_upstreams_after_local_cache_mi
     hit_handle.stop(true).await;
 }
 
+/// An upstream match whose texture URLs cannot be rewritten is refused: the
+/// profile is not served (the orchestration answers as if no upstream
+/// matched), the upstream row records the failure, and the forward-check
+/// audit carries `failed` with the rewrite error instead of a lying
+/// `matched`.
+#[actix_web::test]
+async fn yggdrasil_has_joined_refuses_an_upstream_profile_whose_texture_rewrite_fails() {
+    let state = setup_yggdrasil_with_memory_cache().await;
+    let app = create_test_app!(state.clone());
+    let profile_id = "55555555555555555555555555555555";
+    // The textures property value is not valid base64: the upstream answered
+    // a match, but the rewrite fails before any URL is re-pointed.
+    let (upstream, handle) = start_mock_session_forward_server(
+        200,
+        Some(serde_json::json!({
+            "id": profile_id,
+            "name": "RewriteFailUser",
+            "properties": [
+                { "name": "textures", "value": "%%not-base64%%" }
+            ]
+        })),
+    )
+    .await;
+
+    let now = aster_yggdrasil::runtime::clock::system_clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the system clock should read");
+    yggdrasil_session_forward_server::ActiveModel {
+        display_name: Set("rewrite-fail upstream".to_string()),
+        provider_kind: Set(YggdrasilSessionForwardProviderKind::Remote),
+        base_url: Set(Some(upstream.base_url.clone())),
+        enabled: Set(true),
+        priority: Set(10),
+        weight: Set(1),
+        timeout_ms: Set(1500),
+        texture_forward_enabled: Set(true),
+        last_checked_at: Set(None),
+        last_success_at: Set(None),
+        last_failure_at: Set(None),
+        last_failure_message: Set(None),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    }
+    .insert(state.writer_db())
+    .await
+    .expect("rewrite-fail upstream should insert");
+
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=RewriteFailUser&serverId=rewrite-fail-server")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(
+        resp.status(),
+        204,
+        "an unrewritable matched profile must not be served"
+    );
+
+    let row = yggdrasil_session_forward_server::Entity::find()
+        .filter(yggdrasil_session_forward_server::Column::DisplayName.eq("rewrite-fail upstream"))
+        .one(state.writer_db())
+        .await
+        .unwrap()
+        .expect("rewrite-fail upstream row should exist");
+    assert!(
+        row.last_failure_at.is_some(),
+        "the rewrite failure is recorded on the upstream"
+    );
+    assert!(row.last_success_at.is_none());
+    let failure_message = row.last_failure_message.as_deref().unwrap_or_default();
+    assert!(
+        failure_message.contains("textures property is not valid base64"),
+        "the recorded failure should name the rewrite error, got {failure_message:?}"
+    );
+
+    {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        state
+            .audit_writer()
+            .flush(deadline)
+            .await
+            .expect("audit writer flush should succeed");
+    }
+    let audit = audit_entry_by_entity_name(
+        &state,
+        audit::AuditAction::YggdrasilSessionForwardCheck,
+        "rewrite-fail upstream",
+    )
+    .await;
+    let details: Value = serde_json::from_str(audit.details.as_deref().unwrap()).unwrap();
+    assert_eq!(details["result"], "failed");
+    assert_eq!(details["texture_forward_enabled"], true);
+    assert!(
+        details["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("textures property is not valid base64")),
+        "the audit should carry the rewrite error, got {details:?}"
+    );
+    assert!(
+        details.get("profile_uuid").is_none(),
+        "a refused profile is not recorded as matched"
+    );
+
+    handle.stop(true).await;
+}
+
 #[actix_web::test]
 async fn yggdrasil_has_joined_allows_remote_priority_before_local_ay() {
     let state = setup_yggdrasil_with_memory_cache().await;

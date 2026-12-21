@@ -14,7 +14,7 @@ use crate::runtime::{
     RuntimeConfigRuntimeState, SharedRuntimeState, YggdrasilSessionForwardRuntimeState,
 };
 use crate::services::{ops::audit, user, yggdrasil::signature};
-use aster_forge_crypto::sha256_hex;
+use aster_forge_crypto::{HmacAlgorithm, hmac_sign, sha256_hex};
 use aster_forge_utils::net::ClientAddress;
 use aster_yggdrasil_model::entities::yggdrasil_session_forward_server;
 use aster_yggdrasil_model::types::permission::capability;
@@ -346,29 +346,33 @@ where
                 .await
             }
         };
-        match result {
-            Ok(Some(mut profile)) => {
-                if upstream.texture_forward_enabled {
-                    match rewrite_forwarded_texture_urls(state, &upstream, &mut profile).await {
-                        Ok(rewritten_count) => {
-                            tracing::debug!(
-                                upstream_id = upstream.id,
-                                upstream_name = %upstream.display_name,
-                                profile_uuid = %profile.id,
-                                rewritten_count,
-                                "finished forwarded yggdrasil texture URL rewrite"
-                            );
-                        }
-                        Err(error) => {
-                            tracing::warn!(
-                                error = %error,
-                                upstream_id = upstream.id,
-                                upstream_name = %upstream.display_name,
-                                "failed to rewrite forwarded yggdrasil texture URLs"
-                            );
-                        }
+        // A matched profile from an upstream with texture forwarding is only
+        // complete once its texture URLs point at this instance's proxy:
+        // serving the raw upstream URLs would bypass the policy the operator
+        // configured (and the property would keep the upstream's signature,
+        // which clients verify against this instance's public key). A failed
+        // rewrite is therefore judged this upstream's failure, the same path
+        // a failed upstream check takes below.
+        let result = match result {
+            Ok(Some(mut profile)) if upstream.texture_forward_enabled => {
+                match rewrite_forwarded_texture_urls(state, &upstream, &mut profile).await {
+                    Ok(rewritten_count) => {
+                        tracing::debug!(
+                            upstream_id = upstream.id,
+                            upstream_name = %upstream.display_name,
+                            profile_uuid = %profile.id,
+                            rewritten_count,
+                            "finished forwarded yggdrasil texture URL rewrite"
+                        );
+                        Ok(Some(profile))
                     }
+                    Err(error) => Err(error),
                 }
+            }
+            other => other,
+        };
+        match result {
+            Ok(Some(profile)) => {
                 if let Err(error) = yggdrasil_session_forward_server_repo::mark_success(
                     state.writer_db(),
                     upstream.id,
@@ -616,7 +620,9 @@ where
                 .iter()
                 .any(|domain| skin_domain_matches_host(domain, host))
         });
-        tracing::warn!(
+        // Per-texture routine logging: this runs on every successful rewrite,
+        // so it stays at debug to keep the WARN channel for real failures.
+        tracing::debug!(
             upstream_id = upstream.id,
             upstream_name = %upstream.display_name,
             profile_uuid = %profile.id,
@@ -657,7 +663,8 @@ where
                 .to_string(),
         );
     };
-    tracing::warn!(
+    // Routine re-signing of every rewritten property: debug, not WARN.
+    tracing::debug!(
         upstream_id = upstream.id,
         upstream_name = %upstream.display_name,
         profile_uuid = %profile.id,
@@ -752,10 +759,10 @@ fn session_forward_has_joined_path(kind: YggdrasilSessionForwardEndpointKind) ->
 }
 
 /// Resolves a forwarded texture request to the upstream texture URL recorded
-/// in the signed ticket: the hash must look valid and the ticket (HMAC-signed
-/// with the instance JWT secret) must match the requested upstream id, hash,
-/// and an http(s) URL. `None` on any mismatch, so invalid tickets never
-/// become open redirects.
+/// in the signed ticket: the hash must look valid and the ticket (signed with
+/// the purpose-bound key derived from the instance JWT secret) must match the
+/// requested upstream id, hash, and an http(s) URL. `None` on any mismatch,
+/// so invalid tickets never become open redirects.
 pub async fn forwarded_texture_url<S>(
     state: &S,
     upstream_id: i64,
@@ -815,6 +822,33 @@ where
     Ok(Some(parsed_url.to_string()))
 }
 
+/// The HMAC-SHA256 label the forwarded-texture ticket key derives under: the
+/// instance JWT secret must not do double duty as the ticket key, so the
+/// ticket key is a domain-separated derivation of it (review 2026-12-21 m1).
+/// Changing the label invalidates every issued ticket at once — bump it only
+/// as part of a rotation.
+const FORWARD_TEXTURE_TICKET_KEY_LABEL: &[u8] = b"forwarded-texture-ticket-v1";
+
+/// Derives the purpose-bound forwarded-texture ticket key from the instance
+/// JWT secret. Both signing and verification derive it through this one
+/// function, so a ticket can only ever be read back under the same key.
+fn forwarded_texture_ticket_key<S>(state: &S) -> crate::errors::Result<Vec<u8>>
+where
+    S: AppConfigRuntimeState,
+{
+    hmac_sign(
+        HmacAlgorithm::Sha256,
+        state.config().auth.jwt_secret.expose_secret().as_bytes(),
+        FORWARD_TEXTURE_TICKET_KEY_LABEL,
+    )
+    .map(|tag| tag.as_bytes().to_vec())
+    .map_err(|error| {
+        crate::errors::AsterError::internal_error(format!(
+            "forwarded texture ticket key derivation failed: {error}"
+        ))
+    })
+}
+
 fn encode_forwarded_texture_ticket<S>(
     state: &S,
     upstream_id: i64,
@@ -839,10 +873,9 @@ where
             .saturating_add(FORWARD_TEXTURE_TICKET_TTL_SECS),
     };
     let encoding_key =
-        EncodingKey::from_secret(state.config().auth.jwt_secret.expose_secret().as_bytes())
-            .map_err(|error| {
-                crate::errors::AsterError::internal_error(format!("jwt encoding key: {error}"))
-            })?;
+        EncodingKey::from_secret(&forwarded_texture_ticket_key(state)?).map_err(|error| {
+            crate::errors::AsterError::internal_error(format!("jwt encoding key: {error}"))
+        })?;
     encode(&Header::new(Algorithm::HS256), &ticket, &encoding_key).map_err(|error| {
         crate::errors::AsterError::internal_error(format!(
             "failed to sign forwarded texture ticket: {error}"
@@ -857,14 +890,14 @@ fn decode_forwarded_texture_ticket<S>(
 where
     S: AppConfigRuntimeState,
 {
-    // `exp` is validated and required: a ticket is only a short-lived proxy
-    // grant, so an expired or exp-less ticket is rejected.
+    // `exp` is validated and required: a ticket is a time-boxed proxy grant
+    // (the window is `FORWARD_TEXTURE_TICKET_TTL_SECS`), so an expired or
+    // exp-less ticket is rejected.
     let validation = Validation::new(Algorithm::HS256);
     let decoding_key =
-        DecodingKey::from_secret(state.config().auth.jwt_secret.expose_secret().as_bytes())
-            .map_err(|error| {
-                crate::errors::AsterError::internal_error(format!("jwt decoding key: {error}"))
-            })?;
+        DecodingKey::from_secret(&forwarded_texture_ticket_key(state)?).map_err(|error| {
+            crate::errors::AsterError::internal_error(format!("jwt decoding key: {error}"))
+        })?;
     decode::<ForwardedTextureTicket>(ticket, &decoding_key, &validation)
         .map(|data| data.claims)
         .map_err(|error| {

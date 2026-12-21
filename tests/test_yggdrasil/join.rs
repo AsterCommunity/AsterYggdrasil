@@ -7,9 +7,125 @@ use crate::{
     YggLogin, assert_default_skin_textures, assert_ygg_error, common, decode_textures_property,
     setup_yggdrasil, setup_yggdrasil_with_memory_cache,
 };
-use actix_web::test;
+use actix_web::{HttpMessage, test};
+use aster_yggdrasil::services::ops::audit::AuditRequestInfo;
+use aster_yggdrasil::services::yggdrasil::session_flow;
+use aster_yggdrasil_protocol::{YggdrasilJoinReq, YggdrasilTokenReq};
 use serde_json::Value;
 use std::sync::Arc;
+
+/// A request carrying the client address the middleware would resolve, for
+/// driving the join/hasJoined/invalidate services directly.
+fn client_request() -> actix_web::HttpRequest {
+    use aster_forge_utils::net::TrustedProxies;
+
+    let request = test::TestRequest::default().to_http_request();
+    let peer = std::net::IpAddr::from([198, 51, 100, 7]);
+    request
+        .extensions_mut()
+        .insert(TrustedProxies::default().client_address(peer, []));
+    request
+}
+
+/// Two launcher sessions racing to join one server overwrite the cache
+/// record: the two join flows interleave in one task at every await point,
+/// and afterwards exactly one profile's `hasJoined` hits - the record holds
+/// one session, never a merged pair. The surviving record also answers only
+/// while its own launcher session is live: revoking both sessions ends both
+/// answers, even though the record itself is still cached.
+#[actix_web::test]
+async fn yggdrasil_join_cache_records_for_one_server_are_overwritten_not_merged() {
+    let state = setup_yggdrasil_with_memory_cache().await;
+    let app = create_test_app!(state.clone());
+    let access = setup_admin!(app);
+    let first_profile = create_profile!(app, &access, "RaceJoinOne");
+    let second_profile = create_profile!(app, &access, "RaceJoinTwo");
+    let first_login =
+        ygg_login_selected!(app, "race-join-client-one", first_profile, "RaceJoinOne");
+    let second_login =
+        ygg_login_selected!(app, "race-join-client-two", second_profile, "RaceJoinTwo");
+
+    let join_once = |access_token: String, profile: String| {
+        let state = state.clone();
+        async move {
+            let body = YggdrasilJoinReq {
+                access_token,
+                selected_profile: profile,
+                server_id: "race-join-server".to_owned(),
+            };
+            let req = client_request();
+            session_flow::join(&state, body, &req).await
+        }
+    };
+    let (first_join, second_join) = tokio::join!(
+        join_once(first_login.access_token.clone(), first_profile.clone()),
+        join_once(second_login.access_token.clone(), second_profile.clone()),
+    );
+    assert!(
+        first_join.is_ok() && second_join.is_ok(),
+        "both racing joins are accepted: {first_join:?} / {second_join:?}"
+    );
+
+    let lookup = |username: &'static str, state: aster_yggdrasil::runtime::AppState| async move {
+        session_flow::has_joined(&state, username, "race-join-server", None, audit_info())
+            .await
+            .expect("hasJoined should not error")
+            .map(|profile| (username, profile.id))
+    };
+    let (first_answer, second_answer) = tokio::join!(
+        lookup("RaceJoinOne", state.clone()),
+        lookup("RaceJoinTwo", state.clone()),
+    );
+    match (first_answer, second_answer) {
+        (Some((name, id)), None) | (None, Some((name, id))) => {
+            let expected = if name == "RaceJoinOne" {
+                first_profile.clone()
+            } else {
+                second_profile.clone()
+            };
+            assert_eq!(id, expected, "the surviving record answers its own profile");
+        }
+        (Some(_), Some(_)) => {
+            panic!("two profiles hit one server's join record: the cache merged two sessions");
+        }
+        (None, None) => {
+            panic!("no profile hit the join record although both joins were accepted");
+        }
+    }
+
+    // The cached record answers only while its launcher session is live:
+    // revoking both sessions clears both answers although the record itself
+    // is still in the cache (30 s TTL would serve it otherwise).
+    for login in [&first_login, &second_login] {
+        session_flow::invalidate(
+            &state,
+            YggdrasilTokenReq {
+                access_token: login.access_token.clone(),
+                client_token: None,
+            },
+            &client_request(),
+        )
+        .await
+        .expect("invalidate should run");
+    }
+    for username in ["RaceJoinOne", "RaceJoinTwo"] {
+        let miss =
+            session_flow::has_joined(&state, username, "race-join-server", None, audit_info())
+                .await
+                .expect("hasJoined should not error");
+        assert!(
+            miss.is_none(),
+            "{username} must miss once its launcher session is revoked"
+        );
+    }
+}
+
+fn audit_info() -> AuditRequestInfo {
+    AuditRequestInfo {
+        ip_address: None,
+        user_agent: None,
+    }
+}
 
 #[actix_web::test]
 async fn yggdrasil_join_has_joined_and_profile_query_use_cache_session() {

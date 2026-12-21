@@ -5,14 +5,22 @@
 )]
 
 use crate::common::accounts::{launcher_token_live, live_launcher_sessions};
+use crate::common::row_locks::{DEADLINE, extra_connection, until_waiting};
 use crate::{
     YggLogin, assert_ygg_error, audit_entry, common, setup_yggdrasil,
     setup_yggdrasil_with_memory_cache,
 };
 use actix_web::test;
+use aster_forge_db::transaction::with_transaction;
 use aster_yggdrasil::config::yggdrasil::YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN;
+use aster_yggdrasil::db::repository::yggdrasil_session_repo;
 use aster_yggdrasil::services::ops::audit;
+use aster_yggdrasil::services::yggdrasil::session_flow;
+use aster_yggdrasil_protocol::YggdrasilRefreshReq;
+use sea_orm::DbBackend;
 use serde_json::Value;
+use tokio::sync::oneshot;
+use tokio::time::timeout;
 
 #[actix_web::test]
 async fn yggdrasil_authenticate_validate_refresh_and_invalidate_flow() {
@@ -228,6 +236,114 @@ async fn yggdrasil_refresh_old_token_cannot_be_reused_after_success() {
     assert_ygg_error(resp, 403, "ForbiddenOperationException", "Invalid token").await;
 
     validate_ygg_token_status!(app, &refreshed_access, "refresh-replay-client", 204);
+    assert_eq!(live_launcher_sessions(&state, "admin").await, 1);
+}
+
+/// Two concurrent refreshes of one accessToken resolve deterministically:
+/// an outside holder keeps the session's extras row, so the first refresh
+/// parks on it mid transaction - after it has taken the account lock and
+/// replaced the bearer token - and the second queues behind the account
+/// lock. When the holder releases, the first refresh commits and wins; the
+/// second's token no longer matches, so exactly one refresh succeeds and the
+/// replay gets the protocol's invalid token. Row locks need PostgreSQL or
+/// MySQL; on SQLite the sequential replay test above carries the ordering.
+#[actix_web::test]
+async fn yggdrasil_concurrent_refreshes_of_one_token_deterministically_win_and_lose() {
+    let state = setup_yggdrasil().await;
+    if state.writer_db().get_database_backend() == DbBackend::Sqlite {
+        return;
+    }
+    let app = create_test_app!(state.clone());
+    let access = setup_admin!(app);
+    let _profile_id = create_profile!(app, &access, "RefreshRace");
+    let login = ygg_login!(app, "admin@example.com", "refresh-race-client");
+    let sid = crate::common::accounts::launcher_session_extras(&state, &login.access_token)
+        .await
+        .session_id;
+
+    let holder = extra_connection(&state).await;
+    let probe = extra_connection(&state).await;
+    // The second refresh runs on a peer instance: the winner's transaction
+    // holds the state's writer connection while it parks, so racing on the
+    // same pool would starve the loser before it ever reaches the row lock.
+    let peer = common::connect_peer_instance(&common::row_locks::database_url(&state)).await;
+
+    let (locked, is_locked) = oneshot::channel();
+    let (release, released) = oneshot::channel::<()>();
+    let holder_task = tokio::spawn({
+        let sid = sid.clone();
+        async move {
+            with_transaction(
+                &holder,
+                async move |txn| -> aster_yggdrasil::errors::Result<()> {
+                    let Some(_row_lock) =
+                        yggdrasil_session_repo::lock_by_session_id(txn, &sid).await?
+                    else {
+                        panic!("the launcher session has its extras row");
+                    };
+                    locked.send(()).expect("the test waits for the lock");
+                    released.await.expect("the test releases the extras row");
+                    Ok(())
+                },
+            )
+            .await
+            .expect("the holder transaction should commit");
+        }
+    });
+    timeout(DEADLINE, is_locked)
+        .await
+        .expect("the holder should lock the extras row in time")
+        .expect("the holder reports the lock");
+
+    // HttpRequest is not Send, so the two racing refreshes run on a LocalSet
+    // while the lock probes (Send) drive their progress between steps. The
+    // second call runs on the peer instance.
+    let refresh_once = |state: aster_yggdrasil::runtime::AppState| {
+        let body = YggdrasilRefreshReq {
+            access_token: login.access_token.clone(),
+            client_token: Some("refresh-race-client".to_owned()),
+            request_user: false,
+            selected_profile: None,
+        };
+        async move {
+            let req = test::TestRequest::default().to_http_request();
+            session_flow::refresh(&state, body, &req).await
+        }
+    };
+    let (winner, loser) = tokio::task::LocalSet::new()
+        .run_until(async {
+            let first = tokio::task::spawn_local(refresh_once(state.clone()));
+            until_waiting(&probe, 1).await;
+            let second = tokio::task::spawn_local(refresh_once(peer));
+            until_waiting(&probe, 2).await;
+            release.send(()).expect("the holder waits for release");
+            let winner = first
+                .await
+                .expect("the first refresh task should not panic")
+                .expect("the first refresh wins the race");
+            let loser = second
+                .await
+                .expect("the second refresh task should not panic")
+                .expect_err("the replayed refresh must lose the race");
+            (winner, loser)
+        })
+        .await;
+    assert_eq!(loser.protocol_error_name(), "ForbiddenOperationException");
+    assert_eq!(loser.protocol_message(), "Invalid token.");
+    timeout(DEADLINE, holder_task)
+        .await
+        .expect("the holder should finish in time")
+        .expect("the holder task should not panic");
+
+    assert_ne!(winner.access_token, login.access_token);
+    assert!(
+        !launcher_token_live(&state, &login.access_token).await,
+        "the raced-away token is revoked by the winning refresh"
+    );
+    assert!(
+        launcher_token_live(&state, &winner.access_token).await,
+        "the winner's replacement is the one live token"
+    );
     assert_eq!(live_launcher_sessions(&state, "admin").await, 1);
 }
 
