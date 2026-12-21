@@ -58,7 +58,7 @@ function seedPeerRefreshLock() {
 function seedPeerRefreshEvent(
 	status: "success" | "failure",
 	failureKind?: "auth" | "transient",
-	extra?: { expiresIn?: number; accessReviewRequired?: boolean },
+	extra?: { expiresAt?: number; accessReviewRequired?: boolean },
 ) {
 	localStorage.setItem(
 		"aster-auth-refresh-event",
@@ -67,7 +67,7 @@ function seedPeerRefreshEvent(
 			lockId: "peer-lock",
 			status,
 			...(failureKind ? { failureKind } : {}),
-			...(extra?.expiresIn !== undefined ? { expiresIn: extra.expiresIn } : {}),
+			...(extra?.expiresAt !== undefined ? { expiresAt: extra.expiresAt } : {}),
 			...(extra?.accessReviewRequired !== undefined
 				? { accessReviewRequired: extra.accessReviewRequired }
 				: {}),
@@ -134,7 +134,7 @@ describe("authStore cross-tab refresh", () => {
 			authServiceMock.invalidateMeCache.mockClear();
 			seedPeerRefreshLock();
 			seedPeerRefreshEvent("success", undefined, {
-				expiresIn: 1800,
+				expiresAt: Date.now() + 1800 * 1000,
 				accessReviewRequired: false,
 			});
 			authServiceMock.me.mockResolvedValueOnce(fullUser);
@@ -214,7 +214,9 @@ describe("authStore cross-tab refresh", () => {
 			// The winner's event carries only an expiry: this tab's review
 			// flag is not the winner's fact to clear.
 			seedPeerRefreshLock();
-			seedPeerRefreshEvent("success", undefined, { expiresIn: 1800 });
+			seedPeerRefreshEvent("success", undefined, {
+				expiresAt: Date.now() + 1800 * 1000,
+			});
 			authServiceMock.me.mockResolvedValueOnce(fullUser);
 			await useAuthStore.getState().refresh();
 			expect(useAuthStore.getState().accessReviewRequired).toBe(true);
@@ -245,24 +247,30 @@ describe("authStore cross-tab refresh", () => {
 	});
 
 	it("broadcasts its session facts with the winner's success event", async () => {
-		const { useAuthStore } = await loadStore();
-		await useAuthStore.getState().login("steve", "password");
-		authServiceMock.refresh.mockResolvedValueOnce({
-			expires_in: 1800,
-			status: "access_review_required",
-		});
+		vi.useFakeTimers();
+		try {
+			const { useAuthStore } = await loadStore();
+			await useAuthStore.getState().login("steve", "password");
+			authServiceMock.refresh.mockResolvedValueOnce({
+				expires_in: 1800,
+				status: "access_review_required",
+			});
 
-		await expect(useAuthStore.getState().refresh()).resolves.toBeUndefined();
+			await expect(useAuthStore.getState().refresh()).resolves.toBeUndefined();
 
-		// The session facts this tab broadcasts are what an adopting tab
-		// applies to its own persisted session state.
-		expect(
-			JSON.parse(localStorage.getItem("aster-auth-refresh-event") ?? "{}"),
-		).toMatchObject({
-			status: "success",
-			expiresIn: 1800,
-			accessReviewRequired: true,
-		});
+			// The session facts this tab broadcasts are what an adopting tab
+			// applies to its own persisted session state; the expiry goes out
+			// as the absolute moment this tab computed.
+			expect(
+				JSON.parse(localStorage.getItem("aster-auth-refresh-event") ?? "{}"),
+			).toMatchObject({
+				status: "success",
+				expiresAt: Date.now() + 1800 * 1000,
+				accessReviewRequired: true,
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("reads the post-refresh identity only after the cross-tab lock is released", async () => {

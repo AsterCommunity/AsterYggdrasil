@@ -22,8 +22,9 @@ type RefreshFailureKind = "auth" | "transient";
  * member valid.
  */
 export type CrossTabSessionFacts = {
-	/** Seconds the rotated access token lives. */
-	expiresIn?: number;
+	/** Epoch ms at which the rotated access token expires; absolute, so an
+	 * adopting tab does not re-derive it and inherit the handover delay. */
+	expiresAt?: number;
 	/** Whether the rotated session is restricted to the access review. */
 	accessReviewRequired?: boolean;
 };
@@ -53,7 +54,7 @@ type RefreshEvent = {
 	status: "success" | "failure";
 	failureKind?: RefreshFailureKind;
 	fallback?: true;
-	expiresIn?: number;
+	expiresAt?: number;
 	accessReviewRequired?: boolean;
 	createdAt: number;
 };
@@ -153,10 +154,10 @@ function isRefreshEvent(value: unknown): value is RefreshEvent {
 			record.failureKind === "auth" ||
 			record.failureKind === "transient") &&
 		(record.fallback === undefined || record.fallback === true) &&
-		(record.expiresIn === undefined ||
-			(typeof record.expiresIn === "number" &&
-				Number.isFinite(record.expiresIn) &&
-				record.expiresIn > 0)) &&
+		(record.expiresAt === undefined ||
+			(typeof record.expiresAt === "number" &&
+				Number.isFinite(record.expiresAt) &&
+				record.expiresAt > 0)) &&
 		(record.accessReviewRequired === undefined ||
 			typeof record.accessReviewRequired === "boolean") &&
 		typeof record.createdAt === "number" &&
@@ -346,16 +347,19 @@ function getStoredEventForLock(
 }
 
 /**
- * The winner's session facts, read back from the stored success event after a
- * lease waiter decided to adopt. The event was written to storage before it
- * was broadcast, so the read cannot miss it.
+ * What a finished peer refresh resolves with: the result, and the session
+ * facts the matched event carried (so the waiter adopts the event it
+ * actually received, not a re-read of storage that a later round may have
+ * overwritten).
  */
-function peerSessionFactsForPeerLock(
-	peerLock: RefreshLock,
-	waitStartedAt: number,
-): CrossTabSessionFacts | undefined {
-	const event = getStoredEventForLock(peerLock, waitStartedAt);
-	return event?.status === "success" ? sessionFactsFromEvent(event) : undefined;
+type PeerWaitResolution = {
+	status: PeerWaitResult;
+	facts?: CrossTabSessionFacts;
+};
+
+function resolutionFromEvent(event: RefreshEvent): PeerWaitResolution {
+	const facts = sessionFactsFromEvent(event);
+	return { status: resultFromRefreshEvent(event), ...(facts ? { facts } : {}) };
 }
 
 function resultFromRefreshEvent(event: RefreshEvent): PeerEventResult {
@@ -373,11 +377,11 @@ function sessionFactsFromEvent(
 	event: RefreshEvent,
 ): CrossTabSessionFacts | undefined {
 	const facts: CrossTabSessionFacts = {};
-	if (event.expiresIn !== undefined) facts.expiresIn = event.expiresIn;
+	if (event.expiresAt !== undefined) facts.expiresAt = event.expiresAt;
 	if (event.accessReviewRequired !== undefined) {
 		facts.accessReviewRequired = event.accessReviewRequired;
 	}
-	return facts.expiresIn === undefined &&
+	return facts.expiresAt === undefined &&
 		facts.accessReviewRequired === undefined
 		? undefined
 		: facts;
@@ -430,7 +434,7 @@ function waitForPeerRefresh(
 	deadline: number,
 	waitStartedAt: number,
 ) {
-	return new Promise<PeerWaitResult>((resolve) => {
+	return new Promise<PeerWaitResolution>((resolve) => {
 		let settled = false;
 		let expiryTimeout: ReturnType<typeof setTimeout> | null = null;
 		let staleTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -448,11 +452,11 @@ function waitForPeerRefresh(
 			if (timeout !== null) clearTimeout(timeout);
 		};
 
-		const finish = (status: PeerWaitResult) => {
+		const finish = (resolution: PeerWaitResolution) => {
 			if (settled) return;
 			settled = true;
 			cleanup();
-			resolve(status);
+			resolve(resolution);
 		};
 
 		const handleEvent = (event: RefreshEvent | null) => {
@@ -463,7 +467,7 @@ function waitForPeerRefresh(
 			) {
 				return;
 			}
-			finish(resultFromRefreshEvent(event));
+			finish(resolutionFromEvent(event));
 		};
 
 		const scheduleExpiry = (expiresAt: number) => {
@@ -472,10 +476,10 @@ function waitForPeerRefresh(
 				() => {
 					const latestEvent = getStoredEventForLock(peerLock, waitStartedAt);
 					if (latestEvent) {
-						finish(resultFromRefreshEvent(latestEvent));
+						finish(resolutionFromEvent(latestEvent));
 						return;
 					}
-					finish("expired");
+					finish({ status: "expired" });
 				},
 				Math.max(0, expiresAt - Date.now()),
 			);
@@ -488,10 +492,10 @@ function waitForPeerRefresh(
 				() => {
 					const latestEvent = getStoredEventForLock(peerLock, waitStartedAt);
 					if (latestEvent) {
-						finish(resultFromRefreshEvent(latestEvent));
+						finish(resolutionFromEvent(latestEvent));
 						return;
 					}
-					finish("stale");
+					finish({ status: "stale" });
 				},
 				Math.max(0, updatedAt + REFRESH_LOCK_STALE_MS - Date.now()),
 			);
@@ -509,7 +513,7 @@ function waitForPeerRefresh(
 
 			if (event.newValue === null) {
 				handleEvent(getStoredEventForLock(peerLock, waitStartedAt));
-				finish("expired");
+				finish({ status: "expired" });
 				return;
 			}
 
@@ -531,7 +535,7 @@ function waitForPeerRefresh(
 
 		const latestEvent = getStoredEventForLock(peerLock, waitStartedAt);
 		if (latestEvent) {
-			finish(resultFromRefreshEvent(latestEvent));
+			finish(resolutionFromEvent(latestEvent));
 			return;
 		}
 
@@ -541,7 +545,7 @@ function waitForPeerRefresh(
 		scheduleStale(lockUpdatedAt(peerLock));
 		timeout = setTimeout(
 			() => {
-				finish("timeout");
+				finish({ status: "timeout" });
 			},
 			Math.max(0, deadline - Date.now()),
 		);
@@ -642,18 +646,16 @@ async function runWithRefreshLease(
 			deadline,
 			waitStartedAt,
 		);
-		if (peerResult === "success") {
-			return adoptedResult(
-				peerSessionFactsForPeerLock(peerLock, waitStartedAt),
-			);
+		if (peerResult.status === "success") {
+			return adoptedResult(peerResult.facts);
 		}
-		if (peerResult === "failure") {
+		if (peerResult.status === "failure") {
 			throw new PeerRefreshFailedError();
 		}
-		if (peerResult === "auth_failure") {
+		if (peerResult.status === "auth_failure") {
 			throw new PeerRefreshAuthFailedError();
 		}
-		if (peerResult === "timeout") {
+		if (peerResult.status === "timeout") {
 			throw new PeerRefreshTimedOutError();
 		}
 	}

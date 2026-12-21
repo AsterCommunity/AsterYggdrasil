@@ -92,7 +92,7 @@ function setRefreshEvent({
 	lockId = "peer-lock",
 	ownerId = "peer-tab",
 	status = "success",
-	expiresIn,
+	expiresAt,
 	accessReviewRequired,
 }: {
 	createdAt?: number;
@@ -100,7 +100,7 @@ function setRefreshEvent({
 	lockId?: string;
 	ownerId?: string;
 	status?: "success" | "failure";
-	expiresIn?: number;
+	expiresAt?: number;
 	accessReviewRequired?: boolean;
 } = {}) {
 	localStorage.setItem(
@@ -110,7 +110,7 @@ function setRefreshEvent({
 			lockId,
 			status,
 			...(failureKind ? { failureKind } : {}),
-			...(expiresIn !== undefined ? { expiresIn } : {}),
+			...(expiresAt !== undefined ? { expiresAt } : {}),
 			...(accessReviewRequired !== undefined ? { accessReviewRequired } : {}),
 			createdAt,
 		}),
@@ -703,8 +703,9 @@ describe("cross-tab refresh handover", () => {
 		vi.stubGlobal("navigator", { locks: { request } });
 		const owner = await loadModuleForTab("owner");
 		const waiter = await loadModuleForTab("waiter");
+		const winnerExpiresAt = Date.now() + 1800 * 1000;
 		const ownerRefresh = vi.fn(async () => ({
-			expiresIn: 1800,
+			expiresAt: winnerExpiresAt,
 			accessReviewRequired: false,
 		}));
 		const waiterRefresh = vi.fn(async () => undefined);
@@ -717,7 +718,7 @@ describe("cross-tab refresh handover", () => {
 		await expect(ownerPending).resolves.toEqual({ refreshedLocally: true });
 		await expect(waiterPending).resolves.toEqual({
 			refreshedLocally: false,
-			peerSession: { expiresIn: 1800, accessReviewRequired: false },
+			peerSession: { expiresAt: winnerExpiresAt, accessReviewRequired: false },
 		});
 		expect(waiterRefresh).not.toHaveBeenCalled();
 	});
@@ -802,34 +803,43 @@ describe("cross-tab refresh handover", () => {
 	});
 
 	it("carries the winner's session facts in its success event", async () => {
-		const { runWithCrossTabRefreshLock } = await loadModule();
-		const refresh = vi.fn(async () => ({
-			expiresIn: 1800,
-			accessReviewRequired: true,
-		}));
+		vi.useFakeTimers();
+		try {
+			const { runWithCrossTabRefreshLock } = await loadModule();
+			const refresh = vi.fn(async () => ({
+				expiresAt: Date.now() + 1800 * 1000,
+				accessReviewRequired: true,
+			}));
 
-		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
-			refreshedLocally: true,
-		});
+			await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
+				refreshedLocally: true,
+			});
 
-		expect(
-			JSON.parse(localStorage.getItem("aster-auth-refresh-event") ?? "{}"),
-		).toMatchObject({
-			status: "success",
-			expiresIn: 1800,
-			accessReviewRequired: true,
-		});
+			expect(
+				JSON.parse(localStorage.getItem("aster-auth-refresh-event") ?? "{}"),
+			).toMatchObject({
+				status: "success",
+				expiresAt: Date.now() + 1800 * 1000,
+				accessReviewRequired: true,
+			});
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("passes the winner's session facts to a lease waiter that adopts them", async () => {
 		const { runWithCrossTabRefreshLock } = await loadModule();
 		const refresh = vi.fn(async () => undefined);
+		const winnerExpiresAt = Date.now() + 1800 * 1000;
 		setRefreshLock();
-		setRefreshEvent({ expiresIn: 1800, accessReviewRequired: false });
+		setRefreshEvent({
+			expiresAt: winnerExpiresAt,
+			accessReviewRequired: false,
+		});
 
 		await expect(runWithCrossTabRefreshLock(refresh)).resolves.toEqual({
 			refreshedLocally: false,
-			peerSession: { expiresIn: 1800, accessReviewRequired: false },
+			peerSession: { expiresAt: winnerExpiresAt, accessReviewRequired: false },
 		});
 		expect(refresh).not.toHaveBeenCalled();
 	});

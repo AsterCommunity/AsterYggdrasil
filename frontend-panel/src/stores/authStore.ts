@@ -337,14 +337,16 @@ function persistSession(response: TokenResponse): number | null {
  * `persistSession`. Only facts the success event actually carries are
  * written: an event from a tab predating a member must not clear this tab's
  * own stored value. Returns the adopted expiry, or `undefined` when the event
- * carried none (the caller keeps its own stored expiry).
+ * carried none (the caller keeps its own stored expiry). The expiry is the
+ * winner's absolute moment, applied as broadcast — not re-derived here, so
+ * the handover delay cannot extend it.
  */
 function persistPeerSessionFacts(
 	facts: CrossTabSessionFacts,
-): number | null | undefined {
-	let expiresAt: number | null | undefined;
-	if (facts.expiresIn !== undefined) {
-		expiresAt = expiresAtFromToken({ expires_in: facts.expiresIn });
+): number | undefined {
+	let expiresAt: number | undefined;
+	if (facts.expiresAt !== undefined) {
+		expiresAt = facts.expiresAt;
 		persistExpiresAt(expiresAt);
 	}
 	if (facts.accessReviewRequired !== undefined) {
@@ -784,9 +786,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 				expiresAt = persistSession(response);
 				// The winner's session facts ride with its success event, so the
 				// tabs adopting its result do not keep their own pre-rotation
-				// expiry and access-review state.
+				// expiry and access-review state. The expiry goes out as the
+				// absolute moment persistSession computed, so an adopting tab
+				// does not re-derive it from its own (later) now.
 				return {
-					expiresIn: response.expires_in,
+					expiresAt: expiresAt ?? undefined,
 					accessReviewRequired: response.status === "access_review_required",
 				};
 			},
@@ -816,9 +820,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		await syncIdentityAfterRefresh(
 			set,
 			get,
-			adoptedExpiresAt !== undefined
-				? adoptedExpiresAt
-				: (get().expiresAt ?? readStoredExpiresAt()),
+			adoptedExpiresAt ?? get().expiresAt ?? readStoredExpiresAt(),
 		);
 	},
 	async logout() {
