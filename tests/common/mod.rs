@@ -19,7 +19,9 @@ use aster_yggdrasil::config::Config;
 use aster_yggdrasil::config::definitions::CONFIG_REGISTRY;
 use aster_yggdrasil::runtime::AppState;
 use clock::system_clock;
-use state::{build_state, migrated_database, open_database, test_config};
+use state::{
+    build_state, build_state_without_flow_worker, migrated_database, open_database, test_config,
+};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -52,6 +54,22 @@ pub async fn setup_with_mailbox() -> (AppState, MemoryMailSender) {
     let database_url = database::resolve_test_database_url().await;
     let mailbox = MemoryMailSender::default();
     let state = build_state(
+        migrated_database(&database_url, system_clock()).await,
+        test_config(&database_url),
+        mailbox.sender(),
+        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
+    )
+    .await;
+    (state, mailbox)
+}
+
+/// [`setup_with_mailbox`], with the account flows' worker ended again: a flow that queues a
+/// mail (an activation link, a reset link) has it refused, as in a process whose worker
+/// stopped. Mail never goes out of this state.
+pub async fn setup_without_flow_worker() -> (AppState, MemoryMailSender) {
+    let database_url = database::resolve_test_database_url().await;
+    let mailbox = MemoryMailSender::default();
+    let state = build_state_without_flow_worker(
         migrated_database(&database_url, system_clock()).await,
         test_config(&database_url),
         mailbox.sender(),
