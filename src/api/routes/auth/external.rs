@@ -584,18 +584,11 @@ pub async fn delete_link(
     let user_id = signed_in.user().id();
     let proof = signed_in.proof()?;
     // Snapshot before the unlink: afterwards the identity row is gone, and the entry names
-    // what was removed (AsterDrive's unlink audit does the same). A link another session
-    // removed between the snapshot and the delete is answered not-found and audits nothing.
-    let snapshot = external::list_links_paginated(
-        state.get_ref(),
-        user_id,
-        aster_forge_api::PageLimit::new(100, 100),
-        None,
-    )
-    .await?
-    .items
-    .into_iter()
-    .find(|link| link.id == id);
+    // what was removed (AsterDrive's unlink audit does the same). The snapshot reads by id
+    // across every page of the account's identities, so it does not depend on the target
+    // sitting in the first page. A link another session removed between the snapshot and the
+    // delete is answered not-found and audits nothing.
+    let snapshot = external::find_link_by_id(state.get_ref(), user_id, id).await?;
     if let Unlink::NotLinked = external::delete_link(state.get_ref(), &proof, id).await? {
         return Err(AsterError::record_not_found(format!(
             "external auth identity link #{id}"
