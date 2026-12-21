@@ -133,9 +133,8 @@ pub async fn find_link_by_id(
 ) -> Result<Option<ExternalAuthLinkInfo>> {
     let mut cursor = None;
     loop {
-        let page =
-            list_links_paginated(state, account, PageLimit::new(u64::MAX, u64::MAX), cursor)
-                .await?;
+        let page = list_links_paginated(state, account, PageLimit::new(u64::MAX, u64::MAX), cursor)
+            .await?;
         if let Some(link) = page.items.into_iter().find(|link| link.id == id) {
             return Ok(Some(link));
         }
