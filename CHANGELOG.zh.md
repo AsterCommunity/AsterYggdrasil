@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **转发材质票据改用按用途派生的密钥签名** — 转发材质 URL（`/sessionserver/session/minecraft/forwardedTextures/…`）中的票据此前直接用实例 JWT 密钥（`auth.jwt_secret`）签名，启动器会话签名钥与材质代理票据钥是同一份材料身兼两职。票据现在改为对 JWT 密钥做 HMAC-SHA256 域分隔派生（标签 `forwarded-texture-ticket-v1`）后签名；签名与验证经由同一函数派生，用原始密钥或其他标签签出的票据一律拒绝（内部评审 2026-12-21 m1）。与 `exp` 必填（#251）一样，升级前签发的票据就此作废：票据是短时效代理凭证（一天），只存在于已下发给启动器的 profile URL 里，不做新旧钥双轨过渡——启动器拿着升级前的在途票据会得到一次查询未命中，并在下一次 `hasJoined`/profile 响应后自愈。修改标签即未来的轮换手段，会一次性作废全部已签发票据。
+
 - **Breaking:当前用户与公开读路由树收敛到 `/api/v1/me` 与 `/api/v1/pub`** — 当前用户表面散落在四个兄弟前缀（`/account/*`、`/profiles/minecraft…`、`/wardrobe/**`、`/permissions…`）里，甚至有两个鉴权动作住在公开的 `/texture-library/**` scope 内；公开读则分散在 `/texture-library`、`/texture-previews` 与 `/public/frontend-config`。路由树现在按其服务对象命名：`/api/v1/me/**` 是当前用户人格——单一 scope 携带 `JwtAuth` 加每 IP 的 `api` 档（档在鉴权检查外层包裹，超限客户端不会消耗一次 token 校验），handler 读取已解析的用户而不是重新鉴权；`/api/v1/pub/**` 是匿名读，按子树分档（`texture-library` 与 `frontend-config` 带 `public` 档；`texture-previews` 不设档）。两个动作按语义而非旧前缀移动：复制进衣柜是创建衣柜条目的动作（`POST /api/v1/me/wardrobe/textures/{texture_id}/copy`），举报以当前用户树为目标、材质 ID 放进请求体（`POST /api/v1/me/texture-reports`，body 新增 `texture_id`）。`GET /api/v1/me/wardrobe/tags` 留在原地但按其服务内容命名：衣柜过滤用的共享库标签字典。所有旧 URL 消失——没有重定向、没有别名：
 
   | 旧 | 新 |
