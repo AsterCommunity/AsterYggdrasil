@@ -74,6 +74,7 @@ pub(in crate::services::texture) fn delete_texture_bytes(hash: &str) {
 }
 
 /// Drops every cached entry; test isolation only.
+#[cfg(any(test, feature = "test-support"))]
 pub(in crate::services::texture) fn clear_for_tests() {
     TEXTURE_BYTES.invalidate_all();
     TEXTURE_BYTES.run_pending_tasks();

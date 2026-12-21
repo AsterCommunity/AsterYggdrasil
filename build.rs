@@ -1,4 +1,25 @@
-//! Build script: inject build identity and provide fallback frontend assets.
+//! Build script: inject build identity, provide fallback frontend assets, and refuse to
+//! compile the crate's test-only `test-support` feature into a release-profile build.
+//!
+//! The `test-support` feature exposes the runtime test support the integration tests need
+//! (`runtime::test_support`, the task-consumer wiring, the texture byte-cache reset hook).
+//! That support belongs in test binaries only; Cargo unifies features across the dependency
+//! graph, so a consumer that enabled it through a normal `[dependencies]` edge would compile
+//! it into a shipping binary. A release-profile build with the feature on fails here — the
+//! same guard family `aster_forge_db` runs for its test hooks and this repository's
+//! `aster_yggdrasil_migration` crate runs for its fixture rows.
+//!
+//! Cargo sets `PROFILE` to `release` for the `release` and `bench` profiles and every custom
+//! profile that inherits from `release`, and to `debug` for `dev` and `test`. Optimization
+//! level and debug assertions are deliberately not read: dev profiles raise `opt-level` for
+//! faster test runs and release-derived profiles may turn debug assertions back on.
+//!
+//! # Escape hatch
+//!
+//! Release-profile test runs that legitimately need the feature (`cargo test --release`) set
+//! `ASTER_YGGDRASIL_ALLOW_TEST_SUPPORT_IN_RELEASE=1`. Any other value is rejected so a typo
+//! cannot silently disable the guard. The variable is test-only: never set it for a build
+//! that ships.
 
 use std::env;
 use std::fs;
@@ -8,8 +29,11 @@ use std::process::Command;
 
 const BUILD_TIME_ENV: &str = "ASTER_BUILD_TIME";
 const REVISION_ENV: &str = "ASTER_BUILD_REVISION";
+const TEST_SUPPORT_FEATURE_ENV: &str = "CARGO_FEATURE_TEST_SUPPORT";
+const ALLOW_TEST_SUPPORT_IN_RELEASE_ENV: &str = "ASTER_YGGDRASIL_ALLOW_TEST_SUPPORT_IN_RELEASE";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    guard_test_support_in_release();
     println!("cargo:rerun-if-env-changed={BUILD_TIME_ENV}");
     configure_build_time()?;
 
@@ -23,6 +47,64 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     configure_build_identity(manifest_dir)?;
 
     Ok(())
+}
+
+/// Refuses a release-profile build with the test-only `test-support` feature on. Any explicit
+/// `rerun-if` directive replaces Cargo's default "rerun when any package file changes", so
+/// name the script itself too; `PROFILE` and `CARGO_FEATURE_*` need no directive: a different
+/// profile or feature set is already a separate build-script fingerprint.
+fn guard_test_support_in_release() {
+    println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-env-changed={ALLOW_TEST_SUPPORT_IN_RELEASE_ENV}");
+
+    let test_support = env::var_os(TEST_SUPPORT_FEATURE_ENV).is_some();
+    let release_profile = env::var("PROFILE").is_ok_and(|profile| profile == "release");
+    if !(test_support && release_profile) {
+        return;
+    }
+
+    let escape_hatch = env::var(ALLOW_TEST_SUPPORT_IN_RELEASE_ENV).ok();
+    if escape_hatch.as_deref() == Some("1") {
+        println!(
+            "cargo::warning=the test-only `test-support` feature of `aster_yggdrasil` is \
+             enabled in a release-profile build because \
+             {ALLOW_TEST_SUPPORT_IN_RELEASE_ENV}=1; the result contains runtime test support \
+             and must not ship"
+        );
+        return;
+    }
+
+    for line in test_support_violation_message(escape_hatch.as_deref()) {
+        println!("cargo::error={line}");
+    }
+}
+
+/// One line per `cargo::error` directive: Cargo fails the build after the script exits and
+/// prints every line, also for registry and git dependencies whose warnings it hides.
+fn test_support_violation_message(escape_hatch: Option<&str>) -> Vec<String> {
+    let mut lines = vec![
+        "the test-only `test-support` feature of `aster_yggdrasil` is enabled in a \
+         release-profile build"
+            .to_owned(),
+        "`test-support` compiles runtime test support into the binary".to_owned(),
+        "enable it only through `[dev-dependencies]`, never through `[dependencies]` of a \
+         crate that ships"
+            .to_owned(),
+        "find the dependency edge that enables it with: cargo tree -e features -i \
+         aster_yggdrasil"
+            .to_owned(),
+        format!(
+            "release-profile test runs (`cargo test --release`) that need the feature may set \
+             {ALLOW_TEST_SUPPORT_IN_RELEASE_ENV}=1; never set it for a build that ships"
+        ),
+    ];
+    if let Some(value) = escape_hatch {
+        lines.push(format!(
+            "{ALLOW_TEST_SUPPORT_IN_RELEASE_ENV} is set to `{value}`, which is not `1`, so it \
+             is ignored"
+        ));
+    }
+    lines
 }
 
 fn configure_build_identity(manifest_dir: &Path) -> io::Result<()> {

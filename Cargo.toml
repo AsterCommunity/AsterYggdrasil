@@ -203,9 +203,10 @@ workspace = true
 default = ["server", "operations-cli"]
 server = []
 operations-cli = ["server", "dep:inquire", "serde_json/raw_value"]
-# Opens `runtime::tasks` (crate-private otherwise) to the integration tests under `tests/`, which
-# run the task consumers. Only the dev-dependency on this crate itself turns it on; release builds
-# never enable it.
+# Opens `runtime::tasks` (crate-private otherwise) and the texture byte-cache reset hook to the
+# integration tests under `tests/`, which run the task consumers. Only the dev-dependency on this
+# crate itself turns it on; a release-profile build with it on is refused by build.rs (escape
+# hatch `ASTER_YGGDRASIL_ALLOW_TEST_SUPPORT_IN_RELEASE=1`).
 test-support = []
 metrics = [
     "server",

@@ -46,6 +46,7 @@ pub(in crate::services::texture) fn store_preview_bytes(storage_key: &str, bytes
 }
 
 /// Drops every cached entry; test isolation only.
+#[cfg(any(test, feature = "test-support"))]
 pub(in crate::services::texture) fn clear_for_tests() {
     PREVIEW_BYTES.invalidate_all();
     PREVIEW_BYTES.run_pending_tasks();
