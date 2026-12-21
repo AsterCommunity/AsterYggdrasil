@@ -43,6 +43,8 @@ ASTER__ 环境变量  >  config.toml  >  内置默认值
 
 每一段都有默认值，`config.toml` 只写要覆盖的项即可，空文件也能启动。未知段或未知键会拒绝启动，拼写错误不会被静默忽略。
 
+旧版本写出的配置键在启动时自动迁移并重写文件（原文件备份为 `config.toml.bak-*`），例如旧版 `[logging]` 顶层键和已移除的 `[config_sync].topic`；但通过环境变量（`ASTER__*`）设置的废弃键会拒绝启动，需要取消设置。迁移清单见 `src/config/loader/migrations.rs`。
+
 最小示例：
 
 ```toml
@@ -177,7 +179,7 @@ endpoint = ""
 | `backend` | `"disabled"` | `disabled`：单实例，不同步。`redis`：通过 Redis pub/sub 同步运行时配置 reload 信号（多实例部署必开，`cluster` profile 强制） |
 | `endpoint` | 空 | Redis URL；`backend = "redis"` 时必填 |
 
-`topic` 键已移除：reload 通道由产品命名空间和 `endpoint` 的 Redis database 编号派生，配置文件或环境变量（如 `ASTER__CONFIG_SYNC__TOPIC`）里再写 `topic` 会被拒绝。
+`topic` 键已移除：reload 通道由产品命名空间和 `endpoint` 的 Redis database 编号派生。`config.toml` 里遗留的 `topic` 行会在启动时自动删除（原文件备份后重写）；环境变量 `ASTER__CONFIG_SYNC__TOPIC` 则会拒绝启动，请取消设置。
 
 通知只携带"哪些 key 变了"的 reload hint，不携带配置值；其他进程收到后从数据库重新加载 runtime config。进程级 runtime ID 由 Forge 自动生成，用于忽略本进程发出的 reload 回声，不需要在业务配置里指定。
 
@@ -232,7 +234,7 @@ retention = 7
 | `rotation` | `"daily"` | `never` / `hourly` / `daily` |
 | `retention` | `5` | 轮转时保留的历史文件数；仅 `rotation` 非 `never` 时允许设置 |
 
-校验规则：`outputs` 不能为空；每个 `kind` 只能出现一次；`path` 必须以合法文件名结尾；`retention` 只能配在轮转输出上；`targets` 的键必须是模块路径。旧版顶层键（`format`、`file`、`enable_rotation`、`max_backups`）会在加载时被拒绝，请改写成 `outputs` 形式。
+校验规则：`outputs` 不能为空；每个 `kind` 只能出现一次；`path` 必须以合法文件名结尾；`retention` 只能配在轮转输出上；`targets` 的键必须是模块路径。旧版顶层键（`format`、`file`、`enable_rotation`、`max_backups`）会在启动时自动改写成 `outputs` 形式（原文件备份后重写）；环境变量形式的旧键会拒绝启动。
 
 ### [observability]
 

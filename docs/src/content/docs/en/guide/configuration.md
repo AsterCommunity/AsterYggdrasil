@@ -43,6 +43,8 @@ Relative paths (`server.temp_dir`, `object_storage.local_root`, `frontend.app_di
 
 Every section has defaults, so `config.toml` only needs the values you want to override — an empty file boots. Unknown sections and unknown keys refuse startup; typos are never silently ignored.
 
+Configuration keys written by earlier releases migrate at startup and the file is rewritten in the new shape (the original is backed up as `config.toml.bak-*`) — the flat `[logging]` keys of older releases and the removed `[config_sync].topic` among them. A deprecated key set through the environment (`ASTER__*`) refuses startup instead; unset it. The migration table is `src/config/loader/migrations.rs`.
+
 Minimal example:
 
 ```toml
@@ -177,7 +179,7 @@ endpoint = ""
 | `backend` | `"disabled"` | `disabled`: one instance, no sync. `redis`: runtime-config reload signals over Redis pub/sub (required for multi-instance deployments; the `cluster` profile enforces it) |
 | `endpoint` | empty | Redis URL; required when `backend = "redis"` |
 
-The `topic` key has been removed: the reload channel is derived from the product namespace and the Redis database number of `endpoint`. Setting `topic` — in the file or through the environment (such as `ASTER__CONFIG_SYNC__TOPIC`) — is refused.
+The `topic` key has been removed: the reload channel is derived from the product namespace and the Redis database number of `endpoint`. A `topic` line left in `config.toml` is migrated away at startup (the file is rewritten after a backup); the environment variable `ASTER__CONFIG_SYNC__TOPIC` refuses startup — unset it.
 
 Notifications only carry reload hints naming the changed keys, never config values; other processes reload runtime config from the database. Forge generates a process-level runtime ID automatically to ignore local notification echoes; products do not configure it.
 
@@ -232,7 +234,7 @@ retention = 7
 | `rotation` | `"daily"` | `never` / `hourly` / `daily` |
 | `retention` | `5` | Rotated files kept; only allowed when `rotation` is not `never` |
 
-Validation rules: `outputs` must not be empty; each `kind` may appear at most once; `path` must end in a file name; `retention` only applies to rotating outputs; `targets` keys must be module paths. The earlier top-level keys (`format`, `file`, `enable_rotation`, `max_backups`) are refused at load — rewrite the section in the `outputs` form.
+Validation rules: `outputs` must not be empty; each `kind` may appear at most once; `path` must end in a file name; `retention` only applies to rotating outputs; `targets` keys must be module paths. The earlier top-level keys (`format`, `file`, `enable_rotation`, `max_backups`) migrate to the `outputs` form at startup (backup, then rewrite); their environment-variable equivalents refuse startup.
 
 ### [observability]
 
