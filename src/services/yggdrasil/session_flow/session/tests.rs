@@ -87,9 +87,17 @@ async fn a_ticket_signed_with_the_raw_jwt_secret_is_rejected() {
 
 /// The derivation label is part of the key: a ticket derived under another
 /// label is rejected, so a future rotation (bumping the label) invalidates
-/// every issued ticket exactly once, cleanly.
+/// every issued ticket exactly once, cleanly. The label constant is pinned
+/// to its literal here: a label swap changes the derived key, so a pinned
+/// claim fixture derived under the old label stops resolving — mutation
+/// check for any label edit.
 #[tokio::test]
 async fn a_ticket_signed_under_another_derivation_label_is_rejected() {
+    assert_eq!(
+        super::FORWARD_TEXTURE_TICKET_KEY_LABEL,
+        b"forwarded-texture-ticket-v1",
+        "the derivation label is part of the wire contract: bump it only as a rotation"
+    );
     let state = test_support::setup_state().await;
     let now = epoch_now(&state);
     let other_label_key = hmac_sign(
