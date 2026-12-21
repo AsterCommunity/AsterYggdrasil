@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { runWithCrossTabRefreshLock } from "@/lib/crossTabRefresh";
 import {
 	firstAdminPathForScopes,
 	LEGACY_OPERATOR_SCOPE_IDS,
@@ -18,6 +19,7 @@ import {
 	ApiError,
 	formatUnknownError,
 	isApiConnectionError,
+	isTokenAuthError,
 	isTransientApiFailure,
 } from "@/services/http";
 import type {
@@ -700,42 +702,64 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		syncAdminUser(set, get, user);
 	},
 	async refresh() {
+		// Front-end first line: at most one tab refreshes the shared cookie at a
+		// time, and a losing tab adopts the winner's result instead of issuing a
+		// second refresh. The backend same-client stale-refresh grace window
+		// (Forge REFRESH_REUSE_GRACE, 10s) stays the backstop for the races a
+		// best-effort browser lock cannot rule out (a tab suspended past its
+		// lease, a crashed waiter taking over an expired one).
+		const refreshedLocally = await runWithCrossTabRefreshLock(
+			async () => {
+				sessionGeneration += 1;
+				const response = await authService.refresh();
+				const expiresAt = persistSession(response);
+				// Another tab may have re-authenticated as a different account and
+				// replaced the shared refresh cookie, so the cached profile cannot be
+				// trusted across a refresh: always re-read the identity the new cookie
+				// actually belongs to.
+				let user: AuthUserInfo;
+				try {
+					user = await authService.me();
+				} catch (error) {
+					// The session is valid but its owner is unknown: drop the old
+					// identity and hold the guards in the checking state instead of
+					// showing it. A transient failure re-checks in the background; a
+					// definitive one ends the session through the caller.
+					persistUser(null);
+					set({
+						...authStateFromUser(null),
+						checking: true,
+						error: formatUnknownError(error),
+						errorCode: apiErrorCode(error),
+						expiresAt,
+						isAuthStale: true,
+						bootOffline: false,
+					});
+					if (isTransientApiFailure(error)) {
+						void recheckIdentityAfterRefresh(
+							set,
+							get,
+							expiresAt,
+							sessionGeneration,
+						);
+					}
+					throw error;
+				}
+				setAuthenticatedState(set, user, expiresAt);
+			},
+			{
+				// A refresh the server definitively rejected ends the shared session
+				// in every waiting tab; a transient failure (offline, rate limited)
+				// must not.
+				classifyError: (error) =>
+					isTokenAuthError(error) ? "auth" : "transient",
+			},
+		);
+		if (refreshedLocally) return;
+		// Another tab refreshed the shared cookie: adopt its result by re-reading
+		// the identity the rotated cookie belongs to instead of refreshing again.
 		sessionGeneration += 1;
-		const response = await authService.refresh();
-		const expiresAt = persistSession(response);
-		// Another tab may have re-authenticated as a different account and
-		// replaced the shared refresh cookie, so the cached profile cannot be
-		// trusted across a refresh: always re-read the identity the new cookie
-		// actually belongs to.
-		let user: AuthUserInfo;
-		try {
-			user = await authService.me();
-		} catch (error) {
-			// The session is valid but its owner is unknown: drop the old
-			// identity and hold the guards in the checking state instead of
-			// showing it. A transient failure re-checks in the background; a
-			// definitive one ends the session through the caller.
-			persistUser(null);
-			set({
-				...authStateFromUser(null),
-				checking: true,
-				error: formatUnknownError(error),
-				errorCode: apiErrorCode(error),
-				expiresAt,
-				isAuthStale: true,
-				bootOffline: false,
-			});
-			if (isTransientApiFailure(error)) {
-				void recheckIdentityAfterRefresh(
-					set,
-					get,
-					expiresAt,
-					sessionGeneration,
-				);
-			}
-			throw error;
-		}
-		setAuthenticatedState(set, user, expiresAt);
+		await get().refreshUser();
 	},
 	async logout() {
 		try {

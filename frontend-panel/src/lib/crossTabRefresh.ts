@@ -62,14 +62,32 @@ class PeerRefreshAuthFailedError extends Error {
 	}
 }
 
-export function isCrossTabRefreshAuthFailure(error: unknown): boolean {
-	return (
+/**
+ * How a peer tab's refresh attempt failed, when `error` carries a cross-tab
+ * peer failure: "auth" means the server definitively rejected the shared
+ * session and every tab must end it, "transient" means the peer could not
+ * produce a result worth reusing (offline, rate limited, wait timed out) and
+ * the session must survive. `null` when the error is not a peer failure.
+ */
+export function peerRefreshFailureKind(
+	error: unknown,
+): "auth" | "transient" | null {
+	if (
 		error instanceof PeerRefreshAuthFailedError ||
 		(typeof error === "object" &&
 			error !== null &&
 			"crossTabRefreshAuthFailure" in error &&
 			error.crossTabRefreshAuthFailure === true)
-	);
+	) {
+		return "auth";
+	}
+	if (
+		error instanceof PeerRefreshFailedError ||
+		error instanceof PeerRefreshTimedOutError
+	) {
+		return "transient";
+	}
+	return null;
 }
 
 function isRefreshLock(value: unknown): value is RefreshLock {
@@ -475,9 +493,9 @@ async function refreshWithoutConfirmedLock(
 	}
 }
 
-export async function runWithCrossTabRefreshLock(
+async function runWithRefreshLease(
 	refresh: () => Promise<void>,
-	options: RunWithCrossTabRefreshLockOptions = {},
+	options: RunWithCrossTabRefreshLockOptions,
 ): Promise<boolean> {
 	if (typeof window === "undefined") {
 		await refresh();
@@ -525,4 +543,20 @@ export async function runWithCrossTabRefreshLock(
 	}
 
 	throw new PeerRefreshTimedOutError();
+}
+
+/** Web Locks provide a real origin-wide mutex where available, including tabs
+ * suspended past their lease. The heartbeat lease remains the fallback for
+ * older clients, and the backend same-client stale-refresh grace window stays
+ * the boundary for the races a best-effort browser lock cannot rule out. */
+export async function runWithCrossTabRefreshLock(
+	refresh: () => Promise<void>,
+	options: RunWithCrossTabRefreshLockOptions = {},
+): Promise<boolean> {
+	if (typeof navigator !== "undefined" && navigator.locks) {
+		return navigator.locks.request(STORAGE_KEYS.refreshLock, () =>
+			runWithRefreshLease(refresh, options),
+		);
+	}
+	return runWithRefreshLease(refresh, options);
 }
