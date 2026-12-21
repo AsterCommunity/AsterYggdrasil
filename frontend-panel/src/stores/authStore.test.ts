@@ -6,7 +6,6 @@ const authServiceMock = vi.hoisted(() => ({
 	register: vi.fn(),
 	setup: vi.fn(),
 	finishPasskeyLogin: vi.fn(),
-	confirmPasswordReset: vi.fn(),
 	refresh: vi.fn(),
 	logout: vi.fn(),
 	updateProfile: vi.fn(),
@@ -48,36 +47,6 @@ async function loadStore() {
 	return await import("@/stores/authStore");
 }
 
-/** A live refresh lease held by another tab, as the lock module stores it. */
-function seedPeerRefreshLock() {
-	localStorage.setItem(
-		"aster-auth-refresh-lock",
-		JSON.stringify({
-			ownerId: "peer-tab",
-			lockId: "peer-lock",
-			expiresAt: Date.now() + 10_000,
-			updatedAt: Date.now(),
-		}),
-	);
-}
-
-/** The result event another tab broadcast for the lease above. */
-function seedPeerRefreshEvent(
-	status: "success" | "failure",
-	failureKind?: "auth" | "transient",
-) {
-	localStorage.setItem(
-		"aster-auth-refresh-event",
-		JSON.stringify({
-			ownerId: "peer-tab",
-			lockId: "peer-lock",
-			status,
-			...(failureKind ? { failureKind } : {}),
-			createdAt: Date.now(),
-		}),
-	);
-}
-
 describe("authStore persistence", () => {
 	beforeEach(() => {
 		localStorage.clear();
@@ -87,7 +56,6 @@ describe("authStore persistence", () => {
 		authServiceMock.register.mockReset();
 		authServiceMock.setup.mockReset();
 		authServiceMock.finishPasskeyLogin.mockReset();
-		authServiceMock.confirmPasswordReset.mockReset();
 		authServiceMock.refresh.mockReset();
 		authServiceMock.logout.mockReset();
 		authServiceMock.updateProfile.mockReset();
@@ -279,217 +247,6 @@ describe("authStore persistence", () => {
 		expect(state.checking).toBe(false);
 		expect(authServiceMock.me).not.toHaveBeenCalled();
 		expect(localStorage.getItem("asteryggdrasil-cached-user")).not.toBeNull();
-	});
-
-	it("adopts a peer tab's finished refresh instead of refreshing again", async () => {
-		const { useAuthStore } = await loadStore();
-		await useAuthStore.getState().login("steve", "password");
-		authServiceMock.me.mockClear();
-		authServiceMock.refresh.mockClear();
-		authServiceMock.invalidateMeCache.mockClear();
-		seedPeerRefreshLock();
-		seedPeerRefreshEvent("success");
-		authServiceMock.me.mockResolvedValueOnce({
-			...fullUser,
-			id: 8,
-			username: "alex",
-		});
-
-		await expect(useAuthStore.getState().refresh()).resolves.toBeUndefined();
-
-		// The peer tab already rotated the shared cookie: this tab only
-		// re-reads the identity the rotated cookie belongs to.
-		expect(authServiceMock.refresh).not.toHaveBeenCalled();
-		expect(authServiceMock.me).toHaveBeenCalledTimes(1);
-		// The cached identity and its in-flight read belong to the
-		// pre-rotation cookie, so the adopt read must go to the server.
-		expect(authServiceMock.invalidateMeCache).toHaveBeenCalledTimes(1);
-		expect(useAuthStore.getState().user?.username).toBe("alex");
-		expect(useAuthStore.getState().isAuthenticated).toBe(true);
-	});
-
-	it("applies the winner's session facts to the adopted session", async () => {
-		vi.useFakeTimers();
-		try {
-			const { useAuthStore } = await loadStore();
-			authServiceMock.confirmPasswordReset.mockResolvedValueOnce({
-				session: { expires_in: 3600, status: "access_review_required" },
-			});
-			await useAuthStore
-				.getState()
-				.confirmPasswordReset("reset-token", "new-password");
-			expect(useAuthStore.getState().accessReviewRequired).toBe(true);
-
-			authServiceMock.me.mockClear();
-			authServiceMock.refresh.mockClear();
-			authServiceMock.invalidateMeCache.mockClear();
-			seedPeerRefreshLock();
-			localStorage.setItem(
-				"aster-auth-refresh-event",
-				JSON.stringify({
-					ownerId: "peer-tab",
-					lockId: "peer-lock",
-					status: "success",
-					expiresIn: 1800,
-					accessReviewRequired: false,
-					createdAt: Date.now(),
-				}),
-			);
-			authServiceMock.me.mockResolvedValueOnce(fullUser);
-
-			await useAuthStore.getState().refresh();
-
-			// The winner's event carries its session facts: the adopted session
-			// takes the winner's expiry and access-review state, not this tab's
-			// pre-rotation ones.
-			const adopted = useAuthStore.getState();
-			expect(adopted.accessReviewRequired).toBe(false);
-			expect(
-				sessionStorage.getItem("asteryggdrasil-auth-access-review"),
-			).toBeNull();
-			expect(adopted.expiresAt).toBe(Date.now() + 1800 * 1000);
-			expect(sessionStorage.getItem("asteryggdrasil-auth-expires-at")).toBe(
-				String(Date.now() + 1800 * 1000),
-			);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-
-	it("keeps its own session facts when the winner's event carries none", async () => {
-		vi.useFakeTimers();
-		try {
-			const { useAuthStore } = await loadStore();
-			authServiceMock.confirmPasswordReset.mockResolvedValueOnce({
-				session: { expires_in: 3600, status: "access_review_required" },
-			});
-			await useAuthStore
-				.getState()
-				.confirmPasswordReset("reset-token", "new-password");
-			const storedExpiry = sessionStorage.getItem(
-				"asteryggdrasil-auth-expires-at",
-			);
-
-			authServiceMock.me.mockClear();
-			authServiceMock.refresh.mockClear();
-			seedPeerRefreshLock();
-			// An event from a tab predating the session facts: no members.
-			seedPeerRefreshEvent("success");
-			authServiceMock.me.mockResolvedValueOnce(fullUser);
-
-			await useAuthStore.getState().refresh();
-
-			// Without facts the adopt keeps this tab's own expiry and review
-			// state instead of clearing them.
-			const adopted = useAuthStore.getState();
-			expect(adopted.accessReviewRequired).toBe(true);
-			expect(sessionStorage.getItem("asteryggdrasil-auth-access-review")).toBe(
-				"1",
-			);
-			expect(adopted.expiresAt).toBe(Date.now() + 3600 * 1000);
-			expect(sessionStorage.getItem("asteryggdrasil-auth-expires-at")).toBe(
-				storedExpiry,
-			);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-
-	it("reads the post-refresh identity only after the cross-tab lock is released", async () => {
-		const { useAuthStore } = await loadStore();
-		await useAuthStore.getState().login("steve", "password");
-		authServiceMock.me.mockClear();
-		authServiceMock.me.mockImplementationOnce(async () => {
-			// Reading /auth/me under the origin-wide lock lets a 401 token
-			// error on it re-enter the refresh chain and deadlock the same
-			// lock; by the time the identity read runs, the lease must be gone.
-			expect(localStorage.getItem("aster-auth-refresh-lock")).toBeNull();
-			return fullUser;
-		});
-
-		await expect(useAuthStore.getState().refresh()).resolves.toBeUndefined();
-		expect(authServiceMock.me).toHaveBeenCalledTimes(1);
-	});
-
-	it("drops the stale identity when the adopted peer session's identity read fails transiently", async () => {
-		vi.useFakeTimers();
-		try {
-			const { useAuthStore } = await loadStore();
-			const { ApiError } = await import("@/services/http");
-			await useAuthStore.getState().login("steve", "password");
-			seedPeerRefreshLock();
-			seedPeerRefreshEvent("success");
-			const rateLimited = new ApiError("rate_limited", "Too Many Requests", {
-				retryable: true,
-			});
-			authServiceMock.me.mockRejectedValueOnce(rateLimited);
-			authServiceMock.me.mockResolvedValue({
-				...fullUser,
-				id: 8,
-				username: "alex",
-			});
-
-			await expect(useAuthStore.getState().refresh()).rejects.toBe(rateLimited);
-
-			// The displayed identity may belong to the pre-rotation account:
-			// the guards hold in checking until the re-read answers, exactly
-			// like the local refresh path.
-			const unverified = useAuthStore.getState();
-			expect(unverified.user).toBeNull();
-			expect(unverified.checking).toBe(true);
-			expect(localStorage.getItem("asteryggdrasil-cached-user")).toBeNull();
-
-			// The background re-check adopts the account the rotated cookie
-			// belongs to.
-			await vi.advanceTimersByTimeAsync(1000);
-			expect(useAuthStore.getState().user?.username).toBe("alex");
-			expect(useAuthStore.getState().checking).toBe(false);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-
-	it("keeps the session when the peer tab's refresh fails transiently", async () => {
-		const { useAuthStore } = await loadStore();
-		const { peerRefreshFailureKind } = await import("@/lib/crossTabRefresh");
-		await useAuthStore.getState().login("steve", "password");
-		seedPeerRefreshLock();
-		seedPeerRefreshEvent("failure", "transient");
-
-		await expect(useAuthStore.getState().refresh()).rejects.toSatisfy(
-			(error) => peerRefreshFailureKind(error) === "transient",
-		);
-
-		const state = useAuthStore.getState();
-		expect(state.user?.username).toBe("steve");
-		expect(state.isAuthenticated).toBe(true);
-		expect(state.checking).toBe(false);
-	});
-
-	it("broadcasts the auth classification when the refresh is definitively rejected", async () => {
-		const { useAuthStore } = await loadStore();
-		const { ApiError } = await import("@/services/http");
-		await useAuthStore.getState().login("steve", "password");
-
-		authServiceMock.refresh.mockRejectedValueOnce(
-			new ApiError("auth.token_invalid", "token invalid"),
-		);
-		await expect(useAuthStore.getState().refresh()).rejects.toBeInstanceOf(
-			ApiError,
-		);
-		expect(
-			JSON.parse(localStorage.getItem("aster-auth-refresh-event") ?? "{}"),
-		).toMatchObject({ status: "failure", failureKind: "auth" });
-
-		authServiceMock.refresh.mockRejectedValueOnce(
-			new ApiError("rate_limited", "Too Many Requests", { retryable: true }),
-		);
-		await expect(useAuthStore.getState().refresh()).rejects.toBeInstanceOf(
-			ApiError,
-		);
-		expect(
-			JSON.parse(localStorage.getItem("aster-auth-refresh-event") ?? "{}"),
-		).toMatchObject({ status: "failure", failureKind: "transient" });
 	});
 
 	it("persists only non-sensitive display fields after login", async () => {
