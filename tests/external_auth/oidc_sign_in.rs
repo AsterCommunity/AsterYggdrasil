@@ -7,6 +7,7 @@
 
 use actix_web::{body::MessageBody, dev::ServiceResponse, test};
 use aster_yggdrasil::api::api_error_code::ApiErrorCode;
+use aster_yggdrasil::services::ops::audit::AuditAction;
 use aster_yggdrasil::types::external_auth::ExternalAuthAccountCreation;
 use serde_json::Value;
 
@@ -524,7 +525,7 @@ async fn links_are_listed_and_removed_by_their_account() {
     mock.set_email("test@example.com");
     let state = common::setup().await;
     configure_oidc_public_site_url(&state);
-    let app = create_test_app!(state);
+    let app = create_test_app!(state.clone());
     let (owner, _) = register_and_login!(app);
     let key = create_external_auth_provider_with_key(&app, &owner, vouching(&mock.issuer)).await;
     let returning = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
@@ -552,6 +553,12 @@ async fn links_are_listed_and_removed_by_their_account() {
         .insert_header(common::csrf_header_for(&other))
         .to_request();
     assert_eq!(test::call_service(&app, req).await.status(), 404);
+    assert!(
+        common::audit_entries(&state, AuditAction::UserExternalAuthUnlink)
+            .await
+            .is_empty(),
+        "a refused unlink of someone else's link audits nothing"
+    );
 
     let req = crate::common::request::delete()
         .uri(&format!("/api/v1/auth/external-auth/links/{id}"))
@@ -560,5 +567,28 @@ async fn links_are_listed_and_removed_by_their_account() {
         .to_request();
     assert_eq!(test::call_service(&app, req).await.status(), 200);
     assert!(flow::links(&app, &owner).await.is_empty());
+
+    // The unlink names what it removed: the actor, the identity and the snapshot's provider,
+    // issuer and subject (review 2026-12-21 m12).
+    let entries = common::audit_entries(&state, AuditAction::UserExternalAuthUnlink).await;
+    assert_eq!(entries.len(), 1, "the unlink is audited once");
+    let owner_id = common::accounts::account_by_identifier(&state, "testuser")
+        .await
+        .expect("the linking account should exist")
+        .id();
+    assert_eq!(entries[0].user_id, owner_id);
+    assert_eq!(entries[0].entity_type.as_str(), "external_auth_identity");
+    assert_eq!(entries[0].entity_id, Some(id));
+    assert_eq!(entries[0].entity_name.as_deref(), Some(key.as_str()));
+    let details: Value = serde_json::from_str(
+        entries[0]
+            .details
+            .as_deref()
+            .expect("the unlink entry carries details"),
+    )
+    .expect("audit details should be JSON");
+    assert_eq!(details["provider_key"], key.as_str());
+    assert_eq!(details["issuer"], mock.issuer);
+    assert_eq!(details["subject"], "oidc-subject-1");
     server.stop(true).await;
 }
