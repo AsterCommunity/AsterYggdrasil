@@ -3,13 +3,71 @@
 use crate::errors::{AsterError, Result};
 
 use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
+use aster_forge_db::{DatabaseErrorKind, database_error_kind};
 use aster_yggdrasil_model::entities::passkey::{self, Entity as Passkey};
 use aster_yggdrasil_model::types::passkey::StoredPasskeyCredential;
 use chrono::Utc;
 use sea_orm::{
-    ColumnTrait, Condition, ConnectionTrait, DatabaseConnection, EntityTrait, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait,
+    DatabaseConnection, DbErr, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
+    sea_query::Expr,
 };
+
+/// A passkey to register, as [`create`] stores it: `created_at` and `updated_at` are `now`,
+/// `last_used_at` starts unset.
+pub struct NewPasskey {
+    /// The account the passkey authenticates.
+    pub user_id: i64,
+    /// The WebAuthn credential id, storage-encoded; unique across the table.
+    pub credential_id: String,
+    /// The credential's user handle, as the authenticator names its user.
+    pub user_handle: String,
+    /// The serialized WebAuthn credential (public key, counter, backup state).
+    pub credential: StoredPasskeyCredential,
+    /// The passkey's user-chosen label.
+    pub name: String,
+    /// The transports the authenticator reported at registration, JSON-encoded as the row
+    /// stores them.
+    pub transports: Option<String>,
+    /// Whether the authenticator allowed the credential to be backed up.
+    pub backup_eligible: bool,
+    /// Whether the credential was backed up at registration.
+    pub backed_up: bool,
+    /// The signature counter at registration.
+    pub sign_count: i64,
+    /// When the registration committed (also `updated_at`).
+    pub now: chrono::DateTime<chrono::Utc>,
+}
+
+/// Registers `new` as a passkey. A concurrent registration of the same credential id is a
+/// validation error, as the caller's own duplicate check is.
+pub async fn create<C: ConnectionTrait>(db: &C, new: NewPasskey) -> Result<passkey::Model> {
+    let model = passkey::ActiveModel {
+        user_id: Set(new.user_id),
+        credential_id: Set(new.credential_id),
+        user_handle: Set(new.user_handle),
+        credential: Set(new.credential),
+        name: Set(new.name),
+        transports: Set(new.transports),
+        backup_eligible: Set(new.backup_eligible),
+        backed_up: Set(new.backed_up),
+        sign_count: Set(new.sign_count),
+        created_at: Set(new.now),
+        updated_at: Set(new.now),
+        last_used_at: Set(None),
+        ..Default::default()
+    };
+    model.insert(db).await.map_err(map_unique_passkey_err)
+}
+
+/// Maps the credential id's unique constraint to the validation error the registration
+/// answers a duplicate with; everything else passes through.
+fn map_unique_passkey_err(err: DbErr) -> AsterError {
+    if database_error_kind(&err) == Some(DatabaseErrorKind::UniqueConstraint) {
+        return AsterError::validation_error("passkey credential already exists");
+    }
+    AsterError::from(err)
+}
 
 /// Lists all passkeys registered by a user, most recently used first, then newest created.
 pub async fn list_for_user(db: &DatabaseConnection, user_id: i64) -> Result<Vec<passkey::Model>> {
