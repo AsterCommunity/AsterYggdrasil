@@ -5,9 +5,10 @@ on:
     tags:
       - 'v*'
 
+# The default is read-only; only the release job below raises its own
+# permissions (release writes, cosign keyless signing).
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -239,6 +240,9 @@ jobs:
   release:
     needs: [build-linux-windows, build-linux-arm, build-macos, build-windows-arm64]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # create and publish the GitHub release
+      id-token: write # cosign keyless signing of the checksums
     steps:
       - uses: actions/checkout@v6
         with:
