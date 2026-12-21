@@ -504,7 +504,7 @@ pub async fn has_joined(
 ) -> HttpResponse {
     let query = query.into_inner();
     tracing::debug!(
-        username = %query.username,
+        username_len = query.username.len(),
         server_id_hash = %aster_forge_crypto::sha256_hex(query.server_id.as_bytes()),
         has_ip = query.ip.is_some(),
         "received yggdrasil hasJoined request"
@@ -537,7 +537,9 @@ pub async fn has_joined(
         }
         Ok(None) => {
             tracing::debug!("yggdrasil hasJoined request did not match a join record");
-            HttpResponse::NoContent().finish()
+            // The protocol kind carries 204 No Content: the error mapping layer's NO_CONTENT
+            // branch answers the bare 204 the spec asks for.
+            yggdrasil_error_response(YggdrasilError::new(YggdrasilErrorKind::ProfileNotFound))
         }
         Err(error) => yggdrasil_error_response(error),
     }
@@ -606,7 +608,9 @@ pub async fn profile_by_uuid(
         }
         Ok(None) => {
             tracing::debug!(profile_uuid = %uuid, "yggdrasil profile by uuid request not found");
-            HttpResponse::NoContent().finish()
+            // The protocol kind carries 204 No Content: the error mapping layer's NO_CONTENT
+            // branch answers the bare 204 the spec asks for.
+            yggdrasil_error_response(YggdrasilError::new(YggdrasilErrorKind::ProfileNotFound))
         }
         Err(error) => yggdrasil_error_response(error),
     }
