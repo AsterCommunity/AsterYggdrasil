@@ -9,6 +9,7 @@ pub(super) mod image;
 #[cfg(test)]
 mod lifecycle_tests;
 pub(super) mod maintenance;
+pub(super) mod metadata;
 #[cfg(test)]
 mod purged_account_tests;
 pub(super) mod query;

@@ -18,6 +18,7 @@ use crate::cli::common::database::{
     same_database_endpoint,
 };
 use crate::errors::{AsterError, Result};
+use std::future::Future;
 use std::time::Instant;
 
 /// Executes an end-to-end cross-database migration or verification flow.
@@ -341,12 +342,23 @@ pub async fn execute_database_migration(
         Ok(report)
     };
     let result = operation.await;
-    if let Some(lock) = target_lock
-        && let Some(db) = lock.database
-    {
-        db.close().await.map_err(|_| {
-            AsterError::database_operation("failed to close target migration lock session")
-        })?;
+    if let Some(db) = target_lock.and_then(|lock| lock.database) {
+        keep_result_through_close(result, db.close()).await
+    } else {
+        result
+    }
+}
+
+/// The operation's result wins over the lock-session tail: a failed close is
+/// a cleanup warning, never a replacement for the migration outcome (the
+/// `runtime::shutdown` discipline). The close cannot fail through sea-orm's
+/// drivers today, so the testable form takes the close explicitly.
+async fn keep_result_through_close<T>(
+    result: Result<T>,
+    close: impl Future<Output = std::result::Result<(), sea_orm::DbErr>>,
+) -> Result<T> {
+    if let Err(error) = close.await {
+        tracing::warn!(%error, "failed to close target migration lock session");
     }
     result
 }

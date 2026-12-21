@@ -19,6 +19,8 @@ The tags on `ghcr.io/astercommunity/asteryggdrasil` come in three kinds:
 
 The bundled `docker-compose.yml` references `edge` by default, which follows the current beta release line. Production deployments should pin a version tag or an image digest instead (see below), so upgrades and rollbacks are reproducible.
 
+The default `edge` / `stable` / `latest` images ship **without** the `metrics` / `otlp-metrics` features: enabling Prometheus or OTLP in the config only produces a startup `warning`, and no metrics are exposed. The `-metrics` variant tags only add `metrics` (Prometheus); OTLP needs a self-built image with `otlp-metrics`. See [the observability guide's feature gating](/en/guide/observability/#feature-gating).
+
 ## Container Image and Compose
 
 The official image is published at `ghcr.io/astercommunity/asteryggdrasil`. The `docker-compose.yml` in the repository root is the direct reference for a minimal working deployment:

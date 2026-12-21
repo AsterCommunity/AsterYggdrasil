@@ -50,6 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **公开材质预览解析共享哈希的每个模型** — 公开预览路由此前从哈希的任意单行材质推导渲染模型，并把请求的 file name 与该行模型单独比对：当多个玩家以不同皮肤模型绑定同一张图时，除首行模型外的所有模型 URL 都会永久 404。serving 判定是按哈希的决策，而预览 file name 本身已两重编码模型（模型段与渲染指纹），因此模型现在来自请求本身：路由将 file name 与每个模型的规范名全等比对，要求获准行中存在皮肤行，然后渲染声明变体。行模型继续驱动元数据投影的 URL；这些 URL 指到的每个模型 URL 现在都能解析。无 file name 格式变化，也不双轨接受新旧两种名字。(internal review 2026-12-21 m6)
+
+- **撤回拒绝判定移入绑定事务内** — 两条新绑定路径（衣柜绑定、上传+绑定）此前在写操作之外读取最新库轮次：撤回或重新提交若落在读取与 upsert 之间，判定在检查之后翻转，绑定照样落库。每次库轮次写入都持有材质行锁，因此绑定决策现在在单一事务内执行：锁材质行、读判定、写槽位；墙钟在锁后读取。语义不变：既有绑定继续穿着，`NotFound` / `wardrobe.texture_library_withdrawn` 错误形态与状态码相同，空槽并发绑定依旧互不冲突。(internal review 2026-12-21 m7)
+
 - **公开材质字节与预览遵循消费与撤回语义** — `GET /api/yggdrasil/textures/{hash}` 之前按哈希返回任意已上传材质的字节，并带一年期 `immutable` 缓存：被撤回的材质永远可下载，Private、未发布或被驳回的内容对任何持有哈希者泄露。字节层现在判定消费语义而非裸可见性：哈希在活跃 profile 绑定引用它（协议消费——上传默认 Private，启动器加载 Private 绑定的皮肤）或其库轮次为 Published 时提供，逐请求判定、先于任何缓存查询；其余一律回答不带可缓存头的 404。`/api/v1/texture-previews/{hash}/…` 路由在提供或入队渲染前执行同一判定；内嵌默认皮肤继续提供。面向拥有者的衣柜与管理端路径维持各自的鉴权。材质与预览响应改为缓存一天（`public, max-age=86400, immutable`）：哈希 URL 保持内容寻址与内容不可变，更短的时间窗限制被撤回内容在新响应下驻留缓存的时长——按上一年期响应已持有的副本维持原 TTL（RFC 9111），需要更早清除的部署应在边缘主动驱逐。(#245)
 
 - **管理端库下架现在释放 profile 绑定** — 管理员下架已发布材质时所有 profile 绑定原样保留：违规内容仍被穿着、URL 仍可解析。两条管理端下架路径——`POST /api/v1/admin/texture-library/rounds/{round_id}/unpublish` 与被采纳的材质举报（`…/reports/{id}/accept`）——现在都在下架同一事务中释放该材质的全部 profile 绑定，并逐出受影响 profile 的缓存 textures 属性；unpublish 审计条目记录 `released_profile_binding_count`。用户自己对库条目的撤回不影响穿着。重新装备已撤回的库材质会被拒绝（bind 与 upload+bind 返回 `403 wardrobe.texture_library_withdrawn`）直至重新提交——轮次状态不区分审核下架与自行撤回，因此被刻意解绑的自行撤回材质同样需要重新提交才能再绑定；已绑定槽位不受影响。配置了公开对象存储 base URL（`texture_public_base_url`）的部署对字节完全绕过服务器；源站级撤回在那里无法生效。(#245)
