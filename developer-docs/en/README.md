@@ -12,7 +12,7 @@ These docs describe the current implementation and extension contracts. New work
 - [Config model](./architecture/config-model.md) — three tracks and their owners
 - [Auth model](./architecture/auth-model.md) — identity chain, roles, operator area grants, capability bans
 - [Caching and invalidation](./architecture/caching.md) — cache inventory, write-path invalidation checklist, deletion gateway guardrail
-- [Texture lifecycle](./architecture/texture-lifecycle.md) — wardrobe flag, library moderation states, deletion rules
+- [Texture lifecycle](./architecture/texture-lifecycle.md) — wardrobe membership rows, library review rounds, deletion rules
 - [Texture search](./architecture/texture-search.md) — database-maintained search indexes, per-backend matching, ranked pagination
 
 ## Core Principles
@@ -36,8 +36,8 @@ The backend currently includes:
 - Minecraft profile creation, listing, deletion, and texture binding.
 - Wardrobe texture library for skin/cape upload, validation, storage, binding, and deletion.
 - Public texture library for wardrobe submission, review, publishing, unpublishing, tags, and signed-in user reports.
-- Yggdrasil/authlib-injector protocol routes for metadata, authenticate, refresh, validate, invalidate, signout, join, hasJoined, profile, and textures.
-- Admin APIs for config, users, Minecraft profiles, audit logs, external auth providers, background tasks, and system info.
+- Yggdrasil/authlib-injector protocol routes for metadata, authenticate, refresh, validate, invalidate, signout, join, hasJoined, profile, and textures, plus optional session forwarding (administrator-configured upstreams and the `forwardedTextures` proxy).
+- Admin APIs for config, users, Minecraft profiles, audit logs, external auth providers, background tasks, Yggdrasil session forwarding, and system info.
 - Runtime config, mail outbox, audit, background tasks, metrics, CORS/CSRF, security headers, and rate limiting.
 
 The frontend currently includes:
@@ -66,33 +66,33 @@ Run `cargo nextest run --locked --profile database --test test_database_migratio
 Use this shape for new backend functionality:
 
 ```text
-src/entities/                  SeaORM model
-migration/                     schema migration
 src/db/repository/             database access
 src/services/                  business behavior
 src/api/dto/                   request/response DTOs
 src/api/routes/                HTTP handlers and route registration
 src/api/openapi.rs             OpenAPI paths and schemas
+crates/aster_yggdrasil_model/  SeaORM model (entities + shared strongly-typed values)
+crates/aster_yggdrasil_migration/  schema migration
 tests/                         integration coverage
 frontend-panel/src/services/   frontend service wrapper
 frontend-panel/src/pages/      UI page when needed
 ```
 
-Object blobs go through `src/texture_storage/`; do not bring back the old file-drive model. Yggdrasil behavior belongs under `src/services/yggdrasil_service/`, texture behavior belongs under `src/services/texture_service/`, and handlers should only authenticate, extract HTTP input, call services, and return responses.
+Object blobs go through `src/texture_storage/`; do not bring back the old file-drive model. Yggdrasil behavior belongs under `src/services/yggdrasil/` (protocol flows in `session_flow/`), texture behavior belongs under `src/services/texture/`, and handlers should only authenticate, extract HTTP input, call services, and return responses.
 
 ## Runtime Startup
 
 Startup is split under `src/runtime/startup/`:
 
 - `common.rs` prepares runtime directories, metrics, database handles, migrations, runtime config, cache, and audit manager.
-- `state.rs` builds the product runtime resources needed by `AppState`.
+- `src/runtime/state.rs` builds the product runtime resources needed by `AppState`.
 - `mod.rs` runs startup phases in order and records `server_start`.
 
 The process entrypoint lives in `src/runtime/entrypoint.rs`, with concrete assembly in `src/runtime/assembly.rs`:
 
 1. Bootstrap loads static config, logging, panic hooks, and startup state.
 2. Assembly creates the shutdown token and Actix HTTP service component.
-3. `src/runtime/components.rs` builds the product runtime bundle and registers background task, mail outbox, audit, and database components.
+3. `src/components.rs` builds the product runtime bundle and registers background task, mail outbox, audit, and database components.
 4. `AsterRuntime::builder().component(http).component(product_components).run().await` runs the service, waits for shutdown, and closes components through the dependency graph.
 
 Yggdrasil no longer maintains primary/follower startup branches. Multi-instance deployments coordinate through Forge: the scheduled maintenance group runs only on the instance holding the `aster_yggdrasil.background_tasks` runtime lease (other instances stand by and retry), and queue consumers claim individual tasks with token-fenced leases. `tests/test_scheduled_lease_takeover.rs` pins this with two application instances (separate pools and caches over one database): exactly one becomes primary while both run, a graceful stop releases the lease to the standby, and a crashed holder is replaced after the TTL. Leadership is not fenced: a primary whose renewal stalls past the TTL keeps running until the renewal returns, so keep instance clocks synchronized and the database reachable within the TTL. Do not bring back a local start-mode branch.
@@ -109,7 +109,7 @@ Shutdown is coordinated by `aster_forge_runtime::AsterRuntime` and the Yggdrasil
 6. `audit_manager` flushes the global audit buffer.
 7. `database` closes writer/reader handles.
 
-When adding long-running workers, they must observe the shutdown token and leave persisted state resumable. Subsystems with lifecycle side effects should expose their own component constructor and be composed from `src/runtime/components.rs` instead of spreading shutdown order through the entrypoint.
+When adding long-running workers, they must observe the shutdown token and leave persisted state resumable. Subsystems with lifecycle side effects should expose their own component constructor and be composed from `src/components.rs` instead of spreading shutdown order through the entrypoint.
 
 The audit runtime component, shared `audit_logs` schema, base write helper, batch write helper, cursor query, counts, and retention delete helper come from AsterForge. Yggdrasil only keeps typed `AuditAction`, detail schemas, permissions, presentation, and business aggregation semantics.
 
@@ -150,7 +150,7 @@ User capability ban scopes, storage wrappers, APIs, error mapping, and test requ
 
 ## Audit Service
 
-Audit code lives in `src/services/audit_service/`; stable enums live in `src/types/audit.rs`.
+Audit code lives in `src/services/ops/audit/`; stable enums live in `crates/aster_yggdrasil_model/src/types/audit.rs`.
 
 Use audit for:
 
@@ -183,7 +183,7 @@ Project APIs use the common envelope in `src/api/response.rs`:
 
 Client-facing failures expose stable `AsterErrorCode` values. Existing domains cover auth, external auth, mail, config, audit logs, tasks, Minecraft profiles, Minecraft textures, wardrobe, passkeys, avatars, and frontend config.
 
-Yggdrasil/authlib-injector protocol endpoints are the exception: they return protocol-compatible status codes, fields, and error bodies without the project envelope. Keep protocol error mapping around `src/services/yggdrasil_service/error.rs` and `src/api/routes/yggdrasil.rs`; do not pollute the global error system with protocol-only shapes.
+Yggdrasil/authlib-injector protocol endpoints are the exception: they return protocol-compatible status codes, fields, and error bodies without the project envelope. Protocol error mapping lives in `crates/aster_yggdrasil_protocol/src/error.rs` and is rendered into responses by the route layer around `src/api/routes/yggdrasil.rs`; do not pollute the global error system with protocol-only shapes.
 
 When changing API contracts:
 
@@ -209,7 +209,7 @@ Use:
 
 - `src/services/` for API wrappers.
 - `src/services/api.generated.ts` for generated API types and `src/types/api.ts` for re-exports and aliases.
-- `src/lib/presentation.ts` for stable audit/task display formatting.
+- `src/lib/audit.ts` for stable audit display formatting and `src/lib/tasks.ts` for task display.
 - `src/pages/account/` for signed-in account pages.
 - `src/pages/admin/` for administrator pages.
 - `src/components/yggdrasil/` for launcher, Minecraft preview, copy field, and other Yggdrasil/Minecraft components.
@@ -241,12 +241,11 @@ cargo nextest run --profile ci --test test_yggdrasil
 cargo nextest run --profile ci --test test_admin_tasks
 cargo nextest run --profile ci --test test_audit
 cargo nextest run --profile ci --test test_auth
-cargo nextest run --profile ci --test test_external_auth
+cargo nextest run --profile ci --test test_external_sign_in
 cargo nextest run --profile ci --test test_database_backends
 cargo nextest run --profile ci mail_template
 cargo nextest run --profile ci services::texture::
 cargo nextest run --profile ci task::presentation
-cargo nextest run --profile ci shutdown_release_returns_processing_task_to_retry_without_failure_update
 ```
 
 When changing migrations, repositories, or SQL, at least run the SQLite coverage. For cross-database semantics, run the same target once per container:

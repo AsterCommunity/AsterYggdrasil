@@ -9,9 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **站点自身的公开材质图片路由；面板停止加载协议路由** — 面板的库卡片和 profile 材质视图仍在从启动器协议对（`/api/yggdrasil/textures/<hash>`）加载图片：#270 修好了衣柜拥有者与管理端审核读取，但公开库投影仍在发出协议对，面向面板的 profile DTO 同样如此，站点表面因此依赖启动器专属路由。新增按哈希寻址的公开端点 `GET /api/v1/texture-images/{hash}`，应用与协议路由完全一致的 serving 判定——活跃 profile 绑定或 Published 库轮次、逐请求判定、内嵌默认皮肤继续提供——沿用同一 `public, max-age=86400, immutable` 缓存策略与 ETag 纪律；被拒哈希回答不带可缓存头的裸 404。公开库投影（`TextureImageUrlAudience::PublicLibrary`）与面向面板的 `MinecraftTextureMetadata` URL（绑定材质与默认皮肤替身）现在发出站点路由；Yggdrasil 协议响应本身不变——启动器继续消费同样的 URL。CI 守卫（`scripts/check-frontend-protocol-routes.py`，接入 Frontend CI 与自动化契约）对 `frontend-panel/src` 中任何不在收缩白名单内的 `api/yggdrasil` 出现直接失败（白名单只剩生成的 OpenAPI SDK 与启动器服务器地址展示配置）。(#272)
+
 - **面板新增站点自身的材质图片端点（带鉴权）** — 此前 web 面板借用 Yggdrasil 协议字节路由，#258 之后用户自己的私有未绑定衣柜材质、以及管理员的 PendingReview / Rejected / Withdrawn 审核素材都会渲染成裂图（serving 判定在那里正确回答 404——面板一直在蹭启动器的协议面）。新增四个按材质 id 寻址、按身份而非公开 serving 判定的鉴权端点：`GET /api/v1/wardrobe/textures/{id}/image` 与 `/preview`（会话鉴权加所有权校验，`texture.user_id == 调用者`）对拥有者的材质无视可见性与库状态渲染；`GET /api/v1/admin/textures/{id}/image` 与 `/preview`（材质库运营 scope）对任意状态的审核素材渲染。四者一律返回 `Cache-Control: private, max-age=86400`（绝不进共享缓存或 CDN），并带基于材质哈希的 ETag；预览在渲染任务执行期间保留公开路由的 202 + `Retry-After` 契约。面向面板的元数据投影不再发出协议 URL：衣柜元数据改带站点自身的一对 URL，管理端库列表与举报快照投影改带管理端一对，公开目录保留协议一对（其内容为 Published，协议路由本来就会提供），Yggdrasil profile 响应与绑定 profile 的 DTO 保持不动——启动器继续消费同样的 URL。面板页面无需改动：DTO 字段名不变，`<img>` 请求走同源 cookie 会话。(#261)
 
 ### Changed
+
+- **Breaking:当前用户与公开读路由树收敛到 `/api/v1/me` 与 `/api/v1/pub`** — 当前用户表面散落在四个兄弟前缀（`/account/*`、`/profiles/minecraft…`、`/wardrobe/**`、`/permissions…`）里，甚至有两个鉴权动作住在公开的 `/texture-library/**` scope 内；公开读则分散在 `/texture-library`、`/texture-previews` 与 `/public/frontend-config`。路由树现在按其服务对象命名：`/api/v1/me/**` 是当前用户人格——单一 scope 携带 `JwtAuth` 加每 IP 的 `api` 档（档在鉴权检查外层包裹，超限客户端不会消耗一次 token 校验），handler 读取已解析的用户而不是重新鉴权；`/api/v1/pub/**` 是匿名读，按子树分档（`texture-library` 与 `frontend-config` 带 `public` 档；`texture-previews` 不设档）。两个动作按语义而非旧前缀移动：复制进衣柜是创建衣柜条目的动作（`POST /api/v1/me/wardrobe/textures/{texture_id}/copy`），举报以当前用户树为目标、材质 ID 放进请求体（`POST /api/v1/me/texture-reports`，body 新增 `texture_id`）。`GET /api/v1/me/wardrobe/tags` 留在原地但按其服务内容命名：衣柜过滤用的共享库标签字典。所有旧 URL 消失——没有重定向、没有别名：
+
+  | 旧 | 新 |
+  |---|---|
+  | `GET/POST /api/v1/account/overview` … | `… /api/v1/me/overview`（另有 `me/audit-logs`、`me/bans`） |
+  | `GET/POST /api/v1/profiles/minecraft` | `GET/POST /api/v1/me/minecraft-profiles` |
+  | `PUT /api/v1/profiles/minecraft/{uuid}/name` | `PUT /api/v1/me/minecraft-profiles/{uuid}/name` |
+  | `GET /api/v1/profiles/minecraft/{uuid}/textures` | `GET /api/v1/me/minecraft-profiles/{uuid}/textures` |
+  | `PUT/DELETE /api/v1/profiles/minecraft/{uuid}/textures/{texture_type}` | `PUT/DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{texture_type}` |
+  | `DELETE /api/v1/profiles/minecraft/{uuid}` | `DELETE /api/v1/me/minecraft-profiles/{uuid}` |
+  | `GET /api/v1/wardrobe/tags` | `GET /api/v1/me/wardrobe/tags`（衣柜过滤用的库标签字典） |
+  | `GET/POST /api/v1/wardrobe/textures…`、`PATCH/DELETE …/{texture_id}`、`PUT …/{texture_id}/tags`、`GET …/{texture_id}/image`/`/preview`、`POST/DELETE …/{texture_id}/library-submission` | 同形状，移至 `/api/v1/me/wardrobe/…` |
+  | `POST /api/v1/texture-library/textures/{texture_id}/copy` | `POST /api/v1/me/wardrobe/textures/{texture_id}/copy` |
+  | `POST /api/v1/texture-library/textures/{texture_id}/reports` | `POST /api/v1/me/texture-reports`（body 新增 `texture_id`） |
+  | `GET /api/v1/texture-library/tags`/`textures`/`textures/{texture_id}` | `GET /api/v1/pub/texture-library/…` |
+  | `GET /api/v1/texture-previews/{hash}/{file_name}` | `GET /api/v1/pub/texture-previews/{hash}/{file_name}` |
+  | `GET /api/v1/public/frontend-config` | `GET /api/v1/pub/frontend-config` |
+  | `GET /api/v1/permissions[/localizations]` | `GET /api/v1/me/permissions[/localizations]`（两个端点一直都要求会话） |
+
+  `/api/yggdrasil/**`、`/api/v1/auth/**`（含 `/auth/external-auth/**`，其 URL 逐字节不变——该子树现在嵌套进 `/auth` scope，actix 的前缀优先匹配不再依赖兄弟注册顺序）、`/api/v1/admin/**` 与 `/api/v1/texture-images/{hash}` 不变。衣柜元数据投影（`url`/`preview_url`）与预览 URL 构造器现在发出新路径，面板页面除服务层外无需代码改动即可渲染。随附面板是这些路由的唯一已知消费者并与本变更同波发布；启动器不受影响——协议树逐字节一致。`scripts/check-route-doc-paths.py` 守卫（PR #279）把每个文档路径钉到注册树上，注解与注册不再可能漂移。(#277)
 
 - **Breaking:存储的「通配符 + 凭据」CORS 组合现在拒绝配置，而不是静默降级** — 运行时配置里对这个会把凭据泄露给所有 origin 的组合存在三处本地防护：两个写检查（每个键一个，各自读同组值），以及 `build_cors_policy` 里一处静默降级——它让已存储的 `*` + 凭据组合继续运行但拒绝一切 origin。该规则现在归 AsterForge 所有（#911）：内核的 `RuntimeCorsPolicy::validate()` 在策略构建处运行，被拒绝的组合通过内核的 fail-closed 引擎使配置变更失败——启动期拒绝启动，运行期继续使用上一个良好值。两个写检查、其 `.validated_with` 接线、降级分支和 `SettingValueProblem::CredentialsWithWildcard` 变体一并退役；拒绝以点名 `cors_allow_credentials` 的键控配置错误呈现，附内核的可操作文本。存储中已有该组合的部署（只有绕过存储自身检查才写得进去）必须在升级前列出明确的 origin 列表或关闭凭据。Forge git 修订前进到包含 AsterForge#911 与 #933。(#254)
 

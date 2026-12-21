@@ -4,15 +4,15 @@
 
 Every request resolves through:
 
-1. **JWT access token** (Forge `aster_forge_auth`): claims carry `sub` (stringified `users.id`), `sid` (session id), `session_version` (generation fence), `token_type` (access/refresh), `restriction` (password-change gate), and `jti` (refresh only).
-2. **`AuthenticatedClaims`** (`src/services/auth_service/tokens.rs`): the product view over Forge claims — numeric `user_id`, `session_version`, `jti`, `password_change`, `token_type`. Roles and operator scopes are **not** in the token; they are read from the database per request, so scope and role changes take effect immediately.
-3. **Database lookup**: `users.id` by `sub`; `session_version` compared against `users.session_version`; `restriction` must match `users.must_change_password` exactly.
+1. **JWT access token** (Forge `aster_forge_auth` session credential): claims carry `sub` (the account's public UUID, not the internal numeric id), `sid` (the Forge session id), `session_version` (the account generation fence), `token_type` (access/refresh), `restriction` (the password-change gate), and `jti` (refresh only).
+2. **Session resolution** (`JwtAuth` in `src/api/middleware/auth.rs`): the request credential (the access cookie or a bearer token) is resolved to a session and account through Forge's browser session transport; unsafe methods on the cookie credential additionally require the trusted-source and double-submit CSRF checks (Forge's rules). `session_version` and `restriction` are checked in session verification and the product's per-request checks.
+3. **Per-request lookups** (`services/auth/local::current_user` + `auth_request_user_info`): roles, operator scopes, and the email standing are **not** in the token; they are read from the database per request and assembled into `AuthUserInfo` (`src/services/auth/local/shared.rs`), so role and scope changes take effect immediately.
 
-Refresh rotation checks the refresh `jti` against `auth_sessions.current_refresh_jti`, records the previous jti (replay detection), and bumps `last_seen`. `session_version` bumps invalidate every outstanding token (password change, admin disable, admin scope changes).
+Refresh rotation runs inside Forge's session machinery: the refresh `jti` is checked against `auth_sessions.current_refresh_jti`, the previous jti is recorded (replay detection), and `last_seen` is bumped. `session_version` bumps invalidate every outstanding token (password change, admin disable, admin scope changes).
 
 ## Roles
 
-`UserRole` (SeaORM active enum on `users.role`): `Admin`, `Operator`, `User`.
+`UserRole` (SeaORM active enum on `account_profiles.role` — the Yggdrasil role row above the Forge account): `Admin`, `Operator`, `User`.
 
 - `Admin` — full backend access; protected from modification by other admins.
 - `Operator` — admin access restricted to granted areas.
@@ -20,20 +20,20 @@ Refresh rotation checks the refresh `jti` against `auth_sessions.current_refresh
 
 ## Operator Area Grants
 
-`OperatorScope`-style grants are stored as namespaced identifiers in `user_operator_scopes` (one row per grant):
+Grants are stored as namespaced identifiers in `user_operator_scopes` (one row per grant; the `scope` column is a `PermissionId`):
 
 ```
-com.astercosm.yggdrasil.permission.admin.{overview|users|profiles|texture_library|audit|tasks|settings|external_auth}
+com.astercosm.yggdrasil.permission.admin.{overview|users|profiles|texture_library|audit|tasks}
 ```
 
-Enforcement is `RequireAdminOrScope` on each admin route group (`src/api/middleware/admin.rs`):
+The builtin descriptor table `BUILTIN_DESCRIPTORS` (`crates/aster_yggdrasil_model/src/types/permission.rs`, six admin areas plus five player capabilities) is carried by the `PermissionRegistry`: every id is validated at construction and the admin UI renders entries from descriptors. Role/scope changes bump `session_version`, so outstanding tokens die immediately.
+
+Enforcement is `RequireAdminOrScope` on each admin route group (`src/api/middleware/admin.rs`, constructed per area as `RequireAdminOrScope::new(permission::admin::TEXTURE_LIBRARY)`):
 
 ```rust
 user.role.is_admin()
     || (user.role == UserRole::Operator && user.operator_scopes.contains(&scope))
 ```
-
-Planned migration (issue #13): the grants move from bare area names to the full namespaced ids above, carried by a `PermissionRegistry` (descriptor-first, modeled on the AsterACME `ProviderRegistry`) that validates ids at construction and lets the admin UI render unknown entries from descriptors. Role/scope changes bump `session_version`, so outstanding tokens die immediately.
 
 Descriptor labels are backend-owned. Each descriptor's `label_i18n_key` must have a translation in `BUILTIN_PERMISSION_MESSAGES`, declared with `permission_message!`, and every locale must carry the default `en` key set; otherwise registry construction fails startup. `GET /api/v1/me/permissions/localizations?locale=` serves one locale's bundle. Resolution goes exact, then parent tag, then `en`, and the response carries a strong ETag. The panel installs the bundle into the `aster_permissions` i18n namespace and falls back to its static keys, then to the descriptor's English `label`. This follows AsterDrive's storage-connector localization.
 
@@ -48,11 +48,11 @@ com.astercosm.yggdrasil.capability.texture.upload
 com.astercosm.yggdrasil.capability.texture_library.interact
 ```
 
-`ban_service` enforces deny rules at the capability use sites (Yggdrasil endpoints, texture upload, profile management, texture library). Bans apply to players; admin panel access is governed by the grants above — the two vocabularies never intersect (`permission.admin.*` vs `capability.*`).
+`services::user::ban` enforces deny rules at the capability use sites (Yggdrasil endpoints, texture upload, profile management, texture library). Bans apply to players; admin panel access is governed by the grants above — the two vocabularies never intersect (`permission.admin.*` vs `capability.*`).
 
 ## Password Handling
 
-Hashing and verification run through `aster_forge_auth::PasswordHashRuntime` (bounded argon2 worker pool) hosted in `RuntimeConfig::AuthRuntimes`. Unknown identifiers at login burn the runtime's dummy hash so response timing does not reveal account existence. `must_change_password` maps to Forge `Restriction::MustChangePassword` on the token and is enforced again per request in `current_user`.
+Hashing and verification run through `aster_forge_auth::PasswordHashRuntime` (bounded argon2 worker pool), built at startup by `src/runtime/accounts.rs`. Unknown identifiers at login burn the runtime's dummy hash so response timing does not reveal account existence. `must_change_password` maps to Forge `Restriction::MustChangePassword` on the token and is enforced again per request.
 
 ## Per-IP Rate Limit
 
@@ -74,7 +74,7 @@ The same `IpRateLimits` set holds three more tiers, each one bucket per client I
 
 ## Login Failure Backoff
 
-Password logins on `POST /api/v1/auth/login` and Yggdrasil `authserver/authenticate` share a per-identifier failure backoff (`services::auth::login_backoff`, AsterDrive's WebDAV model): from the third failure within 15 minutes, further attempts are refused for 2s, doubling per failure up to 60s. State lives in the shared cache (hashed, normalized identifier keys; cluster-wide with Redis), follows the static `rate_limit.enabled` switch, and does nothing with the noop cache.
+Password logins on `POST /api/v1/auth/login` and Yggdrasil `authserver/authenticate` share a per-identifier failure backoff (Forge's `aster_forge_auth::credentials` `LoginBackoff`, executed by `CredentialVerifier` at the credential-check entry; defaults: threshold 3, 15-minute window, 2s initial delay, 60s cap): from the third failure within 15 minutes, further attempts are refused for 2s, doubling per failure up to 60s. State lives in the shared cache (hashed, normalized identifier keys; cluster-wide with Redis), follows the static `rate_limit.enabled` switch, and does nothing with the noop cache.
 
 - **Order.** Web login: IP limit (route middleware) → captcha → backoff → credentials. Yggdrasil `authenticate`: IP limit (route middleware) → per-username token bucket → request validation → backoff → credentials. A request the IP limit rejects never reaches the captcha or the backoff, so it neither counts as a failure nor extends a block. The captcha comes before the backoff so that, when the login captcha is enabled, requests without a solved captcha can neither feed nor probe an account's backoff, and holding a real user in backoff costs one solved captcha per attempt. With the captcha off (the default) and on Yggdrasil, nothing but the IP and per-username buckets limits how cheaply an attacker can keep the backoff engaged; the 60s cap bounds what each failed attempt costs the owner.
 - **No enumeration.** The key is the identifier as submitted, never the resolved account, and unknown identifiers are recorded exactly like wrong passwords, so known and unknown accounts produce identical status, body, and `Retry-After` sequences. A blocked attempt is rejected before any lookup or Argon2 work for both. Yggdrasil `authenticate` also verifies the password (or burns the dummy hash for unknown identifiers) before consulting account state, so disabled, pending, and banned accounts cost the same as wrong passwords. Consequence: a username and the account's email are counted separately — linking them would leak which email belongs to which username.
@@ -84,4 +84,4 @@ Password logins on `POST /api/v1/auth/login` and Yggdrasil `authserver/authentic
 
 ## Protocol Credentials
 
-Yggdrasil tokens are a separate credential family (`yggdrasil_token` table, sha256-hashed access tokens, `selected_profile` binding). They are independent from site JWT sessions and are revoked by profile deletion, admin user deletion, bans (`yggdrasil_access`), and `invalidate`/`signout`.
+A Yggdrasil launcher credential runs on Forge's account kernel: a launcher session is a Forge session (bearer access token) plus the product-side protocol extension row `yggdrasil_session_extras` (the client token sealed with `secrets.master_key`, the `selected_profile` binding, and the temporary-invalidation stamp left by renames). It shares one session store with the site JWT sessions and is revoked by profile deletion, admin user deletion, bans (`capability.yggdrasil.access`), and `invalidate`/`signout`.

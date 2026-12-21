@@ -50,6 +50,15 @@ description: AsterYggdrasil 文档贡献说明，说明页面放置、读者任�
 
 新增页面时，按读者第一次需要它的位置插入。
 
+## 新页面要同时挂两处导航
+
+站内导航数据有两个事实源，新增或移动页面必须同时改：
+
+1. `docs/astro.config.mjs` 的 `sidebar`：中文 `label` + `translations["en-US"]`，决定侧边栏分组和顺序。
+2. `docs/src/lib/nav-menu.ts`：`chineseNavigation` 和英文数组各一条，决定顶栏下拉菜单。
+
+漏改任何一处，中英文站点或侧边栏与顶栏就会出现导航不一致。改完两处后按下面的验证步骤跑构建，并分别在中文页和英文页点一遍入口。
+
 ## 术语要和产品域一致
 
 文档里优先使用产品和界面上的叫法。必要时第一次出现可以补英文或内部名。
@@ -125,6 +134,10 @@ description: 用一句话说明这页的用途和边界。
 - 不为了“完整”复制另一页的大段内容，应该链接过去。
 - Yggdrasil 协议 API 和 `/api/v1` 站点 API 要分开讲，避免混用响应格式。
 
+## 配置文档的粒度
+
+写静态配置（`config.toml` 的节和键）时，每一节用一张"选项 / 默认值 / 作用"表格，不写大段散文。表格里的默认值必须与 `config.example.toml` 的注释和 `src/config/schema.rs` 的 serde 默认值一致；两个事实源冲突时先停下核对代码，不要凭印象填。运行时配置（管理后台里的设置项）的键名和取值范围以 `src/config/` 下各领域模块的声明为准。
+
 ## 改完必须验证
 
 改完文档至少跑：
@@ -139,6 +152,13 @@ bun run docs:build
 ```bash
 cd docs
 bun run docs:dev
+```
+
+文档站和 `developer-docs/` 是两个 Astro 站，`docs:build` 只构建用户文档站；改了会影响两站的内容（导航约定、共享组件、构建配置）时，用完整构建链验证：
+
+```bash
+cd docs
+bun run docs:build:all
 ```
 
 然后自己点一遍：

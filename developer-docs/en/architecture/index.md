@@ -37,11 +37,11 @@ Both AsterDrive and AsterYggdrasil use the same three-track model, with Forge ow
 | --- | --- | --- |
 | Static TOML snapshot | Product (`src/config/`, OnceLock + loader) | `config.toml`, schema in `src/config/schema.rs` |
 | Hot-reloadable runtime config | `aster_forge_config::SyncRuntimeConfig` behind `RuntimeConfig` | `system_config` DB table |
-| System-config registry | Product definitions (`src/config/definitions.rs`) validated by Forge | seeded by `ensure_defaults` |
+| System-config registry | Product definitions (`src/config/definitions/`) validated by Forge | seeded by `ensure_defaults` |
 
-Forge owns the schema types for shared sections directly (`aster_forge_cache::CacheConfig`, `aster_forge_config::ConfigSyncConfig`, `aster_forge_logging::LoggingConfig`); product sections (`server`, `auth`, `texture_storage`, `rate_limit`, `network_trust`, `deployment`) are product schemas — a deliberate boundary.
+Forge owns the schema types for shared sections directly (`aster_forge_cache::CacheConfig`, `aster_forge_config::ConfigSyncConfig`, `aster_forge_logging::LoggingConfig`, `aster_forge_metrics::ObservabilityConfig`, `aster_forge_db::DatabaseConfigInput`); product sections (`deployment`, `server`, `worker`, `auth`, `texture_storage`, `rate_limit`, `network_trust`, `frontend`, `secrets`) are product schemas — a deliberate boundary. The full section ownership table lives in [config model](config-model.md).
 
-`RuntimeConfig` also hosts process runtimes: `AuthRuntimes` (Forge `JwtSigner`/`JwtVerifier` plus a bounded `PasswordHashRuntime` and a dummy-hash credential) and the config-sync runtime. TTL keys hot-reload; the JWT secret is boot-time only.
+`RuntimeConfig` = the stored-settings cache (`SyncRuntimeConfig`) plus policy values derived from it (`DerivedConfig`s that follow the cache automatically). Forge's authentication stack (`JwtVerifier`, `PasswordHashRuntime`, `LoginBackoff`) is built at startup by `src/runtime/accounts.rs`. Token TTLs are ordinary runtime settings and apply to the next issued token; the JWT secret is a boot-time static setting.
 
 ## Database Handles and Transactions
 
@@ -108,7 +108,7 @@ See [auth-model.md](auth-model.md) for the identity chain, roles, operator area 
 
 ## Texture Lifecycle
 
-The material lifecycle state machine (`is_wardrobe_item`, `library_status`, profile bindings) and its transition rules live in [texture-lifecycle.md](texture-lifecycle.md).
+The material lifecycle (wardrobe membership rows, library review rounds, profile bindings) and its transition rules live in [texture-lifecycle.md](texture-lifecycle.md).
 
 ## Texture Search
 

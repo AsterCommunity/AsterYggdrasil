@@ -26,7 +26,7 @@ Yggdrasil 协议接口返回协议格式，不使用项目 API envelope。`/api/
 
 ## Wardrobe 和公共材质库
 
-Wardrobe 是用户自己的材质库。上传到 wardrobe 的材质默认只属于当前用户，用户可以把其中一张绑定到自己的 Minecraft profile，也可以把材质设置为公开并提交到公共材质库。
+Wardrobe 是用户自己的材质库。上传到 wardrobe 的材质默认只属于当前用户，用户可以把其中一张绑定到自己的 Minecraft profile，也可以把材质提交到公共材质库——提交本身就是要公开发布的意图，没有单独的“公开”开关。
 
 公共材质库由运行时配置控制：
 
@@ -36,12 +36,11 @@ Wardrobe 是用户自己的材质库。上传到 wardrobe 的材质默认只属�
 用户侧常用流程：
 
 1. 上传 skin/cape 到 wardrobe。
-2. 把材质 visibility 改为 `public`。
-3. 提交公共材质库。
-4. 如果需要审核，等待管理员通过；如果不需要审核，提交后直接成为 `published`。
-5. 其他登录用户可以从公共材质库复制该材质到自己的 wardrobe。
+2. 提交公共材质库——提交即发布意图，不存在“先把材质可见性改为公开”的步骤。
+3. 如果需要审核，等待管理员通过审核轮次；如果不需要审核，提交后直接成为 `published`。
+4. 其他登录用户可以从公共材质库复制该材质到自己的 wardrobe。
 
-公共材质库只展示已经发布的公开材质。私有材质、待审核材质、被打回材质和已下架材质不会出现在公共列表或公共详情里。
+公共材质库只展示已经发布的材质。未提交过的材质、待审核材质、被打回材质和已下架材质不会出现在公共列表或公共详情里。
 
 公共材质库相关站点 API：
 
@@ -59,21 +58,23 @@ DELETE /api/v1/me/wardrobe/textures/{texture_id}/library-submission
 
 ## 审核、下架和举报
 
-材质的公共库状态由 `library_status` 表示。当前主要状态包括：
+材质的公共库状态由 `library_status` 表示。当前取值包括：
 
-- `private`: 不在公共材质库中。
+- `private`: 不在公共材质库中（从未提交过，或提交后被用户撤回、管理员下架）。
 - `pending_review`: 已提交，等待管理员审核。
 - `published`: 已发布到公共材质库。
 - `rejected`: 管理员打回。
 
-管理员可以在材质库后台处理提交：
+每次提交公共材质库都会创建一条审核轮次（round）记录。审核决定落在轮次上，而不是材质本身：同一材质多次提交时，每一次提交都有自己独立的审核结果。
+
+管理员可以在材质库后台按审核轮次处理提交：
 
 ```text
 GET  /api/v1/admin/texture-library/textures
 GET  /api/v1/admin/texture-library/textures/{texture_id}
-POST /api/v1/admin/texture-library/textures/{texture_id}/approve
-POST /api/v1/admin/texture-library/textures/{texture_id}/reject
-POST /api/v1/admin/texture-library/textures/{texture_id}/unpublish
+POST /api/v1/admin/texture-library/rounds/{round_id}/approve
+POST /api/v1/admin/texture-library/rounds/{round_id}/reject
+POST /api/v1/admin/texture-library/rounds/{round_id}/unpublish
 ```
 
 用户可以举报已经发布的公共材质。举报必须登录，不能举报自己的材质，不能举报私有、待审核、打回或已下架材质。同一用户对同一材质只能保留一条 pending 举报。
@@ -93,7 +94,7 @@ POST /api/v1/admin/texture-library/reports/{report_id}/accept
 POST /api/v1/admin/texture-library/reports/{report_id}/reject
 ```
 
-举报成立会把对应材质从公共材质库下架，并把处理备注写入材质的审核意见。材质所有者在 wardrobe 里可以看到下架状态和处理说明。
+举报成立会把对应材质从公共材质库下架，释放该材质的所有 profile 绑定（违规内容不应继续被穿戴），并把处理备注写入材质的审核意见。材质所有者在 wardrobe 里可以看到下架状态和处理说明。被下架或被打回的材质需要重新提交审核，通过后才能再次绑定到 profile。
 
 如果管理员没有从举报队列处理，而是直接从材质管理页下架一个已发布材质，系统也会把该材质现有 pending 举报标记为 `accepted`，并复用下架备注作为举报处理备注。这样举报队列不会残留已经被直接处理的 pending 记录。
 
@@ -126,7 +127,7 @@ authlib-injector 文档允许旧式 cape 使用 `22x17` 的整数倍，但它不
 材质 hash 使用处理后 PNG 文件内容计算，并作为公开 URL 的最后一段：
 
 ```text
-/api/yggdrasil/textures/{sha256}
+/api/yggdrasil/textures/{hash}
 ```
 
 Minecraft/authlib-injector 客户端会把 URL 文件名当作材质标识缓存，所以同一张处理后图片会稳定命中同一个 hash。

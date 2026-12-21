@@ -37,11 +37,11 @@ AsterYggdrasil 与 AsterDrive 使用同一套三轨配置模型，Forge 拥有�
 | --- | --- | --- |
 | 静态 TOML 快照 | 产品（`src/config/`，OnceLock + loader） | `config.toml`，schema 在 `src/config/schema.rs` |
 | 可热更运行时配置 | `aster_forge_config::SyncRuntimeConfig`，由 `RuntimeConfig` 包装 | `system_config` DB 表 |
-| system-config 定义注册表 | 产品定义（`src/config/definitions.rs`），由 Forge 校验归一化 | `ensure_defaults` 播种 |
+| system-config 定义注册表 | 产品定义（`src/config/definitions/`），由 Forge 校验归一化 | `ensure_defaults` 播种 |
 
-Forge 直接拥有共享段的 schema 类型（`aster_forge_cache::CacheConfig`、`aster_forge_config::ConfigSyncConfig`、`aster_forge_logging::LoggingConfig`）；产品段（`server`、`auth`、`texture_storage`、`rate_limit`、`network_trust`、`deployment`）是产品 schema——这是刻意边界。
+Forge 直接拥有共享段的 schema 类型（`aster_forge_cache::CacheConfig`、`aster_forge_config::ConfigSyncConfig`、`aster_forge_logging::LoggingConfig`、`aster_forge_metrics::ObservabilityConfig`、`aster_forge_db::DatabaseConfigInput`）；产品段（`deployment`、`server`、`worker`、`auth`、`network_trust`、`rate_limit`、`frontend`、`secrets`、`texture_storage`）是产品 schema——这是刻意边界。完整段归属表见 [配置模型](config-model.md)。
 
-`RuntimeConfig` 还承载进程运行时：`AuthRuntimes`（Forge `JwtSigner`/`JwtVerifier` 加有上限的 `PasswordHashRuntime` 和 dummy-hash 凭据）以及 config-sync 运行时。TTL key 热更；JWT secret 仅启动期。
+`RuntimeConfig` = 存储设置缓存（`SyncRuntimeConfig`）+ 从缓存派生的策略值（`DerivedConfig`，自动跟随缓存变化）。Forge 的认证栈（`JwtVerifier`、`PasswordHashRuntime`、`LoginBackoff`）由 `src/runtime/accounts.rs` 在启动时构建。token TTL 是普通 runtime 设置，对下一个签发的 token 生效；JWT 密钥是启动期静态配置。
 
 ## 数据库句柄与事务
 
@@ -77,7 +77,7 @@ wire 形状：
 
 ## 材质生命周期
 
-材质生命周期状态机(`is_wardrobe_item`、`library_status`、profile 绑定)与转移规则见 [texture-lifecycle.md](texture-lifecycle.md)。
+材质生命周期(衣柜成员行、公开库审核轮次、profile 绑定)与转移规则见 [texture-lifecycle.md](texture-lifecycle.md)。
 
 ## 材质搜索
 

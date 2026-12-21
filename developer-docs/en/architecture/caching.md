@@ -11,15 +11,17 @@ table below so a stale entry cannot outlive the resource it describes.
 | Texture blob byte LRU (`cache::bytes`) | texture SHA-256 | 1h, 64 MiB budget | `invalidate_texture_hash_caches` (deletion/unbind/unreferenced cleanup). Process-local and consulted only after the blob lookup resolved the hash; because every lookup hit is validated against the database (next row), a request whose lookup starts after the deletion committed never serves the deleted texture's bytes, on any node |
 | Texture preview LRU (`preview::cache`) | storage key (hash + render fingerprint) | 1h, 64 MiB budget | None needed: identity resolution queries the DB before the cache, so a preview 404s only when the hash resolves to no texture row *and* matches no built-in default skin |
 | Blob lookup (`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`, plus **self-validation on hit**: a hit is confirmed with one indexed query that the hash still resolves to the cached storage key; on mismatch the entry is dropped and refilled from the database. A lost or racing invalidation costs one extra read; a lookup that starts after the deletion committed never gets a stale answer (a request already validated before the commit may finish with the key it saw) A missing object additionally evicts the entry and re-resolves the hash once |
-| Profile properties (textures property) | `yggdrasil:profile-properties:{profile_id}` + `profile.updated_at` stamp | 300s | `invalidate_profile_properties_cache` **plus** `touch_by_id` version stamp (double safeguard) |
+| Profile properties (textures property) | Forge group cache: group `com.astercosm.yggdrasil.profile-properties`, child per profile id; each leaf key embeds the `profile.updated_at` stamp, the signing choice, the uploadable-textures hash, and the policy fingerprint | 300s | `invalidate_profile_properties` (whole group) **plus** the `touch_by_id` version stamp (double safeguard) |
 | Profile name summary | `yggdrasil:profile-name-summary:{name}` | 300s | Rename clears old and new names; profile deletion clears the name |
-| Yggdrasil token | `yggdrasil:token:{access_token_hash}` | 60s | Rotation, sign-out, rename, admin user delete |
-| Session forward servers | `yggdrasil:session-forward:enabled:v1` (fixed key) | 60s | Admin config change calls `session_flow::invalidate_session_forward_server_cache` |
-| Join session | `yggdrasil:join:{...}` | 30s | Self-expiring |
-| Captcha challenge | `auth:captcha:{id}` | policy TTL | Self-expiring |
+| Session forward servers | `yggdrasil:session-forward:enabled:v1` (fixed key) | 60s | Admin config change calls `session_flow::invalidate_session_forward_server_cache` (which clears through `cache::invalidate_session_forward_servers`) |
+| Join session | `yggdrasil:join:{server_id}` | 30s | Self-expiring; each record carries the launcher session's `sid`, and `hasJoined` re-checks that the session is still live |
+| Captcha challenge | `auth:captcha:{id}` | policy TTL | Self-expiring; the wrong-answer budget is an atomic GCRA bucket (`com.astercosm.yggdrasil.captcha-attempts`) |
 
 Avatar images are not cached server-side: their URLs embed an avatar
-version that is bumped on update (URL cache busting).
+version that is bumped on update (URL cache busting). A Yggdrasil access
+token has no process-local cache of its own: it is a bearer session
+credential of Forge's account kernel, and `token.live` validates against
+the store on every use.
 
 ## Change-path checklist
 
@@ -46,8 +48,6 @@ version that is bumped on update (URL cache busting).
   inside Forge's `aster_forge_db::transaction::with_effects` instead of
   invalidating after `?`: an error with an unknown commit outcome must not
   skip them.
-- **Rotating or revoking a Yggdrasil token** — call the matching
-  `invalidate_token*` variant with the access-token hash.
 - **Changing session forward server configuration** — call
   `session_flow::invalidate_session_forward_server_cache` (the cache
   uses a fixed key, so the invalidation is unconditional).
