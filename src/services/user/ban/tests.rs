@@ -98,7 +98,7 @@ async fn revoke_after_a_wait(
         async move { revoke_user_ban(&state, Actor::Offline, ban_id, None).await }
     });
     // Let the revocation reach the pool and wait for the held connection.
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    test_support::until_call_is_queued_on_the_pool(state.writer_db()).await;
     manual.set(during_wait);
     release.notify_one();
     holder.await.unwrap().unwrap();

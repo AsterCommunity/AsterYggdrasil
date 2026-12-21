@@ -90,7 +90,7 @@ async fn a_deletion_dates_the_released_blob_after_its_wait() {
         }
     });
     // Let the deletion reach the pool and wait for the held connection.
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    test_support::until_call_is_queued_on_the_pool(state.writer_db()).await;
     let after_wait = manual_reading(&manual) + chrono::Duration::minutes(5);
     manual.set(after_wait);
     release.notify_one();
