@@ -12,7 +12,7 @@ import {
 	writeJsonStorageItem,
 	writeStorageItem,
 } from "@/lib/storage";
-import { authService } from "@/services/authService";
+import { authService, invalidateMeCache } from "@/services/authService";
 import { externalAuthService } from "@/services/externalAuthService";
 import {
 	type ApiClientErrorCode,
@@ -454,6 +454,45 @@ function delay(ms: number) {
 }
 
 /**
+ * Re-reads `/auth/me` after a refresh (local or an adopted peer's) and
+ * commits the identity the rotated cookie belongs to. This is the one
+ * post-rotation identity sync; it runs OUTSIDE the cross-tab refresh lock,
+ * because a 401 token error on this read re-enters the refresh chain through
+ * the http interceptor, and reading under the origin-wide lock would let the
+ * tab deadlock itself. A transient failure re-checks in the background; a
+ * definitive one ends the session through the caller.
+ */
+async function syncIdentityAfterRefresh(
+	set: (state: Partial<AuthState>) => void,
+	get: () => AuthState,
+	expiresAt: number | null,
+): Promise<void> {
+	let user: AuthUserInfo;
+	try {
+		user = await authService.me();
+	} catch (error) {
+		// The session may be valid but its owner is unknown: drop the old
+		// identity and hold the guards in the checking state instead of
+		// showing it.
+		persistUser(null);
+		set({
+			...authStateFromUser(null),
+			checking: true,
+			error: formatUnknownError(error),
+			errorCode: apiErrorCode(error),
+			expiresAt,
+			isAuthStale: true,
+			bootOffline: false,
+		});
+		if (isTransientApiFailure(error)) {
+			void recheckIdentityAfterRefresh(set, get, expiresAt, sessionGeneration);
+		}
+		throw error;
+	}
+	setAuthenticatedState(set, user, expiresAt);
+}
+
+/**
  * Re-reads `/auth/me` until it answers after a refresh whose identity read
  * failed transiently. Until then the store holds no user (`checking`), so no
  * screen can show the previous account's data under the new cookie.
@@ -708,44 +747,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		// (Forge REFRESH_REUSE_GRACE, 10s) stays the backstop for the races a
 		// best-effort browser lock cannot rule out (a tab suspended past its
 		// lease, a crashed waiter taking over an expired one).
+		//
+		// The lock covers only the token rotation: `/auth/refresh` never re-enters
+		// the interceptor's refresh retry (it is in the skip list), while the
+		// identity read below can, so it must run outside the lock.
+		let expiresAt: number | null = null;
 		const refreshedLocally = await runWithCrossTabRefreshLock(
 			async () => {
 				sessionGeneration += 1;
 				const response = await authService.refresh();
-				const expiresAt = persistSession(response);
-				// Another tab may have re-authenticated as a different account and
-				// replaced the shared refresh cookie, so the cached profile cannot be
-				// trusted across a refresh: always re-read the identity the new cookie
-				// actually belongs to.
-				let user: AuthUserInfo;
-				try {
-					user = await authService.me();
-				} catch (error) {
-					// The session is valid but its owner is unknown: drop the old
-					// identity and hold the guards in the checking state instead of
-					// showing it. A transient failure re-checks in the background; a
-					// definitive one ends the session through the caller.
-					persistUser(null);
-					set({
-						...authStateFromUser(null),
-						checking: true,
-						error: formatUnknownError(error),
-						errorCode: apiErrorCode(error),
-						expiresAt,
-						isAuthStale: true,
-						bootOffline: false,
-					});
-					if (isTransientApiFailure(error)) {
-						void recheckIdentityAfterRefresh(
-							set,
-							get,
-							expiresAt,
-							sessionGeneration,
-						);
-					}
-					throw error;
-				}
-				setAuthenticatedState(set, user, expiresAt);
+				expiresAt = persistSession(response);
 			},
 			{
 				// A refresh the server definitively rejected ends the shared session
@@ -755,11 +766,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 					isTokenAuthError(error) ? "auth" : "transient",
 			},
 		);
-		if (refreshedLocally) return;
+		if (refreshedLocally) {
+			await syncIdentityAfterRefresh(set, get, expiresAt);
+			return;
+		}
 		// Another tab refreshed the shared cookie: adopt its result by re-reading
 		// the identity the rotated cookie belongs to instead of refreshing again.
+		// The cached profile and its in-flight read belong to the pre-rotation
+		// cookie, so the adopt read must go to the server.
 		sessionGeneration += 1;
-		await get().refreshUser();
+		invalidateMeCache();
+		await syncIdentityAfterRefresh(
+			set,
+			get,
+			get().expiresAt ?? readStoredExpiresAt(),
+		);
 	},
 	async logout() {
 		try {

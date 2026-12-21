@@ -11,10 +11,14 @@ const authServiceMock = vi.hoisted(() => ({
 	updateProfile: vi.fn(),
 	setAvatarSource: vi.fn(),
 	uploadAvatar: vi.fn(),
+	invalidateMeCache: vi.fn(),
 }));
 
 vi.mock("@/services/authService", () => ({
 	authService: authServiceMock,
+	invalidateMeCache: (
+		...args: Parameters<typeof authServiceMock.invalidateMeCache>
+	) => authServiceMock.invalidateMeCache(...args),
 }));
 
 const fullUser = {
@@ -87,6 +91,7 @@ describe("authStore persistence", () => {
 		authServiceMock.updateProfile.mockReset();
 		authServiceMock.setAvatarSource.mockReset();
 		authServiceMock.uploadAvatar.mockReset();
+		authServiceMock.invalidateMeCache.mockReset();
 		authServiceMock.me.mockResolvedValue(fullUser);
 		authServiceMock.login.mockResolvedValue({ expires_in: 3600 });
 		authServiceMock.register.mockResolvedValue({ expires_in: 3600 });
@@ -279,6 +284,7 @@ describe("authStore persistence", () => {
 		await useAuthStore.getState().login("steve", "password");
 		authServiceMock.me.mockClear();
 		authServiceMock.refresh.mockClear();
+		authServiceMock.invalidateMeCache.mockClear();
 		seedPeerRefreshLock();
 		seedPeerRefreshEvent("success");
 		authServiceMock.me.mockResolvedValueOnce({
@@ -293,8 +299,65 @@ describe("authStore persistence", () => {
 		// re-reads the identity the rotated cookie belongs to.
 		expect(authServiceMock.refresh).not.toHaveBeenCalled();
 		expect(authServiceMock.me).toHaveBeenCalledTimes(1);
+		// The cached identity and its in-flight read belong to the
+		// pre-rotation cookie, so the adopt read must go to the server.
+		expect(authServiceMock.invalidateMeCache).toHaveBeenCalledTimes(1);
 		expect(useAuthStore.getState().user?.username).toBe("alex");
 		expect(useAuthStore.getState().isAuthenticated).toBe(true);
+	});
+
+	it("reads the post-refresh identity only after the cross-tab lock is released", async () => {
+		const { useAuthStore } = await loadStore();
+		await useAuthStore.getState().login("steve", "password");
+		authServiceMock.me.mockClear();
+		authServiceMock.me.mockImplementationOnce(async () => {
+			// Reading /auth/me under the origin-wide lock lets a 401 token
+			// error on it re-enter the refresh chain and deadlock the same
+			// lock; by the time the identity read runs, the lease must be gone.
+			expect(localStorage.getItem("aster-auth-refresh-lock")).toBeNull();
+			return fullUser;
+		});
+
+		await expect(useAuthStore.getState().refresh()).resolves.toBeUndefined();
+		expect(authServiceMock.me).toHaveBeenCalledTimes(1);
+	});
+
+	it("drops the stale identity when the adopted peer session's identity read fails transiently", async () => {
+		vi.useFakeTimers();
+		try {
+			const { useAuthStore } = await loadStore();
+			const { ApiError } = await import("@/services/http");
+			await useAuthStore.getState().login("steve", "password");
+			seedPeerRefreshLock();
+			seedPeerRefreshEvent("success");
+			const rateLimited = new ApiError("rate_limited", "Too Many Requests", {
+				retryable: true,
+			});
+			authServiceMock.me.mockRejectedValueOnce(rateLimited);
+			authServiceMock.me.mockResolvedValue({
+				...fullUser,
+				id: 8,
+				username: "alex",
+			});
+
+			await expect(useAuthStore.getState().refresh()).rejects.toBe(rateLimited);
+
+			// The displayed identity may belong to the pre-rotation account:
+			// the guards hold in checking until the re-read answers, exactly
+			// like the local refresh path.
+			const unverified = useAuthStore.getState();
+			expect(unverified.user).toBeNull();
+			expect(unverified.checking).toBe(true);
+			expect(localStorage.getItem("asteryggdrasil-cached-user")).toBeNull();
+
+			// The background re-check adopts the account the rotated cookie
+			// belongs to.
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(useAuthStore.getState().user?.username).toBe("alex");
+			expect(useAuthStore.getState().checking).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("keeps the session when the peer tab's refresh fails transiently", async () => {

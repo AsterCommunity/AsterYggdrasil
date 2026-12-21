@@ -173,8 +173,12 @@ describe("cross-tab refresh coordination", () => {
 	});
 
 	it("runs the lease under the Web Locks API when the browser provides it", async () => {
-		const request = vi.fn((_name: string, callback: () => Promise<boolean>) =>
-			callback(),
+		const request = vi.fn(
+			(
+				_name: string,
+				_options: { signal: AbortSignal },
+				callback: () => Promise<boolean>,
+			) => callback(),
 		);
 		vi.stubGlobal("navigator", { locks: { request } });
 		const { runWithCrossTabRefreshLock } = await loadModule();
@@ -184,13 +188,24 @@ describe("cross-tab refresh coordination", () => {
 
 		expect(request).toHaveBeenCalledTimes(1);
 		expect(request.mock.calls[0]?.[0]).toBe("aster-auth-refresh-lock");
+		expect(request.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
 		expect(refresh).toHaveBeenCalledTimes(1);
 		expect(localStorage.getItem("aster-auth-refresh-lock")).toBeNull();
 	});
 
 	it("propagates a peer refresh result through the Web Locks callback", async () => {
-		const request = vi.fn((_name: string, callback: () => Promise<boolean>) =>
-			callback(),
+		const request = vi.fn(
+			(
+				_name: string,
+				_options: { signal: AbortSignal },
+				callback: () => Promise<boolean>,
+			) =>
+				new Promise<boolean>((resolve, reject) => {
+					_options.signal.addEventListener("abort", () => {
+						reject(new DOMException("aborted", "AbortError"));
+					});
+					void callback().then(resolve, reject);
+				}),
 		);
 		vi.stubGlobal("navigator", { locks: { request } });
 		const { runWithCrossTabRefreshLock } = await loadModule();
@@ -202,6 +217,35 @@ describe("cross-tab refresh coordination", () => {
 
 		expect(refresh).not.toHaveBeenCalled();
 		expect(request).toHaveBeenCalledTimes(1);
+	});
+
+	it("gives up as a transient timeout when queueing for the Web Lock exceeds the deadline", async () => {
+		vi.useFakeTimers();
+
+		const request = vi.fn(
+			(
+				_name: string,
+				options: { signal: AbortSignal },
+				_callback: () => Promise<boolean>,
+			) =>
+				new Promise<boolean>((_resolve, reject) => {
+					options.signal.addEventListener("abort", () => {
+						reject(new DOMException("aborted", "AbortError"));
+					});
+					// The lock holder never finishes: the callback is never invoked.
+				}),
+		);
+		vi.stubGlobal("navigator", { locks: { request } });
+		const { runWithCrossTabRefreshLock } = await loadModule();
+		const refresh = vi.fn(async () => undefined);
+
+		const pending = expect(runWithCrossTabRefreshLock(refresh)).rejects.toThrow(
+			"peer auth refresh timed out",
+		);
+		await vi.advanceTimersByTimeAsync(45_000);
+		await pending;
+
+		expect(refresh).not.toHaveBeenCalled();
 	});
 
 	it("runs refresh directly when a competing lock disappears before waiting", async () => {

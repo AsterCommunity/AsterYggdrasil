@@ -554,9 +554,35 @@ export async function runWithCrossTabRefreshLock(
 	options: RunWithCrossTabRefreshLockOptions = {},
 ): Promise<boolean> {
 	if (typeof navigator !== "undefined" && navigator.locks) {
-		return navigator.locks.request(STORAGE_KEYS.refreshLock, () =>
-			runWithRefreshLease(refresh, options),
+		// The wait deadline must cover queueing for the Web Lock itself: the
+		// in-lease deadline below only starts once the lock is granted, so a
+		// hung holder would otherwise park every tab here indefinitely.
+		// Aborting a still-queued request gives up without refreshing — the
+		// holder keeps the lock and this tab keeps its session — and reports
+		// the same transient timeout the lease path reports.
+		const controller = new AbortController();
+		const deadline = setTimeout(
+			() => controller.abort(),
+			REFRESH_WAIT_TIMEOUT_MS,
 		);
+		try {
+			return await navigator.locks.request(
+				STORAGE_KEYS.refreshLock,
+				{ signal: controller.signal },
+				() => runWithRefreshLease(refresh, options),
+			);
+		} catch (error) {
+			if (
+				controller.signal.aborted &&
+				error instanceof DOMException &&
+				error.name === "AbortError"
+			) {
+				throw new PeerRefreshTimedOutError();
+			}
+			throw error;
+		} finally {
+			clearTimeout(deadline);
+		}
 	}
 	return runWithRefreshLease(refresh, options);
 }
