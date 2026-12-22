@@ -18,6 +18,14 @@ PR 使用 GitHub 原生 closing keyword（例如 `Fixes #123`）关联 Issue 后
 
 仅用于验收跟踪、但合并 PR 不应关闭 Issue 时，在 PR 正文使用严格字段 `Tracking-Issue: #123`。scheduled reconciliation 会同步该 Issue 的 `Wait For PR` 和进行中状态，但不会关闭它；正文中的普通 `Related to #123` 不参与自动状态迁移。
 
+## AI 归属门
+
+`.github/workflows/ai-attribution.yml` 监听 `pull_request_target`，按 aster-automation `v0.1.10` 起提供的 `ai-attribution` 模式扫描 PR 每个 commit message：命中 AI 工具的 `Co-Authored-By` trailer（共享词表；新增工具改 aster-automation 的 `src/ai-attribution.ts` 一处列表），以及 `Generated with`、`Assisted-By`、机器人 emoji 任意一行时，提交一条 `CHANGES_REQUESTED` review，逐 commit 列出违规 trailer 并逐字引用 `.github/ai-policy.md`（唯一事实源；`CONTRIBUTING.md` 的 AI-Assisted Contributions 一节指向它）。该 review 给出修复方式：改写 commit 去掉署名后 force-push。
+
+review 按 HEAD 幂等：同样的违规 commit 重跑不重复提交；违规集合变化时撤销旧 review 重新提交；head 干净或 PR 带 `Review: Ignore` 标签时自动撤销自己的 review。它只撤销 App 自己的 review，不碰人工或其它 bot 的 review；永不 approve、永不 merge。
+
+`validate-repository` 要求 `aiAttribution.policyPath` 指向 tracked 文件；`Review: Ignore` 标签必须已存在于仓库。
+
 ## CI 聚合与 PR Gate
 
 `.github/workflows/ci-diagnostics.yml` 在各 CI workflow 完成后重新读取 PR 最新 HEAD 的检查状态：
