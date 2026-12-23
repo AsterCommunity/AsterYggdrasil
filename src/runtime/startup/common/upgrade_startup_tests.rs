@@ -4,6 +4,7 @@
 //! upgrade path; the pre-adoption releases it models have shipped, and the one-time verification
 //! of their frozen migrations is recorded in the release history.
 
+use super::observability_startup_tests::default_logging_health;
 use super::observability_startup_tests::{TestRuntimeRoot, isolated_config};
 use super::prepare_common_state;
 use std::sync::Arc;
@@ -50,7 +51,7 @@ async fn a_synthetic_pre_adoption_database_starts_and_starts_again() {
     let config = Arc::new(config);
 
     for start in ["the upgrading start", "the start after the upgrade"] {
-        let prepared = prepare_common_state(Arc::clone(&config))
+        let prepared = prepare_common_state(Arc::clone(&config), default_logging_health())
             .await
             .unwrap_or_else(|error| panic!("{start} should succeed: {error}"));
         drop(prepared);

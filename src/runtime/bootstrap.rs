@@ -9,13 +9,16 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::runtime::LoggingHealth;
+
 /// Prepared process state needed by the runtime entrypoint.
 pub struct BootstrappedRuntime {
     /// Prepared product runtime state.
     pub state: crate::runtime::AppState,
     /// The account flows' worker, which the role's components run.
     pub flow_worker: crate::runtime::accounts::FlowWorker,
-    _logging: aster_forge_logging::LoggingGuard,
+    // Held past `state`'s lifetime: the shutdown report still logs after the state drops.
+    _logging: Arc<aster_forge_logging::LoggingGuard>,
 }
 
 /// Installs process hooks, loads configuration, initializes logging, and prepares runtime state.
@@ -31,11 +34,18 @@ pub async fn bootstrap(
     let (config, notes) = crate::config::init_config_at(location)?;
 
     // Notes the configuration file work produced reach the log once it runs.
-    let logging = aster_forge_logging::Logging::from_config(&config.logging)
-        .init(notes)
-        .map_err(|error| crate::errors::AsterError::config_error(error.to_string()))?;
+    let logging = Arc::new(
+        aster_forge_logging::Logging::from_config(&config.logging)
+            .init(notes)
+            .map_err(|error| crate::errors::AsterError::config_error(error.to_string()))?,
+    );
+    let logging_health: LoggingHealth = {
+        let logging = Arc::clone(&logging);
+        Arc::new(move || logging.sink_health())
+    };
 
-    let prepared = crate::runtime::startup::common::prepare_common_state(config).await?;
+    let prepared =
+        crate::runtime::startup::common::prepare_common_state(config, logging_health).await?;
 
     Ok(BootstrappedRuntime {
         state: prepared.state,

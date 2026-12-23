@@ -274,6 +274,7 @@ async fn build_state_inner(
         mail_outbox,
         accounts,
         task_queue,
+        logging_health: Arc::new(aster_forge_logging::SinkHealth::default),
     })
     .expect("integration test AppState should build");
 

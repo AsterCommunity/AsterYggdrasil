@@ -85,6 +85,12 @@ pub trait AuditRuntimeState {
     fn audit_store(&self) -> &aster_forge_audit::AuditLogStore;
 }
 
+/// Exposes the process logging guard's cumulative sink counters.
+pub trait LoggingRuntimeState {
+    /// Reads the non-blocking log outputs' dropped-line and refused-write counters.
+    fn logging_health(&self) -> &crate::runtime::LoggingHealth;
+}
+
 /// Exposes Forge's account kernel: accounts, sessions, the password verifier.
 pub trait AccountRuntimeState {
     /// The kernel connected at startup.
@@ -223,6 +229,12 @@ impl AuditRuntimeState for AppState {
 
     fn audit_store(&self) -> &aster_forge_audit::AuditLogStore {
         self.audit_store()
+    }
+}
+
+impl LoggingRuntimeState for AppState {
+    fn logging_health(&self) -> &crate::runtime::LoggingHealth {
+        self.logging_health()
     }
 }
 

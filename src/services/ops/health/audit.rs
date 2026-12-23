@@ -1,11 +1,12 @@
 //! The audit writer's health: Forge's bounded writer counts what it refuses,
-//! and this component reads [`AuditWriter::snapshot`] so dropped records show
-//! up in the diagnostics report instead of vanishing silently.
+//! and this component reads [`AuditWriter::snapshot`] and the delta since a
+//! held [`AuditWriterCheckpoint`] so dropped records show up in the
+//! diagnostics report instead of vanishing silently.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use aster_forge_audit::AuditWriter;
+use aster_forge_audit::{AuditWriter, AuditWriterCheckpoint};
 use aster_forge_runtime::{
     BufferedWriterState, HealthCheckOptions, HealthCheckScopes, HealthComponentReport,
     Registration, RuntimeComponentBundle, RuntimeComponentKind, RuntimeComponentRegistry,
@@ -33,9 +34,10 @@ impl AuditWriterHealthComponent {
 
 impl RuntimeComponentBundle for AuditWriterHealthComponent {
     fn register(self, registry: &mut RuntimeComponentRegistry, _: Registration) {
-        // One baseline per registration, shared by every check run: the
-        // comparison is against the previous check, not the process start.
-        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
+        // One checkpoint per registration, shared by every check run: each
+        // check reads the growth since the previous one. The checkpoint carries
+        // the writer identity, so a rebuilt writer counts from zero.
+        let checkpoint = Arc::new(std::sync::Mutex::new(self.writer.checkpoint()));
         registry
             .component(AUDIT_HEALTH_CHECK)
             .kind(RuntimeComponentKind::Product)
@@ -45,40 +47,10 @@ impl RuntimeComponentBundle for AuditWriterHealthComponent {
                     .with_scopes(HealthCheckScopes::diagnostics()),
                 move || {
                     let writer = Arc::clone(&self.writer);
-                    let baseline = Arc::clone(&baseline);
-                    async move { audit_writer_health_report(&writer, &baseline) }
+                    let checkpoint = Arc::clone(&checkpoint);
+                    async move { audit_writer_health_report(&writer, &checkpoint) }
                 },
             );
-    }
-}
-
-/// The refusal counters the previous check saw. Forge's counters are
-/// cumulative, so the component degrades on the *increase* since the last
-/// check: a drop that already happened once must not latch the component
-/// degraded forever, while drops that keep happening degrade every check.
-#[derive(Default)]
-struct RefusalBaseline {
-    full: u64,
-    not_running: u64,
-    invalid: u64,
-    clock: u64,
-}
-
-impl RefusalBaseline {
-    /// Whether any refusal counter grew since `self` was recorded, updating
-    /// `self` to the new values.
-    fn grew_since(&mut self, full: u64, not_running: u64, invalid: u64, clock: u64) -> bool {
-        let grew = full > self.full
-            || not_running > self.not_running
-            || invalid > self.invalid
-            || clock > self.clock;
-        *self = Self {
-            full,
-            not_running,
-            invalid,
-            clock,
-        };
-        grew
     }
 }
 
@@ -89,7 +61,7 @@ impl RefusalBaseline {
 /// either way.
 fn audit_writer_health_report(
     writer: &AuditWriter,
-    baseline: &std::sync::Mutex<RefusalBaseline>,
+    checkpoint: &std::sync::Mutex<AuditWriterCheckpoint>,
 ) -> HealthComponentReport {
     let snapshot = writer.snapshot();
     let buffered = &snapshot.writer;
@@ -113,22 +85,21 @@ fn audit_writer_health_report(
     );
 
     // `snapshot()` reads atomics without blocking, so the mutex is held only
-    // for this comparison and never across an await.
-    let refusals_grew = {
-        let mut baseline = baseline
+    // for this delta read and never across an await.
+    let delta = {
+        let mut checkpoint = checkpoint
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        baseline.grew_since(
-            buffered.refused.full,
-            buffered.refused.not_running,
-            snapshot.refused_invalid,
-            snapshot.refused_clock,
-        )
+        writer.snapshot_since(&mut checkpoint)
     };
-    let degraded = buffered.state == BufferedWriterState::Stopped
+    let refusals_grew = delta.refused_full > 0
+        || delta.refused_not_running > 0
+        || delta.refused_invalid > 0
+        || delta.refused_clock > 0;
+    let degraded = delta.state == BufferedWriterState::Stopped
         || refusals_grew
-        || buffered.batch_failure.is_some()
-        || buffered.direct_failure.is_some();
+        || delta.batch_failure.is_some()
+        || delta.direct_failure.is_some();
     if degraded {
         return HealthComponentReport::degraded(AUDIT_HEALTH_CHECK, message);
     }
@@ -203,10 +174,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_drop_degrades_the_report_and_it_recovers_when_drops_stop() {
-        let writer = draining_writer().await;
-        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
+        let writer = started_writer().await;
+        let checkpoint = Arc::new(std::sync::Mutex::new(writer.checkpoint()));
+        writer.begin_drain();
+        writer
+            .record(record("draining-writer-refused"))
+            .await
+            .expect_err("a record after begin_drain should be refused as NotRunning");
 
-        let report = audit_writer_health_report(&writer, &baseline);
+        let report = audit_writer_health_report(&writer, &checkpoint);
         assert_eq!(report.status, HealthStatus::Degraded);
         assert!(
             report.message.contains("refused_not_running 1"),
@@ -216,7 +192,7 @@ mod tests {
 
         // The refusal counter is cumulative: once no further drop happens, the
         // component returns to healthy instead of latching degraded forever.
-        let report = audit_writer_health_report(&writer, &baseline);
+        let report = audit_writer_health_report(&writer, &checkpoint);
         assert_eq!(report.status, HealthStatus::Healthy);
         assert!(
             report.message.contains("refused_not_running 1"),
@@ -228,7 +204,7 @@ mod tests {
     #[tokio::test]
     async fn an_injected_full_refusal_degrades_and_recovers_when_admission_resumes() {
         let writer = started_writer().await;
-        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
+        let checkpoint = Arc::new(std::sync::Mutex::new(writer.checkpoint()));
         let faults = writer.faults();
 
         faults.arm(AuditWriterFault::Full);
@@ -236,7 +212,7 @@ mod tests {
             .record(record("audit-full-fault-refused"))
             .await
             .expect_err("the armed fault refuses admission as Full");
-        let report = audit_writer_health_report(&writer, &baseline);
+        let report = audit_writer_health_report(&writer, &checkpoint);
         assert_eq!(report.status, HealthStatus::Degraded);
         assert!(
             report.message.contains("refused_full 1"),
@@ -251,7 +227,7 @@ mod tests {
             .record(record("audit-full-fault-accepted"))
             .await
             .expect("clearing the fault resumes admission");
-        let report = audit_writer_health_report(&writer, &baseline);
+        let report = audit_writer_health_report(&writer, &checkpoint);
         assert_eq!(report.status, HealthStatus::Healthy);
         assert!(
             report.message.contains("refused_full 1"),
@@ -263,7 +239,7 @@ mod tests {
     #[tokio::test]
     async fn an_injected_batch_write_failure_degrades_and_recovery_persists_the_held_record() {
         let writer = started_writer().await;
-        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
+        let checkpoint = Arc::new(std::sync::Mutex::new(writer.checkpoint()));
         let faults = writer.faults();
 
         faults.arm(AuditWriterFault::WriteFailure(
@@ -280,7 +256,7 @@ mod tests {
             .flush(Instant::now() + Duration::from_millis(200))
             .await
             .expect_err("the injected failure keeps the record unacknowledged");
-        let report = audit_writer_health_report(&writer, &baseline);
+        let report = audit_writer_health_report(&writer, &checkpoint);
         assert_eq!(report.status, HealthStatus::Degraded);
         assert!(
             report.message.contains("queued 1"),
@@ -296,7 +272,7 @@ mod tests {
             .await
             .expect("the retried record persists once the fault is cleared");
         assert_eq!(writer.snapshot().writer.persisted, 1);
-        let report = audit_writer_health_report(&writer, &baseline);
+        let report = audit_writer_health_report(&writer, &checkpoint);
         assert_eq!(report.status, HealthStatus::Healthy);
     }
 
@@ -320,7 +296,7 @@ mod tests {
             .start()
             .await
             .expect("the test audit writer should start");
-        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
+        let checkpoint = Arc::new(std::sync::Mutex::new(writer.checkpoint()));
         let faults = writer.faults();
 
         writer
@@ -338,7 +314,7 @@ mod tests {
             matches!(error, AuditRecordError::DirectFailed(_)),
             "an overflow record fails on the direct lane: {error:?}"
         );
-        let report = audit_writer_health_report(&writer, &baseline);
+        let report = audit_writer_health_report(&writer, &checkpoint);
         assert_eq!(report.status, HealthStatus::Degraded);
 
         // Clearing the fault lets both lanes store their records.
@@ -349,7 +325,37 @@ mod tests {
             .await
             .expect("both records persist once the fault is cleared");
         assert_eq!(writer.snapshot().writer.persisted, 2);
-        let report = audit_writer_health_report(&writer, &baseline);
+        let report = audit_writer_health_report(&writer, &checkpoint);
+        assert_eq!(report.status, HealthStatus::Healthy);
+    }
+
+    #[tokio::test]
+    async fn a_rebuilt_writer_counts_its_own_refusals_instead_of_a_foreign_baseline() {
+        // A writer that already refused twice; the checkpoint carries that count
+        // and the original writer's identity.
+        let original = draining_writer().await;
+        original
+            .record(record("draining-writer-refused-again"))
+            .await
+            .expect_err("a record after begin_drain is refused as NotRunning");
+        assert_eq!(original.snapshot().writer.refused.not_running, 2);
+        let checkpoint = Arc::new(std::sync::Mutex::new(original.checkpoint()));
+
+        // The rebuilt writer has refused once: a foreign writer's checkpoint must
+        // count its totals from zero (1 grown), not compare 1 against the
+        // original writer's 2 and miss it.
+        let rebuilt = draining_writer().await;
+        let report = audit_writer_health_report(&rebuilt, &checkpoint);
+        assert_eq!(report.status, HealthStatus::Degraded);
+        assert!(
+            report.message.contains("refused_not_running 1"),
+            "the rebuilt writer's refusal must be visible: {}",
+            report.message
+        );
+
+        // Another rebuilt writer with no refusals starts healthy.
+        let clean = started_writer().await;
+        let report = audit_writer_health_report(&clean, &checkpoint);
         assert_eq!(report.status, HealthStatus::Healthy);
     }
 
@@ -366,9 +372,9 @@ mod tests {
             .start()
             .await
             .expect("the test audit writer should start");
-        let baseline = Arc::new(std::sync::Mutex::new(RefusalBaseline::default()));
+        let checkpoint = Arc::new(std::sync::Mutex::new(writer.checkpoint()));
 
-        let report = audit_writer_health_report(&writer, &baseline);
+        let report = audit_writer_health_report(&writer, &checkpoint);
         assert_eq!(report.status, HealthStatus::Healthy);
         assert!(
             report.message.contains("refused_full 0"),

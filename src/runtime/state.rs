@@ -22,6 +22,12 @@ const YGGDRASIL_SESSION_FORWARD_USER_AGENT: &str = concat!(
     " yggdrasil-session-forward"
 );
 
+/// Reads the cumulative log-sink counters from the process logging guard. It is a
+/// boxed closure because the guard exists only after logging is initialized in
+/// bootstrap: the closure owns the `Arc<LoggingGuard>` it reads from, which a
+/// bare function pointer cannot capture.
+pub type LoggingHealth = Arc<dyn Fn() -> aster_forge_logging::SinkHealth + Send + Sync>;
+
 /// Shared per-process runtime state handed to HTTP handlers, services, and
 /// background workers. Built once during startup and cloned cheaply via `Arc`
 /// members; capability access goes through the [`super::state_traits`] traits.
@@ -81,6 +87,8 @@ pub struct AppState {
     pub permission_registry: Arc<aster_yggdrasil_model::types::permission::PermissionRegistry>,
     /// Forge's account kernel: accounts, sessions, the password verifier.
     pub accounts: AccountKernel,
+    /// Reads the process logging guard's cumulative dropped-line and refused-write counters.
+    pub logging_health: LoggingHealth,
 }
 
 /// Injectable subset of [`AppState`]: the components built during startup
@@ -127,6 +135,8 @@ pub struct AppStateParts {
     pub rate_limiter: aster_forge_cache::GcraLimiter,
     /// Forge's account kernel, connected from the migrated database.
     pub accounts: AccountKernel,
+    /// Reads the process logging guard's cumulative sink counters.
+    pub logging_health: LoggingHealth,
 }
 
 impl AppState {
@@ -153,6 +163,7 @@ impl AppState {
             metrics: parts.metrics,
             audit_writer: parts.audit_writer,
             accounts: parts.accounts,
+            logging_health: parts.logging_health,
             audit_store: parts.audit_store,
             system_config: parts.system_config,
             mail_outbox_store: parts.mail_outbox_store,
@@ -312,6 +323,11 @@ impl AppState {
     /// The product's task queue.
     pub fn task_queue(&self) -> &aster_forge_tasks::TaskQueue {
         &self.task_queue
+    }
+
+    /// Reads the process logging guard's cumulative sink counters.
+    pub fn logging_health(&self) -> &LoggingHealth {
+        &self.logging_health
     }
 
     /// Registry of valid permission identifiers used at authorization

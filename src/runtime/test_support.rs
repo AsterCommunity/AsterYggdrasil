@@ -214,6 +214,7 @@ async fn state_and_flow_worker(
         task_queue,
         rate_limiter,
         accounts,
+        logging_health: Arc::new(aster_forge_logging::SinkHealth::default),
     })
     .expect("test AppState should build");
 
