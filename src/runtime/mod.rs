@@ -22,11 +22,11 @@ pub(crate) mod tasks;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub use state::{AppState, AppStateParts};
+pub use state::{AppState, AppStateParts, LoggingHealth};
 pub use state_traits::{
     AccountRuntimeState, AppConfigRuntimeState, AuditRuntimeState, CacheRuntimeState,
-    ConfigSyncRuntimeState, DatabaseRuntimeState, MailRuntimeState, MetricsRuntimeState,
-    PermissionRegistryRuntimeState, RateLimitRuntimeState, RuntimeConfigRuntimeState,
-    SharedRuntimeState, TaskQueueRuntimeState, TextureStorageRuntimeState,
-    YggdrasilSessionForwardRuntimeState,
+    ConfigSyncRuntimeState, DatabaseRuntimeState, HealthCheckRuntimeState, LoggingRuntimeState,
+    MailRuntimeState, MetricsRuntimeState, PermissionRegistryRuntimeState, RateLimitRuntimeState,
+    RuntimeConfigRuntimeState, SharedRuntimeState, TaskQueueRuntimeState,
+    TextureStorageRuntimeState, YggdrasilSessionForwardRuntimeState,
 };

@@ -35,9 +35,8 @@ async fn auth_passkey_login_start_refuses_only_a_foreign_source() {
     let app = create_test_app!(state);
 
     for (origin, status) in [(None, 200), (Some("https://evil.example"), 403)] {
-        let mut req = test::TestRequest::post()
+        let mut req = crate::common::request::post()
             .uri("/api/v1/auth/passkeys/login/start")
-            .peer_addr("127.0.0.1:12345".parse().unwrap())
             .set_json(serde_json::json!({ "conditional": true }));
         if let Some(origin) = origin {
             req = req.insert_header(("Origin", origin));

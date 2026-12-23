@@ -21,6 +21,7 @@ use std::process::{Command, Output, Stdio};
 
 pub(crate) const TABLES: &[&str] = &[
     "aster_forge_system_config",
+    "aster_forge_system_config_lock",
     "aster_forge_runtime_leases",
     "aster_forge_scheduled_tasks",
     "aster_forge_scheduled_task_events",
