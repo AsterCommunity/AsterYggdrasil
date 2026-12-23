@@ -5,6 +5,7 @@ pub mod account_hooks;
 pub mod admin;
 mod admin_actor;
 pub use admin_actor::ResourceWriter;
+pub(super) use admin_actor::role_in;
 mod admin_guard;
 pub mod ban;
 pub mod invitation;

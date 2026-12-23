@@ -215,9 +215,11 @@ impl From<aster_forge_config::ConfigCoreError> for AsterError {
             // setting): it is the operator's fix, so it follows the section name.
             E::InvalidSection { source, .. } => Self::config_error(format!("{value}: {source}")),
             E::InvalidSetting { .. } | E::Load(_) => Self::config_error(value.to_string()),
-            E::InvalidDefinition { .. } | E::Store(_) | E::Notification(_) | E::ReloadTopic(_) => {
-                Self::internal_error(value.to_string())
-            }
+            E::InvalidDefinition { .. }
+            | E::Store(_)
+            | E::Notification(_)
+            | E::ReloadMessageTooLarge { .. }
+            | E::ReloadTopic(_) => Self::internal_error(value.to_string()),
         }
     }
 }

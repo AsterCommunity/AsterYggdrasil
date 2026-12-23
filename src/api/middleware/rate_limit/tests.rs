@@ -8,7 +8,7 @@ use super::{IpRateLimits, rate_limit_response};
 use crate::api::error_code::AsterErrorCode;
 use crate::config::RateLimitConfig;
 use crate::runtime::test_support::memory_rate_limiter;
-use actix_web::{App, HttpResponse, test as actix_test, web};
+use actix_web::{App, HttpResponse, http::Method, test as actix_test, web};
 use aster_forge_cache::{GcraFallback, GcraLimitConfig};
 use aster_forge_middleware::client_ip::actix::ClientAddressMiddleware;
 use aster_forge_middleware::rate_limit::actix::{
@@ -36,6 +36,15 @@ fn client_address(entries: &[&str]) -> ClientAddressMiddleware {
     ClientAddressMiddleware::new(TrustedProxies::parse(entries).unwrap())
 }
 
+/// The outer client-address middleware requires a single Host on HTTP/1.1 requests.
+fn request_from(method: Method, path: &str, peer: &str) -> actix_test::TestRequest {
+    actix_test::TestRequest::default()
+        .method(method)
+        .uri(path)
+        .peer_addr(peer.parse().expect("test peer address"))
+        .insert_header(("Host", "localhost:8080"))
+}
+
 /// One site-shaped tier on its own memory limiter.
 async fn build_rate_limit(limit: GcraLimitConfig) -> RateLimiterConfig<ClientAddressKeyExtractor> {
     build_ip_rate_limit_config_with_rejection_response(
@@ -61,16 +70,10 @@ async fn limited_requests_use_the_api_response_envelope() {
     )
     .await;
 
-    let first = actix_test::TestRequest::get()
-        .uri("/")
-        .peer_addr("198.51.100.20:12345".parse().unwrap())
-        .to_request();
+    let first = request_from(Method::GET, "/", "198.51.100.20:12345").to_request();
     assert_eq!(actix_test::call_service(&app, first).await.status(), 200);
 
-    let second = actix_test::TestRequest::get()
-        .uri("/")
-        .peer_addr("198.51.100.20:12345".parse().unwrap())
-        .to_request();
+    let second = request_from(Method::GET, "/", "198.51.100.20:12345").to_request();
     let response = actix_test::call_service(&app, second).await;
     assert_eq!(response.status(), 429);
     let retry_after = response
@@ -102,12 +105,7 @@ async fn burst_window_admits_the_full_burst_then_rejects() {
     )
     .await;
 
-    let request = || {
-        actix_test::TestRequest::get()
-            .uri("/")
-            .peer_addr("198.51.100.21:12345".parse().unwrap())
-            .to_request()
-    };
+    let request = || request_from(Method::GET, "/", "198.51.100.21:12345").to_request();
     for _ in 0..3 {
         let response = actix_test::call_service(&app, request()).await;
         assert_eq!(response.status(), 200);
@@ -134,9 +132,7 @@ async fn trusted_proxy_clients_get_independent_buckets() {
     .await;
 
     let request = |peer: &str, forwarded: &str| {
-        actix_test::TestRequest::get()
-            .uri("/")
-            .peer_addr(peer.parse().unwrap())
+        request_from(Method::GET, "/", peer)
             .insert_header(("X-Forwarded-For", forwarded))
             .to_request()
     };
@@ -182,19 +178,13 @@ async fn cloned_configs_share_quota_across_worker_apps() {
     )
     .await;
 
-    let first = actix_test::TestRequest::get()
-        .uri("/")
-        .peer_addr("198.51.100.30:12345".parse().unwrap())
-        .to_request();
+    let first = request_from(Method::GET, "/", "198.51.100.30:12345").to_request();
     assert_eq!(
         actix_test::call_service(&app_one, first).await.status(),
         200
     );
 
-    let second = actix_test::TestRequest::get()
-        .uri("/")
-        .peer_addr("198.51.100.30:12345".parse().unwrap())
-        .to_request();
+    let second = request_from(Method::GET, "/", "198.51.100.30:12345").to_request();
     assert_eq!(
         actix_test::call_service(&app_two, second).await.status(),
         429,
@@ -249,10 +239,7 @@ async fn disabled_limits_leave_every_tier_unlimited() {
     .await;
     for path in ["/auth", "/ygg", "/public", "/api", "/ygg-api"] {
         for _ in 0..3 {
-            let request = actix_test::TestRequest::post()
-                .uri(path)
-                .peer_addr("198.51.100.40:12345".parse().unwrap())
-                .to_request();
+            let request = request_from(Method::POST, path, "198.51.100.40:12345").to_request();
             assert_eq!(
                 actix_test::call_service(&app, request).await.status(),
                 200,
@@ -281,12 +268,7 @@ async fn auth_tier_is_one_bucket_across_routes_and_separate_from_the_others() {
             .service(web::resource("/api").wrap(limits.api()).route(ok())),
     )
     .await;
-    let request = |path: &str| {
-        actix_test::TestRequest::post()
-            .uri(path)
-            .peer_addr("198.51.100.41:12345".parse().unwrap())
-            .to_request()
-    };
+    let request = |path: &str| request_from(Method::POST, path, "198.51.100.41:12345").to_request();
 
     assert_eq!(
         actix_test::call_service(&app, request("/login"))
@@ -338,12 +320,7 @@ async fn every_tier_is_its_own_bucket_with_its_own_response_shape() {
             ),
     )
     .await;
-    let request = |path: &str| {
-        actix_test::TestRequest::post()
-            .uri(path)
-            .peer_addr("198.51.100.44:12345".parse().unwrap())
-            .to_request()
-    };
+    let request = |path: &str| request_from(Method::POST, path, "198.51.100.44:12345").to_request();
     let paths = ["/auth", "/ygg-auth", "/public", "/api", "/ygg-api"];
     for path in paths {
         assert_eq!(
@@ -404,20 +381,14 @@ async fn tiers_read_their_own_thresholds_from_config() {
         ("/ygg-api", 3),
     ] {
         for attempt in 1..=burst {
-            let request = actix_test::TestRequest::post()
-                .uri(path)
-                .peer_addr("198.51.100.45:12345".parse().unwrap())
-                .to_request();
+            let request = request_from(Method::POST, path, "198.51.100.45:12345").to_request();
             assert_eq!(
                 actix_test::call_service(&app, request).await.status(),
                 200,
                 "{path} request {attempt}/{burst}"
             );
         }
-        let request = actix_test::TestRequest::post()
-            .uri(path)
-            .peer_addr("198.51.100.45:12345".parse().unwrap())
-            .to_request();
+        let request = request_from(Method::POST, path, "198.51.100.45:12345").to_request();
         assert_eq!(
             actix_test::call_service(&app, request).await.status(),
             429,
@@ -458,12 +429,7 @@ async fn yggdrasil_auth_tier_answers_with_the_protocol_body() {
         ),
     )
     .await;
-    let request = || {
-        actix_test::TestRequest::post()
-            .uri("/ygg")
-            .peer_addr("198.51.100.42:12345".parse().unwrap())
-            .to_request()
-    };
+    let request = || request_from(Method::POST, "/ygg", "198.51.100.42:12345").to_request();
     assert_eq!(
         actix_test::call_service(&app, request()).await.status(),
         200
@@ -494,12 +460,7 @@ async fn cloned_limits_share_quota_across_worker_apps() {
     };
     let app_one = worker_app(limits.clone()).await;
     let app_two = worker_app(limits.clone()).await;
-    let request = || {
-        actix_test::TestRequest::post()
-            .uri("/login")
-            .peer_addr("198.51.100.43:12345".parse().unwrap())
-            .to_request()
-    };
+    let request = || request_from(Method::POST, "/login", "198.51.100.43:12345").to_request();
     assert_eq!(
         actix_test::call_service(&app_one, request()).await.status(),
         200

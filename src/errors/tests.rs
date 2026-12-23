@@ -298,6 +298,15 @@ fn display_error_uses_display_representation() {
     assert_eq!(display_error(42), "42");
 }
 
+#[test]
+fn an_oversized_reload_notification_is_not_a_request_validation_error() {
+    let error = AsterError::from(aster_forge_config::ConfigCoreError::ReloadMessageTooLarge {
+        max_bytes: aster_forge_config::system::MAX_RELOAD_MESSAGE_BYTES,
+    });
+    assert_eq!(error.api_error_code(), AsterErrorCode::InternalServerError);
+    assert_eq!(error.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+}
+
 /// A value that does not parse into its setting's type answers with the type's rule after the
 /// key: the parse error states the rule and never the value.
 #[test]
