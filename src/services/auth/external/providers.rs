@@ -1,11 +1,14 @@
 use aster_forge_auth::AuthConnection;
 use aster_forge_auth::external::store::ProviderId;
+use aster_forge_auth::sessions::{Recency, SessionLock, SessionProof};
 use aster_forge_db::clock::WaitBound;
 use aster_forge_db::transaction::with_transaction;
 use sea_orm::{
-    ActiveModelTrait as _, ActiveValue::Set, DatabaseConnection, IntoActiveModel, TryIntoModel as _,
+    ActiveModelTrait as _, ActiveValue::Set, ConnectionTrait, DatabaseConnection, IntoActiveModel,
+    TryIntoModel as _,
 };
 
+use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
@@ -565,13 +568,21 @@ pub async fn get_admin_provider(
     origin: &RequestOrigin,
     id: i64,
 ) -> Result<AdminExternalAuthProviderInfo> {
-    let provider = external_auth_provider_repo::find_by_id(state.writer_db(), id).await?;
+    let provider = registered_provider(state.writer_db(), id).await?;
+    provider_to_admin(provider, callback_url(state, origin))
+}
+
+async fn registered_provider(
+    db: &impl ConnectionTrait,
+    id: i64,
+) -> Result<external_auth_provider::Model> {
+    let provider = external_auth_provider_repo::find_by_id(db, id).await?;
     if !default_registry().contains(provider.provider_kind.into()) {
         return Err(AsterError::record_not_found(format!(
             "external auth provider #{id}"
         )));
     }
-    provider_to_admin(provider, callback_url(state, origin))
+    Ok(provider)
 }
 
 /// Creates a provider row from the admin input: generates a unique random
@@ -736,12 +747,7 @@ pub async fn update_provider(
     id: i64,
     input: UpdateExternalAuthProviderInput,
 ) -> Result<AdminExternalAuthProviderInfo> {
-    let existing = external_auth_provider_repo::find_by_id(state.writer_db(), id).await?;
-    if !default_registry().contains(existing.provider_kind.into()) {
-        return Err(AsterError::record_not_found(format!(
-            "external auth provider #{id}"
-        )));
-    }
+    let existing = registered_provider(state.writer_db(), id).await?;
     let descriptor = default_registry()
         .descriptor_for(existing.provider_kind.into())
         .map_err(AsterError::from)?;
@@ -856,34 +862,50 @@ pub async fn update_provider(
     provider_to_admin(provider, callback_url(state, origin))
 }
 
-/// Deletes the provider and every identity linked through it, in one transaction (Forge's
-/// identity table has no foreign key to the product's provider row); reports not found when its
-/// kind has no registered driver.
-pub async fn delete_provider(state: &impl SharedRuntimeState, id: i64) -> Result<()> {
-    let provider = external_auth_provider_repo::find_by_id(state.writer_db(), id).await?;
-    if !default_registry().contains(provider.provider_kind.into()) {
-        return Err(AsterError::record_not_found(format!(
-            "external auth provider #{id}"
-        )));
-    }
-    let external = state.accounts().external();
-    // Forge deletes the provider's row through the hook first, then its identities, the order a
-    // sign-in through it takes them: the two never miss each other.
-    let found = with_transaction(
+/// Deletes a provider and its linked identities under the acting administrator's live session.
+/// Returns the redacted provider for the post-commit audit, without a callback URL.
+///
+/// # Errors
+/// An ended session, a lost administrator role, a missing or unsupported provider, or a store error.
+pub async fn delete_provider(
+    state: &impl SharedRuntimeState,
+    by: &SessionProof,
+    id: i64,
+) -> Result<AdminExternalAuthProviderInfo> {
+    let kernel = state.accounts();
+    let deleted = with_transaction(
         &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<bool> {
-            Ok(external
-                .delete_provider_in(auth, ProviderId::new(id))
-                .await?)
+        async |auth| -> Result<_> {
+            let SessionLock::Held(held) = kernel
+                .accounts()
+                .lock_session(auth, by, Recency::Any)
+                .await?
+            else {
+                return Err(AsterError::auth_unauthorized_code(
+                    AsterErrorCode::AuthSignInAgain,
+                    "sign in again to delete a provider",
+                ));
+            };
+            // RequireAdmin ran before the transaction. Role changes take this same account lock.
+            let txn = held.held().auth().transaction();
+            if !crate::services::user::role_in(&txn, by.account())
+                .await?
+                .is_admin()
+            {
+                return Err(AsterError::auth_admin_required("admin role required"));
+            }
+            let provider = provider_to_admin(registered_provider(&txn, id).await?, None)?;
+            // Forge deletes the provider through the hook first, then its identities, even if
+            // a concurrent delete won. Let that cleanup commit before reporting a missing row.
+            let found = kernel
+                .external()
+                .delete_provider_in(held, ProviderId::new(id))
+                .await?;
+            Ok(found.then_some(provider))
         },
     )
     .await?;
-    if !found {
-        return Err(AsterError::record_not_found(format!(
-            "external auth provider #{id}"
-        )));
-    }
-    Ok(())
+    deleted.ok_or_else(|| AsterError::record_not_found(format!("external auth provider #{id}")))
 }
 
 /// Runs the provider driver's connectivity test against the stored

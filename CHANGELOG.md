@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **S3 texture storage** — Startup now rejects invalid bucket names. Use 3–63 lowercase ASCII letters, digits, dots or hyphens, with alphanumeric ends and no consecutive dots.
+
+### Fixed
+
+- **External sign-in** — Deleting a provider now rechecks the acting administrator's session and role in the deletion transaction. Unlinking an identity still requires its owner's live session; neither action requires a recent sign-in.
+
 ## [v0.1.0-beta.4] - 2026-12-22
 
 ### Added
@@ -778,7 +786,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 189 frontend TS/TSX files
 - Rust Edition 2024, MSRV 1.94.0
 
-[Unreleased]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.2...HEAD
+[Unreleased]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.4...HEAD
+[v0.1.0-beta.4]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.3...v0.1.0-beta.4
+[v0.1.0-beta.3]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.2...v0.1.0-beta.3
 [v0.1.0-beta.2]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.1...v0.1.0-beta.2
 [v0.1.0-beta.1]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-alpha.6...v0.1.0-beta.1
 [v0.1.0-alpha.6]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-alpha.5...v0.1.0-alpha.6

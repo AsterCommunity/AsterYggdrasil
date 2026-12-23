@@ -179,7 +179,10 @@ pub async fn find_enabled_by_kind_cursor(
 /// Loads a single provider by id.
 ///
 /// Returns `Err(record_not_found)` when no provider with that id exists.
-pub async fn find_by_id(db: &DatabaseConnection, id: i64) -> Result<external_auth_provider::Model> {
+pub async fn find_by_id(
+    db: &impl ConnectionTrait,
+    id: i64,
+) -> Result<external_auth_provider::Model> {
     ExternalAuthProvider::find_by_id(id)
         .one(db)
         .await

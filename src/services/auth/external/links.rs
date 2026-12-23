@@ -117,7 +117,7 @@ pub async fn delete_link<S: SharedRuntimeState>(
             };
             Ok(kernel
                 .external()
-                .unlink_in(held.into_held(), IdentityId::new(id), &info)
+                .unlink_in(held, IdentityId::new(id), &info)
                 .await?)
         },
     )

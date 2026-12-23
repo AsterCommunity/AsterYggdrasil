@@ -13,8 +13,8 @@ use aster_forge_audit::{AuditLogStore, AuditWriter};
 use aster_forge_config::system::SystemConfigStore;
 use aster_forge_mail::{
     MailOutboxConsumer, MailOutboxCreate, MailOutboxDelivery, MailOutboxDispatchConfig,
-    MailOutboxDispatchContext, MailOutboxEntry, MailOutboxHandler, MailOutboxRetryPolicy,
-    MailOutboxRetryPolicyError, MailOutboxStore, MailSender, MailSupersede,
+    MailOutboxDispatchConfigError, MailOutboxDispatchContext, MailOutboxEntry, MailOutboxHandler,
+    MailOutboxRetryPolicy, MailOutboxRetryPolicyError, MailOutboxStore, MailSender, MailSupersede,
 };
 use aster_forge_utils::idempotency_key::IdempotencyKey;
 
@@ -31,10 +31,8 @@ const MAIL_OUTBOX_DRAIN_MAX_ROUNDS: usize = 32;
 
 /// The outbox's dispatch rules: 20 rows a pass, 32 passes at most when draining at shutdown,
 /// and 6 attempts before a mail fails for good.
-pub const MAIL_OUTBOX_DISPATCH_CONFIG: MailOutboxDispatchConfig = MailOutboxDispatchConfig::new(
-    MAIL_OUTBOX_BATCH_SIZE,
-    MAIL_OUTBOX_DRAIN_MAX_ROUNDS,
-    match MailOutboxRetryPolicy::new(
+pub const MAIL_OUTBOX_DISPATCH_CONFIG: MailOutboxDispatchConfig = {
+    let retry = match MailOutboxRetryPolicy::new(
         MAIL_OUTBOX_MAX_ATTEMPTS,
         aster_forge_mail::DEFAULT_ERROR_MAX_LEN,
     ) {
@@ -42,8 +40,24 @@ pub const MAIL_OUTBOX_DISPATCH_CONFIG: MailOutboxDispatchConfig = MailOutboxDisp
         Err(MailOutboxRetryPolicyError::NoAttempts) => {
             panic!("MAIL_OUTBOX_MAX_ATTEMPTS must allow at least one delivery attempt")
         }
-    },
-);
+        Err(MailOutboxRetryPolicyError::NoErrorLength) => {
+            panic!("DEFAULT_ERROR_MAX_LEN must retain delivery errors")
+        }
+    };
+    match MailOutboxDispatchConfig::new(MAIL_OUTBOX_BATCH_SIZE, MAIL_OUTBOX_DRAIN_MAX_ROUNDS, retry)
+    {
+        Ok(config) => config,
+        Err(MailOutboxDispatchConfigError::ZeroBatchSize) => {
+            panic!("MAIL_OUTBOX_BATCH_SIZE must be positive")
+        }
+        Err(MailOutboxDispatchConfigError::ZeroDrainRounds) => {
+            panic!("MAIL_OUTBOX_DRAIN_MAX_ROUNDS must be positive")
+        }
+        Err(MailOutboxDispatchConfigError::MarkSentRetriesTooLong { .. }) => {
+            panic!("mail outbox retry delays exceed the takeover budget")
+        }
+    }
+};
 
 /// The product's mail outbox dispatcher.
 pub type MailOutbox = MailOutboxConsumer<OutboxMailHandler>;

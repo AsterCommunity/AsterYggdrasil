@@ -20,6 +20,9 @@ use crate::external_auth::oidc::{
     created_provider_key, request_mock_authorize, start_login, start_mock_external_auth_provider,
 };
 
+#[path = "oidc_removal.rs"]
+mod removal;
+
 const RETURN_PATH: &str = "/app/account/wardrobe";
 /// The one callback every provider redirects back to.
 const CALLBACK_PATH: &str = "/api/v1/auth/external-auth/callback";
@@ -523,7 +526,7 @@ async fn links_are_listed_and_removed_by_their_account() {
     let (mock, server) = start_mock_external_auth_provider().await;
     // The address of the account `register_and_login!` makes: its owner links on the link page.
     mock.set_email("test@example.com");
-    let state = common::setup().await;
+    let (state, clock) = common::setup_with_manual_clock().await;
     configure_oidc_public_site_url(&state);
     let app = create_test_app!(state.clone());
     let (owner, _) = register_and_login!(app);
@@ -563,12 +566,16 @@ async fn links_are_listed_and_removed_by_their_account() {
         "a refused unlink of someone else's link audits nothing"
     );
 
-    let req = crate::common::request::delete()
-        .uri(&format!("/api/v1/auth/external-auth/links/{id}"))
-        .insert_header(("Cookie", common::access_cookie_header(&owner)))
-        .insert_header(common::csrf_header_for(&owner))
-        .to_request();
-    assert_eq!(test::call_service(&app, req).await.status(), 200);
+    clock.advance(chrono::TimeDelta::seconds(601));
+    let unlink = || {
+        common::request::delete()
+            .uri(&format!("/api/v1/auth/external-auth/links/{id}"))
+            .insert_header(("Cookie", common::access_cookie_header(&owner)))
+            .insert_header(common::csrf_header_for(&owner))
+            .to_request()
+    };
+    assert_eq!(test::call_service(&app, unlink()).await.status(), 200);
+    assert_eq!(test::call_service(&app, unlink()).await.status(), 404);
     assert!(flow::links(&app, &owner).await.is_empty());
 
     // The unlink is Forge's flow-level audit now (`identity_unlinked`): the owner as the user,

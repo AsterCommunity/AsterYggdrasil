@@ -118,12 +118,15 @@ impl TaskLaneSettings for LaneSettings {
 /// Creates the leased scheduled maintenance component and returns it with its status, for the
 /// role's health. Only the runtime-lease holder (this process's runtime id as the owner)
 /// executes the maintenance tasks; standbys retry until the lease is handed over.
+///
+/// # Errors
+/// Refuses startup if Forge rejects the scheduled claim lifetime.
 pub fn scheduled_tasks_component(
     state: web::Data<AppState>,
-) -> (
+) -> Result<(
     BackgroundTaskComponent,
     aster_forge_tasks::TaskRuntimeStatus,
-) {
+)> {
     let shutdown_grace = shutdown_grace(state.get_ref());
     let lease = aster_forge_runtime::RuntimeLeaseConfig::new(
         BACKGROUND_TASK_RUNTIME_LEASE_ID,
@@ -138,7 +141,7 @@ pub fn scheduled_tasks_component(
         state.runtime_lease_store().clone(),
         state.scheduled_task_store().clone(),
     )
-    .claim_ttl(SCHEDULED_TASK_CLAIM_TTL);
+    .claim_ttl(SCHEDULED_TASK_CLAIM_TTL)?;
     let upkeep = upkeep_settings(state.get_ref());
     let status = scheduler.status();
     let component = BackgroundTaskComponent::new(SCHEDULED_TASKS_COMPONENT).spawn(move |stop| {
@@ -157,7 +160,7 @@ pub fn scheduled_tasks_component(
         });
         tasks
     });
-    (component, status)
+    Ok((component, status))
 }
 
 /// Forge domains' upkeep reads its interval and retentions from the live configuration on every
@@ -580,7 +583,8 @@ mod tests {
         registry.register_bundle(
             task_consumers_component(state.clone()).expect("the consumer component should build"),
         );
-        registry.register_bundle(scheduled_tasks_component(state).0);
+        let (scheduled, _) = scheduled_tasks_component(state).expect("valid scheduled claim TTL");
+        registry.register_bundle(scheduled);
 
         let queue = registry
             .descriptor(TASK_CONSUMERS_COMPONENT)

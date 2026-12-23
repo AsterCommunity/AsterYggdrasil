@@ -98,7 +98,7 @@ impl RoleComponents {
     /// The components of `role` over `state`.
     ///
     /// # Errors
-    /// Returns the task error when the task consumer's lease policy is refused.
+    /// Returns the task error when a consumer lease or scheduled claim policy is refused.
     fn new(
         state: &web::Data<AppState>,
         flow_worker: crate::runtime::accounts::FlowWorker,
@@ -112,6 +112,7 @@ impl RoleComponents {
         let (scheduled, scheduled_status) = role
             .consumes_tasks()
             .then(|| crate::runtime::tasks::scheduled_tasks_component(state.clone()))
+            .transpose()?
             .unzip();
         let mail = crate::services::mail::outbox_runtime::mail_runtime_component(app_state, role);
         let mut consumer_statuses = consumers

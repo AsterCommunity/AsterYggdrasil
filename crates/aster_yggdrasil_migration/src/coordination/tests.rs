@@ -29,7 +29,7 @@ fn lock_identity_matches_previously_released_startup() {
     assert_eq!(options.namespace(), "aster_yggdrasil:database_migrations");
     // Forge's namespace-derived key must not be replaced with Drive's key.
     assert_eq!(options.postgres_advisory_key(), -6_313_921_381_952_317_544);
-    assert_eq!(options.mysql_timeout_seconds(), 300);
+    assert_eq!(options.lock_timeout_seconds(), 300);
     assert_eq!(options.existing_install_markers(), EXISTING_INSTALL_MARKERS);
 }
 

@@ -10,7 +10,7 @@ use crate::runtime::AppState;
 use crate::services::auth::external::{
     self, AdminExternalAuthProviderInfo, ExternalAuthProviderAuditDetails,
 };
-use crate::services::auth::local::AuthUserInfo;
+use crate::services::auth::local::{self, AuthUserInfo};
 use crate::services::auth::request::request_origin;
 use crate::services::ops::audit;
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
@@ -235,10 +235,9 @@ pub async fn delete_external_auth_provider(
     req: HttpRequest,
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
-    let provider =
-        external::get_admin_provider(state.get_ref(), &request_origin(&req)?, *path).await?;
-    external::delete_provider(state.get_ref(), *path).await?;
-    let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
+    let proof = local::current_user(state.get_ref(), &req).await?.proof()?;
+    let provider = external::delete_provider(state.get_ref(), &proof, *path).await?;
+    let ctx = audit::AuditContext::from_request(&req, proof.account().get());
     audit::log_with_details(
         state.get_ref(),
         &ctx,

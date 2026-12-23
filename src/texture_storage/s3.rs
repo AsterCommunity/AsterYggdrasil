@@ -347,6 +347,9 @@ fn map_s3_config_error(error: S3ConfigError) -> AsterError {
         S3ConfigError::MissingBucket => {
             AsterError::config_error("object_storage.s3.bucket cannot be empty")
         }
+        S3ConfigError::InvalidBucket(problem) => {
+            AsterError::config_error(format!("object_storage.s3.bucket: {problem}"))
+        }
         S3ConfigError::InvalidEndpoint(_) => AsterError::config_error(error.to_string()),
     }
 }
@@ -487,6 +490,21 @@ mod tests {
 
         assert!(formatted.contains("failed to construct request") || formatted.contains("source="));
         assert!(formatted.contains("connection refused"));
+    }
+
+    #[test]
+    fn invalid_bucket_names_report_the_setting_and_rule_without_the_value() {
+        let mut config = valid_config();
+        config.bucket = "textures..invalid".to_string();
+        let error = normalize_storage_s3_config(&config).expect_err("invalid bucket");
+        assert_eq!(
+            error.api_error_code(),
+            crate::api::error_code::AsterErrorCode::ConfigError
+        );
+        assert_eq!(
+            error.message(),
+            "object_storage.s3.bucket: it must not contain two adjacent periods"
+        );
     }
 
     #[test]
