@@ -4246,7 +4246,11 @@ export interface components {
              */
             recent_until?: string | null;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_AccountUserBanInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4302,7 +4306,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_AdminExternalAuthProviderInfo_StringIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4420,7 +4428,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_AdminTaskEntry_IdCursor: {
             /** @description Items in the current page. */
             items: ((components["schemas"]["TaskInfo"] & {
@@ -4454,7 +4466,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_AdminUserInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4517,7 +4533,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_AdminUserInvitationInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4569,7 +4589,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_AdminYggdrasilSessionForwardServerInfo_SessionForwardServerCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4662,7 +4686,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_AuthSessionInfo_DateTimeStringCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4699,7 +4727,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_ExternalAuthLinkInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4757,7 +4789,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_ExternalAuthPublicProvider_StringIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4794,7 +4830,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_MinecraftProfileInfo_IdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4840,7 +4880,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_MinecraftTextureTagInfo_SortOrderNameIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4889,7 +4933,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_MinecraftWardrobeTextureMetadata_TextureListCursor: {
             /** @description Items in the current page. */
             items: {
@@ -4983,7 +5031,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_PasskeyInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -5033,7 +5085,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_PublicTextureLibraryTextureMetadata_TextureListCursor: {
             /** @description Items in the current page. */
             items: {
@@ -5128,7 +5184,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_SystemConfig_IdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -5185,7 +5245,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_TextureReportInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -5246,7 +5310,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_UserBanInfo_DateTimeIdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -5321,7 +5389,11 @@ export interface components {
              */
             total: number;
         };
-        /** @description One page of a cursor listing. */
+        /**
+         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+         *     authorization boundary: apply tenant and permission filtering in the store query on every
+         *     page.
+         */
         CursorPage_YggdrasilProfile_IdCursor: {
             /** @description Items in the current page. */
             items: {
@@ -7800,7 +7872,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AuditLogEntry"][];
@@ -7959,7 +8035,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["SystemConfig"][];
@@ -8477,7 +8557,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminExternalAuthProviderInfo"][];
@@ -9192,7 +9276,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftProfileInfo"][];
@@ -9792,7 +9880,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminTaskEntry"][];
@@ -10173,7 +10265,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["TextureReportInfo"][];
@@ -10900,7 +10996,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftTextureTagInfo"][];
@@ -11191,7 +11291,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["PublicTextureLibraryTextureMetadata"][];
@@ -11529,7 +11633,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["UserBanInfo"][];
@@ -12016,7 +12124,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminUserInfo"][];
@@ -12148,7 +12260,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminUserInvitationInfo"][];
@@ -12823,7 +12939,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["YggdrasilProfile"][];
@@ -12902,7 +13022,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AdminYggdrasilSessionForwardServerInfo"][];
@@ -14109,7 +14233,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["ExternalAuthLinkInfo"][];
@@ -14221,7 +14349,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["ExternalAuthPublicProvider"][];
@@ -14287,7 +14419,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["ExternalAuthPublicProvider"][];
@@ -14728,7 +14864,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["PasskeyInfo"][];
@@ -15951,7 +16091,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AuthSessionInfo"][];
@@ -16196,7 +16340,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AuditLogEntry"][];
@@ -16275,7 +16423,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["AccountUserBanInfo"][];
@@ -16348,7 +16500,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["YggdrasilProfile"][];
@@ -17188,7 +17344,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftTextureTagInfo"][];
@@ -17283,7 +17443,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftWardrobeTextureMetadata"][];
@@ -18303,7 +18467,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["MinecraftTextureTagInfo"][];
@@ -18391,7 +18559,11 @@ export interface operations {
                 content: {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
-                        /** @description One page of a cursor listing. */
+                        /**
+                         * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
+                         *     authorization boundary: apply tenant and permission filtering in the store query on every
+                         *     page.
+                         */
                         data?: {
                             /** @description Items in the current page. */
                             items: components["schemas"]["PublicTextureLibraryTextureMetadata"][];
