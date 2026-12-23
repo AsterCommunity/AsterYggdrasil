@@ -6,7 +6,7 @@ mod logging;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     AppConfigRuntimeState, AuditRuntimeState, CacheRuntimeState, DatabaseRuntimeState,
-    LoggingRuntimeState, MetricsRuntimeState,
+    HealthCheckRuntimeState, LoggingRuntimeState, MetricsRuntimeState,
 };
 use aster_forge_cache::CacheHealthComponent;
 use aster_forge_runtime::{
@@ -67,7 +67,8 @@ where
         + CacheRuntimeState
         + MetricsRuntimeState
         + AuditRuntimeState
-        + LoggingRuntimeState,
+        + LoggingRuntimeState
+        + HealthCheckRuntimeState,
 {
     tracing::debug!("running system health checks");
     let report =
@@ -97,12 +98,22 @@ where
 /// reason to pull the instance out of service.
 pub fn core_health_component<S>(state: &S) -> impl RuntimeComponentBundle + use<S>
 where
-    S: DatabaseRuntimeState + CacheRuntimeState + AuditRuntimeState + LoggingRuntimeState,
+    S: DatabaseRuntimeState
+        + CacheRuntimeState
+        + AuditRuntimeState
+        + LoggingRuntimeState
+        + HealthCheckRuntimeState,
 {
     let database = DatabaseHealthComponent::new(state.reader_db().clone());
     let cache = CacheHealthComponent::new(state.cache().clone());
-    let audit_writer = AuditWriterHealthComponent::new(state.audit_writer().clone());
-    let logging = LoggingHealthComponent::new(state.logging_health().clone());
+    let audit_writer = AuditWriterHealthComponent::new(
+        state.audit_writer().clone(),
+        state.audit_health_checkpoint().clone(),
+    );
+    let logging = LoggingHealthComponent::new(
+        state.logging_health().clone(),
+        state.logging_sink_baseline().clone(),
+    );
 
     move |registry: &mut RuntimeComponentRegistry| {
         registry
@@ -167,7 +178,7 @@ mod tests {
     use crate::config::Config;
     use crate::runtime::{
         AppConfigRuntimeState, AuditRuntimeState, CacheRuntimeState, DatabaseRuntimeState,
-        LoggingHealth, LoggingRuntimeState, MetricsRuntimeState,
+        HealthCheckRuntimeState, LoggingHealth, LoggingRuntimeState, MetricsRuntimeState,
     };
     use aster_forge_cache::CacheBackend;
     use aster_forge_db::DatabaseConfig;
@@ -183,6 +194,8 @@ mod tests {
         audit_store: aster_forge_audit::AuditLogStore,
         audit_writer: Arc<aster_forge_audit::AuditWriter>,
         logging_health: LoggingHealth,
+        audit_health_checkpoint: Arc<std::sync::Mutex<aster_forge_audit::AuditWriterCheckpoint>>,
+        logging_sink_baseline: Arc<std::sync::Mutex<aster_forge_logging::SinkHealth>>,
     }
 
     impl DatabaseRuntimeState for HealthState {
@@ -221,6 +234,30 @@ mod tests {
         fn logging_health(&self) -> &LoggingHealth {
             &self.logging_health
         }
+    }
+
+    impl HealthCheckRuntimeState for HealthState {
+        fn audit_health_checkpoint(
+            &self,
+        ) -> &Arc<std::sync::Mutex<aster_forge_audit::AuditWriterCheckpoint>> {
+            &self.audit_health_checkpoint
+        }
+
+        fn logging_sink_baseline(&self) -> &Arc<std::sync::Mutex<aster_forge_logging::SinkHealth>> {
+            &self.logging_sink_baseline
+        }
+    }
+
+    fn audit_checkpoint(
+        writer: &aster_forge_audit::AuditWriter,
+    ) -> Arc<std::sync::Mutex<aster_forge_audit::AuditWriterCheckpoint>> {
+        Arc::new(std::sync::Mutex::new(writer.checkpoint()))
+    }
+
+    fn logging_baseline() -> Arc<std::sync::Mutex<aster_forge_logging::SinkHealth>> {
+        Arc::new(std::sync::Mutex::new(
+            aster_forge_logging::SinkHealth::default(),
+        ))
     }
 
     impl AuditRuntimeState for HealthState {
@@ -280,10 +317,13 @@ mod tests {
             aster_forge_cache::CacheMetrics::disabled(),
         ));
         let (audit_store, audit_writer) = audit_writer_for().await;
+        let audit_health_checkpoint = audit_checkpoint(&audit_writer);
         let state = HealthState {
             audit_store,
             audit_writer,
             logging_health: Arc::new(aster_forge_logging::SinkHealth::default),
+            audit_health_checkpoint,
+            logging_sink_baseline: logging_baseline(),
             db,
             clock: crate::runtime::clock::system_clock(),
             config,
@@ -320,10 +360,13 @@ mod tests {
         .await
         .unwrap();
         let (audit_store, audit_writer) = audit_writer_for().await;
+        let audit_health_checkpoint = audit_checkpoint(&audit_writer);
         let state = HealthState {
             audit_store,
             audit_writer,
             logging_health: Arc::new(aster_forge_logging::SinkHealth::default),
+            audit_health_checkpoint,
+            logging_sink_baseline: logging_baseline(),
             db,
             clock: crate::runtime::clock::system_clock(),
             config: Arc::new(Config::default()),
@@ -348,10 +391,13 @@ mod tests {
         let mut config = Config::default();
         config.deployment.profile = crate::config::DeploymentProfile::Cluster;
         let (audit_store, audit_writer) = audit_writer_for().await;
+        let audit_health_checkpoint = audit_checkpoint(&audit_writer);
         let state = HealthState {
             audit_store,
             audit_writer,
             logging_health: Arc::new(aster_forge_logging::SinkHealth::default),
+            audit_health_checkpoint,
+            logging_sink_baseline: logging_baseline(),
             db,
             clock: crate::runtime::clock::system_clock(),
             config: Arc::new(config),
@@ -383,6 +429,7 @@ mod tests {
             aster_forge_cache::CacheMetrics::disabled(),
         ));
         let (audit_store, audit_writer) = audit_writer_for().await;
+        let audit_health_checkpoint = audit_checkpoint(&audit_writer);
         let state = HealthState {
             audit_store,
             audit_writer,
@@ -390,6 +437,8 @@ mod tests {
                 dropped_lines: 2,
                 write_errors: 1,
             }),
+            audit_health_checkpoint,
+            logging_sink_baseline: logging_baseline(),
             db,
             clock: crate::runtime::clock::system_clock(),
             config: Arc::new(Config::default()),

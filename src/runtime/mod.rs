@@ -25,8 +25,8 @@ pub(crate) mod test_support;
 pub use state::{AppState, AppStateParts, LoggingHealth};
 pub use state_traits::{
     AccountRuntimeState, AppConfigRuntimeState, AuditRuntimeState, CacheRuntimeState,
-    ConfigSyncRuntimeState, DatabaseRuntimeState, LoggingRuntimeState, MailRuntimeState,
-    MetricsRuntimeState, PermissionRegistryRuntimeState, RateLimitRuntimeState,
+    ConfigSyncRuntimeState, DatabaseRuntimeState, HealthCheckRuntimeState, LoggingRuntimeState,
+    MailRuntimeState, MetricsRuntimeState, PermissionRegistryRuntimeState, RateLimitRuntimeState,
     RuntimeConfigRuntimeState, SharedRuntimeState, TaskQueueRuntimeState,
     TextureStorageRuntimeState, YggdrasilSessionForwardRuntimeState,
 };

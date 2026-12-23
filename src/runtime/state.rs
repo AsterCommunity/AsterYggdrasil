@@ -13,7 +13,7 @@ use aster_forge_db::clock::Clock;
 use aster_forge_mail::{MailOutboxStore, MailSender};
 use aster_forge_metrics::SharedMetricsRecorder;
 use sea_orm::DatabaseConnection;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const YGGDRASIL_SESSION_FORWARD_USER_AGENT: &str = concat!(
@@ -89,6 +89,10 @@ pub struct AppState {
     pub accounts: AccountKernel,
     /// Reads the process logging guard's cumulative dropped-line and refused-write counters.
     pub logging_health: LoggingHealth,
+    /// Audit writer refusal checkpoint the diagnostics check advances across runs.
+    pub audit_health_checkpoint: Arc<Mutex<aster_forge_audit::AuditWriterCheckpoint>>,
+    /// Previous log sink counters the diagnostics logging check diffs against.
+    pub logging_sink_baseline: Arc<Mutex<aster_forge_logging::SinkHealth>>,
 }
 
 /// Injectable subset of [`AppState`]: the components built during startup
@@ -161,9 +165,11 @@ impl AppState {
             mail_sender: parts.mail_sender,
             config_sync: parts.config_sync,
             metrics: parts.metrics,
+            audit_health_checkpoint: Arc::new(Mutex::new(parts.audit_writer.checkpoint())),
             audit_writer: parts.audit_writer,
             accounts: parts.accounts,
             logging_health: parts.logging_health,
+            logging_sink_baseline: Arc::new(Mutex::new(aster_forge_logging::SinkHealth::default())),
             audit_store: parts.audit_store,
             system_config: parts.system_config,
             mail_outbox_store: parts.mail_outbox_store,
@@ -328,6 +334,16 @@ impl AppState {
     /// Reads the process logging guard's cumulative sink counters.
     pub fn logging_health(&self) -> &LoggingHealth {
         &self.logging_health
+    }
+
+    /// Audit writer refusal checkpoint shared across diagnostics runs.
+    pub fn audit_health_checkpoint(&self) -> &Arc<Mutex<aster_forge_audit::AuditWriterCheckpoint>> {
+        &self.audit_health_checkpoint
+    }
+
+    /// Previous log sink counters shared across diagnostics runs.
+    pub fn logging_sink_baseline(&self) -> &Arc<Mutex<aster_forge_logging::SinkHealth>> {
+        &self.logging_sink_baseline
     }
 
     /// Registry of valid permission identifiers used at authorization

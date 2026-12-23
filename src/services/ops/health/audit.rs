@@ -3,7 +3,7 @@
 //! held [`AuditWriterCheckpoint`] so dropped records show up in the
 //! diagnostics report instead of vanishing silently.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use aster_forge_audit::{AuditWriter, AuditWriterCheckpoint};
@@ -22,22 +22,26 @@ const AUDIT_HEALTH_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 /// check that reports the writer's counters, so refused records are visible.
 pub struct AuditWriterHealthComponent {
     writer: Arc<AuditWriter>,
+    checkpoint: Arc<Mutex<AuditWriterCheckpoint>>,
 }
 
 impl AuditWriterHealthComponent {
-    /// Builds the audit writer health check from the process's writer.
+    /// Builds the audit writer health check from the process's writer and the
+    /// checkpoint the runtime state carries across diagnostics runs.
     #[must_use = "a component does nothing until it is registered"]
-    pub const fn new(writer: Arc<AuditWriter>) -> Self {
-        Self { writer }
+    pub const fn new(
+        writer: Arc<AuditWriter>,
+        checkpoint: Arc<Mutex<AuditWriterCheckpoint>>,
+    ) -> Self {
+        Self { writer, checkpoint }
     }
 }
 
 impl RuntimeComponentBundle for AuditWriterHealthComponent {
     fn register(self, registry: &mut RuntimeComponentRegistry, _: Registration) {
-        // One checkpoint per registration, shared by every check run: each
-        // check reads the growth since the previous one. The checkpoint carries
-        // the writer identity, so a rebuilt writer counts from zero.
-        let checkpoint = Arc::new(std::sync::Mutex::new(self.writer.checkpoint()));
+        // The checkpoint lives on the runtime state, not in this registration:
+        // every diagnostics run rebuilds the registry and must advance the
+        // same baseline, or refusals between runs would be missed.
         registry
             .component(AUDIT_HEALTH_CHECK)
             .kind(RuntimeComponentKind::Product)
@@ -47,7 +51,7 @@ impl RuntimeComponentBundle for AuditWriterHealthComponent {
                     .with_scopes(HealthCheckScopes::diagnostics()),
                 move || {
                     let writer = Arc::clone(&self.writer);
-                    let checkpoint = Arc::clone(&checkpoint);
+                    let checkpoint = Arc::clone(&self.checkpoint);
                     async move { audit_writer_health_report(&writer, &checkpoint) }
                 },
             );
@@ -61,7 +65,7 @@ impl RuntimeComponentBundle for AuditWriterHealthComponent {
 /// either way.
 fn audit_writer_health_report(
     writer: &AuditWriter,
-    checkpoint: &std::sync::Mutex<AuditWriterCheckpoint>,
+    checkpoint: &Mutex<AuditWriterCheckpoint>,
 ) -> HealthComponentReport {
     let snapshot = writer.snapshot();
     let buffered = &snapshot.writer;
@@ -175,7 +179,7 @@ mod tests {
     #[tokio::test]
     async fn a_drop_degrades_the_report_and_it_recovers_when_drops_stop() {
         let writer = started_writer().await;
-        let checkpoint = Arc::new(std::sync::Mutex::new(writer.checkpoint()));
+        let checkpoint = Arc::new(Mutex::new(writer.checkpoint()));
         writer.begin_drain();
         writer
             .record(record("draining-writer-refused"))
@@ -204,7 +208,7 @@ mod tests {
     #[tokio::test]
     async fn an_injected_full_refusal_degrades_and_recovers_when_admission_resumes() {
         let writer = started_writer().await;
-        let checkpoint = Arc::new(std::sync::Mutex::new(writer.checkpoint()));
+        let checkpoint = Arc::new(Mutex::new(writer.checkpoint()));
         let faults = writer.faults();
 
         faults.arm(AuditWriterFault::Full);
@@ -239,7 +243,7 @@ mod tests {
     #[tokio::test]
     async fn an_injected_batch_write_failure_degrades_and_recovery_persists_the_held_record() {
         let writer = started_writer().await;
-        let checkpoint = Arc::new(std::sync::Mutex::new(writer.checkpoint()));
+        let checkpoint = Arc::new(Mutex::new(writer.checkpoint()));
         let faults = writer.faults();
 
         faults.arm(AuditWriterFault::WriteFailure(
@@ -296,7 +300,7 @@ mod tests {
             .start()
             .await
             .expect("the test audit writer should start");
-        let checkpoint = Arc::new(std::sync::Mutex::new(writer.checkpoint()));
+        let checkpoint = Arc::new(Mutex::new(writer.checkpoint()));
         let faults = writer.faults();
 
         writer
@@ -326,6 +330,59 @@ mod tests {
             .expect("both records persist once the fault is cleared");
         assert_eq!(writer.snapshot().writer.persisted, 2);
         let report = audit_writer_health_report(&writer, &checkpoint);
+        assert_eq!(report.status, HealthStatus::Healthy);
+    }
+
+    async fn run_audit_bundle(bundle: AuditWriterHealthComponent) -> HealthComponentReport {
+        let mut registry = RuntimeComponentRegistry::new();
+        registry.register_bundle(bundle);
+        let report = registry
+            .run_health(aster_forge_runtime::HealthCheckScope::Diagnostics)
+            .await;
+        report
+            .components
+            .into_iter()
+            .find(|component| component.name == AUDIT_HEALTH_CHECK)
+            .expect("the audit bundle registers its component")
+    }
+
+    #[tokio::test]
+    async fn refusals_between_registrations_are_counted_from_the_shared_checkpoint() {
+        let writer = started_writer().await;
+        let checkpoint = Arc::new(Mutex::new(writer.checkpoint()));
+
+        // Every diagnostics run builds its own registry, as the scheduled task's
+        // run does: the shared checkpoint must carry the baseline across them.
+        let report = run_audit_bundle(AuditWriterHealthComponent::new(
+            Arc::clone(&writer),
+            Arc::clone(&checkpoint),
+        ))
+        .await;
+        assert_eq!(report.status, HealthStatus::Healthy);
+
+        writer.begin_drain();
+        writer
+            .record(record("between-runs-refused"))
+            .await
+            .expect_err("a record after begin_drain is refused as NotRunning");
+
+        let report = run_audit_bundle(AuditWriterHealthComponent::new(
+            Arc::clone(&writer),
+            Arc::clone(&checkpoint),
+        ))
+        .await;
+        assert_eq!(report.status, HealthStatus::Degraded);
+        assert!(
+            report.message.contains("refused_not_running 1"),
+            "the refusal between runs must be visible: {}",
+            report.message
+        );
+
+        let report = run_audit_bundle(AuditWriterHealthComponent::new(
+            Arc::clone(&writer),
+            Arc::clone(&checkpoint),
+        ))
+        .await;
         assert_eq!(report.status, HealthStatus::Healthy);
     }
 
@@ -372,7 +429,7 @@ mod tests {
             .start()
             .await
             .expect("the test audit writer should start");
-        let checkpoint = Arc::new(std::sync::Mutex::new(writer.checkpoint()));
+        let checkpoint = Arc::new(Mutex::new(writer.checkpoint()));
 
         let report = audit_writer_health_report(&writer, &checkpoint);
         assert_eq!(report.status, HealthStatus::Healthy);

@@ -91,6 +91,20 @@ pub trait LoggingRuntimeState {
     fn logging_health(&self) -> &crate::runtime::LoggingHealth;
 }
 
+/// Exposes the per-process baselines the diagnostics health checks carry between
+/// runs: each run advances them, so growth between runs is counted and the
+/// checks recover once a fault stops instead of latching on history.
+pub trait HealthCheckRuntimeState {
+    /// Audit writer refusal checkpoint advanced by every diagnostics run.
+    fn audit_health_checkpoint(
+        &self,
+    ) -> &std::sync::Arc<std::sync::Mutex<aster_forge_audit::AuditWriterCheckpoint>>;
+    /// Previous log sink counters the logging check diffs against.
+    fn logging_sink_baseline(
+        &self,
+    ) -> &std::sync::Arc<std::sync::Mutex<aster_forge_logging::SinkHealth>>;
+}
+
 /// Exposes Forge's account kernel: accounts, sessions, the password verifier.
 pub trait AccountRuntimeState {
     /// The kernel connected at startup.
@@ -235,6 +249,20 @@ impl AuditRuntimeState for AppState {
 impl LoggingRuntimeState for AppState {
     fn logging_health(&self) -> &crate::runtime::LoggingHealth {
         self.logging_health()
+    }
+}
+
+impl HealthCheckRuntimeState for AppState {
+    fn audit_health_checkpoint(
+        &self,
+    ) -> &std::sync::Arc<std::sync::Mutex<aster_forge_audit::AuditWriterCheckpoint>> {
+        self.audit_health_checkpoint()
+    }
+
+    fn logging_sink_baseline(
+        &self,
+    ) -> &std::sync::Arc<std::sync::Mutex<aster_forge_logging::SinkHealth>> {
+        self.logging_sink_baseline()
     }
 }
 
