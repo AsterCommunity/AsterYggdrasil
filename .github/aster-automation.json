@@ -369,6 +369,15 @@
         "deny.toml",
         ".github/workflows/audit.yml"
       ]
+    },
+    {
+      "name": "Docs Check",
+      "paths": [
+        "docs/**",
+        "developer-docs/**",
+        ".github/workflows/docs.yml",
+        ".github/workflows/docs-check.yml"
+      ]
     }
   ],
   "linkedIssues": {
