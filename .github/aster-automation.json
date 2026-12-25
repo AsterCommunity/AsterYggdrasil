@@ -22,6 +22,9 @@
     "policyPath": ".github/ai-policy.md",
     "optOutLabel": "Review: Ignore"
   },
+  "contributorNotice": {
+    "noticePath": ".github/contributor-notice.md"
+  },
   "labels": {
     "definitions": {
       "Risk: High": {
