@@ -26,6 +26,10 @@ review 按 HEAD 幂等：同样的违规 commit 重跑不重复提交；违规�
 
 `validate-repository` 要求 `aiAttribution.policyPath` 指向 tracked 文件；`Review: Ignore` 标签必须已存在于仓库。
 
+## 贡献者须知
+
+`.github/workflows/contributor-notice.yml` 监听 `pull_request_target` 的 `opened`/`reopened`，使用 aster-automation `v0.1.12` 起提供的 `contributor-notice` 模式，在 PR 新建时读取默认分支 tracked 文件 `.github/contributor-notice.md`，并以一条带隐藏标记的评论原样贴出，告诉贡献者项目状态、维护方式和贡献要求（包括必须遵守 `agent-guidelines` 的组织工程规范）。每个 PR 只有一条：内容不变不写入，通知文件更新时原地更新自动化自己的评论；只认 bot 作者且以标记开头的评论。`validate-repository` 要求 `contributorNotice.noticePath` 指向 tracked 文件。
+
 ## CI 聚合与 PR Gate
 
 `.github/workflows/ci-diagnostics.yml` 在各 CI workflow 完成后重新读取 PR 最新 HEAD 的检查状态：
