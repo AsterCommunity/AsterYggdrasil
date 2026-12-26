@@ -10,6 +10,7 @@ const authServiceMock = vi.hoisted(() => ({
 	logout: vi.fn(),
 	updateProfile: vi.fn(),
 	setAvatarSource: vi.fn(),
+	changePassword: vi.fn(),
 	uploadAvatar: vi.fn(),
 	invalidateMeCache: vi.fn(),
 }));
@@ -62,6 +63,7 @@ describe("authStore persistence", () => {
 		authServiceMock.setAvatarSource.mockReset();
 		authServiceMock.uploadAvatar.mockReset();
 		authServiceMock.invalidateMeCache.mockReset();
+		authServiceMock.changePassword.mockReset();
 		authServiceMock.me.mockResolvedValue(fullUser);
 		authServiceMock.login.mockResolvedValue({ expires_in: 3600 });
 		authServiceMock.register.mockResolvedValue({ expires_in: 3600 });
@@ -72,6 +74,10 @@ describe("authStore persistence", () => {
 		authServiceMock.updateProfile.mockResolvedValue(fullUser.profile);
 		authServiceMock.setAvatarSource.mockResolvedValue(fullUser.profile);
 		authServiceMock.uploadAvatar.mockResolvedValue(fullUser.profile);
+		authServiceMock.changePassword.mockResolvedValue({
+			expires_in: 3600,
+			status: "authenticated",
+		});
 	});
 
 	it("drops the previous identity when /auth/me is rate limited after a refresh", async () => {
@@ -800,5 +806,48 @@ describe("authStore persistence", () => {
 		});
 
 		expect(useAuthStore.getState().user).toEqual(fullUser);
+	});
+	it("caches has_password and defaults it to true for users cached before the field existed", async () => {
+		localStorage.setItem(
+			"asteryggdrasil-cached-user",
+			JSON.stringify({
+				id: 7,
+				username: "steve",
+				role: "admin",
+				status: "active",
+			}),
+		);
+
+		const { useAuthStore } = await loadStore();
+		expect(useAuthStore.getState().user?.has_password).toBe(true);
+
+		localStorage.setItem(
+			"asteryggdrasil-cached-user",
+			JSON.stringify({
+				...fullUser,
+				has_password: false,
+			}),
+		);
+		const reloaded = await loadStore();
+		expect(reloaded.useAuthStore.getState().user?.has_password).toBe(false);
+	});
+
+	it("sends a first password with no current_password and keeps the current password otherwise", async () => {
+		const { useAuthStore } = await loadStore();
+
+		await useAuthStore.getState().login("steve", "password");
+		await useAuthStore.getState().changePassword(undefined, "new-password");
+		expect(authServiceMock.changePassword).toHaveBeenLastCalledWith({
+			current_password: null,
+			new_password: "new-password",
+		});
+
+		await useAuthStore
+			.getState()
+			.changePassword("old-password", "new-password");
+		expect(authServiceMock.changePassword).toHaveBeenLastCalledWith({
+			current_password: "old-password",
+			new_password: "new-password",
+		});
 	});
 });

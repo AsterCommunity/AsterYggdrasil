@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	banFormSchema,
+	firstPasswordSchema,
 	inviteUserSchema,
 	passwordChangeSchema,
 	passwordSchema,
@@ -68,6 +69,39 @@ describe("validation schemas", () => {
 				confirmPassword: "",
 			}).success,
 		).toBe(false);
+	});
+
+	it("validates a first password without a current password", () => {
+		expect(
+			firstPasswordSchema.safeParse({
+				newPassword: "new-password",
+				confirmPassword: "new-password",
+			}).success,
+		).toBe(true);
+		expect(
+			firstPasswordSchema.safeParse({
+				newPassword: "new-password",
+				confirmPassword: "different-password",
+			}).success,
+		).toBe(false);
+		// A first password has no current one to differ from: the short and non-ASCII floors
+		// are the same as the change schema's.
+		for (const newPassword of ["a".repeat(7), "pässword-1", ""]) {
+			expect(
+				firstPasswordSchema.safeParse({
+					newPassword,
+					confirmPassword: newPassword,
+				}).success,
+			).toBe(false);
+		}
+		const mismatch = firstPasswordSchema.safeParse({
+			newPassword: "new-password",
+			confirmPassword: "different-password",
+		});
+		expect(mismatch.success).toBe(false);
+		if (!mismatch.success) {
+			expect(mismatch.error.issues[0]?.path).toEqual(["confirmPassword"]);
+		}
 	});
 
 	it("accepts invite emails through the shared email schema", () => {

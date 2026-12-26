@@ -124,6 +124,11 @@ async fn the_first_password_clears_the_restriction_and_starts_from_a_recent_sign
     let me = flow::current_user(&app, &new_access).await;
     assert_eq!(me["must_change_password"], false);
     assert_eq!(me["has_password"], true);
+    // The account has a password now: a request without the current one is refused.
+    let repeated = flow::set_first_password(&app, &new_access, "again-zvpueqes").await;
+    assert_eq!(repeated.status(), 400);
+    let body: Value = test::read_body_json(repeated).await;
+    assert_eq!(body["code"], "auth.current_password_required");
     // The full session reaches the routes a restricted one may not.
     assert_eq!(flow::links(&app, &new_access).await.len(), 1);
 
@@ -237,6 +242,56 @@ async fn a_stale_first_password_change_answers_sign_in_again() {
     )
     .await;
     assert_eq!(login.0, 200, "{}", login.1);
+    server.stop(true).await;
+}
+
+/// A passwordless account whose session signed in past the recent window cannot set a first
+/// password: Forge asks for a recent sign-in (`Recency::Recent`), so the answer is 401
+/// `auth.sign_in_again`, and another provider sign-in restores it.
+#[actix_web::test]
+async fn a_passwordless_account_past_the_recent_window_cannot_set_a_first_password() {
+    let clock = manual_clock();
+    let mailbox = MemoryMailSender::default();
+    let state = common::setup_with_clock(&clock, mailbox.sender()).await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let mut options = TestOidcProviderOptions::mock(&mock.issuer);
+    options.account_creation = ExternalAuthAccountCreation::Immediate;
+    options.authoritative_domains = vec!["example.com".to_string()];
+    let key = create_external_auth_provider_with_key(&app, &admin, options).await;
+    flow::set_external_first_password_required(&state, false);
+
+    let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
+    let (_, access) = flow::assert_signed_in_redirect(&resp);
+    let base = state
+        .clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the manual clock reads");
+    clock.advance(TimeDelta::seconds(601));
+
+    let stale = flow::set_first_password(&app, &access, "stale-zkqzo-bhr").await;
+    assert_eq!(stale.status(), 401);
+    let body: Value = test::read_body_json(stale).await;
+    assert_eq!(body["code"], "auth.sign_in_again");
+    let me = flow::current_user(&app, &access).await;
+    assert_eq!(me["has_password"], false, "nothing was written");
+    assert_eq!(me["must_change_password"], false);
+
+    // A fresh provider sign-in gives a new, recent session that can set the first password.
+    // Forge's token verifier reads the process's system clock (`SystemClock`), not the test's
+    // manual one: a token minted at the moved time is not yet valid. The test's clock comes back
+    // first, so the fresh sign-in is stamped, and judged, at the original instant.
+    clock.set(base);
+    let again = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(&app, &again.state, Some(&again.browser_cookie)).await;
+    let (_, fresh) = flow::assert_signed_in_redirect(&resp);
+    let set = flow::set_first_password(&app, &fresh, "fresh-zkqzo-bhr").await;
+    let status = set.status();
+    let body: Value = test::read_body_json(set).await;
+    assert_eq!(status, 200, "{body}");
     server.stop(true).await;
 }
 

@@ -619,3 +619,63 @@ async fn concurrent_password_changes_abort_the_stale_one() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 401, "the change ended the old session");
 }
+
+#[actix_web::test]
+async fn auth_change_password_needs_the_current_password_only_when_the_account_has_one() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let _ = setup_admin!(app);
+    let (access, _refresh, _) = login_session!(app, "admin", "password1234");
+
+    let req = crate::common::request::get()
+        .uri("/api/v1/auth/me")
+        .insert_header(("Cookie", common::access_cookie_header(&access)))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["has_password"], true);
+
+    // An account that has a password needs the current one, whether the field is omitted or
+    // explicitly null.
+    for request in [
+        serde_json::json!({ "new_password": "12345678" }),
+        serde_json::json!({ "current_password": null, "new_password": "12345678" }),
+    ] {
+        let req = crate::common::request::put()
+            .uri("/api/v1/auth/password")
+            .peer_addr("127.0.0.1:12345".parse().unwrap())
+            .insert_header(("Cookie", common::access_cookie_header(&access)))
+            .insert_header(common::csrf_header_for(&access))
+            .set_json(request)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 400);
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(
+            body["code"],
+            AsterErrorCode::AuthCurrentPasswordRequired.as_str()
+        );
+    }
+
+    // A blank current_password is refused by the request validation before the service.
+    let req = crate::common::request::put()
+        .uri("/api/v1/auth/password")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .insert_header(("Cookie", common::access_cookie_header(&access)))
+        .insert_header(common::csrf_header_for(&access))
+        .set_json(serde_json::json!({
+            "current_password": "   ",
+            "new_password": "12345678"
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
+
+    // Nothing was written: the original password still signs in.
+    let (status, body, _access, _refresh, _csrf) =
+        login_session_with_body!(app, "admin", "password1234");
+    assert_eq!(status, 200, "{body}");
+}
