@@ -273,7 +273,7 @@ where
             // No budget was granted: the challenge already died with an
             // earlier or racing answer, so the honest answer is expired
             // (local CodeRabbit round, 2026-12-21).
-            decision => {
+            decision @ (GcraDecision::Limited { .. } | GcraDecision::Refused { .. }) => {
                 tracing::debug!(?decision, "captcha attempt budget exhausted");
                 delete_challenge(state, challenge_id).await;
                 Err(captcha_expired_error())

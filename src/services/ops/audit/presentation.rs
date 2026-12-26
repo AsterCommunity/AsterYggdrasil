@@ -19,7 +19,94 @@ pub fn build_audit_presentation(
     ));
     let target = match action {
         AuditAction::ServerStart | AuditAction::ServerShutdown => Some(server_target()),
-        _ => target_message(entity_type, entity_id, entity_name),
+        AuditAction::SystemSetup
+        | AuditAction::ConfigUpdate
+        | AuditAction::ConfigDelete
+        | AuditAction::ConfigActionExecute
+        | AuditAction::UserRegister
+        | AuditAction::UserLogin
+        | AuditAction::UserLogout
+        | AuditAction::UserRefreshToken
+        | AuditAction::UserRevokeSession
+        | AuditAction::UserRevokeOtherSessions
+        | AuditAction::UserChangePassword
+        | AuditAction::UserConfirmRegistration
+        | AuditAction::UserRequestEmailChange
+        | AuditAction::UserResendEmailChange
+        | AuditAction::UserConfirmEmailChange
+        | AuditAction::UserRequestPasswordReset
+        | AuditAction::UserConfirmPasswordReset
+        | AuditAction::UserActivationMailed
+        | AuditAction::UserActivationFailed
+        | AuditAction::UserActivationRefused
+        | AuditAction::UserAddressTakenNoticed
+        | AuditAction::UserPasswordResetRefused
+        | AuditAction::UserCredentialsRemoved
+        | AuditAction::UserCancelEmailChange
+        | AuditAction::UserEmailChangeRefused
+        | AuditAction::UserFinishAccessReview
+        | AuditAction::UserUpdateProfile
+        | AuditAction::UserPasskeyRegister
+        | AuditAction::UserPasskeyRename
+        | AuditAction::UserPasskeyDelete
+        | AuditAction::UserPasskeyLogin
+        | AuditAction::UserPasskeyCounterRegression
+        | AuditAction::AdminCreateUser
+        | AuditAction::AdminUpdateUser
+        | AuditAction::AdminDisableUser
+        | AuditAction::AdminDeleteUser
+        | AuditAction::AdminCreateInvitation
+        | AuditAction::AdminRevokeInvitation
+        | AuditAction::AdminRevokeUserSessions
+        | AuditAction::AdminProveEmail
+        | AuditAction::AdminUnproveEmail
+        | AuditAction::AdminCreateUserBan
+        | AuditAction::AdminUpdateUserBan
+        | AuditAction::AdminRevokeUserBan
+        | AuditAction::AdminChangeRefused
+        | AuditAction::AdminDeleteConfig
+        | AuditAction::AdminCleanupTasks
+        | AuditAction::TaskRetry
+        | AuditAction::TaskCancel
+        | AuditAction::AdminCreateExternalAuthProvider
+        | AuditAction::AdminUpdateExternalAuthProvider
+        | AuditAction::AdminDeleteExternalAuthProvider
+        | AuditAction::AdminTestExternalAuthProvider
+        | AuditAction::AdminCreateYggdrasilSessionForwardServer
+        | AuditAction::AdminUpdateYggdrasilSessionForwardServer
+        | AuditAction::AdminDeleteYggdrasilSessionForwardServer
+        | AuditAction::MailSend
+        | AuditAction::MailDeliveryFailed
+        | AuditAction::ExternalAuthProviderCreate
+        | AuditAction::ExternalAuthProviderUpdate
+        | AuditAction::ExternalAuthProviderDelete
+        | AuditAction::UserExternalAuthLogin
+        | AuditAction::UserExternalAuthLink
+        | AuditAction::UserExternalAuthUnlink
+        | AuditAction::UserExternalAuthCreate
+        | AuditAction::UserExternalAuthEmailProven
+        | AuditAction::MinecraftProfileCreate
+        | AuditAction::MinecraftProfileRename
+        | AuditAction::MinecraftProfileDelete
+        | AuditAction::MinecraftTextureUpload
+        | AuditAction::MinecraftTextureBind
+        | AuditAction::MinecraftTextureDelete
+        | AuditAction::MinecraftTextureLibrarySubmit
+        | AuditAction::MinecraftTextureLibraryWithdraw
+        | AuditAction::MinecraftTextureLibraryApprove
+        | AuditAction::MinecraftTextureLibraryReject
+        | AuditAction::MinecraftTextureLibraryUnpublish
+        | AuditAction::MinecraftTextureReportCreate
+        | AuditAction::MinecraftTextureReportAccept
+        | AuditAction::MinecraftTextureReportReject
+        | AuditAction::YggdrasilAuthenticate
+        | AuditAction::YggdrasilRefreshToken
+        | AuditAction::YggdrasilInvalidateToken
+        | AuditAction::YggdrasilSignout
+        | AuditAction::YggdrasilJoinServer
+        | AuditAction::YggdrasilSessionForwardCheck
+        | AuditAction::UserReverify
+        | AuditAction::UserEmailProven => target_message(entity_type, entity_id, entity_name),
     };
     let detail = detail_message(action, parsed_details.as_ref());
 
@@ -115,7 +202,60 @@ fn summary_message(
             copy_string_param(details, &mut params, "endpoint_kind");
             copy_string_param(details, &mut params, "result");
         }
-        _ => {}
+        AuditAction::SystemSetup
+        | AuditAction::ServerStart
+        | AuditAction::ServerShutdown
+        | AuditAction::ConfigDelete
+        | AuditAction::UserRegister
+        | AuditAction::UserLogin
+        | AuditAction::UserLogout
+        | AuditAction::UserRefreshToken
+        | AuditAction::UserRevokeSession
+        | AuditAction::UserRevokeOtherSessions
+        | AuditAction::UserChangePassword
+        | AuditAction::UserConfirmRegistration
+        | AuditAction::UserRequestEmailChange
+        | AuditAction::UserResendEmailChange
+        | AuditAction::UserConfirmEmailChange
+        | AuditAction::UserRequestPasswordReset
+        | AuditAction::UserConfirmPasswordReset
+        | AuditAction::UserActivationMailed
+        | AuditAction::UserActivationFailed
+        | AuditAction::UserActivationRefused
+        | AuditAction::UserAddressTakenNoticed
+        | AuditAction::UserPasswordResetRefused
+        | AuditAction::UserCredentialsRemoved
+        | AuditAction::UserCancelEmailChange
+        | AuditAction::UserEmailChangeRefused
+        | AuditAction::UserFinishAccessReview
+        | AuditAction::UserUpdateProfile
+        | AuditAction::UserPasskeyRegister
+        | AuditAction::UserPasskeyRename
+        | AuditAction::UserPasskeyDelete
+        | AuditAction::UserPasskeyLogin
+        | AuditAction::UserPasskeyCounterRegression
+        | AuditAction::AdminCreateUser
+        | AuditAction::AdminUpdateUser
+        | AuditAction::AdminDisableUser
+        | AuditAction::AdminDeleteUser
+        | AuditAction::AdminCreateInvitation
+        | AuditAction::AdminRevokeInvitation
+        | AuditAction::AdminRevokeUserSessions
+        | AuditAction::AdminProveEmail
+        | AuditAction::AdminUnproveEmail
+        | AuditAction::AdminChangeRefused
+        | AuditAction::AdminCleanupTasks
+        | AuditAction::TaskRetry
+        | AuditAction::TaskCancel
+        | AuditAction::MailSend
+        | AuditAction::MailDeliveryFailed
+        | AuditAction::UserExternalAuthLogin
+        | AuditAction::UserExternalAuthLink
+        | AuditAction::UserExternalAuthUnlink
+        | AuditAction::UserExternalAuthCreate
+        | AuditAction::UserExternalAuthEmailProven
+        | AuditAction::UserReverify
+        | AuditAction::UserEmailProven => {}
     }
 
     AuditPresentationMessage {
@@ -366,7 +506,56 @@ fn detail_message(
             copy_param(details, &mut params, "error");
             Some(message("yggdrasil_session_forward_checked", params))
         }
-        _ => None,
+        AuditAction::SystemSetup
+        | AuditAction::ServerStart
+        | AuditAction::ServerShutdown
+        | AuditAction::ConfigDelete
+        | AuditAction::UserRegister
+        | AuditAction::UserLogout
+        | AuditAction::UserRefreshToken
+        | AuditAction::UserRevokeSession
+        | AuditAction::UserRevokeOtherSessions
+        | AuditAction::UserChangePassword
+        | AuditAction::UserConfirmRegistration
+        | AuditAction::UserRequestEmailChange
+        | AuditAction::UserResendEmailChange
+        | AuditAction::UserConfirmEmailChange
+        | AuditAction::UserRequestPasswordReset
+        | AuditAction::UserConfirmPasswordReset
+        | AuditAction::UserActivationMailed
+        | AuditAction::UserActivationFailed
+        | AuditAction::UserActivationRefused
+        | AuditAction::UserAddressTakenNoticed
+        | AuditAction::UserPasswordResetRefused
+        | AuditAction::UserCredentialsRemoved
+        | AuditAction::UserCancelEmailChange
+        | AuditAction::UserEmailChangeRefused
+        | AuditAction::UserFinishAccessReview
+        | AuditAction::UserUpdateProfile
+        | AuditAction::UserPasskeyRegister
+        | AuditAction::UserPasskeyRename
+        | AuditAction::UserPasskeyDelete
+        | AuditAction::UserPasskeyLogin
+        | AuditAction::UserPasskeyCounterRegression
+        | AuditAction::AdminCreateUser
+        | AuditAction::AdminUpdateUser
+        | AuditAction::AdminDisableUser
+        | AuditAction::AdminDeleteUser
+        | AuditAction::AdminCreateInvitation
+        | AuditAction::AdminRevokeInvitation
+        | AuditAction::AdminRevokeUserSessions
+        | AuditAction::AdminProveEmail
+        | AuditAction::AdminUnproveEmail
+        | AuditAction::AdminChangeRefused
+        | AuditAction::AdminDeleteConfig
+        | AuditAction::TaskCancel => None,
+        AuditAction::UserExternalAuthLogin
+        | AuditAction::UserExternalAuthLink
+        | AuditAction::UserExternalAuthUnlink
+        | AuditAction::UserExternalAuthCreate
+        | AuditAction::UserExternalAuthEmailProven
+        | AuditAction::UserReverify
+        | AuditAction::UserEmailProven => None,
     }
 }
 

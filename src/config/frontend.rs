@@ -93,7 +93,7 @@ impl aster_forge_config::ValidatableConfig for FrontendConfig {
                     );
                 }
             }
-            _ => {}
+            LandingMode::Dir | LandingMode::Builtin | LandingMode::Disabled => {}
         }
         // The built-in landing is the app's own page and `disabled` serves no
         // landing HTML; the app's CSP is never relaxed, so a landing CSP only

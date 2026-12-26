@@ -2,7 +2,8 @@
 //! vouch for is confirmed by a link mailed to it, opened (or pasted) in the browser that started
 //! the sign-in. A free address creates the account, proven by its mailbox; one an account has asks
 //! its owner to sign in and link (a mailbox never links). Every answer carries the cookies Forge
-//! cleared (a spent or gone sign-in's), refusals included.
+//! cleared (a spent or gone sign-in's), refusals included. Requesting the mail refuses as
+//! `mail.not_configured`, writing nothing, while mail delivery is not configured.
 
 use actix_web::HttpRequest;
 use aster_forge_auth::browser::SourceChecked;
@@ -47,10 +48,11 @@ pub enum MailStepOutcome {
 ///
 /// # Errors
 ///
-/// The outer error is a failure (the stores, no public origin to link to). The answer's own error
-/// is "start again" for a malformed, gone or other browser's sign-in, rate limited when the
-/// sign-in's allowance is used up, a validation error for a malformed address, or the refusal's
-/// error code.
+/// The outer error is a failure (the stores, no public origin to link to), or
+/// `mail.not_configured` while mail delivery is not configured: nothing is written then. The
+/// answer's own error is "start again" for a malformed, gone or other browser's sign-in, rate
+/// limited when the sign-in's allowance is used up, a validation error for a malformed address,
+/// or the refusal's error code.
 pub async fn request_mail_step<S: SharedRuntimeState>(
     state: &S,
     req: &HttpRequest,
@@ -58,6 +60,11 @@ pub async fn request_mail_step<S: SharedRuntimeState>(
     email: &str,
     cookies: CookieHeaders<'_>,
 ) -> Result<Answered<Result<()>>> {
+    if !state.runtime_config().mail_settings().is_configured() {
+        return Err(AsterError::mail_not_configured(
+            "configure mail delivery before confirming an email address by mail",
+        ));
+    }
     let link = match pending_answer(pending) {
         Ok(link) => link,
         Err(refused) => return Ok(refused),

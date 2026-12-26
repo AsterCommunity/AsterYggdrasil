@@ -49,7 +49,7 @@ fn deprecated_keys_are_not_registered() {
 /// (`auth_cookie_secure`, now deleted at startup) goes.
 #[test]
 fn every_earlier_key_is_still_declared() {
-    assert_eq!(CONFIG_REGISTRY.definitions().len(), 109);
+    assert_eq!(CONFIG_REGISTRY.definitions().len(), 110);
     for key in [
         "public_site_url",
         "branding_title",

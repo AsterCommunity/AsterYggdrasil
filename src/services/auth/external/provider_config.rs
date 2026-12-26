@@ -106,12 +106,28 @@ fn open_client_secret(keys: &SecretKeys, provider_id: i64, envelope: &str) -> Re
     })
 }
 
+/// Whether mail delivery is configured (an SMTP host and a from address), as the external
+/// sign-in's policy reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MailDelivery {
+    /// Mail delivery is configured: a confirmation link can be sent.
+    Configured,
+    /// Mail delivery is not configured: no confirmation link can be sent.
+    Unconfigured,
+}
+
 /// The policy Forge's external flows judge a sign-in through `provider` with; `registration_open`
-/// says whether the instance takes new accounts at all.
+/// says whether the instance takes new accounts at all, and `mail_delivery` whether mail delivery
+/// can send a confirmation link.
 ///
 /// A stored trusted tenant that no longer fits the provider (its tenant changed outside the admin
 /// form, which refuses that) counts as none, with a warning, so sign-ins go on without the
 /// authority instead of failing.
+///
+/// Without mail delivery a provider stored to create accounts after mail confirmation creates
+/// them at the first sign-in instead: the confirmation the setting asks for could never be sent.
+/// An address the provider does not vouch for is then refused (`mail.not_configured`) by the
+/// sign-in itself, never sent to the mail step.
 ///
 /// # Errors
 ///
@@ -119,6 +135,7 @@ fn open_client_secret(keys: &SecretKeys, provider_id: i64, envelope: &str) -> Re
 pub fn provider_policy(
     provider: &external_auth_provider::Model,
     registration_open: bool,
+    mail_delivery: MailDelivery,
 ) -> Result<ProviderPolicy> {
     let allowed_domains = parse_allowed_domains(provider.allowed_domains.as_deref())?;
     Ok(ProviderPolicy {
@@ -127,6 +144,11 @@ pub fn provider_policy(
         kind: provider.provider_kind.into(),
         account_creation: match provider.account_creation {
             ExternalAuthAccountCreation::Immediate => AccountCreation::Immediate,
+            ExternalAuthAccountCreation::AfterMailConfirmation
+                if mail_delivery == MailDelivery::Unconfigured =>
+            {
+                AccountCreation::Immediate
+            }
             ExternalAuthAccountCreation::AfterMailConfirmation => {
                 AccountCreation::AfterMailConfirmation
             }

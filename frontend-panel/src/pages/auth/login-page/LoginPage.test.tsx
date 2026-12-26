@@ -252,6 +252,10 @@ describe("LoginPage", () => {
 			"message:external_auth.state_expired",
 		],
 		[
+			"/app/login?external_auth=error&code=mail.not_configured",
+			"message:mail.not_configured",
+		],
+		[
 			"/app/login?external_auth=error&code=%3Cnot%20a%20code%3E",
 			"login.externalAuthFailed",
 		],

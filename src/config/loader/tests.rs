@@ -104,8 +104,8 @@ temp_dir = ".tmp"
         "relative temp dir binds to the explicit config's parent, not the cwd"
     );
 
-    let _ = std::fs::remove_dir_all(dir);
-    let _ = std::fs::remove_dir_all(instance);
+    drop(std::fs::remove_dir_all(dir));
+    drop(std::fs::remove_dir_all(instance));
 }
 
 #[test]
@@ -151,7 +151,7 @@ temp_dir = ".tmp"
         "relative values anchor to the explicit file's directory"
     );
 
-    let _ = std::fs::remove_dir_all(instance);
+    drop(std::fs::remove_dir_all(instance));
 }
 
 #[test]
@@ -212,7 +212,7 @@ fn load_creates_default_config_under_data_dir() {
     )));
     assert_eq!(cfg.auth.password_hash_max_concurrency, default_concurrency);
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 /// The write-back path must never leave a file that holds generated secrets
@@ -236,7 +236,7 @@ fn load_tightens_a_permissive_config_that_holds_generated_secrets() {
         "group and other access must be stripped"
     );
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -261,7 +261,7 @@ url = "sqlite://custom.db?mode=rwc"
     assert!(dir.join("config.toml").exists());
     assert!(dir.join(DEFAULT_CONFIG_PATH).exists());
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn load_ignores_root_sqlite_database_file_for_default_layout() {
     assert!(dir.join("asteryggdrasil.db").exists());
     assert!(!dir.join(DEFAULT_SQLITE_DATABASE_PATH).exists());
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -312,7 +312,7 @@ local_root = "data/storage"
     assert_eq!(cfg.server.temp_dir, rooted(&dir, DEFAULT_TEMP_DIR));
     assert_eq!(cfg.texture_storage.local_root, rooted(&dir, "data/storage"));
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -334,7 +334,7 @@ local_root = "custom-textures"
         rooted(&dir, "data/custom-textures")
     );
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -357,7 +357,7 @@ fn load_resolves_relative_database_override_under_data_dir() {
     assert!(dir.join("asteryggdrasil.db").exists());
     assert!(!dir.join(DEFAULT_SQLITE_DATABASE_PATH).exists());
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn load_keeps_data_prefixed_database_override_without_double_data() {
         )))
     );
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -396,7 +396,7 @@ fn load_accepts_root_sqlite_database_for_relative_default_override() {
         )))
     );
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -420,7 +420,7 @@ fn load_accepts_root_sqlite_database_for_data_prefixed_default_override() {
         )))
     );
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -445,7 +445,7 @@ temp_dir = "inside/.tmp"
     );
     load_from_dir(&dir, None, false).unwrap();
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -470,7 +470,7 @@ url = "sqlite://inside/asteryggdrasil.db?mode=rwc"
     );
     load_from_dir(&dir, None, false).unwrap();
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -490,7 +490,7 @@ burst_size = 5
     let err = load_from_dir(&dir, None, false).unwrap_err();
     assert!(err.to_string().contains("invalid value: integer `0`"));
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -544,7 +544,7 @@ burst_size = 9
         (1, 20)
     );
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -577,7 +577,7 @@ seconds_per_request = 4
         (4, 120)
     );
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -597,7 +597,7 @@ burst_size = 0
     let err = load_from_dir(&dir, None, false).unwrap_err();
     assert!(err.to_string().contains("invalid value: integer `0`"));
 
-    let _ = std::fs::remove_dir_all(dir);
+    drop(std::fs::remove_dir_all(dir));
 }
 
 #[test]
@@ -640,7 +640,7 @@ fn load_at_writes_every_generated_secret_once_and_keeps_it() {
         "a complete file is left alone"
     );
 
-    let _ = std::fs::remove_dir_all(instance);
+    drop(std::fs::remove_dir_all(instance));
 }
 
 #[test]
@@ -675,7 +675,7 @@ fn load_at_refuses_a_weak_master_key_naming_the_setting() {
         "the key never shows: {error}"
     );
 
-    let _ = std::fs::remove_dir_all(instance);
+    drop(std::fs::remove_dir_all(instance));
 }
 
 /// Copying the example configuration and starting works: the example ships no secret, and the
@@ -705,7 +705,7 @@ fn the_example_configuration_starts_and_gets_its_secrets_generated() {
         );
     }
 
-    let _ = std::fs::remove_dir_all(instance);
+    drop(std::fs::remove_dir_all(instance));
 }
 
 /// A start refuses a configuration file that keeps a shipped sample, the master key's included,
@@ -733,5 +733,5 @@ fn load_at_refuses_the_shipped_sample_secrets() {
     );
     assert!(!error.contains("replace-with"), "{error}");
 
-    let _ = std::fs::remove_dir_all(instance);
+    drop(std::fs::remove_dir_all(instance));
 }

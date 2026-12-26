@@ -158,7 +158,9 @@ fn binary_cell(cell: &Value) -> Option<Vec<u8>> {
         Value::String(text) if text.len() == 36 => uuid::Uuid::try_parse(text)
             .ok()
             .map(|uuid| uuid.as_bytes().to_vec()),
-        _ => None,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => {
+            None
+        }
     }
 }
 

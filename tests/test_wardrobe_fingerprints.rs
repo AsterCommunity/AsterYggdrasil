@@ -153,7 +153,8 @@ async fn concurrent_collection_of_one_fingerprint_yields_exactly_one_entry() {
                 entry,
                 inserted: true,
             } => Some(entry.texture_id),
-            _ => None,
+            wardrobe_item_repo::CollectOutcome::Collected { .. }
+            | wardrobe_item_repo::CollectOutcome::Duplicate(_) => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(
@@ -192,7 +193,10 @@ async fn collecting_again_keeps_the_existing_entry_and_its_name() {
             entry,
             inserted: false,
         } => assert_eq!(entry.display_name.as_deref(), Some("Original")),
-        other => panic!("expected the existing entry, got {other:?}"),
+        other @ (wardrobe_item_repo::CollectOutcome::Collected { .. }
+        | wardrobe_item_repo::CollectOutcome::Duplicate(_)) => {
+            panic!("expected the existing entry, got {other:?}")
+        }
     }
 
     // A second asset with the same fingerprint resolves to the named entry.
@@ -202,7 +206,9 @@ async fn collecting_again_keeps_the_existing_entry_and_its_name() {
             assert_eq!(entry.texture_id, texture.id);
             assert_eq!(entry.display_name.as_deref(), Some("Original"));
         }
-        other => panic!("expected the duplicate's owner entry, got {other:?}"),
+        other @ wardrobe_item_repo::CollectOutcome::Collected { .. } => {
+            panic!("expected the duplicate's owner entry, got {other:?}")
+        }
     }
     assert_eq!(entry_count(state.writer_db(), user_id).await, 1);
 

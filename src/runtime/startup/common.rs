@@ -259,7 +259,7 @@ mod observability_startup_tests {
 
     impl Drop for TestRuntimeRoot {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+            drop(std::fs::remove_dir_all(&self.0));
         }
     }
 
@@ -363,6 +363,10 @@ mod observability_startup_tests {
                 web::post().to(move |_body: web::Bytes| {
                     let send = send.clone();
                     async move {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the collector side is awaited by the test; the send is its one signal"
+                        )]
                         let _ = send.send(());
                         HttpResponse::Ok().finish()
                     }

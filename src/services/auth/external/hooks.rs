@@ -20,7 +20,7 @@ impl ExternalHooks for YggdrasilAccountHooks {
     ) -> Result<Option<ProviderPolicy>> {
         external_auth_provider_repo::lock_by_id(&txn, provider.get())
             .await?
-            .map(|row| provider_policy(&row, self.registration_open()))
+            .map(|row| provider_policy(&row, self.registration_open(), self.mail_delivery()))
             .transpose()
     }
 

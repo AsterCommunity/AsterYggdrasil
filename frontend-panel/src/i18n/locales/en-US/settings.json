@@ -203,6 +203,8 @@
 	"settings_item_auth_email_code_login_enabled_desc": "Allow users to sign in with one-time email codes when mail is configured.",
 	"settings_item_auth_passkey_login_enabled_label": "Passkey login",
 	"settings_item_auth_passkey_login_enabled_desc": "Enable passkey login when the passkey flow is available.",
+	"settings_item_auth_external_first_password_required_label": "External sign-in first password",
+	"settings_item_auth_external_first_password_required_desc": "Require an account created by an external provider to set a local password at its first sign-in. When off, the account stays passwordless and may set one at any time.",
 	"settings_item_auth_captcha_enabled_label": "Visual captcha",
 	"settings_item_auth_captcha_enabled_desc": "Enable visual captcha challenges for selected public authentication flows.",
 	"settings_item_auth_captcha_login_required_label": "Require captcha on login",
@@ -491,6 +493,9 @@
 		"passwordChangeDescription": "Changing the password signs out every other device. This browser stays signed in.",
 		"passwordChangeSubmit": "Change password",
 		"passwordChanged": "Password changed. Other devices were signed out.",
+		"passwordSetDescription": "This account has no local password yet. Setting one lets you sign in with it, signs out every other device, and keeps this browser signed in.",
+		"passwordSetSubmit": "Set password",
+		"passwordSet": "Password set. Other devices were signed out.",
 		"emailStanding": {
 			"awaiting_activation": "Awaiting activation",
 			"unchecked": "Unchecked",

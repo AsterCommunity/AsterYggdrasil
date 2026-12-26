@@ -2,6 +2,7 @@
 
 use super::with_cookies;
 use crate::api::dto::{ExternalAuthCallbackQuery, StartExternalAuthReq, validate_request};
+use crate::api::error_code::AsterErrorCode;
 use crate::api::middleware::auth::JwtAuth;
 use crate::api::middleware::rate_limit::IpRateLimits;
 use crate::api::response::ApiResponse;
@@ -242,7 +243,7 @@ pub async fn start_login(
     operation_id = "auth_external_auth_finish_login",
     params(ExternalAuthCallbackQuery),
     responses(
-        (status = 302, description = "Signed in, or sent to the mail step or the link page, or back to the login page with an error code"),
+        (status = 302, description = "Signed in, or sent to the mail step or the link page, or back to the login page with an error code (`mail.not_configured` when the address needs mail confirmation and mail delivery is not configured)"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
@@ -301,6 +302,7 @@ pub async fn finish_login(
         (status = 400, description = "Not an address, or the sign-in is gone: start again"),
         (status = 403, description = "Provider disabled, address not allowed, registration closed, or the request does not come from a page of this site"),
         (status = 429, description = "Too many mails for this sign-in, or the per-IP auth rate limit"),
+        (status = 503, description = "`mail.not_configured`: mail delivery is not configured"),
     ),
 )]
 /// Mails a link confirming an address for a pending sign-in started in this browser.
@@ -650,16 +652,19 @@ fn error_redirect(state: &AppState, error: &AsterError) -> HttpResponse {
     found(error_location(state, error))
 }
 
-/// The login page with the error's code (none for a server error).
+/// The login page with the error's code (none for a server error, except `mail_not_configured`:
+/// mail delivery is a deployment setting the visitor can report).
 fn error_location(state: &AppState, error: &AsterError) -> String {
     tracing::warn!(error = %error, "external auth callback failed");
-    let path = if error.status_code().is_server_error() {
+    let code = error.api_error_code();
+    let path = if error.status_code().is_server_error() && code != AsterErrorCode::MailNotConfigured
+    {
         app_path("/login?external_auth=error")
     } else {
         format!(
             "{}?external_auth=error&code={}",
             app_path("/login"),
-            error.api_error_code().as_str()
+            code.as_str()
         )
     };
     site_url::public_app_url_or_path(state.runtime_config(), &path)

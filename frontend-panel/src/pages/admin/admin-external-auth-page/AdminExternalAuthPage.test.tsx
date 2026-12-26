@@ -8,6 +8,7 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminExternalAuthPage from "@/pages/admin/admin-external-auth-page/AdminExternalAuthPage";
+import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type {
 	AdminExternalAuthProviderInfo,
 	ExternalAuthProviderKindInfo,
@@ -182,10 +183,18 @@ describe("AdminExternalAuthPage", () => {
 			providerPage([provider()]),
 		);
 		clipboardMock.copy.mockResolvedValue(true);
+		useFrontendConfigStore.setState({
+			mailConfigured: true,
+			mailLinksAvailable: true,
+		});
 	});
 
 	afterEach(() => {
 		vi.restoreAllMocks();
+		useFrontendConfigStore.setState({
+			mailConfigured: true,
+			mailLinksAvailable: true,
+		});
 	});
 
 	it("loads providers and provider kinds into the table", async () => {
@@ -310,6 +319,31 @@ describe("AdminExternalAuthPage", () => {
 			"admin.externalAuth.updated",
 		);
 	});
+
+	it.each([
+		{ mailConfigured: true, mailLinksAvailable: true, notice: false },
+		{ mailConfigured: true, mailLinksAvailable: false, notice: false },
+		{ mailConfigured: false, mailLinksAvailable: true, notice: true },
+		{ mailConfigured: false, mailLinksAvailable: false, notice: true },
+	])(
+		"shows the account creation mail notice only when mail delivery is unconfigured ($mailConfigured/$mailLinksAvailable)",
+		async ({ mailConfigured, mailLinksAvailable, notice }) => {
+			useFrontendConfigStore.setState({ mailConfigured, mailLinksAvailable });
+			await renderPage();
+
+			fireEvent.click(screen.getByText("Corporate OIDC"));
+			const dialog = topDialog();
+			expect(
+				await within(dialog).findByText(
+					"admin.externalAuth.accountCreationImmediate",
+				),
+			).toBeInTheDocument();
+			const rendered = within(dialog).queryByText(
+				"admin.externalAuth.accountCreationNeedsMail",
+			);
+			expect(rendered !== null).toBe(notice);
+		},
+	);
 
 	it("copies the callback URL the server answers", async () => {
 		await renderPage();

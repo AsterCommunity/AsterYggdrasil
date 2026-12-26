@@ -76,7 +76,7 @@ fn test_backend_from_database_backend(backend: sea_orm::DbBackend) -> Option<Tes
     match backend {
         sea_orm::DbBackend::Postgres => Some(TestDatabaseBackend::Postgres),
         sea_orm::DbBackend::MySql => Some(TestDatabaseBackend::MySql),
-        _ => None,
+        sea_orm::DbBackend::Sqlite | _ => None,
     }
 }
 
@@ -270,7 +270,7 @@ fn quote_database_identifier(backend: sea_orm::DbBackend, database_name: &str) -
     match backend {
         sea_orm::DbBackend::Postgres => format!("\"{}\"", database_name.replace('"', "\"\"")),
         sea_orm::DbBackend::MySql => format!("`{}`", database_name.replace('`', "``")),
-        _ => database_name.to_string(),
+        sea_orm::DbBackend::Sqlite | _ => database_name.to_string(),
     }
 }
 
@@ -299,7 +299,9 @@ async fn provision_isolated_test_database_url_with_template(
     let isolated_name = match backend {
         sea_orm::DbBackend::Postgres => isolated_database_name(&base_name, 63),
         sea_orm::DbBackend::MySql => isolated_database_name(&base_name, 64),
-        _ => unreachable!("isolated database provisioning only supports postgres/mysql"),
+        sea_orm::DbBackend::Sqlite | _ => {
+            unreachable!("isolated database provisioning only supports postgres/mysql")
+        }
     };
 
     match backend {
@@ -347,7 +349,9 @@ async fn provision_isolated_test_database_url_with_template(
 
             replace_database_name(parsed_url, &isolated_name)
         }
-        _ => unreachable!("isolated database provisioning only supports postgres/mysql"),
+        sea_orm::DbBackend::Sqlite | _ => {
+            unreachable!("isolated database provisioning only supports postgres/mysql")
+        }
     }
 }
 
@@ -402,7 +406,9 @@ async fn resolve_test_database_url_for(backend: TestDatabaseBackend) -> String {
             )
             .await
         }
-        _ => provision_isolated_test_database_url(&admin_database_url, &database_url).await,
+        TestDatabaseBackend::Sqlite | TestDatabaseBackend::MySql => {
+            provision_isolated_test_database_url(&admin_database_url, &database_url).await
+        }
     }
 }
 

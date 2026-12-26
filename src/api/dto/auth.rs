@@ -92,9 +92,12 @@ pub struct PasswordResetConfirmReq {
 #[derive(Debug, Deserialize, Validate)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct ChangePasswordReq {
-    /// Current password for confirmation.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
-    pub current_password: String,
+    /// Current password for confirmation. Omit it when the account has no password yet: setting
+    /// a first password is proven by the recent sign-in instead.
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_optional_non_blank"
+    ))]
+    pub current_password: Option<String>,
     /// Replacement password; validated by the auth password policy.
     pub new_password: String,
 }

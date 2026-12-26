@@ -269,7 +269,7 @@ async fn the_migration_resumes_a_run_a_crash_cut_short() {
         let column_type = match db.get_database_backend() {
             DatabaseBackend::MySql => "BINARY(16)",
             DatabaseBackend::Postgres => "BYTEA",
-            _ => "BLOB",
+            DatabaseBackend::Sqlite | _ => "BLOB",
         };
         execute(
             db,
@@ -348,7 +348,7 @@ pub(super) async fn whole_database(
             "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() \
              ORDER BY TABLE_NAME"
         }
-        _ => {
+        DatabaseBackend::Postgres | _ => {
             "SELECT table_name FROM information_schema.tables \
              WHERE table_schema = current_schema() ORDER BY table_name"
         }

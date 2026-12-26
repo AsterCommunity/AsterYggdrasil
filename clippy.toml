@@ -9,6 +9,11 @@ disallowed-methods = [
   { path = "sea_orm::DatabaseTransaction::commit", reason = "use aster_forge_db::transaction::commit, which reports an unknown commit outcome" },
   { path = "sea_orm::QuerySelect::lock_exclusive", reason = "use aster_forge_db::lock::LockingSelect, which adapts to SQLite" },
   { path = "sea_orm::DbErr::sql_err", reason = "use aster_forge_db::database_error_kind" },
+  # END aster-automation managed block
+  # Forge-local (not managed by aster-automation): the Forge pin still locks 0.1.0-alpha.6
+  # versions, so the managed block gates entries by version and holds only the alpha.6 ones.
+  # These entries stay until the lock carries 0.1.0-beta.1 again; then sync restores them to
+  # the managed block (and removes them from here).
   { path = "sea_orm_migration::MigratorTrait::up", reason = "use aster_forge_db_migration::run_product_migrations, which migrates under the cross-process lock and verifies the Forge migrations" },
   { path = "sea_orm_migration::MigratorTrait::down", reason = "products migrate only through aster_forge_db_migration::run_product_migrations (cross-process lock, Forge migration check); a deliberate rollback needs #[expect] with a reason" },
   { path = "sea_orm_migration::MigratorTrait::fresh", reason = "products migrate only through aster_forge_db_migration::run_product_migrations (cross-process lock, Forge migration check); a deliberate reset needs #[expect] with a reason" },
@@ -35,12 +40,6 @@ disallowed-methods = [
   { path = "sea_orm::sea_query::SelectStatement::lock_with_behavior", reason = "use aster_forge_db::lock::LockingSelect::one_for_update_skip_locked / all_for_update_skip_locked (AsterCommunity/AsterForge#622)" },
   { path = "sea_orm::sea_query::SelectStatement::lock_with_tables", reason = "use aster_forge_db::lock::LockingSelect (AsterCommunity/AsterForge#622)" },
   { path = "sea_orm::sea_query::SelectStatement::lock_with_tables_behavior", reason = "use aster_forge_db::lock::LockingSelect (AsterCommunity/AsterForge#622)" },
-  { path = "sea_orm::EntityTrait::delete_many", reason = "use aster_forge_db::lock::KeyOrdered: a bulk write locks rows in plan order and can deadlock with key-ordered writers; one row by its full primary key under a held lock keeps a reasoned #[expect] (AsterCommunity/AsterForge#543)" },
-  { path = "sea_orm::EntityTrait::update_many", reason = "use aster_forge_db::lock::KeyOrdered: a bulk write locks rows in plan order and can deadlock with key-ordered writers; one row by its full primary key under a held lock keeps a reasoned #[expect] (AsterCommunity/AsterForge#543)" },
-  { path = "sea_orm::Delete::many", reason = "use aster_forge_db::lock::KeyOrdered: a bulk write locks rows in plan order and can deadlock with key-ordered writers; one row by its full primary key under a held lock keeps a reasoned #[expect] (AsterCommunity/AsterForge#543)" },
-  { path = "sea_orm::Update::many", reason = "use aster_forge_db::lock::KeyOrdered: a bulk write locks rows in plan order and can deadlock with key-ordered writers; one row by its full primary key under a held lock keeps a reasoned #[expect] (AsterCommunity/AsterForge#543)" },
-  { path = "sea_orm::sea_query::Query::delete", reason = "use aster_forge_db::lock::KeyOrdered: a bulk write locks rows in plan order and can deadlock with key-ordered writers; one row by its full primary key under a held lock keeps a reasoned #[expect] (AsterCommunity/AsterForge#543)" },
-  { path = "sea_orm::sea_query::Query::update", reason = "use aster_forge_db::lock::KeyOrdered: a bulk write locks rows in plan order and can deadlock with key-ordered writers; one row by its full primary key under a held lock keeps a reasoned #[expect] (AsterCommunity/AsterForge#543)" },
   { path = "sea_orm::sea_query::ColumnDef::text", reason = "use aster_forge_db_migration::ddl::large_text, which states its size per backend (AsterCommunity/AsterForge#713)" },
   { path = "sea_orm::sea_query::ColumnDef::string", reason = "use aster_forge_db_migration::ddl::short_text, or ddl::binary_key for a compared column; each states its limits per backend (AsterCommunity/AsterForge#713)" },
   { path = "sea_orm::sea_query::ColumnDef::string_len", reason = "use aster_forge_db_migration::ddl::short_text, or ddl::binary_key for a compared column; each states its limits per backend (AsterCommunity/AsterForge#713)" },
@@ -69,5 +68,4 @@ disallowed-methods = [
   { path = "sea_orm_migration::schema::json_binary", reason = "use aster_forge_db_migration::ddl::large_text: JSON is stored as large text; this shorthand calls ColumnDef::json_binary (AsterCommunity/AsterForge#713)" },
   { path = "sea_orm_migration::schema::json_binary_null", reason = "use aster_forge_db_migration::ddl::large_text: JSON is stored as large text; this shorthand calls ColumnDef::json_binary (AsterCommunity/AsterForge#713)" },
   { path = "sea_orm_migration::schema::json_binary_uniq", reason = "use aster_forge_db_migration::ddl::large_text: JSON is stored as large text; this shorthand calls ColumnDef::json_binary (AsterCommunity/AsterForge#713)" },
-  # END aster-automation managed block
 ]

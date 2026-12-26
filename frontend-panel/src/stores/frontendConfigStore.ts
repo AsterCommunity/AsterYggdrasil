@@ -42,6 +42,8 @@ interface CachedFrontendConfigPayload {
 
 interface FrontendConfigState {
 	allowUserRegistration: boolean;
+	/** Whether mail delivery (SMTP host and from address) is configured. */
+	mailConfigured: boolean;
 	/** Whether mail-only entry points (reset by mail, email change) are offered. */
 	mailLinksAvailable: boolean;
 	passkeyLoginEnabled: boolean;
@@ -79,6 +81,12 @@ function publicMailLinksAvailable(branding: PublicBranding | null): boolean {
 	return branding.mail_links_available !== false;
 }
 
+/** Unknown (an older cached payload) treats mail delivery as configured, as before. */
+function publicMailConfigured(branding: PublicBranding | null): boolean {
+	if (!branding || !isRecord(branding)) return true;
+	return branding.mail_configured !== false;
+}
+
 function isPublicBranding(value: unknown): value is PublicBranding {
 	return (
 		isRecord(value) &&
@@ -87,6 +95,8 @@ function isPublicBranding(value: unknown): value is PublicBranding {
 			typeof value.passkey_login_enabled === "boolean") &&
 		(value.mail_links_available === undefined ||
 			typeof value.mail_links_available === "boolean") &&
+		(value.mail_configured === undefined ||
+			typeof value.mail_configured === "boolean") &&
 		typeof value.description === "string" &&
 		typeof value.favicon_url === "string" &&
 		isStringArray(value.site_urls) &&
@@ -207,6 +217,7 @@ function applyFrontendConfig(config: PublicFrontendConfig) {
 	applyBranding(branding);
 	return {
 		allowUserRegistration: normalizedConfig.branding.allow_user_registration,
+		mailConfigured: publicMailConfigured(normalizedConfig.branding),
 		mailLinksAvailable: publicMailLinksAvailable(normalizedConfig.branding),
 		passkeyLoginEnabled: publicPasskeyLoginEnabled(normalizedConfig.branding),
 		branding,
@@ -222,6 +233,7 @@ function fallbackState() {
 	applyBranding(DEFAULT_BRANDING);
 	return {
 		allowUserRegistration: true,
+		mailConfigured: true,
 		mailLinksAvailable: true,
 		passkeyLoginEnabled: true,
 		branding: DEFAULT_BRANDING,
@@ -250,6 +262,7 @@ export const useFrontendConfigStore = create<FrontendConfigState>(
 	(set, get) => ({
 		allowUserRegistration:
 			initialCachedConfig?.branding.allow_user_registration ?? true,
+		mailConfigured: publicMailConfigured(initialCachedConfig?.branding ?? null),
 		mailLinksAvailable: publicMailLinksAvailable(
 			initialCachedConfig?.branding ?? null,
 		),
@@ -269,6 +282,7 @@ export const useFrontendConfigStore = create<FrontendConfigState>(
 			lastRevalidationAttemptAt = 0;
 			set({
 				allowUserRegistration: true,
+				mailConfigured: true,
 				mailLinksAvailable: true,
 				passkeyLoginEnabled: true,
 				branding: DEFAULT_BRANDING,

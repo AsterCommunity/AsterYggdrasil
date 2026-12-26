@@ -136,7 +136,7 @@ async fn corrupt_source_png_maps_to_never_retry_validation_error() {
         .put_file(corrupt_key, &temp_png)
         .await
         .expect("corrupt object should store");
-    let _ = std::fs::remove_file(&temp_png);
+    drop(std::fs::remove_file(&temp_png));
 
     let hash = "aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666aabb7788ccdd99ee";
     // minecraft_texture.user_id -> the account's profile row (FK): seed the owner.

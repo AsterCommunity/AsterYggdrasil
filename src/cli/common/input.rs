@@ -54,7 +54,12 @@ where
 pub(in crate::cli) fn terminal_error(error: InquireError) -> CliError {
     match error {
         InquireError::OperationCanceled | InquireError::OperationInterrupted => CliError::Canceled,
-        _ => AsterError::config_error("interactive terminal input failed (values redacted)").into(),
+        InquireError::NotTTY
+        | InquireError::InvalidConfiguration(_)
+        | InquireError::IO(_)
+        | InquireError::Custom(_) => {
+            AsterError::config_error("interactive terminal input failed (values redacted)").into()
+        }
     }
 }
 

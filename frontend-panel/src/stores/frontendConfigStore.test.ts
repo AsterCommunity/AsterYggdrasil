@@ -15,6 +15,7 @@ const frontendConfig = {
 	csrf_cookie_name: "ygg-csrf",
 	branding: {
 		allow_user_registration: true,
+		mail_configured: false,
 		mail_links_available: false,
 		passkey_login_enabled: false,
 		description: "A test Yggdrasil server",
@@ -63,6 +64,7 @@ describe("frontendConfigStore cache", () => {
 
 		expect(useFrontendConfigStore.getState()).toMatchObject({
 			allowUserRegistration: true,
+			mailConfigured: false,
 			mailLinksAvailable: false,
 			passkeyLoginEnabled: false,
 			isLoaded: true,
@@ -75,9 +77,12 @@ describe("frontendConfigStore cache", () => {
 		);
 	});
 
-	it("offers the mail entry points when a cached config predates the mail flag", async () => {
-		const { mail_links_available: _, ...olderBranding } =
-			frontendConfig.branding;
+	it("offers the mail entry points and assumes mail delivery when a cached config predates the mail flags", async () => {
+		const {
+			mail_configured: _,
+			mail_links_available: _links,
+			...olderBranding
+		} = frontendConfig.branding;
 		localStorage.setItem(
 			STORAGE_KEYS.cachedFrontendConfig,
 			JSON.stringify({
@@ -89,6 +94,26 @@ describe("frontendConfigStore cache", () => {
 		const { useFrontendConfigStore } = await loadStore();
 
 		expect(useFrontendConfigStore.getState().mailLinksAvailable).toBe(true);
+		expect(useFrontendConfigStore.getState().mailConfigured).toBe(true);
+	});
+
+	it("reads mail delivery and mailed links as separate signals", async () => {
+		frontendConfigServiceMock.get.mockResolvedValue({
+			...frontendConfig,
+			branding: {
+				...frontendConfig.branding,
+				mail_configured: true,
+				mail_links_available: false,
+			},
+		});
+		const { useFrontendConfigStore } = await loadStore();
+
+		await useFrontendConfigStore.getState().load();
+
+		expect(useFrontendConfigStore.getState()).toMatchObject({
+			mailConfigured: true,
+			mailLinksAvailable: false,
+		});
 	});
 
 	it("removes malformed JSON cache entries during startup", async () => {

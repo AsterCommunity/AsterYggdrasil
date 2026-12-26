@@ -68,7 +68,10 @@ async fn a_vouched_address_creates_the_account_and_signs_in_again_by_subject() {
     let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
     let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
     let (location, _) = flow::assert_signed_in_redirect(&resp);
-    assert!(location.contains(RETURN_PATH), "{location}");
+    assert!(
+        location.contains("/app/force-password-change"),
+        "a created account must set its first password: {location}"
+    );
 
     // The same callback again is a replay: refused.
     let replay = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
@@ -77,6 +80,218 @@ async fn a_vouched_address_creates_the_account_and_signs_in_again_by_subject() {
     let again = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
     let resp = flow::finish_callback(&app, &again.state, Some(&again.browser_cookie)).await;
     flow::assert_signed_in_redirect(&resp);
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn the_first_password_clears_the_restriction_and_starts_from_a_recent_sign_in() {
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let mut options = TestOidcProviderOptions::mock(&mock.issuer);
+    options.account_creation = ExternalAuthAccountCreation::Immediate;
+    options.authoritative_domains = vec!["example.com".to_string()];
+    let key = create_external_auth_provider_with_key(&app, &admin, options).await;
+
+    let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
+    let (location, access) = flow::assert_signed_in_redirect(&resp);
+    assert!(
+        location.contains("/app/force-password-change"),
+        "{location}"
+    );
+    let me = flow::current_user(&app, &access).await;
+    assert_eq!(me["must_change_password"], true);
+    assert_eq!(me["has_password"], false);
+    assert_eq!(me["email_standing"], "proven");
+    // The restricted session reaches only what a password change may use until it sets one.
+    let refused = common::request::answer(
+        &app,
+        common::request::get()
+            .uri("/api/v1/auth/external-auth/links")
+            .insert_header(("Cookie", common::access_cookie_header(&access)))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(refused.0, 403);
+    assert_eq!(refused.1["code"], "auth.password_change_required");
+
+    let set = flow::set_first_password(&app, &access, "first-zvpueqes").await;
+    assert_eq!(set.status(), 200);
+    let new_access = common::extract_cookie(&set, "ygg-access").expect("a new session");
+    let me = flow::current_user(&app, &new_access).await;
+    assert_eq!(me["must_change_password"], false);
+    assert_eq!(me["has_password"], true);
+    // The account has a password now: a request without the current one is refused.
+    let repeated = flow::set_first_password(&app, &new_access, "again-zvpueqes").await;
+    assert_eq!(repeated.status(), 400);
+    let body: Value = test::read_body_json(repeated).await;
+    assert_eq!(body["code"], "auth.current_password_required");
+    // The full session reaches the routes a restricted one may not.
+    assert_eq!(flow::links(&app, &new_access).await.len(), 1);
+
+    // Password sign-in now works; the provider still signs in, unrestricted, too.
+    let login = common::request::answer(
+        &app,
+        common::request::post()
+            .uri("/api/v1/auth/login")
+            .insert_header(("Origin", flow::TEST_BROWSER_ORIGIN))
+            .set_json(serde_json::json!({
+                "identifier": "oidc-user@example.com",
+                "password": "first-zvpueqes",
+            }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(login.0, 200, "{}", login.1);
+    let again = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(&app, &again.state, Some(&again.browser_cookie)).await;
+    let (location, _) = flow::assert_signed_in_redirect(&resp);
+    assert!(location.contains(RETURN_PATH), "{location}");
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn a_waived_first_password_keeps_the_created_account_unrestricted() {
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let mut options = TestOidcProviderOptions::mock(&mock.issuer);
+    options.account_creation = ExternalAuthAccountCreation::Immediate;
+    options.authoritative_domains = vec!["example.com".to_string()];
+    let key = create_external_auth_provider_with_key(&app, &admin, options).await;
+    flow::set_external_first_password_required(&state, false);
+
+    let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
+    let (location, access) = flow::assert_signed_in_redirect(&resp);
+    assert!(location.contains(RETURN_PATH), "{location}");
+    let me = flow::current_user(&app, &access).await;
+    assert_eq!(me["must_change_password"], false);
+    assert_eq!(me["has_password"], false);
+    assert_eq!(flow::links(&app, &access).await.len(), 1);
+
+    // Without a password the first one is set from the live session, still recent; the password
+    // then signs in.
+    let set = flow::set_first_password(&app, &access, "later-zvpueqes").await;
+    assert_eq!(set.status(), 200);
+    let login = common::request::answer(
+        &app,
+        common::request::post()
+            .uri("/api/v1/auth/login")
+            .insert_header(("Origin", flow::TEST_BROWSER_ORIGIN))
+            .set_json(serde_json::json!({
+                "identifier": "oidc-user@example.com",
+                "password": "later-zvpueqes",
+            }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(login.0, 200, "{}", login.1);
+    server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn a_stale_first_password_change_answers_sign_in_again() {
+    let clock = manual_clock();
+    let mailbox = MemoryMailSender::default();
+    let state = common::setup_with_clock(&clock, mailbox.sender()).await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let mut options = TestOidcProviderOptions::mock(&mock.issuer);
+    options.account_creation = ExternalAuthAccountCreation::Immediate;
+    options.authoritative_domains = vec!["example.com".to_string()];
+    let key = create_external_auth_provider_with_key(&app, &admin, options).await;
+    flow::set_external_first_password_required(&state, false);
+
+    let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
+    let (_, access) = flow::assert_signed_in_redirect(&resp);
+    let base = state
+        .clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the manual clock reads");
+    clock.advance(TimeDelta::seconds(601));
+
+    let stale = flow::set_first_password(&app, &access, "stale-zvpueqes").await;
+    assert_eq!(stale.status(), 401);
+    let body: Value = test::read_body_json(stale).await;
+    assert_eq!(body["code"], "auth.sign_in_again");
+
+    // Still inside the recent window: the clock back near the sign-in, the session counts as
+    // recent (the access token's own lifetime is long; its sign-in time is what counts).
+    clock.set(base);
+    let set = flow::set_first_password(&app, &access, "fresh-zvpueqes").await;
+    assert_eq!(set.status(), 200);
+    let login = common::request::answer(
+        &app,
+        common::request::post()
+            .uri("/api/v1/auth/login")
+            .insert_header(("Origin", flow::TEST_BROWSER_ORIGIN))
+            .set_json(serde_json::json!({
+                "identifier": "oidc-user@example.com",
+                "password": "fresh-zvpueqes",
+            }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(login.0, 200, "{}", login.1);
+    server.stop(true).await;
+}
+
+/// A passwordless account whose session signed in past the recent window cannot set a first
+/// password: Forge asks for a recent sign-in (`Recency::Recent`), so the answer is 401
+/// `auth.sign_in_again`, and another provider sign-in restores it.
+#[actix_web::test]
+async fn a_passwordless_account_past_the_recent_window_cannot_set_a_first_password() {
+    let clock = manual_clock();
+    let mailbox = MemoryMailSender::default();
+    let state = common::setup_with_clock(&clock, mailbox.sender()).await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let (admin, _) = register_and_login!(app);
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let mut options = TestOidcProviderOptions::mock(&mock.issuer);
+    options.account_creation = ExternalAuthAccountCreation::Immediate;
+    options.authoritative_domains = vec!["example.com".to_string()];
+    let key = create_external_auth_provider_with_key(&app, &admin, options).await;
+    flow::set_external_first_password_required(&state, false);
+
+    let sign_in = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(&app, &sign_in.state, Some(&sign_in.browser_cookie)).await;
+    let (_, access) = flow::assert_signed_in_redirect(&resp);
+    let base = state
+        .clock()
+        .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+        .expect("the manual clock reads");
+    clock.advance(TimeDelta::seconds(601));
+
+    let stale = flow::set_first_password(&app, &access, "stale-zkqzo-bhr").await;
+    assert_eq!(stale.status(), 401);
+    let body: Value = test::read_body_json(stale).await;
+    assert_eq!(body["code"], "auth.sign_in_again");
+    let me = flow::current_user(&app, &access).await;
+    assert_eq!(me["has_password"], false, "nothing was written");
+    assert_eq!(me["must_change_password"], false);
+
+    // A fresh provider sign-in gives a new, recent session that can set the first password.
+    // Forge's token verifier reads the process's system clock (`SystemClock`), not the test's
+    // manual one: a token minted at the moved time is not yet valid. The test's clock comes back
+    // first, so the fresh sign-in is stamped, and judged, at the original instant.
+    clock.set(base);
+    let again = start_login(&app, &mock, "oidc", &key, RETURN_PATH).await;
+    let resp = flow::finish_callback(&app, &again.state, Some(&again.browser_cookie)).await;
+    let (_, fresh) = flow::assert_signed_in_redirect(&resp);
+    let set = flow::set_first_password(&app, &fresh, "fresh-zkqzo-bhr").await;
+    let status = set.status();
+    let body: Value = test::read_body_json(set).await;
+    assert_eq!(status, 200, "{body}");
     server.stop(true).await;
 }
 
@@ -164,7 +379,7 @@ async fn the_mail_step_confirms_only_in_the_starting_browser() {
     assert_eq!(resp.status(), 200);
     assert!(common::extract_cookie(&resp, "ygg-access").is_some());
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["status"], "authenticated");
+    assert_eq!(body["data"]["status"], "password_change_required");
     assert_eq!(body["data"]["return_path"], RETURN_PATH);
     assert!(body["data"]["expires_in"].as_u64().is_some());
     server.stop(true).await;

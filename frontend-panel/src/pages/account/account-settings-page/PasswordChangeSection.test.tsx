@@ -26,13 +26,13 @@ vi.mock("sonner", () => ({
 
 const user = createAuthUser();
 
-function renderSection() {
+function renderSection(as: typeof user = user) {
 	useAuthStore.setState({
 		checking: false,
 		expiresAt: Date.now() + 60_000,
 		isAuthStale: false,
 		isAuthenticated: true,
-		user,
+		user: as,
 	});
 	return render(<PasswordChangeSection />);
 }
@@ -129,6 +129,60 @@ describe("PasswordChangeSection", () => {
 			"true",
 		);
 		expect(toastMock.error).not.toHaveBeenCalled();
+	});
+
+	it("sets a first password on an account that has none, without asking for a current one", async () => {
+		renderSection(createAuthUser({ has_password: false }));
+
+		expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+		expect(
+			screen.getByText(/This account has no local password yet/),
+		).toBeInTheDocument();
+		fireEvent.change(screen.getByLabelText("New password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.change(screen.getByLabelText("Confirm password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Set password" }));
+
+		await waitFor(() =>
+			expect(toastMock.success).toHaveBeenCalledWith(
+				"Password set. Other devices were signed out.",
+			),
+		);
+		expect(authServiceMock.changePassword).toHaveBeenCalledWith({
+			current_password: null,
+			new_password: "new-password",
+		});
+	});
+
+	it("shows the refusal and switches to the change form when the account has a password meanwhile", async () => {
+		renderSection(createAuthUser({ has_password: false }));
+		authServiceMock.changePassword.mockRejectedValue(
+			new ApiError(
+				"auth.current_password_required",
+				"current password is required",
+			),
+		);
+		authServiceMock.me.mockResolvedValue(
+			createAuthUser({ has_password: true }),
+		);
+
+		fireEvent.change(screen.getByLabelText("New password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.change(screen.getByLabelText("Confirm password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Set password" }));
+
+		expect(
+			await screen.findByLabelText("Current password"),
+		).toBeInTheDocument();
+		expect(toastMock.error).toHaveBeenCalledWith(
+			"Enter your current password.",
+		);
 	});
 
 	it("stops a confirmation that does not match before asking the server", () => {

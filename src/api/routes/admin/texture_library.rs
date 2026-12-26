@@ -640,7 +640,18 @@ fn texture_library_delete_error_to_api_error(error: texture::TextureError) -> As
         texture::TextureErrorKind::Internal => AsterError::internal_error(error.protocol_message()),
         // The texture's owner is not the signed-in staff's to manage.
         texture::TextureErrorKind::ForbiddenProfile => error.into_internal_error(),
-        _ => AsterError::internal_error(error.protocol_message()),
+        texture::TextureErrorKind::InvalidTextureType
+        | texture::TextureErrorKind::UploadDisabled
+        | texture::TextureErrorKind::UserBanForbidden
+        | texture::TextureErrorKind::InvalidToken
+        | texture::TextureErrorKind::InvalidContentType
+        | texture::TextureErrorKind::MissingFile
+        | texture::TextureErrorKind::InvalidPng
+        | texture::TextureErrorKind::InvalidDimensions
+        | texture::TextureErrorKind::InvalidDisplayName
+        | texture::TextureErrorKind::LibraryWithdrawn => {
+            AsterError::internal_error(error.protocol_message())
+        }
     }
 }
 

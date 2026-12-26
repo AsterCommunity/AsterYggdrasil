@@ -18,6 +18,9 @@ mod oauth2_sign_in;
 #[path = "external_auth/mail_step.rs"]
 mod mail_step;
 
+#[path = "external_auth/mail_unconfigured.rs"]
+mod mail_unconfigured;
+
 #[path = "external_auth/reverify.rs"]
 mod reverify;
 

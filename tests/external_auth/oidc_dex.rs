@@ -65,9 +65,12 @@ async fn dex_authorization_code_sign_in() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(
         flow::location(&resp),
-        format!("http://localhost:8080{RETURN_PATH}?auth_redirect=login_success")
+        "http://localhost:8080/app/force-password-change?auth_redirect=login_success"
     );
     let (_, access) = flow::assert_signed_in_redirect(&resp);
+    let set = flow::set_first_password(&app, &access, "dex-first-zvpueqes").await;
+    assert_eq!(set.status(), 200);
+    let access = common::extract_cookie(&set, "ygg-access").expect("a new session");
     let links = flow::links(&app, &access).await;
     assert_eq!(links.len(), 1);
     assert_eq!(links[0]["issuer"], dex_issuer);

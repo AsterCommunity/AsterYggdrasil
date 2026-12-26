@@ -47,6 +47,21 @@ export const passwordChangeMatchSchema = z
 export const passwordChangeSchema = passwordChangeMatchSchema;
 
 /**
+ * Setting a first password on an account that has none (created by an external
+ * sign-in): there is no current password to confirm; the recent sign-in proves
+ * the request.
+ */
+export const firstPasswordSchema = z
+	.object({
+		newPassword: passwordSchema,
+		confirmPassword: confirmPasswordRequiredSchema,
+	})
+	.refine((value) => value.newPassword === value.confirmPassword, {
+		path: ["confirmPassword"],
+		message: "login.passwordMismatch",
+	});
+
+/**
  * Admin invite dialog (AdminUsersPage / AdminUserInvitationsPage): the
  * invitation email reuses the shared `emailSchema`, which is the single
  * email validator in the app (issue #58 removed the per-page copies).

@@ -1,9 +1,16 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
+import { deferred } from "@/test/deferred";
 import type { AuthUserInfo } from "@/types/api";
 import ForcePasswordChangePage from "./ForcePasswordChangePage";
 
@@ -30,6 +37,7 @@ const forcedUser: AuthUserInfo = {
 	email: "alex@example.com",
 	email_change_pending: false,
 	email_standing: "proven",
+	has_password: true,
 	id: 7,
 	must_change_password: true,
 	profile: {
@@ -233,6 +241,93 @@ describe("ForcePasswordChangePage", () => {
 		expect(
 			screen.queryByRole("dialog", { name: "Confirm it's you" }),
 		).not.toBeInTheDocument();
+	});
+
+	it("sets a first password on an account that has none, with the password alone", async () => {
+		setAuthState({ ...forcedUser, has_password: false });
+		renderPage();
+
+		expect(await screen.findByLabelText("New password")).toBeInTheDocument();
+		expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+		fireEvent.change(screen.getByLabelText("New password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.change(screen.getByLabelText("Confirm password"), {
+			target: { value: "new-password" },
+		});
+		expect(
+			screen.getByRole("button", { name: "Set password" }),
+		).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Set password" }));
+
+		await waitFor(() =>
+			expect(authServiceMock.changePassword).toHaveBeenCalledWith({
+				current_password: null,
+				new_password: "new-password",
+			}),
+		);
+		expect(toastMock.success).toHaveBeenCalledWith("Password set");
+		expect(await screen.findByText("account route")).toBeInTheDocument();
+	});
+
+	it("sends the first password once when the form submits twice before the request settles", async () => {
+		setAuthState({ ...forcedUser, has_password: false });
+		const pending = deferred<{ expires_in: number; status: "authenticated" }>();
+		authServiceMock.changePassword.mockReturnValueOnce(pending.promise);
+		renderPage();
+
+		fireEvent.change(await screen.findByLabelText("New password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.change(screen.getByLabelText("Confirm password"), {
+			target: { value: "new-password" },
+		});
+		const form = screen
+			.getByRole("button", { name: "Set password" })
+			.closest("form");
+		expect(form).not.toBeNull();
+		act(() => {
+			fireEvent.submit(form as HTMLFormElement);
+			fireEvent.submit(form as HTMLFormElement);
+		});
+
+		expect(authServiceMock.changePassword).toHaveBeenCalledTimes(1);
+		expect(authServiceMock.changePassword).toHaveBeenCalledWith({
+			current_password: null,
+			new_password: "new-password",
+		});
+		await act(async () => {
+			pending.resolve({ expires_in: 3600, status: "authenticated" });
+			await pending.promise;
+		});
+		await waitFor(() =>
+			expect(toastMock.success).toHaveBeenCalledWith("Password set"),
+		);
+	});
+
+	it("allows another attempt after a refused first password", async () => {
+		setAuthState({ ...forcedUser, has_password: false });
+		authServiceMock.changePassword
+			.mockRejectedValueOnce(new Error("refused"))
+			.mockResolvedValueOnce({ expires_in: 3600, status: "authenticated" });
+		renderPage();
+
+		fireEvent.change(await screen.findByLabelText("New password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.change(screen.getByLabelText("Confirm password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Set password" }));
+		await waitFor(() =>
+			expect(authServiceMock.changePassword).toHaveBeenCalledTimes(1),
+		);
+		await waitFor(() => expect(toastMock.error).toHaveBeenCalled());
+		fireEvent.click(screen.getByRole("button", { name: "Set password" }));
+
+		await waitFor(() =>
+			expect(authServiceMock.changePassword).toHaveBeenCalledTimes(2),
+		);
 	});
 
 	it("logs out from the forced password change page", async () => {

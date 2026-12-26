@@ -410,7 +410,29 @@ impl From<jsonwebtoken::errors::Error> for AsterError {
             jsonwebtoken::errors::ErrorKind::ExpiredSignature => {
                 Self::auth_token_expired("token expired")
             }
-            _ => Self::auth_token_invalid(value.to_string()),
+            jsonwebtoken::errors::ErrorKind::InvalidToken
+            | jsonwebtoken::errors::ErrorKind::InvalidSignature
+            | jsonwebtoken::errors::ErrorKind::InvalidEcdsaKey
+            | jsonwebtoken::errors::ErrorKind::InvalidEddsaKey
+            | jsonwebtoken::errors::ErrorKind::InvalidRsaKey(_)
+            | jsonwebtoken::errors::ErrorKind::RsaFailedSigning
+            | jsonwebtoken::errors::ErrorKind::Signing(_)
+            | jsonwebtoken::errors::ErrorKind::InvalidAlgorithmName
+            | jsonwebtoken::errors::ErrorKind::UnsupportedAlgorithm
+            | jsonwebtoken::errors::ErrorKind::InvalidKeyFormat
+            | jsonwebtoken::errors::ErrorKind::MissingRequiredClaim(_)
+            | jsonwebtoken::errors::ErrorKind::InvalidClaimFormat(_)
+            | jsonwebtoken::errors::ErrorKind::InvalidIssuer
+            | jsonwebtoken::errors::ErrorKind::InvalidAudience
+            | jsonwebtoken::errors::ErrorKind::InvalidSubject
+            | jsonwebtoken::errors::ErrorKind::ImmatureSignature
+            | jsonwebtoken::errors::ErrorKind::InvalidAlgorithm
+            | jsonwebtoken::errors::ErrorKind::MissingAlgorithm
+            | jsonwebtoken::errors::ErrorKind::Base64(_)
+            | jsonwebtoken::errors::ErrorKind::Json(_)
+            | jsonwebtoken::errors::ErrorKind::Utf8(_)
+            | jsonwebtoken::errors::ErrorKind::Provider(_)
+            | _ => Self::auth_token_invalid(value.to_string()),
         }
     }
 }

@@ -129,7 +129,7 @@ async fn rewrite_operator_scope_rows(
     let db = manager.get_connection();
     let (set_param, where_param) = match manager.get_database_backend() {
         DatabaseBackend::Postgres => ("$1", "$2"),
-        _ => ("?", "?"),
+        DatabaseBackend::MySql | DatabaseBackend::Sqlite | _ => ("?", "?"),
     };
     for (legacy, namespaced) in rewrites {
         db.execute_raw(Statement::from_sql_and_values(
@@ -179,7 +179,7 @@ async fn rewrite_json_scope_columns(
             };
             let (first, second) = match backend {
                 DatabaseBackend::Postgres => ("$1", "$2"),
-                _ => ("?", "?"),
+                DatabaseBackend::MySql | DatabaseBackend::Sqlite | _ => ("?", "?"),
             };
             db.execute_raw(Statement::from_sql_and_values(
                 backend,

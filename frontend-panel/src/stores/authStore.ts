@@ -50,6 +50,7 @@ type CachedAuthUser = Pick<
 	| "email"
 	| "email_change_pending"
 	| "email_standing"
+	| "has_password"
 	| "id"
 	| "must_change_password"
 	| "operator_scopes"
@@ -107,8 +108,9 @@ type AuthState = {
 	) => Promise<void>;
 	/** Activates a self-registered account with its mailed link and signs it in. */
 	activateAccount: (token: string, password: string) => Promise<void>;
+	/** `currentPassword` is omitted when the account has no password yet (a first password). */
 	changePassword: (
-		currentPassword: string,
+		currentPassword: string | undefined,
 		newPassword: string,
 	) => Promise<void>;
 	/**
@@ -193,6 +195,10 @@ function sanitizeCachedUser(value: unknown): CachedAuthUser | null {
 			typeof source.must_change_password === "boolean"
 				? source.must_change_password
 				: false,
+		// A user cached before the field existed has a password: accounts created by an
+		// external provider read it from `/auth/me` (the cache is replaced on the next answer).
+		has_password:
+			typeof source.has_password === "boolean" ? source.has_password : true,
 		operator_scopes: Array.isArray(source.operator_scopes)
 			? (source.operator_scopes
 					.map((value) =>
@@ -678,7 +684,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 	},
 	async changePassword(currentPassword, newPassword) {
 		const response = await authService.changePassword({
-			current_password: currentPassword,
+			current_password: currentPassword ?? null,
 			new_password: newPassword,
 		});
 		await syncUserAfterTokenResponse(set, response);

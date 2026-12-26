@@ -50,6 +50,9 @@ pub struct AuthUserInfo {
     pub status: UserStatus,
     /// Whether the account must change its password before normal use.
     pub must_change_password: bool,
+    /// Whether the account has a local password: an account an external provider created starts
+    /// without one, and sets its first password without a current one.
+    pub has_password: bool,
     /// Display name and avatar for the self audience; left at defaults by
     /// constructors that skip the profile lookup.
     pub profile: UserProfileInfo,
@@ -72,6 +75,7 @@ impl AuthUserInfo {
             operator_scopes,
             status: user.user_status(),
             must_change_password: user.must_change_password(),
+            has_password: user.has_password(),
             profile,
         }
     }

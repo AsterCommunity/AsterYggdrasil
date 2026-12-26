@@ -564,7 +564,15 @@ fn build_migration_key(
             let Ok(mut parsed) = url::Url::parse(url) else {
                 return url.to_string();
             };
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the identity only strips credentials; a URL that cannot carry them has none"
+            )]
             let _ = parsed.set_username("");
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the identity only strips credentials; a URL that cannot carry them has none"
+            )]
             let _ = parsed.set_password(None);
             parsed.set_fragment(None);
             let options = parsed

@@ -202,6 +202,8 @@
 	"settings_item_auth_email_code_login_enabled_desc": "邮件配置可用时，允许用户使用一次性邮箱验证码登录。",
 	"settings_item_auth_passkey_login_enabled_label": "Passkey 登录",
 	"settings_item_auth_passkey_login_enabled_desc": "Passkey 流程可用时启用通行密钥登录。",
+	"settings_item_auth_external_first_password_required_label": "外部登录首次设置密码",
+	"settings_item_auth_external_first_password_required_desc": "外部登录 provider 创建的账号在首次登录时必须设置本地密码；关闭后账号保持无密码，可随时自行设置。",
 	"settings_item_auth_captcha_enabled_label": "图形验证码",
 	"settings_item_auth_captcha_enabled_desc": "为选定的公开认证流程启用图形验证码挑战。",
 	"settings_item_auth_captcha_login_required_label": "登录要求验证码",
@@ -490,6 +492,9 @@
 		"passwordChangeDescription": "修改密码后，其他设备都会退出登录，当前浏览器保持登录。",
 		"passwordChangeSubmit": "修改密码",
 		"passwordChanged": "密码已修改，其他设备已退出登录。",
+		"passwordSetDescription": "该账号还没有设置本地密码；设置后可用于密码登录，其他设备都会退出登录，当前浏览器保持登录。",
+		"passwordSetSubmit": "设置密码",
+		"passwordSet": "密码已设置，其他设备已退出登录。",
 		"emailStanding": {
 			"awaiting_activation": "等待激活",
 			"unchecked": "未核实",

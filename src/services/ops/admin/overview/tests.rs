@@ -417,7 +417,91 @@ fn audit_entity_type_for_action(action: AuditAction) -> AuditEntityType {
         | AuditAction::YggdrasilRefreshToken
         | AuditAction::YggdrasilInvalidateToken
         | AuditAction::YggdrasilSignout => AuditEntityType::YggdrasilToken,
-        _ => AuditEntityType::User,
+        AuditAction::SystemSetup
+        | AuditAction::ServerStart
+        | AuditAction::ServerShutdown
+        | AuditAction::ConfigUpdate
+        | AuditAction::ConfigDelete
+        | AuditAction::ConfigActionExecute
+        | AuditAction::UserRegister
+        | AuditAction::UserLogin
+        | AuditAction::UserLogout
+        | AuditAction::UserRefreshToken
+        | AuditAction::UserRevokeSession
+        | AuditAction::UserRevokeOtherSessions
+        | AuditAction::UserChangePassword
+        | AuditAction::UserConfirmRegistration
+        | AuditAction::UserRequestEmailChange
+        | AuditAction::UserResendEmailChange
+        | AuditAction::UserConfirmEmailChange
+        | AuditAction::UserRequestPasswordReset
+        | AuditAction::UserConfirmPasswordReset
+        | AuditAction::UserActivationMailed
+        | AuditAction::UserActivationFailed
+        | AuditAction::UserActivationRefused
+        | AuditAction::UserAddressTakenNoticed
+        | AuditAction::UserPasswordResetRefused
+        | AuditAction::UserCredentialsRemoved
+        | AuditAction::UserCancelEmailChange
+        | AuditAction::UserEmailChangeRefused
+        | AuditAction::UserFinishAccessReview
+        | AuditAction::UserUpdateProfile
+        | AuditAction::UserPasskeyRegister
+        | AuditAction::UserPasskeyRename
+        | AuditAction::UserPasskeyDelete
+        | AuditAction::UserPasskeyLogin
+        | AuditAction::UserPasskeyCounterRegression
+        | AuditAction::AdminCreateUser
+        | AuditAction::AdminUpdateUser
+        | AuditAction::AdminDisableUser
+        | AuditAction::AdminDeleteUser
+        | AuditAction::AdminCreateInvitation
+        | AuditAction::AdminRevokeInvitation
+        | AuditAction::AdminRevokeUserSessions
+        | AuditAction::AdminProveEmail
+        | AuditAction::AdminUnproveEmail
+        | AuditAction::AdminCreateUserBan
+        | AuditAction::AdminUpdateUserBan
+        | AuditAction::AdminRevokeUserBan
+        | AuditAction::AdminChangeRefused
+        | AuditAction::AdminDeleteConfig
+        | AuditAction::AdminCleanupTasks
+        | AuditAction::TaskRetry
+        | AuditAction::TaskCancel
+        | AuditAction::AdminCreateExternalAuthProvider
+        | AuditAction::AdminUpdateExternalAuthProvider
+        | AuditAction::AdminDeleteExternalAuthProvider
+        | AuditAction::AdminTestExternalAuthProvider
+        | AuditAction::AdminCreateYggdrasilSessionForwardServer
+        | AuditAction::AdminUpdateYggdrasilSessionForwardServer
+        | AuditAction::AdminDeleteYggdrasilSessionForwardServer
+        | AuditAction::MailSend
+        | AuditAction::MailDeliveryFailed
+        | AuditAction::ExternalAuthProviderCreate
+        | AuditAction::ExternalAuthProviderUpdate
+        | AuditAction::ExternalAuthProviderDelete
+        | AuditAction::UserExternalAuthLogin
+        | AuditAction::UserExternalAuthLink
+        | AuditAction::UserExternalAuthUnlink
+        | AuditAction::UserExternalAuthCreate
+        | AuditAction::UserExternalAuthEmailProven
+        | AuditAction::MinecraftProfileCreate
+        | AuditAction::MinecraftProfileRename
+        | AuditAction::MinecraftProfileDelete
+        | AuditAction::MinecraftTextureUpload
+        | AuditAction::MinecraftTextureBind
+        | AuditAction::MinecraftTextureDelete
+        | AuditAction::MinecraftTextureLibrarySubmit
+        | AuditAction::MinecraftTextureLibraryWithdraw
+        | AuditAction::MinecraftTextureLibraryApprove
+        | AuditAction::MinecraftTextureLibraryReject
+        | AuditAction::MinecraftTextureLibraryUnpublish
+        | AuditAction::MinecraftTextureReportCreate
+        | AuditAction::MinecraftTextureReportAccept
+        | AuditAction::MinecraftTextureReportReject
+        | AuditAction::YggdrasilSessionForwardCheck
+        | AuditAction::UserReverify
+        | AuditAction::UserEmailProven => AuditEntityType::User,
     }
 }
 

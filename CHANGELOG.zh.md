@@ -7,12 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **外部登录创建的账号可设置首个密码** — 外部 provider 创建的账号没有本地密码。现在可通过 `PUT /api/v1/auth/password` 不携带 `current_password` 设置首个密码；近期登录证明该请求（超过 Forge 的 10 分钟近期窗口回答 `401 auth.sign_in_again`）。账号没有密码时 `AuthUserInfo.has_password` 为 `false`，个人设置页显示没有当前密码栏的“设置密码”表单。`GET /api/v1/auth/external-auth/links` 现要求完整会话，因此外部登录新建的账号会先被送到强制设置密码页。新增运行时设置 `auth_external_first_password_required`（默认 `true`）：外部登录新建的账号起始即要求修改密码，登录后跳到 `/app/force-password-change`；设为 `false` 则保持无密码，由用户随时设置。账号已有密码却省略 `current_password` 的请求回答 `400 auth.current_password_required`。
+
 ### Changed
 
 - **S3 材质存储** — 启动时拒绝不合规的存储桶名。桶名须为 3–63 个 ASCII 小写字母、数字、点或连字符，以字母或数字开头和结尾，且不能有连续的点。
 
 ### Fixed
 
+- **未配置邮件发送时的外部登录** — 未配置邮件发送（`mail_smtp_host` 与 `mail_from_address`）时，设置为“通过邮件确认后创建账号”的提供方在提供方为地址担保时于首次登录直接创建账号；提供方不为地址担保（无邮箱、邮箱未验证，或没有受信任的租户/权威域名）时回调以 `mail.not_configured` 失败，不再跳转到邮件确认页；邮件确认步骤的发送路由回答 `503 mail.not_configured` 且不排队邮件。管理端表单使用新增的公开 `mail_configured` 标志（与还需公开站点地址的 `mail_links_available` 区分）注明邮件发送不可用时创建账号开关按立即创建生效。修改密码和设置首个密码现在带同步提交门闩，请求未完成时的再次提交会被忽略。
 - **外部登录** — 删除登录提供方时，在删除事务内重新核验操作者的会话和管理员角色。解绑外部身份仍要求所有者的会话有效；两项操作都不要求近期重新登录。
 
 ## [v0.1.0-beta.4] - 2026-12-22

@@ -398,6 +398,7 @@ The signing key pair (`yggdrasil_signature_private_key`, `yggdrasil_signature_pu
 | `auth_password_reset_request_cooldown_secs` | `60` | Minimum cooldown between password reset requests (seconds) |
 | `auth_email_code_login_enabled` | `false` | Enable email-code login (requires mail) |
 | `auth_passkey_login_enabled` | `true` | Enable passkey (WebAuthn) login |
+| `auth_external_first_password_required` | `true` | Require an account created by an external sign-in provider to set a local password at its first sign-in |
 | `auth_email_code_login_allow_totp_fallback` | `false` | Allow an email code as a fallback for TOTP challenges |
 | `auth_email_code_login_ttl_secs` | `600` | Login email code lifetime (seconds) |
 | `auth_email_code_login_resend_cooldown_secs` | `60` | Minimum cooldown between login code sends (seconds) |
@@ -468,6 +469,8 @@ SMTP settings:
 | `mail_from_address` | empty | From address |
 | `mail_from_name` | `AsterYggdrasil` | From display name |
 | `mail_security` | `true` | Whether SMTP uses encryption: port 465 uses implicit TLS, other ports use STARTTLS when enabled |
+
+Mail delivery counts as configured only when both `mail_smtp_host` and `mail_from_address` are set (the public `mail_configured` flag; `mail_links_available` also needs `public_site_url`). While it is not configured, an external sign-in provider's "create the account after mail confirmation" takes effect as "create the account at the first sign-in", and a sign-in that needs the address confirmed by mail fails with `mail.not_configured`.
 
 Mail templates: each of the ten mails (registration activation, contact-change confirmation/notice, password reset/notice, external-auth email verification, login email code, user invitation, address-in-use notice, sign-in-method-added notice) has a `mail_template_<code>_subject` / `mail_template_<code>_html` pair, defaulting to the templates bundled with the binary. The admin panel's mail page edits templates and sends test mails.
 

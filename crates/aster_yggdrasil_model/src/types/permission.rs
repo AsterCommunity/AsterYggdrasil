@@ -116,7 +116,10 @@ impl std::error::Error for PermissionRegistryError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Localization(error) => Some(error),
-            _ => None,
+            Self::Duplicate { .. }
+            | Self::KindMismatch { .. }
+            | Self::ReservedNamespace { .. }
+            | Self::MissingLabelTranslation { .. } => None,
         }
     }
 }

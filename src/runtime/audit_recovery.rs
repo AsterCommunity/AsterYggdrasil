@@ -29,7 +29,9 @@ pub(super) async fn finish_audit(
             // The service's own failure comes back as it was.
             AuditFinishError::Service(error) => error,
             // Preserved or lost records, with the service error as a source when there was one.
-            other => io::Error::other(other),
+            other @ (AuditFinishError::Preserved { .. }
+            | AuditFinishError::PreserveFailed { .. }
+            | AuditFinishError::DrainTimeoutOutOfRange) => io::Error::other(other),
         })
 }
 

@@ -103,7 +103,10 @@ fn provider_to_admin(
         }
         // Other kinds keep no stored issuer URL: their driver derives the endpoint, and a
         // Microsoft tenant lives in the options.
-        _ => None,
+        ExternalAuthProviderKind::GitHub
+        | ExternalAuthProviderKind::Google
+        | ExternalAuthProviderKind::Microsoft
+        | ExternalAuthProviderKind::Qq => None,
     };
     let authorization_url = admin_manual_endpoint(model.provider_kind, model.authorization_url);
     let token_url = admin_manual_endpoint(model.provider_kind, model.token_url);
@@ -311,13 +314,23 @@ fn normalize_provider_options(
             )?;
             options.microsoft = Some(MicrosoftExternalAuthProviderOptions::new(tenant));
         }
-        _ if options.microsoft.is_some() => {
+        ExternalAuthProviderKind::Oidc
+        | ExternalAuthProviderKind::GenericOAuth2
+        | ExternalAuthProviderKind::GitHub
+        | ExternalAuthProviderKind::Google
+        | ExternalAuthProviderKind::Qq
+            if options.microsoft.is_some() =>
+        {
             return Err(AsterError::validation_error(format!(
                 "microsoft provider options are not valid for {} providers",
                 provider_kind.as_str()
             )));
         }
-        _ => {}
+        ExternalAuthProviderKind::Oidc
+        | ExternalAuthProviderKind::GenericOAuth2
+        | ExternalAuthProviderKind::GitHub
+        | ExternalAuthProviderKind::Google
+        | ExternalAuthProviderKind::Qq => {}
     }
     Ok(options)
 }

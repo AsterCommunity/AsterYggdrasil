@@ -28,7 +28,11 @@ fn json_payload_error_handler(error: JsonPayloadError, _req: &HttpRequest) -> Er
     let detail = match &error {
         JsonPayloadError::ContentType => "request content type must be application/json",
         JsonPayloadError::Serialize(_) => "request could not be serialized",
-        _ => "malformed JSON request body",
+        JsonPayloadError::OverflowKnownLength { .. }
+        | JsonPayloadError::Overflow { .. }
+        | JsonPayloadError::Deserialize(_)
+        | JsonPayloadError::Payload(_)
+        | _ => "malformed JSON request body",
     };
     crate::errors::AsterError::validation_error_code(
         crate::api::error_code::AsterErrorCode::RequestMalformed,

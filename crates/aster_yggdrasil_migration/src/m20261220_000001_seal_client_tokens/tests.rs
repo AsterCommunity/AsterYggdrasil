@@ -121,7 +121,10 @@ async fn insert_extras(
         .map_err(|error| FixtureError(error.to_string()))?;
         match created {
             Created::Held(created) => Ok(Account::clone(created.account())),
-            _ => Err(FixtureError(
+            Created::UsernameTaken
+            | Created::EmailTaken(_)
+            | Created::SignInAgain
+            | Created::Refused => Err(FixtureError(
                 "the fixture account's name is free".to_owned(),
             )),
         }
@@ -139,7 +142,7 @@ async fn insert_extras(
             .map_err(|error| FixtureError(error.to_string()))?
         {
             SignInLock::Pending(pending) => pending,
-            _ => {
+            SignInLock::Refused | SignInLock::AccessReviewInProgress => {
                 return Err(FixtureError(
                     "the fixture account should sign in".to_owned(),
                 ));

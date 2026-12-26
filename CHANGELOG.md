@@ -7,12 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **External sign-in accounts may set a first password** — Accounts that an external provider creates have no local password. They can now set a first password with `PUT /api/v1/auth/password` without sending `current_password`; the recent sign-in proves the request (`401 auth.sign_in_again` past Forge's 10-minute recent window). While an account has no password, `AuthUserInfo.has_password` is `false`; the account settings page shows a "Set password" form without a current-password field. `GET /api/v1/auth/external-auth/links` now requires a full session, so an account created by an external provider lands on the forced first-password page before the links route accepts it. New runtime setting `auth_external_first_password_required` (default `true`): a provider-created account starts with a due password change and is sent to `/app/force-password-change` after sign-in; set it to `false` to keep created accounts passwordless until they choose to set one. A request whose account has a password and omits `current_password` answers `400 auth.current_password_required`.
+
 ### Changed
 
 - **S3 texture storage** — Startup now rejects invalid bucket names. Use 3–63 lowercase ASCII letters, digits, dots or hyphens, with alphanumeric ends and no consecutive dots.
 
 ### Fixed
 
+- **External sign-in without mail delivery** — While mail delivery is not configured (`mail_smtp_host` and `mail_from_address`), a provider stored to create accounts after mail confirmation now creates them at the first sign-in when the provider vouches for the address; a provider that does not vouch for it (no address, an unverified address, or no trusted tenant/authoritative domain) now refuses the callback with `mail.not_configured` instead of redirecting to the mail step, and the mail step's start route answers `503 mail.not_configured` without queuing mail. The admin form notes that the account-creation switch takes effect as immediate while mail delivery is unavailable, using the new public `mail_configured` flag (separate from `mail_links_available`, which also needs the public site URL). Setting a password or a first password now has a synchronous submit guard, so a second submit before the request settles is ignored.
 - **External sign-in** — Deleting a provider now rechecks the acting administrator's session and role in the deletion transaction. Unlinking an identity still requires its owner's live session; neither action requires a recent sign-in.
 
 ## [v0.1.0-beta.4] - 2026-12-22

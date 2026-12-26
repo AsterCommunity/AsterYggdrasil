@@ -274,7 +274,7 @@ mod tests {
             error.message()
         );
         for suffix in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+            drop(std::fs::remove_file(format!("{}{suffix}", path.display())));
         }
     }
 

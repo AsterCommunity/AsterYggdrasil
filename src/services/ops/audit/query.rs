@@ -134,7 +134,12 @@ pub async fn query<S: DatabaseRuntimeState + AuditRuntimeState + AccountRuntimeS
                 value,
                 id: cursor.id,
             }),
-            other => Err(AsterError::internal_error(format!(
+            other @ (AuditLogSortValue::Id
+            | AuditLogSortValue::UserId(_)
+            | AuditLogSortValue::Action(_)
+            | AuditLogSortValue::EntityType(_)
+            | AuditLogSortValue::EntityName(_)
+            | AuditLogSortValue::IpAddress(_)) => Err(AsterError::internal_error(format!(
                 "audit store returned a cursor outside created_at order: {:?}",
                 other.key()
             ))),
