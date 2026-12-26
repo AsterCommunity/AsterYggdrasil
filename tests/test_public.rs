@@ -54,6 +54,10 @@ async fn public_frontend_config_returns_default_bootstrap_config() {
     assert_eq!(body["data"]["branding"]["favicon_url"], "/favicon.svg");
     assert_eq!(body["data"]["branding"]["site_urls"], serde_json::json!([]));
     assert_eq!(body["data"]["branding"]["allow_user_registration"], true);
+    // Tests store an SMTP host and from address, but no public site URL: mailed links cannot go
+    // out while mail delivery itself is configured.
+    assert_eq!(body["data"]["branding"]["mail_configured"], true);
+    assert_eq!(body["data"]["branding"]["mail_links_available"], false);
     assert_eq!(body["data"]["yggdrasil"]["server_name"], "AsterYggdrasil");
     assert_eq!(
         body["data"]["yggdrasil"]["skin_domains"],
@@ -144,6 +148,8 @@ async fn public_frontend_config_uses_runtime_overrides() {
         serde_json::json!(["https://panel.example.test", "https://login.example.test"])
     );
     assert_eq!(body["data"]["branding"]["allow_user_registration"], false);
+    assert_eq!(body["data"]["branding"]["mail_configured"], true);
+    assert_eq!(body["data"]["branding"]["mail_links_available"], true);
     assert_eq!(body["data"]["yggdrasil"]["server_name"], "Block Forge Auth");
     assert_eq!(
         body["data"]["yggdrasil"]["skin_domains"],

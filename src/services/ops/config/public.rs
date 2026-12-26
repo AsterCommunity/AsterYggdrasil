@@ -31,10 +31,12 @@ pub struct PublicBranding {
     pub passkey_login_enabled: bool,
     /// Whether a mailed link can go out: mail delivery and a public site URL (where the link
     /// points) are both configured. Without them the entry points that mail a link (a password
-    /// reset, an email change) are not offered, and an external sign-in provider's
-    /// "create the account after mail confirmation" takes effect as creating it at the first
-    /// sign-in.
+    /// reset, an email change) are not offered.
     pub mail_links_available: bool,
+    /// Whether mail delivery is configured (an SMTP host and a from address). Without it, an
+    /// external sign-in provider's "create the account after mail confirmation" takes effect as
+    /// creating it at the first sign-in.
+    pub mail_configured: bool,
 }
 
 /// Captcha policy as applied to each unauthenticated flow.
@@ -121,6 +123,7 @@ pub fn get_public_branding(state: &impl RuntimeConfigRuntimeState) -> PublicBran
         allow_user_registration: auth_policy.allow_user_registration,
         passkey_login_enabled: auth_policy.passkey_login_enabled,
         mail_links_available: mail_links_available(runtime_config),
+        mail_configured: runtime_config.mail_settings().is_configured(),
     }
 }
 

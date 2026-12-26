@@ -471,8 +471,8 @@ export function AccessPanel({
 	onFieldChange: ExternalAuthProviderFieldChange;
 }) {
 	const { t } = useTranslation();
-	const mailLinksAvailable = useFrontendConfigStore(
-		(state) => state.mailLinksAvailable,
+	const mailConfigured = useFrontendConfigStore(
+		(state) => state.mailConfigured,
 	);
 
 	return (
@@ -514,7 +514,7 @@ export function AccessPanel({
 						<p className="text-sm text-muted-foreground">
 							{t("admin.externalAuth.accountCreationImmediateDesc")}
 						</p>
-						{mailLinksAvailable ? null : (
+						{mailConfigured ? null : (
 							<p className="text-sm text-muted-foreground">
 								{t("admin.externalAuth.accountCreationNeedsMail")}
 							</p>

@@ -8,7 +8,7 @@ use aster_yggdrasil_model::types::external_auth::{
     StoredExternalAuthProviderOptions,
 };
 
-use super::{config_with_secret, provider_policy, stored_options};
+use super::{MailDelivery, config_with_secret, provider_policy, stored_options};
 use crate::api::error_code::AsterErrorCode;
 
 fn provider_with_options(options: &str) -> external_auth_provider::Model {
@@ -101,26 +101,26 @@ fn after_mail_confirmation_is_immediate_without_mail_delivery() {
     provider.account_creation = ExternalAuthAccountCreation::AfterMailConfirmation;
 
     assert_eq!(
-        provider_policy(&provider, true, true)
+        provider_policy(&provider, true, MailDelivery::Configured)
             .unwrap()
             .account_creation,
         AccountCreation::AfterMailConfirmation
     );
     assert_eq!(
-        provider_policy(&provider, true, false)
+        provider_policy(&provider, true, MailDelivery::Unconfigured)
             .unwrap()
             .account_creation,
         AccountCreation::Immediate
     );
 
     provider.account_creation = ExternalAuthAccountCreation::Immediate;
-    for mail_configured in [true, false] {
+    for mail_delivery in [MailDelivery::Configured, MailDelivery::Unconfigured] {
         assert_eq!(
-            provider_policy(&provider, true, mail_configured)
+            provider_policy(&provider, true, mail_delivery)
                 .unwrap()
                 .account_creation,
             AccountCreation::Immediate,
-            "mail_configured {mail_configured}"
+            "mail_delivery {mail_delivery:?}"
         );
     }
 }
@@ -131,7 +131,7 @@ fn the_provider_policy_carries_registration_and_domain_rules() {
     provider.allowed_domains = Some(r#"["example.com","example.org"]"#.to_string());
     provider.authoritative_domains = Some(r#"["example.org"]"#.to_string());
 
-    let policy = provider_policy(&provider, false, false).unwrap();
+    let policy = provider_policy(&provider, false, MailDelivery::Unconfigured).unwrap();
     assert!(!policy.registration_open);
     assert_eq!(
         policy.allowed_domains,

@@ -1,4 +1,4 @@
-import { type FormEvent, useReducer } from "react";
+import { type FormEvent, useReducer, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { AuthPasswordField } from "@/components/auth/AuthFormPrimitives";
@@ -185,6 +185,7 @@ export function PasswordChangeForm({
 		initialState,
 	);
 	const { errors, showPasswords, submitting, values } = state;
+	const submitGuard = useRef(false);
 	const canSubmit = parses(mode, values).success;
 	const passwordScore = getPasswordScore(values.newPassword);
 
@@ -200,6 +201,10 @@ export function PasswordChangeForm({
 			toast.error(t("login.validationFailed"));
 			return;
 		}
+		// The `submitting` state only disables the button after a render; a
+		// second submit in the same tick must not send the request again.
+		if (submitGuard.current) return;
+		submitGuard.current = true;
 
 		dispatch({ type: "submitting", value: true });
 		try {
@@ -229,6 +234,7 @@ export function PasswordChangeForm({
 			if (refused) dispatch({ type: "refused", ...refused });
 			else handleApiError(error);
 		} finally {
+			submitGuard.current = false;
 			dispatch({ type: "submitting", value: false });
 		}
 	}

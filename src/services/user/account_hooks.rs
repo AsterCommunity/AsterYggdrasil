@@ -38,6 +38,7 @@ use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::{minecraft_profile_repo, passkey_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::DatabaseRuntimeState as _;
+use crate::services::auth::external::MailDelivery;
 use crate::services::commit_effects::{CommitEffects, EffectHandles};
 use crate::services::mail::template::{
     MailTemplatePayload, format_mail_duration, recipient_display_name,
@@ -88,8 +89,12 @@ impl YggdrasilAccountHooks {
 
     /// Whether mail delivery is configured (an SMTP host and a from address): the external
     /// sign-in's policy reads it, because a confirmation link cannot be sent without it.
-    pub(crate) fn mail_configured(&self) -> bool {
-        self.runtime_config.mail_settings().is_configured()
+    pub(crate) fn mail_delivery(&self) -> MailDelivery {
+        if self.runtime_config.mail_settings().is_configured() {
+            MailDelivery::Configured
+        } else {
+            MailDelivery::Unconfigured
+        }
     }
 
     /// Whether the local address policy (blocklist, then allowlist) lets `email` through.

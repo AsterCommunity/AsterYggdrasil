@@ -183,12 +183,18 @@ describe("AdminExternalAuthPage", () => {
 			providerPage([provider()]),
 		);
 		clipboardMock.copy.mockResolvedValue(true);
-		useFrontendConfigStore.setState({ mailLinksAvailable: true });
+		useFrontendConfigStore.setState({
+			mailConfigured: true,
+			mailLinksAvailable: true,
+		});
 	});
 
 	afterEach(() => {
 		vi.restoreAllMocks();
-		useFrontendConfigStore.setState({ mailLinksAvailable: true });
+		useFrontendConfigStore.setState({
+			mailConfigured: true,
+			mailLinksAvailable: true,
+		});
 	});
 
 	it("loads providers and provider kinds into the table", async () => {
@@ -314,10 +320,15 @@ describe("AdminExternalAuthPage", () => {
 		);
 	});
 
-	it.each([true, false])(
-		"shows the account creation mail notice only when mail links are unavailable (%s)",
-		async (mailLinksAvailable) => {
-			useFrontendConfigStore.setState({ mailLinksAvailable });
+	it.each([
+		{ mailConfigured: true, mailLinksAvailable: true, notice: false },
+		{ mailConfigured: true, mailLinksAvailable: false, notice: false },
+		{ mailConfigured: false, mailLinksAvailable: true, notice: true },
+		{ mailConfigured: false, mailLinksAvailable: false, notice: true },
+	])(
+		"shows the account creation mail notice only when mail delivery is unconfigured ($mailConfigured/$mailLinksAvailable)",
+		async ({ mailConfigured, mailLinksAvailable, notice }) => {
+			useFrontendConfigStore.setState({ mailConfigured, mailLinksAvailable });
 			await renderPage();
 
 			fireEvent.click(screen.getByText("Corporate OIDC"));
@@ -327,10 +338,10 @@ describe("AdminExternalAuthPage", () => {
 					"admin.externalAuth.accountCreationImmediate",
 				),
 			).toBeInTheDocument();
-			const notice = within(dialog).queryByText(
+			const rendered = within(dialog).queryByText(
 				"admin.externalAuth.accountCreationNeedsMail",
 			);
-			expect(notice === null).toBe(mailLinksAvailable);
+			expect(rendered !== null).toBe(notice);
 		},
 	);
 

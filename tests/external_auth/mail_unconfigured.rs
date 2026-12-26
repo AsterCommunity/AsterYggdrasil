@@ -8,6 +8,7 @@
 )]
 
 use actix_web::{body::MessageBody, dev::ServiceResponse, test};
+use aster_forge_mail::MailTemplateCode;
 use aster_yggdrasil::api::api_error_code::ApiErrorCode;
 use aster_yggdrasil::config::mail::{MAIL_FROM_ADDRESS, MAIL_SMTP_HOST};
 use aster_yggdrasil::runtime::AppState;
@@ -42,6 +43,21 @@ where
 {
     let returning = start_login(app, mock, "oidc", key, RETURN_PATH).await;
     flow::finish_callback(app, &returning.state, Some(&returning.browser_cookie)).await
+}
+
+/// Asserts no mail-step mail is queued in the outbox: while mail delivery is not configured the
+/// dispatcher claims nothing, so an empty inbox cannot tell a queued mail from none.
+async fn assert_no_mail_step_queued(state: &AppState, case: &str) {
+    common::flush_mail_outbox(state).await;
+    let queued = state
+        .mail_outbox_store()
+        .find_latest(&[MailTemplateCode::new("external_auth_email_verification")])
+        .await
+        .expect("the outbox should read");
+    assert!(
+        queued.is_none(),
+        "{case}: no mail-step mail was queued, found {queued:?}"
+    );
 }
 
 /// The number of accounts the administrator's user listing counts.
@@ -95,7 +111,7 @@ async fn after_mail_confirmation_creates_at_the_callback_without_mail_delivery()
         assert_eq!(me["email_standing"], "assumed", "{missing}");
         assert_eq!(me["must_change_password"], true, "{missing}");
         assert_eq!(me["has_password"], false, "{missing}");
-        common::flush_mail_outbox(&state).await;
+        assert_no_mail_step_queued(&state, missing).await;
         assert!(
             mailbox.messages().is_empty(),
             "{missing}: the mail step was never started"
@@ -141,7 +157,7 @@ async fn without_mail_delivery_an_unvouched_address_refuses_the_callback() {
             Some(ApiErrorCode::MailNotConfigured.as_str()),
             "{case}: the callback names the missing mail delivery"
         );
-        common::flush_mail_outbox(&state).await;
+        assert_no_mail_step_queued(&state, case).await;
         assert!(mailbox.messages().is_empty(), "{case}: no mail was sent");
         assert_eq!(
             admin_user_total(&app, &admin).await,
@@ -191,6 +207,23 @@ async fn the_mail_step_refuses_to_send_without_mail_delivery() {
     assert!(
         mailbox.messages().is_empty(),
         "nothing was mailed or queued"
+    );
+
+    // Mail delivery configured again: the same pending sign-in can still send its link.
+    common::apply_setting(&state, MAIL_SMTP_HOST.key(), "smtp.example.com");
+    let sent = flow::request_mail_step(
+        &app,
+        &returning.browser_cookie,
+        &pending,
+        "new-player@example.com",
+    )
+    .await;
+    assert_eq!(sent.status(), 200);
+    assert!(
+        flow::mailed_mail_step_link(&state, &mailbox)
+            .await
+            .is_some(),
+        "the mail step's link is mailed once mail delivery is configured"
     );
     server.stop(true).await;
 }

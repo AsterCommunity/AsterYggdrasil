@@ -35,7 +35,7 @@
 			"enabledDesc": "禁用后登录页不再展示该提供方，已有账号绑定关系会保留。",
 			"accountCreationImmediate": "首次登录时创建账号",
 			"accountCreationImmediateDesc": "提供方为邮箱地址担保时，首次登录立即创建站点账号；关闭时需先通过邮件确认地址。已属于某个账号的地址绝不会自动绑定，需由其所有者登录后绑定。",
-			"accountCreationNeedsMail": "未配置邮件发送（或公开站点地址）时，此开关按「首次登录时创建账号」生效；提供方不为邮箱地址担保时无法创建账号。",
+			"accountCreationNeedsMail": "未配置邮件发送时，此开关按「首次登录时创建账号」生效；提供方不为邮箱地址担保时无法创建账号。",
 			"authoritativeDomains": "权威域名",
 			"authoritativeDomainsDesc": "该提供方具有权威性的邮箱域名：这些域名下已验证的地址视为已证明。用逗号或换行分隔，留空表示无。",
 			"trustedTenant": "受信任的租户 ID",
