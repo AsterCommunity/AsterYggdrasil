@@ -32,7 +32,7 @@ use crate::services::ops::audit;
 #[derive(Debug, Clone, Copy, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 #[serde(rename_all = "snake_case")]
-/// Session state carried by a token pair: normal authentication or a
+/// Session state carried by a token pair and `/auth/me`: normal authentication or a
 /// restricted session that may only finish one step first.
 pub enum AuthTokenStatus {
     /// Full access session.

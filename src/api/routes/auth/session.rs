@@ -42,7 +42,7 @@ pub struct AuthSessionCursorQuery {
         (status = 200, description = "Password updated and fresh session cookies issued", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 400, description = "Invalid new password"),
         (status = 401, description = "Current password is invalid"),
-        (status = 403, description = "The request names another site as its source"),
+        (status = 403, description = "The request names another site as its source, or `auth.access_review_required`: the session is restricted to the access review"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
     security(("bearer" = [])),
@@ -63,8 +63,7 @@ pub async fn change_password(
         &req,
         RequestSourceMode::OptionalWhenPresent,
     )?;
-    let proof = aster_forge_auth::sessions::PasswordChangeProof::new(user.live())
-        .map_err(|error| AsterError::auth_token_invalid(format!("session proof: {error}")))?;
+    let proof = user.password_change_proof()?;
     let source = local::RequestClient::of(&req)?.address();
     let session = local::change_password(
         state.get_ref(),
@@ -87,7 +86,7 @@ pub async fn change_password(
     responses(
         (status = 200, description = "Review finished; this session goes on with fresh cookies and every other session ended", body = inline(ApiResponse<local::AuthTokenResponse>)),
         (status = 401, description = "The session ended; sign in again"),
-        (status = 403, description = "The request names another site as its source"),
+        (status = 403, description = "The request names another site as its source, or `auth.password_change_required`: the session is restricted to a password change"),
         (status = 409, description = "`auth.access_review_not_due`: no access review is due; the session and its cookies stay as they are"),
         (status = 429, description = "Per-IP auth rate limit"),
     ),
@@ -107,8 +106,7 @@ pub async fn finish_access_review(
         &req,
         RequestSourceMode::OptionalWhenPresent,
     )?;
-    let proof = aster_forge_auth::sessions::AccessReviewProof::new(user.live())
-        .map_err(|error| AsterError::auth_token_invalid(format!("session proof: {error}")))?;
+    let proof = user.access_review_proof()?;
     let session = local::finish_access_review(state.get_ref(), checked, &proof, &req).await?;
     authenticated_response(state.get_ref(), &req, &session)
 }
@@ -264,7 +262,7 @@ pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> Result<Http
     tag = "auth",
     operation_id = "get_current_user",
     responses(
-        (status = 200, description = "Current authenticated user, with the session's recent window and the server's time", body = inline(ApiResponse<local::CurrentUserInfo>)),
+        (status = 200, description = "Current authenticated user, with the session's restriction, recent window and the server's time", body = inline(ApiResponse<local::CurrentUserInfo>)),
         (status = 401, description = "Missing or invalid access token"),
         (status = 403, description = "User is disabled"),
         (status = 429, description = "Per-IP api rate limit"),

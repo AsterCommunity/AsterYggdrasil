@@ -12,6 +12,7 @@ use aster_forge_auth::external::sign_in::{
     MailStepConfirmation, MailStepRejection, MailStepRequest,
 };
 
+use super::provider_config::MailDelivery;
 use super::sign_in::{
     domain_not_allowed, pending_answer, provider_unavailable, registration_closed, start_again,
     try_again,
@@ -60,11 +61,7 @@ pub async fn request_mail_step<S: SharedRuntimeState>(
     email: &str,
     cookies: CookieHeaders<'_>,
 ) -> Result<Answered<Result<()>>> {
-    if !state.runtime_config().mail_settings().is_configured() {
-        return Err(AsterError::mail_not_configured(
-            "configure mail delivery before confirming an email address by mail",
-        ));
-    }
+    MailDelivery::of(state.runtime_config()).require_configured()?;
     let link = match pending_answer(pending) {
         Ok(link) => link,
         Err(refused) => return Ok(refused),

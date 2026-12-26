@@ -7,7 +7,7 @@
 use actix_web::http::Method;
 use serde_json::json;
 
-use super::{PASSWORD, login, mailed_link, post, register, send, set_config};
+use super::{PASSWORD, call, login, mailed_link, post, register, request, send, set_config};
 
 const REQUEST: &str = "/api/v1/auth/password/reset/request";
 const CONFIRM: &str = "/api/v1/auth/password/reset/confirm";
@@ -149,6 +149,64 @@ async fn reset_of_a_proven_address_keeps_credentials() {
         "{}",
         preview.body
     );
+}
+
+/// The reset's session is restricted to the access review: `/auth/me` says so, the password
+/// change is refused until the review is finished, and finishing it makes the session full.
+#[actix_web::test]
+async fn a_review_session_cannot_change_the_password_until_the_review_finishes() {
+    let (state, mailbox) = super::setup_site().await;
+    let app = create_test_app!(state.clone());
+    setup_admin!(app);
+    register(&app, "review_user", "review@example.org").await;
+    post(
+        &app,
+        REQUEST,
+        None,
+        json!({ "email": "review@example.org" }),
+    )
+    .await;
+    let token = mailed_link(&state, &mailbox, "review@example.org", LINK).await;
+    let done = post(
+        &app,
+        CONFIRM,
+        None,
+        json!({ "token": token, "new_password": NEW_PASSWORD }),
+    )
+    .await;
+    assert_eq!(done.status, 200, "{}", done.body);
+    let access = done.access.expect("the review session's cookies");
+
+    let me = send(&app, Method::GET, "/api/v1/auth/me", Some(&access)).await;
+    assert_eq!(me.status, 200, "{}", me.body);
+    assert_eq!(me.body["data"]["session_status"], "access_review_required");
+
+    let changed = call(
+        &app,
+        request(Method::PUT, "/api/v1/auth/password", Some(&access))
+            .set_json(json!({
+                "current_password": NEW_PASSWORD,
+                "new_password": "another-password-1",
+            }))
+            .to_request(),
+    )
+    .await;
+    assert_eq!(changed.status, 403, "{}", changed.body);
+    assert_eq!(changed.code(), "auth.access_review_required");
+
+    let finished = post(
+        &app,
+        "/api/v1/auth/access-review/finish",
+        Some(&access),
+        json!({}),
+    )
+    .await;
+    assert_eq!(finished.status, 200, "{}", finished.body);
+    assert_eq!(finished.body["data"]["status"], "authenticated");
+    let access = finished.access.expect("the finished review's new cookies");
+    let me = send(&app, Method::GET, "/api/v1/auth/me", Some(&access)).await;
+    assert_eq!(me.status, 200, "{}", me.body);
+    assert_eq!(me.body["data"]["session_status"], "authenticated");
 }
 
 #[actix_web::test]

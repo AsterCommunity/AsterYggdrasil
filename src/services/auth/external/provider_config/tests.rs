@@ -103,12 +103,14 @@ fn after_mail_confirmation_is_immediate_without_mail_delivery() {
     assert_eq!(
         provider_policy(&provider, true, MailDelivery::Configured)
             .unwrap()
+            .provider
             .account_creation,
         AccountCreation::AfterMailConfirmation
     );
     assert_eq!(
         provider_policy(&provider, true, MailDelivery::Unconfigured)
             .unwrap()
+            .provider
             .account_creation,
         AccountCreation::Immediate
     );
@@ -118,6 +120,7 @@ fn after_mail_confirmation_is_immediate_without_mail_delivery() {
         assert_eq!(
             provider_policy(&provider, true, mail_delivery)
                 .unwrap()
+                .provider
                 .account_creation,
             AccountCreation::Immediate,
             "mail_delivery {mail_delivery:?}"
@@ -132,13 +135,37 @@ fn the_provider_policy_carries_registration_and_domain_rules() {
     provider.authoritative_domains = Some(r#"["example.org"]"#.to_string());
 
     let policy = provider_policy(&provider, false, MailDelivery::Unconfigured).unwrap();
-    assert!(!policy.registration_open);
+    assert!(!policy.provider.registration_open);
     assert_eq!(
-        policy.allowed_domains,
+        policy.provider.allowed_domains,
         Some(vec!["example.com".to_string(), "example.org".to_string()])
     );
     assert_eq!(
-        policy.authoritative_domains,
+        policy.provider.authoritative_domains,
         vec!["example.org".to_string()]
     );
+}
+
+#[test]
+fn mail_delivery_reads_the_mail_settings_and_refuses_the_mail_step_without_them() {
+    use crate::config::RuntimeConfig;
+    use crate::config::mail::{MAIL_FROM_ADDRESS, MAIL_SMTP_HOST};
+    use crate::config::test_support::entry;
+
+    let runtime_config = |rows: &[(&str, &str)]| {
+        RuntimeConfig::load_at_startup(rows.iter().map(|(key, value)| entry(key, value)).collect())
+            .expect("the settings load")
+    };
+
+    let without = MailDelivery::of(&runtime_config(&[]));
+    assert_eq!(without, MailDelivery::Unconfigured);
+    let error = without.require_configured().unwrap_err();
+    assert_eq!(error.api_error_code(), AsterErrorCode::MailNotConfigured);
+
+    let with = MailDelivery::of(&runtime_config(&[
+        (MAIL_SMTP_HOST.key(), "smtp.example.com"),
+        (MAIL_FROM_ADDRESS.key(), "noreply@example.com"),
+    ]));
+    assert_eq!(with, MailDelivery::Configured);
+    assert!(with.require_configured().is_ok());
 }
