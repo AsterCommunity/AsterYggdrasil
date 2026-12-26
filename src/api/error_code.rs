@@ -83,6 +83,7 @@ define_error_codes! {
     AuthSetupAlreadyCompleted => "auth.setup_already_completed",
     AuthRegistrationDisabled => "auth.registration_disabled",
     AuthPasswordPolicyFailed => "auth.password_policy_failed",
+    AuthCurrentPasswordRequired => "auth.current_password_required",
     AuthUsernameExists => "auth.username_exists",
     AuthEmailExists => "auth.email_exists",
     AuthEmailBlocked => "auth.email_blocked",

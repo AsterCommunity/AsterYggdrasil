@@ -8,7 +8,7 @@ import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
 import { getPasswordScore, passwordStrengthKey } from "@/lib/passwordStrength";
 import { cn } from "@/lib/utils";
-import { passwordChangeSchema } from "@/lib/validation";
+import { firstPasswordSchema, passwordChangeSchema } from "@/lib/validation";
 import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 
@@ -17,6 +17,9 @@ type PasswordChangeValues = {
 	currentPassword: string;
 	newPassword: string;
 };
+
+/** Whether the form asks for the current password or sets a first one (no current). */
+export type PasswordChangeMode = "change" | "first";
 
 type Field = keyof PasswordChangeValues;
 type PasswordChangeTouched = Record<Field, boolean>;
@@ -66,11 +69,22 @@ const initialState: PasswordChangeState = {
 	values: initialValues,
 };
 
+function parses(mode: PasswordChangeMode, values: PasswordChangeValues) {
+	if (mode === "first") {
+		return firstPasswordSchema.safeParse({
+			newPassword: values.newPassword,
+			confirmPassword: values.confirmPassword,
+		});
+	}
+	return passwordChangeSchema.safeParse(values);
+}
+
 function fieldErrors(
+	mode: PasswordChangeMode,
 	values: PasswordChangeValues,
 	touched: PasswordChangeTouched,
 ): PasswordChangeErrors {
-	const result = passwordChangeSchema.safeParse(values);
+	const result = parses(mode, values);
 	if (result.success) return {};
 
 	const next: PasswordChangeErrors = {};
@@ -84,6 +98,7 @@ function fieldErrors(
 function reducer(
 	state: PasswordChangeState,
 	action: PasswordChangeAction,
+	mode: PasswordChangeMode,
 ): PasswordChangeState {
 	switch (action.type) {
 		case "field": {
@@ -93,14 +108,14 @@ function reducer(
 				...state,
 				values,
 				touched,
-				errors: fieldErrors(values, touched),
+				errors: fieldErrors(mode, values, touched),
 			};
 		}
 		case "touchAll":
 			return {
 				...state,
 				touched: allTouched,
-				errors: fieldErrors(state.values, allTouched),
+				errors: fieldErrors(mode, state.values, allTouched),
 			};
 		case "togglePasswords":
 			return { ...state, showPasswords: !state.showPasswords };
@@ -132,6 +147,11 @@ function refusedField(
 				field: "newPassword",
 				message: "passwordChange.newPasswordRejected",
 			};
+		case "auth.current_password_required":
+			return {
+				field: "currentPassword",
+				message: "passwordChange.currentPasswordRequired",
+			};
 		default:
 			return null;
 	}
@@ -147,18 +167,24 @@ export function PasswordChangeForm({
 	idPrefix,
 	submitLabel,
 	submitClassName,
+	mode = "change",
 	onChanged,
 }: {
 	idPrefix: string;
 	submitLabel: string;
 	submitClassName?: string;
+	/** `first` sets a first password on an account that has none: no current password. */
+	mode?: PasswordChangeMode;
 	onChanged: () => void;
 }) {
 	const { t } = useTranslation();
 	const changePassword = useAuthStore((state) => state.changePassword);
-	const [state, dispatch] = useReducer(reducer, initialState);
+	const [state, dispatch] = useReducer(
+		(current, action) => reducer(current, action, mode),
+		initialState,
+	);
 	const { errors, showPasswords, submitting, values } = state;
-	const canSubmit = passwordChangeSchema.safeParse(values).success;
+	const canSubmit = parses(mode, values).success;
 	const passwordScore = getPasswordScore(values.newPassword);
 
 	function update(field: Field, value: string) {
@@ -167,7 +193,7 @@ export function PasswordChangeForm({
 
 	async function submit(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		const validation = passwordChangeSchema.safeParse(values);
+		const validation = parses(mode, values);
 		dispatch({ type: "touchAll" });
 		if (!validation.success) {
 			toast.error(t("login.validationFailed"));
@@ -176,11 +202,12 @@ export function PasswordChangeForm({
 
 		dispatch({ type: "submitting", value: true });
 		try {
-			// The current password is the whole proof: no recent sign-in is asked for. Ygg does
-			// not turn on MFA; with it, a typed refusal would drive a verification code input here.
+			// With a current password it is the whole proof: no recent sign-in is asked for. A
+			// first password is proven by the recent sign-in instead. Ygg does not turn on MFA;
+			// with it, a typed refusal would drive a verification code input here.
 			await changePassword(
-				validation.data.currentPassword,
-				validation.data.newPassword,
+				mode === "first" ? undefined : values.currentPassword,
+				values.newPassword,
 			);
 			dispatch({ type: "reset" });
 			onChanged();
@@ -195,17 +222,19 @@ export function PasswordChangeForm({
 
 	return (
 		<form className="space-y-4" onSubmit={submit}>
-			<AuthPasswordField
-				id={`${idPrefix}-current-password`}
-				label={t("login.currentPassword")}
-				value={values.currentPassword}
-				error={errors.currentPassword && t(errors.currentPassword)}
-				autoComplete="current-password"
-				placeholder={t("login.passwordPlaceholder")}
-				showPassword={showPasswords}
-				onChange={(value) => update("currentPassword", value)}
-				onToggleShowPassword={() => dispatch({ type: "togglePasswords" })}
-			/>
+			{mode === "first" ? null : (
+				<AuthPasswordField
+					id={`${idPrefix}-current-password`}
+					label={t("login.currentPassword")}
+					value={values.currentPassword}
+					error={errors.currentPassword && t(errors.currentPassword)}
+					autoComplete="current-password"
+					placeholder={t("login.passwordPlaceholder")}
+					showPassword={showPasswords}
+					onChange={(value) => update("currentPassword", value)}
+					onToggleShowPassword={() => dispatch({ type: "togglePasswords" })}
+				/>
+			)}
 			<AuthPasswordField
 				id={`${idPrefix}-new-password`}
 				label={t("login.newPassword")}

@@ -99,9 +99,14 @@ async fn a_new_address_creates_the_account_after_confirmation() {
     let token = mailed(&app, &state, &mailbox, &at, "new-player@example.com").await;
     let resp = flow::confirm_mail_step(&app, Some(&at.browser_cookie), &at.pending, &token).await;
     let access = common::extract_cookie(&resp, "ygg-access").expect("signed in");
-    assert_eq!(status_of(resp).await, "authenticated");
+    assert_eq!(status_of(resp).await, "password_change_required");
     let account = flow::current_user(&app, &access).await;
     assert_eq!(account["email"], "new-player@example.com");
+    assert_eq!(account["must_change_password"], true);
+    assert_eq!(account["has_password"], false);
+    let set = flow::set_first_password(&app, &access, "mail-first-zvpueqes").await;
+    assert_eq!(set.status(), 200);
+    let access = common::extract_cookie(&set, "ygg-access").expect("a new session");
     assert_eq!(flow::links(&app, &access).await.len(), 1);
 
     // The link is used: a second confirmation does nothing.

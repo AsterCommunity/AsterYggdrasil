@@ -364,6 +364,10 @@
 		"forcePasswordChangeDescription": "An administrator requires you to change your sign-in password before continuing to the workbench. A normal session will be issued after it succeeds.",
 		"forcePasswordChangeSubmit": "Change password",
 		"forcePasswordChangeSuccess": "Password changed",
+		"forceFirstPasswordTitle": "Set your password",
+		"forceFirstPasswordDescription": "Your account was created by an external sign-in and has no local password yet. Set one to sign in with your username or email and password, launchers included. A normal session will be issued after it succeeds.",
+		"forceFirstPasswordSubmit": "Set password",
+		"forceFirstPasswordSuccess": "Password set",
 		"accessReviewTitle": "Review your account's access",
 		"accessReviewDescription": "Your password was reset. Before you continue, end every other way into the account that may not be yours.",
 		"accessReviewSignsOutOthers": "Every other device and browser signed in to this account is signed out, launchers included.",
@@ -462,6 +466,7 @@
 	},
 	"passwordChange": {
 		"currentPasswordIncorrect": "The current password is incorrect.",
-		"newPasswordRejected": "The new password does not meet the password policy."
+		"newPasswordRejected": "The new password does not meet the password policy.",
+		"currentPasswordRequired": "Enter your current password."
 	}
 }

@@ -70,7 +70,7 @@ pub async fn change_password(
         state.get_ref(),
         checked,
         &proof,
-        &body.current_password,
+        body.current_password.as_deref(),
         &body.new_password,
         source,
         &req,

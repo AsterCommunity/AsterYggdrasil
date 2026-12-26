@@ -398,6 +398,7 @@ yggdrasil_signature_private_key
 | `auth_password_reset_request_cooldown_secs` | `60` | 密码重置请求最小间隔（秒） |
 | `auth_email_code_login_enabled` | `false` | 启用邮箱验证码登录（需要已配置邮件） |
 | `auth_passkey_login_enabled` | `true` | 启用 passkey（WebAuthn）登录 |
+| `auth_external_first_password_required` | `true` | 外部登录 provider 创建的账号在首次登录时必须设置本地密码 |
 | `auth_email_code_login_allow_totp_fallback` | `false` | TOTP 挑战时允许邮箱验证码回退 |
 | `auth_email_code_login_ttl_secs` | `600` | 登录邮箱验证码有效期（秒） |
 | `auth_email_code_login_resend_cooldown_secs` | `60` | 登录验证码重发最小间隔（秒） |

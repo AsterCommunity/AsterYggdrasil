@@ -6,6 +6,7 @@
 //! request. A stored value that does not parse refuses the startup with its key; after a reload
 //! the flows keep the policy in force instead (`AccountKernel::refresh_flow_policy`).
 
+use aster_forge_auth::accounts::lifecycle::PasswordChangeDue;
 use aster_forge_auth::flows::{
     FlowPolicy, LinkAllowances, MailPolicies, MailPolicy, PasswordSignIn,
 };
@@ -15,8 +16,8 @@ use aster_forge_config::system::{ConfigReadError, ConfigValueLookup};
 use crate::config::RuntimeValues;
 use crate::config::auth_runtime::{
     AUTH_CONTACT_CHANGE_TTL_SECS, AUTH_CONTACT_VERIFICATION_RESEND_COOLDOWN_SECS,
-    AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS, AUTH_PASSWORD_RESET_TTL_SECS,
-    AUTH_REGISTER_ACTIVATION_TTL_SECS, AUTH_USER_INVITATION_TTL_SECS,
+    AUTH_EXTERNAL_FIRST_PASSWORD_REQUIRED, AUTH_PASSWORD_RESET_REQUEST_COOLDOWN_SECS,
+    AUTH_PASSWORD_RESET_TTL_SECS, AUTH_REGISTER_ACTIVATION_TTL_SECS, AUTH_USER_INVITATION_TTL_SECS,
 };
 use crate::config::definitions::Product;
 use crate::config::site_url::PUBLIC_SITE_URL;
@@ -74,7 +75,14 @@ fn flow_policy_read(
         PUBLIC_SITE_URL.read(values)?,
     )
     .with_registration_window(window)
-    .with_invitation_lifetime(AUTH_USER_INVITATION_TTL_SECS.read(values)?))
+    .with_invitation_lifetime(AUTH_USER_INVITATION_TTL_SECS.read(values)?)
+    .with_external_password_change(
+        if AUTH_EXTERNAL_FIRST_PASSWORD_REQUIRED.read(values)?.get() {
+            PasswordChangeDue::Required
+        } else {
+            PasswordChangeDue::Waived
+        },
+    ))
 }
 
 #[cfg(test)]

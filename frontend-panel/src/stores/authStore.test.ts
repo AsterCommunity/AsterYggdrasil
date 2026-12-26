@@ -260,6 +260,7 @@ describe("authStore persistence", () => {
 			email: "steve@example.com",
 			email_change_pending: false,
 			email_standing: "unchecked",
+			has_password: true,
 			id: 7,
 			must_change_password: false,
 			operator_scopes: [],

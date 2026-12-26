@@ -94,6 +94,7 @@ export function createAuthUser(
 		email: "alex@example.com",
 		email_change_pending: false,
 		email_standing: "proven",
+		has_password: true,
 		must_change_password: false,
 		role: "user",
 		status: "active",

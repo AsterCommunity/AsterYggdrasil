@@ -59,6 +59,9 @@ async fn deleting_a_provider_removes_only_its_identities_and_audits_the_admin_on
         mock.set_subject(&format!("subject-{index}"));
         mock.set_email(&format!("linked{index}@example.com"));
         let (_, access) = flow::assert_signed_in_redirect(&sign_in(&app, &mock, provider).await);
+        let set = flow::set_first_password(&app, &access, "oidc-first-zvpueqes").await;
+        assert_eq!(set.status(), 200);
+        let access = common::extract_cookie(&set, "ygg-access").expect("a new session");
         let account = session_proof(&state, &access).await.account();
         let links = flow::links(&app, &access).await;
         assert_eq!(links.len(), 1);
@@ -206,6 +209,9 @@ async fn a_revoked_session_cannot_delete_a_provider_or_unlink_an_identity() {
     let (admin, _) = register_and_login!(app);
     let key = create_external_auth_provider_with_key(&app, &admin, vouching(&mock.issuer)).await;
     let (_, owner) = flow::assert_signed_in_redirect(&sign_in(&app, &mock, &key).await);
+    let set = flow::set_first_password(&app, &owner, "oidc-first-zvpueqes").await;
+    assert_eq!(set.status(), 200);
+    let owner = common::extract_cookie(&set, "ygg-access").expect("a new session");
     let links = flow::links(&app, &owner).await;
     let id = links[0]["id"].as_i64().expect("identity id");
     let provider = links[0]["provider_id"].as_i64().expect("provider id");
@@ -347,6 +353,9 @@ async fn cancelling_an_unlink_after_the_delete_keeps_the_identity_without_an_aud
     let (admin, _) = register_and_login!(app);
     let key = create_external_auth_provider_with_key(&app, &admin, vouching(&mock.issuer)).await;
     let (_, owner) = flow::assert_signed_in_redirect(&sign_in(&app, &mock, &key).await);
+    let set = flow::set_first_password(&app, &owner, "oidc-first-zvpueqes").await;
+    assert_eq!(set.status(), 200);
+    let owner = common::extract_cookie(&set, "ygg-access").expect("a new session");
     let links = flow::links(&app, &owner).await;
     let id = links[0]["id"].as_i64().expect("identity id");
     let proof = session_proof(&state, &owner).await;

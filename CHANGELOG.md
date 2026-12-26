@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **External sign-in accounts may set a first password** — Accounts that an external provider creates have no local password. They can now set a first password with `PUT /api/v1/auth/password` without sending `current_password`; the recent sign-in proves the request (`401 auth.sign_in_again` past Forge's 10-minute recent window). While an account has no password, `AuthUserInfo.has_password` is `false`; the account settings page shows a "Set password" form without a current-password field. `GET /api/v1/auth/external-auth/links` now requires a full session, so an account created by an external provider lands on the forced first-password page before the links route accepts it. New runtime setting `auth_external_first_password_required` (default `true`): a provider-created account starts with a due password change and is sent to `/app/force-password-change` after sign-in; set it to `false` to keep created accounts passwordless until they choose to set one. A request whose account has a password and omits `current_password` answers `400 auth.current_password_required`.
+
 ### Changed
 
 - **S3 texture storage** — Startup now rejects invalid bucket names. Use 3–63 lowercase ASCII letters, digits, dots or hyphens, with alphanumeric ends and no consecutive dots.

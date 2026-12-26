@@ -411,3 +411,39 @@ pub fn set_registration_open(state: &aster_yggdrasil::runtime::AppState, open: b
         if open { "true" } else { "false" },
     );
 }
+
+/// Whether the account an external provider creates must set a first password at its first
+/// sign-in (the instance's runtime setting): the default keeps it on.
+pub fn set_external_first_password_required(
+    state: &aster_yggdrasil::runtime::AppState,
+    required: bool,
+) {
+    crate::common::apply_setting(
+        state,
+        aster_yggdrasil::config::auth_runtime::AUTH_EXTERNAL_FIRST_PASSWORD_REQUIRED.key(),
+        if required { "true" } else { "false" },
+    );
+}
+
+/// Sets the first password of the session `access_token` names (the account has none): answer
+/// the status and body, and read the new session cookies into [`common::extract_cookie`]'s
+/// CSRF memory.
+pub async fn set_first_password<S, B, E>(
+    app: &S,
+    access_token: &str,
+    new_password: &str,
+) -> ServiceResponse<B>
+where
+    S: actix_web::dev::Service<actix_http::Request, Response = ServiceResponse<B>, Error = E>,
+    B: MessageBody,
+    E: std::fmt::Debug,
+{
+    let req = crate::common::request::put()
+        .uri("/api/v1/auth/password")
+        .insert_header(("Cookie", common::access_cookie_header(access_token)))
+        .insert_header(common::csrf_header_for(access_token))
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
+        .set_json(serde_json::json!({ "new_password": new_password }))
+        .to_request();
+    test::call_service(app, req).await
+}

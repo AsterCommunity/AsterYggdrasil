@@ -30,6 +30,7 @@ const forcedUser: AuthUserInfo = {
 	email: "alex@example.com",
 	email_change_pending: false,
 	email_standing: "proven",
+	has_password: true,
 	id: 7,
 	must_change_password: true,
 	profile: {
@@ -233,6 +234,33 @@ describe("ForcePasswordChangePage", () => {
 		expect(
 			screen.queryByRole("dialog", { name: "Confirm it's you" }),
 		).not.toBeInTheDocument();
+	});
+
+	it("sets a first password on an account that has none, with the password alone", async () => {
+		setAuthState({ ...forcedUser, has_password: false });
+		renderPage();
+
+		expect(await screen.findByLabelText("New password")).toBeInTheDocument();
+		expect(screen.queryByLabelText("Current password")).not.toBeInTheDocument();
+		fireEvent.change(screen.getByLabelText("New password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.change(screen.getByLabelText("Confirm password"), {
+			target: { value: "new-password" },
+		});
+		expect(
+			screen.getByRole("button", { name: "Set password" }),
+		).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Set password" }));
+
+		await waitFor(() =>
+			expect(authServiceMock.changePassword).toHaveBeenCalledWith({
+				current_password: null,
+				new_password: "new-password",
+			}),
+		);
+		expect(toastMock.success).toHaveBeenCalledWith("Password set");
+		expect(await screen.findByText("account route")).toBeInTheDocument();
 	});
 
 	it("logs out from the forced password change page", async () => {

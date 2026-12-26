@@ -398,6 +398,7 @@ The signing key pair (`yggdrasil_signature_private_key`, `yggdrasil_signature_pu
 | `auth_password_reset_request_cooldown_secs` | `60` | Minimum cooldown between password reset requests (seconds) |
 | `auth_email_code_login_enabled` | `false` | Enable email-code login (requires mail) |
 | `auth_passkey_login_enabled` | `true` | Enable passkey (WebAuthn) login |
+| `auth_external_first_password_required` | `true` | Require an account created by an external sign-in provider to set a local password at its first sign-in |
 | `auth_email_code_login_allow_totp_fallback` | `false` | Allow an email code as a fallback for TOTP challenges |
 | `auth_email_code_login_ttl_secs` | `600` | Login email code lifetime (seconds) |
 | `auth_email_code_login_resend_cooldown_secs` | `60` | Minimum cooldown between login code sends (seconds) |

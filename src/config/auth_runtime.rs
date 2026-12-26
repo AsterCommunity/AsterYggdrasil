@@ -92,6 +92,11 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_auth_passkey_login_enabled_label", "settings_item_auth_passkey_login_enabled_desc")
         .in_category(CONFIG_CATEGORY_AUTH_LOGIN)
         .described("Enable passkey login when passkey plumbing is provided by the project");
+    /// Require an account an external provider creates to set a password at its first sign-in.
+    pub const AUTH_EXTERNAL_FIRST_PASSWORD_REQUIRED: Switch = ("auth_external_first_password_required", || Switch::from(true))
+        .i18n("settings_item_auth_external_first_password_required_label", "settings_item_auth_external_first_password_required_desc")
+        .in_category(CONFIG_CATEGORY_AUTH_LOGIN)
+        .described("Require an external sign-in account to set a password at its first sign-in");
     /// Enable visual captcha challenges for selected public authentication flows.
     pub const AUTH_CAPTCHA_ENABLED: Switch = ("auth_captcha_enabled", || Switch::from(false))
         .i18n("settings_item_auth_captcha_enabled_label", "settings_item_auth_captcha_enabled_desc")
@@ -318,6 +323,8 @@ pub struct RuntimeAuthPolicy {
     pub passkey_login_enabled: bool,
     /// Whether new accounts must activate via emailed link.
     pub register_activation_enabled: bool,
+    /// Whether an account an external provider creates must set a password at its first sign-in.
+    pub external_first_password_required: bool,
 }
 
 impl RuntimeAuthPolicy {
@@ -330,6 +337,9 @@ impl RuntimeAuthPolicy {
             allow_user_registration: AUTH_ALLOW_USER_REGISTRATION.read(values)?.get(),
             passkey_login_enabled: AUTH_PASSKEY_LOGIN_ENABLED.read(values)?.get(),
             register_activation_enabled: AUTH_REGISTER_ACTIVATION_ENABLED.read(values)?.get(),
+            external_first_password_required: AUTH_EXTERNAL_FIRST_PASSWORD_REQUIRED
+                .read(values)?
+                .get(),
         })
     }
 }

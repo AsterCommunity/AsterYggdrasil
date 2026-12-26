@@ -90,9 +90,15 @@ async fn a_vouched_sign_in_reads_the_user_info_and_posts_the_client_secret_once(
     let resp = sign_in(&app, &mock, &key).await;
     assert_eq!(
         flow::location(&resp),
-        format!("http://localhost:8080{RETURN_PATH}?auth_redirect=login_success")
+        "http://localhost:8080/app/force-password-change?auth_redirect=login_success"
     );
     let (_, access) = flow::assert_signed_in_redirect(&resp);
+    let me = flow::current_user(&app, &access).await;
+    assert_eq!(me["must_change_password"], true);
+    assert_eq!(me["has_password"], false);
+    let set = flow::set_first_password(&app, &access, "oauth2-first-zvpueqes").await;
+    assert_eq!(set.status(), 200);
+    let access = common::extract_cookie(&set, "ygg-access").expect("a new session");
     let links = flow::links(&app, &access).await;
     assert_eq!(links.len(), 1);
     assert_eq!(links[0]["issuer"], mock.base_url);
@@ -265,6 +271,9 @@ async fn a_disabled_provider_or_account_refuses_the_callback() {
         .as_i64()
         .expect("the provider has an id");
     let (_, access) = flow::assert_signed_in_redirect(&sign_in(&app, &mock, &key).await);
+    let set = flow::set_first_password(&app, &access, "oauth2-first-zvpueqes").await;
+    assert_eq!(set.status(), 200);
+    let access = common::extract_cookie(&set, "ygg-access").expect("a new session");
     let account = flow::current_user(&app, &access).await["id"]
         .as_i64()
         .expect("the account has an id");

@@ -187,6 +187,13 @@ impl AccountUser {
         self.account.must_change_password()
     }
 
+    /// Whether the account has a local password (an account an external provider created
+    /// starts without one).
+    #[must_use]
+    pub const fn has_password(&self) -> bool {
+        self.account.has_password()
+    }
+
     /// The role.
     #[must_use]
     pub const fn role(&self) -> UserRole {

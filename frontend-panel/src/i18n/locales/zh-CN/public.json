@@ -364,6 +364,10 @@
 		"forcePasswordChangeDescription": "管理员要求你在继续使用工作台前修改登录密码。完成后会重新签发正常会话。",
 		"forcePasswordChangeSubmit": "修改密码",
 		"forcePasswordChangeSuccess": "密码已修改",
+		"forceFirstPasswordTitle": "设置密码",
+		"forceFirstPasswordDescription": "你的账号通过外部登录创建，还没有本地密码。设置一个密码后即可用用户名或邮箱和密码登录，包括启动器。完成后会重新签发正常会话。",
+		"forceFirstPasswordSubmit": "设置密码",
+		"forceFirstPasswordSuccess": "密码已设置",
 		"accessReviewTitle": "检查账号访问",
 		"accessReviewDescription": "你的密码已重置。继续之前，请结束其他可能不属于你的登录方式。",
 		"accessReviewSignsOutOthers": "登录此账号的其他设备和浏览器都会退出登录，包括启动器。",
@@ -462,6 +466,7 @@
 	},
 	"passwordChange": {
 		"currentPasswordIncorrect": "当前密码不正确。",
-		"newPasswordRejected": "新密码不符合密码策略。"
+		"newPasswordRejected": "新密码不符合密码策略。",
+		"currentPasswordRequired": "请先填写当前密码。"
 	}
 }

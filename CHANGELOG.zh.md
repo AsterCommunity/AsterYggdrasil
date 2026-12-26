@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **外部登录创建的账号可设置首个密码** — 外部 provider 创建的账号没有本地密码。现在可通过 `PUT /api/v1/auth/password` 不携带 `current_password` 设置首个密码；近期登录证明该请求（超过 Forge 的 10 分钟近期窗口回答 `401 auth.sign_in_again`）。账号没有密码时 `AuthUserInfo.has_password` 为 `false`，个人设置页显示没有当前密码栏的“设置密码”表单。`GET /api/v1/auth/external-auth/links` 现要求完整会话，因此外部登录新建的账号会先被送到强制设置密码页。新增运行时设置 `auth_external_first_password_required`（默认 `true`）：外部登录新建的账号起始即要求修改密码，登录后跳到 `/app/force-password-change`；设为 `false` 则保持无密码，由用户随时设置。账号已有密码却省略 `current_password` 的请求回答 `400 auth.current_password_required`。
+
 ### Changed
 
 - **S3 材质存储** — 启动时拒绝不合规的存储桶名。桶名须为 3–63 个 ASCII 小写字母、数字、点或连字符，以字母或数字开头和结尾，且不能有连续的点。

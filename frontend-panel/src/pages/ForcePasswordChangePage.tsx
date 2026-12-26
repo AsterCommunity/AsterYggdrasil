@@ -30,10 +30,17 @@ export default function ForcePasswordChangePage() {
 	const mustChangePassword = useAuthStore(
 		(state) => state.user?.must_change_password ?? false,
 	);
+	const hasPassword = useAuthStore((state) => state.user?.has_password ?? true);
 	const [signingOut, setSigningOut] = useState(false);
 	const brandTitle = branding.title || t("brand.name");
 
-	usePageTitle(t("login.forcePasswordChangeTitle"));
+	usePageTitle(
+		t(
+			hasPassword
+				? "login.forcePasswordChangeTitle"
+				: "login.forceFirstPasswordTitle",
+		),
+	);
 	useAuthRedirectToast();
 
 	if (checking) return <Loading surface="public" />;
@@ -63,15 +70,34 @@ export default function ForcePasswordChangePage() {
 		>
 			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
 				<AuthFormCard
-					title={t("login.forcePasswordChangeTitle")}
-					description={t("login.forcePasswordChangeDescription")}
+					title={t(
+						hasPassword
+							? "login.forcePasswordChangeTitle"
+							: "login.forceFirstPasswordTitle",
+					)}
+					description={t(
+						hasPassword
+							? "login.forcePasswordChangeDescription"
+							: "login.forceFirstPasswordDescription",
+					)}
 				>
 					<PasswordChangeForm
 						idPrefix="force"
-						submitLabel={t("login.forcePasswordChangeSubmit")}
+						submitLabel={t(
+							hasPassword
+								? "login.forcePasswordChangeSubmit"
+								: "login.forceFirstPasswordSubmit",
+						)}
 						submitClassName={`w-full ${authPrimaryButtonClassName}`}
+						mode={hasPassword ? "change" : "first"}
 						onChanged={() => {
-							toast.success(t("login.forcePasswordChangeSuccess"));
+							toast.success(
+								t(
+									hasPassword
+										? "login.forcePasswordChangeSuccess"
+										: "login.forceFirstPasswordSuccess",
+								),
+							);
 							navigate(accountPaths.home, { replace: true });
 						}}
 					/>

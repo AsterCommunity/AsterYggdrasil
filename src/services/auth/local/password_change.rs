@@ -1,7 +1,8 @@
 //! Changing one's own password, through Forge's account flows: in a signed-in session (or one
-//! restricted to the change an administrator required), with the current password. This session
-//! goes on with a new token pair; every other session and every reset link of the account ends,
-//! and Forge writes the audit entry in the same transaction.
+//! restricted to the change an administrator required), with the current password; an account
+//! without one (created by an external provider) sets its first password without it, proven by
+//! the recent sign-in. This session goes on with a new token pair; every other session and every
+//! reset link of the account ends, and Forge writes the audit entry in the same transaction.
 
 use aster_forge_auth::browser::SourceChecked;
 use aster_forge_auth::flows::{PasswordChange, PasswordChangeRequest};
@@ -17,12 +18,13 @@ use crate::services::ops::audit::AuditRequestInfo;
 use actix_web::HttpRequest;
 
 /// Changes the password of the session's account from `current` to `new` (the verifier's
-/// password policy checks it) and answers this session's new browser session.
+/// password policy checks it) and answers this session's new browser session. `current` is
+/// `None` only for an account without a password, setting its first one.
 pub async fn change_password<S>(
     state: &S,
     checked: SourceChecked,
     proof: &PasswordChangeProof,
-    current: &str,
+    current: Option<&str>,
     new: &str,
     source: ClientAddress,
     req: &HttpRequest,
@@ -57,11 +59,16 @@ where
             "the new password must differ from the current one",
         )),
         PasswordChange::PasswordRejected(rejected) => Err(super::password_rejected(&rejected)),
-        // The change needs no recent sign-in (AsterForge#861): the current password proves who
-        // asks. `SignInAgain` is a session that ended or changed meanwhile.
+        // With a current password the change needs no recent sign-in (AsterForge#861): the
+        // current password proves who asks. `SignInAgain` is a session that ended or changed
+        // meanwhile, or (a first password) one that signed in too long ago.
         PasswordChange::SignInAgain => Err(AsterError::auth_unauthorized_code(
             AsterErrorCode::AuthSignInAgain,
             "sign in again to change your password",
+        )),
+        PasswordChange::CurrentPasswordRequired => Err(AsterError::validation_error_code(
+            AsterErrorCode::AuthCurrentPasswordRequired,
+            "current password is required",
         )),
     }
 }

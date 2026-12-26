@@ -176,6 +176,7 @@ mod tests {
             operator_scopes,
             status: UserStatus::Active,
             must_change_password: false,
+            has_password: true,
             profile: UserProfileInfo {
                 display_name: None,
                 avatar: AvatarInfo {

@@ -131,10 +131,18 @@ async fn a_vouched_sign_in_sets_the_session_and_links_the_subject() {
     let resp = sign_in(&app, &mock, &key).await;
     assert_eq!(
         flow::location(&resp),
-        format!("http://localhost:8080{RETURN_PATH}?auth_redirect=login_success")
+        "http://localhost:8080/app/force-password-change?auth_redirect=login_success"
     );
     assert!(common::extract_cookie(&resp, "ygg-csrf").is_some());
     let (_, access) = flow::assert_signed_in_redirect(&resp);
+
+    // The created account must set a first password; its session is restricted until it does.
+    let me = flow::current_user(&app, &access).await;
+    assert_eq!(me["must_change_password"], true);
+    assert_eq!(me["has_password"], false);
+    let set = flow::set_first_password(&app, &access, "oidc-first-zvpueqes").await;
+    assert_eq!(set.status(), 200);
+    let access = common::extract_cookie(&set, "ygg-access").expect("a new session");
 
     let links = flow::links(&app, &access).await;
     assert_eq!(links.len(), 1);
@@ -156,6 +164,8 @@ async fn the_subject_not_the_address_names_the_account() {
     let first = sign_in(&app, &mock, &key).await;
     let (_, first_access) = flow::assert_signed_in_redirect(&first);
     let account = flow::current_user(&app, &first_access).await["id"].clone();
+    let set = flow::set_first_password(&app, &first_access, "oidc-first-zvpueqes").await;
+    assert_eq!(set.status(), 200);
 
     // The provider reports another address for the same subject: still the same account.
     mock.set_email("renamed@example.com");
@@ -385,11 +395,15 @@ async fn each_provider_of_a_kind_signs_in_through_its_own_flow() {
         );
     }
 
-    // Each sign-in resolves its provider from its own flow.
+    // Each sign-in resolves its provider from its own flow; each created account sets its first
+    // password before the links are listed.
     for (returning, key) in [(&through_first, &first), (&through_second, &second)] {
         let resp =
             flow::finish_callback(&app, &returning.state, Some(&returning.browser_cookie)).await;
         let (_, access) = flow::assert_signed_in_redirect(&resp);
+        let set = flow::set_first_password(&app, &access, "oidc-first-zvpueqes").await;
+        assert_eq!(set.status(), 200);
+        let access = common::extract_cookie(&set, "ygg-access").expect("a new session");
         let links = flow::links(&app, &access).await;
         assert_eq!(links.len(), 1);
         assert_eq!(links[0]["provider_key"], key.as_str());
@@ -551,7 +565,13 @@ async fn links_are_listed_and_removed_by_their_account() {
         mock.set_subject("oidc-subject-2");
         mock.set_email("someone-else@example.com");
         let resp = sign_in(&app, &mock, &key).await;
-        flow::assert_signed_in_redirect(&resp)
+        let (_, other) = flow::assert_signed_in_redirect(&resp);
+        let set = flow::set_first_password(&app, &other, "oidc-first-zvpueqes").await;
+        assert_eq!(set.status(), 200);
+        (
+            String::new(),
+            common::extract_cookie(&set, "ygg-access").expect("a new session"),
+        )
     };
     let req = crate::common::request::delete()
         .uri(&format!("/api/v1/auth/external-auth/links/{id}"))
