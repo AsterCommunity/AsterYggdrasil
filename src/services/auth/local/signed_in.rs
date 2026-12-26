@@ -6,7 +6,9 @@
 
 use actix_web::HttpRequest;
 use aster_forge_auth::browser::BrowserAuth;
-use aster_forge_auth::sessions::{LiveRequest, SessionProof};
+use aster_forge_auth::sessions::{
+    AccessReviewProof, LiveRequest, PasswordChangeProof, SessionProof,
+};
 
 use aster_forge_auth::tokens::Restriction;
 
@@ -51,7 +53,34 @@ impl SignedInUser {
     /// [`AsterErrorCode::AuthPasswordChangeRequired`] or
     /// [`AsterErrorCode::AuthAccessReviewRequired`] for a restricted session.
     pub fn proof(&self) -> Result<SessionProof> {
-        SessionProof::new(&self.live).map_err(|_restricted| match self.live.restriction() {
+        SessionProof::new(&self.live).map_err(|_restricted| self.restriction_error())
+    }
+
+    /// The proof of a session that may change its password: a full session or one restricted
+    /// to a due password change.
+    ///
+    /// # Errors
+    ///
+    /// [`AsterErrorCode::AuthAccessReviewRequired`] for a session restricted to the access
+    /// review.
+    pub fn password_change_proof(&self) -> Result<PasswordChangeProof> {
+        PasswordChangeProof::new(&self.live).map_err(|_restricted| self.restriction_error())
+    }
+
+    /// The proof of a session that may finish the access review: a full session or one
+    /// restricted to the review.
+    ///
+    /// # Errors
+    ///
+    /// [`AsterErrorCode::AuthPasswordChangeRequired`] for a session restricted to a password
+    /// change.
+    pub fn access_review_proof(&self) -> Result<AccessReviewProof> {
+        AccessReviewProof::new(&self.live).map_err(|_restricted| self.restriction_error())
+    }
+
+    /// The refusal of a proof the session's restriction does not allow.
+    fn restriction_error(&self) -> AsterError {
+        match self.live.restriction() {
             Restriction::ReviewAccess => AsterError::auth_forbidden_code(
                 AsterErrorCode::AuthAccessReviewRequired,
                 "review the account's access before continuing",
@@ -60,7 +89,7 @@ impl SignedInUser {
                 AsterErrorCode::AuthPasswordChangeRequired,
                 "change the password before continuing",
             ),
-        })
+        }
     }
 
     /// The session's id, as the device list and the session extras key it.

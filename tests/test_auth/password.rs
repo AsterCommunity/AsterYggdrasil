@@ -233,10 +233,26 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["must_change_password"], true);
+    assert_eq!(body["data"]["session_status"], "password_change_required");
 
     let req = crate::common::request::get()
         .uri("/api/v1/auth/sessions")
         .insert_header(("Cookie", common::access_cookie_header(&access)))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 403);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::AuthPasswordChangeRequired.as_str()
+    );
+
+    // The restricted session cannot finish an access review: the password change comes first.
+    let req = crate::common::request::post()
+        .uri("/api/v1/auth/access-review/finish")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .insert_header(("Cookie", common::access_cookie_header(&access)))
+        .insert_header(common::csrf_header_for(&access))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 403);
@@ -331,6 +347,7 @@ async fn forced_password_change_login_restricts_session_until_password_is_change
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["must_change_password"], false);
+    assert_eq!(body["data"]["session_status"], "authenticated");
 }
 
 #[actix_web::test]

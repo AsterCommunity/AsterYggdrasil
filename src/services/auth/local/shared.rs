@@ -4,6 +4,7 @@ use aster_forge_auth::credentials::{NewPasswordError, PasswordRejected};
 use aster_forge_db::clock::WaitBound;
 use chrono::{DateTime, Utc};
 
+use super::session::AuthTokenStatus;
 use super::signed_in::SignedInUser;
 
 use crate::api::error_code::AsterErrorCode;
@@ -83,12 +84,17 @@ impl AuthUserInfo {
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
-/// `/auth/me`'s answer: the signed-in user, and the session's recent window with the server's time
-/// to compare it with.
+/// `/auth/me`'s answer: the signed-in user, the session's restriction, and its recent window with
+/// the server's time to compare it with.
 pub struct CurrentUserInfo {
     /// The signed-in user.
     #[serde(flatten)]
     pub user: AuthUserInfo,
+    /// The session's restriction, the same value the sign-in and refresh answers report as
+    /// `status`: `authenticated` for a full session, `password_change_required` or
+    /// `access_review_required` for a restricted one. The server decides it at the session's
+    /// lock; a client reads it here rather than deriving the next step from user fields.
+    pub session_status: AuthTokenStatus,
     /// Until when the session counts as recently signed in; `null` once it no longer does. An
     /// operation that needs a recent sign-in (adding a passkey, linking an external account,
     /// asking for a new email address) answers `403 auth.recent_sign_in_required` after it: ask
@@ -115,6 +121,7 @@ pub async fn current_user_info<S: SharedRuntimeState>(
     let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     Ok(CurrentUserInfo {
         user,
+        session_status: AuthTokenStatus::of(signed_in.live().restriction()),
         recent_until: signed_in.live().recent_until(),
         now,
     })

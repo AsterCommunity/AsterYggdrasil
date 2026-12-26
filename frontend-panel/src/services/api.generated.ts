@@ -3799,7 +3799,7 @@ export interface components {
             status: components["schemas"]["AuthTokenStatus"];
         };
         /**
-         * @description Session state carried by a token pair: normal authentication or a
+         * @description Session state carried by a token pair and `/auth/me`: normal authentication or a
          *     restricted session that may only finish one step first.
          * @enum {string}
          */
@@ -4234,8 +4234,8 @@ export interface components {
             query?: string | null;
         };
         /**
-         * @description `/auth/me`'s answer: the signed-in user, and the session's recent window with the server's time
-         *     to compare it with.
+         * @description `/auth/me`'s answer: the signed-in user, the session's restriction, and its recent window with
+         *     the server's time to compare it with.
          */
         CurrentUserInfo: components["schemas"]["AuthUserInfo"] & {
             /**
@@ -4253,6 +4253,13 @@ export interface components {
              *     display value: the operation judges the window again.
              */
             recent_until?: string | null;
+            /**
+             * @description The session's restriction, the same value the sign-in and refresh answers report as
+             *     `status`: `authenticated` for a full session, `password_change_required` or
+             *     `access_review_required` for a restricted one. The server decides it at the session's
+             *     lock; a client reads it here rather than deriving the next step from user fields.
+             */
+            session_status: components["schemas"]["AuthTokenStatus"];
         };
         /**
          * @description One page of a cursor listing. Cursor positions are client-supplied and are not an
@@ -13548,7 +13555,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request names another site as its source */
+            /** @description The request names another site as its source, or `auth.password_change_required`: the session is restricted to a password change */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -14813,7 +14820,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Current authenticated user, with the session's recent window and the server's time */
+            /** @description Current authenticated user, with the session's restriction, recent window and the server's time */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -14822,8 +14829,8 @@ export interface operations {
                     "application/json": {
                         code: components["schemas"]["AsterErrorCode"];
                         /**
-                         * @description `/auth/me`'s answer: the signed-in user, and the session's recent window with the server's time
-                         *     to compare it with.
+                         * @description `/auth/me`'s answer: the signed-in user, the session's restriction, and its recent window with
+                         *     the server's time to compare it with.
                          */
                         data?: components["schemas"]["AuthUserInfo"] & {
                             /**
@@ -14841,6 +14848,13 @@ export interface operations {
                              *     display value: the operation judges the window again.
                              */
                             recent_until?: string | null;
+                            /**
+                             * @description The session's restriction, the same value the sign-in and refresh answers report as
+                             *     `status`: `authenticated` for a full session, `password_change_required` or
+                             *     `access_review_required` for a restricted one. The server decides it at the session's
+                             *     lock; a client reads it here rather than deriving the next step from user fields.
+                             */
+                            session_status: components["schemas"]["AuthTokenStatus"];
                         };
                         error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
                         msg: string;
@@ -15367,7 +15381,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The request names another site as its source */
+            /** @description The request names another site as its source, or `auth.access_review_required`: the session is restricted to the access review */
             403: {
                 headers: {
                     [name: string]: unknown;

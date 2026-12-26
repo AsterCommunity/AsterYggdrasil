@@ -102,6 +102,7 @@ async fn auth_cookie_session_can_read_me_refresh_and_logout() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["username"], "admin");
     assert_eq!(body["data"]["role"], "admin");
+    assert_eq!(body["data"]["session_status"], "authenticated");
 
     let req = crate::common::request::post()
         .uri("/api/v1/auth/refresh")

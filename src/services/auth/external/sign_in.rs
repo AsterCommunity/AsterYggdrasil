@@ -20,7 +20,7 @@ use serde::Serialize;
 
 use super::ExternalAuthCallbackQuery;
 use super::normalize::{callback_url, normalize_key, normalize_return_path};
-use super::provider_config::driver_config;
+use super::provider_config::{MailDelivery, driver_config, provider_policy};
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
@@ -144,6 +144,11 @@ pub async fn finish_login<S: SharedRuntimeState>(
     let provider =
         external_auth_provider_repo::find_by_id(state.writer_db(), callback.provider().get())
             .await?;
+    let policy = provider_policy(
+        &provider,
+        state.runtime_config().auth().allow_user_registration,
+        MailDelivery::of(state.runtime_config()),
+    )?;
     let driver = default_registry().get_driver(provider.provider_kind.into())?;
     let config = driver_config(state.config(), &provider)?;
     let profile = driver
@@ -197,18 +202,12 @@ pub async fn finish_login<S: SharedRuntimeState>(
         ExternalSignIn::SignInToLink { link, .. } => {
             Ok(ExternalCallbackOutcome::SignInToLink { pending: link })
         }
-        ExternalSignIn::VerificationRequired { link, .. } => {
-            if state.runtime_config().mail_settings().is_configured() {
-                Ok(ExternalCallbackOutcome::VerificationRequired { pending: link })
-            } else {
-                // The provider does not vouch for the address, so only the mail step could
-                // confirm it; without mail delivery that step can never finish: refuse now
-                // instead of sending the browser to a page that cannot send its mail.
-                Err(AsterError::mail_not_configured(
-                    "configure mail delivery before confirming an email address by mail",
-                ))
-            }
-        }
+        // The provider does not vouch for the address, so only the mail step could confirm
+        // it; the policy refuses the outcome as `mail_not_configured` while mail delivery is
+        // not configured instead of sending the browser to a page that cannot send its mail.
+        ExternalSignIn::VerificationRequired { link, .. } => policy
+            .require_mail_delivery()
+            .map(|()| ExternalCallbackOutcome::VerificationRequired { pending: link }),
         ExternalSignIn::Rejected(rejection) => Err(rejected(rejection)),
     };
     Ok(Answered {

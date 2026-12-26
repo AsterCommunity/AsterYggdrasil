@@ -90,11 +90,7 @@ impl YggdrasilAccountHooks {
     /// Whether mail delivery is configured (an SMTP host and a from address): the external
     /// sign-in's policy reads it, because a confirmation link cannot be sent without it.
     pub(crate) fn mail_delivery(&self) -> MailDelivery {
-        if self.runtime_config.mail_settings().is_configured() {
-            MailDelivery::Configured
-        } else {
-            MailDelivery::Unconfigured
-        }
+        MailDelivery::of(&self.runtime_config)
     }
 
     /// Whether the local address policy (blocklist, then allowlist) lets `email` through.
