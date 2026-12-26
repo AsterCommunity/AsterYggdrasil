@@ -28,7 +28,7 @@ impl TargetLockOptions {
             DbBackend::MySql => {
                 Self::MySql((*db.get_mysql_connection_pool().connect_options()).clone())
             }
-            _ => Self::Sqlite,
+            DbBackend::Sqlite | _ => Self::Sqlite,
         }
     }
 }

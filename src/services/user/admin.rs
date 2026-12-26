@@ -294,7 +294,10 @@ where
             value,
             id: next.id.get(),
         }),
-        _ => None,
+        AccountSortValue::Id
+        | AccountSortValue::Username(_)
+        | AccountSortValue::Email(_)
+        | AccountSortValue::Status(_) => None,
     });
     let items = hydrate_users(state, page.items).await?;
     Ok(CursorPage::new(items, total, limit.get(), next_cursor))

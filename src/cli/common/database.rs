@@ -50,7 +50,11 @@ pub(in crate::cli) fn same_database_endpoint(source: &str, target: &str) -> bool
                         std::path::Component::ParentDir => {
                             path.pop();
                         }
-                        component => path.push(component.as_os_str()),
+                        component @ (std::path::Component::Prefix(_)
+                        | std::path::Component::RootDir
+                        | std::path::Component::Normal(_)) => {
+                            path.push(component.as_os_str());
+                        }
                     }
                     path
                 }),
@@ -160,7 +164,7 @@ pub(in crate::cli) async fn reject_connected_same_database(
     }
     let sql = match backend {
         DbBackend::MySql => "SELECT DATABASE(), CAST(@@server_uuid AS CHAR), 'mysql'",
-        _ => return Ok(()),
+        DbBackend::Postgres | DbBackend::Sqlite | _ => return Ok(()),
     };
     async fn identity(db: &DatabaseConnection, sql: &str) -> Result<Vec<String>> {
         let row = db
@@ -234,7 +238,15 @@ pub(in crate::cli) fn redact_database_url(database_url: &str) -> String {
         return "<redacted database url>".to_string();
     };
     if !url.username().is_empty() || url.password().is_some() {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a URL that refuses userinfo carries none to redact"
+        )]
         let _ = url.set_username("***");
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a URL that refuses userinfo carries none to redact"
+        )]
         let _ = url.set_password(None);
     }
     if let Some(query) = url.query() {

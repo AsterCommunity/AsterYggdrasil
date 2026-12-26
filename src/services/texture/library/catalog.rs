@@ -138,7 +138,9 @@ where
     let source_wardrobe = wardrobe_item_repo::find_by_texture(state.reader_db(), source.id).await?;
     let display_name = match display_name {
         NullablePatch::Absent => source_wardrobe.and_then(|item| item.display_name.clone()),
-        patch => normalize_texture_display_name_patch(patch)?,
+        patch @ (NullablePatch::Null | NullablePatch::Value(_)) => {
+            normalize_texture_display_name_patch(patch)?
+        }
     };
     if let Some(display_name) = display_name.as_deref()
         && minecraft_texture_repo::find_wardrobe_by_display_name(

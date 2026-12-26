@@ -210,6 +210,10 @@ mod tests {
                 web::post().to(move || {
                     let send = send.clone();
                     async move {
+                        #[expect(
+                            clippy::let_underscore_must_use,
+                            reason = "the collector side is awaited by the test; the send is its one signal"
+                        )]
                         let _ = send.send(());
                         HttpResponse::InternalServerError().finish()
                     }

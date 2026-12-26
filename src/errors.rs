@@ -289,7 +289,21 @@ impl AsterError {
         match self {
             Self::DatabaseOperationClassified { kind, .. } => Some(*kind),
             Self::DatabaseCommitOutcomeUnknown { kind, .. } => *kind,
-            _ => None,
+            Self::Public { .. }
+            | Self::DatabaseConnection(_)
+            | Self::DatabaseOperation(_)
+            | Self::ConfigError(_)
+            | Self::ValidationError(_)
+            | Self::AuthInvalidCredentials(_)
+            | Self::AuthTokenInvalid(_)
+            | Self::AuthTokenExpired(_)
+            | Self::AuthForbidden(_)
+            | Self::RecordNotFound(_)
+            | Self::ExternalAuthError(_)
+            | Self::MailNotConfigured(_)
+            | Self::MailDeliveryFailed(_)
+            | Self::TaskInterrupted(_)
+            | Self::InternalError(_) => None,
         }
     }
 
@@ -449,7 +463,22 @@ impl AsterError {
     pub fn api_error_code_override(&self) -> Option<AsterErrorCode> {
         match self {
             Self::Public { code, .. } => Some(*code),
-            _ => None,
+            Self::DatabaseConnection(_)
+            | Self::DatabaseOperation(_)
+            | Self::DatabaseOperationClassified { .. }
+            | Self::DatabaseCommitOutcomeUnknown { .. }
+            | Self::ConfigError(_)
+            | Self::ValidationError(_)
+            | Self::AuthInvalidCredentials(_)
+            | Self::AuthTokenInvalid(_)
+            | Self::AuthTokenExpired(_)
+            | Self::AuthForbidden(_)
+            | Self::RecordNotFound(_)
+            | Self::ExternalAuthError(_)
+            | Self::MailNotConfigured(_)
+            | Self::MailDeliveryFailed(_)
+            | Self::TaskInterrupted(_)
+            | Self::InternalError(_) => None,
         }
     }
 
@@ -465,7 +494,16 @@ impl AsterError {
             Self::DatabaseOperation(_) | Self::DatabaseCommitOutcomeUnknown { .. } => Some(false),
             Self::MailDeliveryFailed(_) => Some(true),
             Self::MailNotConfigured(_) => Some(false),
-            _ => None,
+            Self::ConfigError(_)
+            | Self::ValidationError(_)
+            | Self::AuthInvalidCredentials(_)
+            | Self::AuthTokenInvalid(_)
+            | Self::AuthTokenExpired(_)
+            | Self::AuthForbidden(_)
+            | Self::RecordNotFound(_)
+            | Self::ExternalAuthError(_)
+            | Self::TaskInterrupted(_)
+            | Self::InternalError(_) => None,
         }
     }
 

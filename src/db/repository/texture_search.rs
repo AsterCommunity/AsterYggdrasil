@@ -187,7 +187,7 @@ mod tests {
         match backend {
             DbBackend::Sqlite => statement.to_string(SqliteQueryBuilder),
             DbBackend::Postgres => statement.to_string(PostgresQueryBuilder),
-            _ => statement.to_string(MysqlQueryBuilder),
+            DbBackend::MySql | _ => statement.to_string(MysqlQueryBuilder),
         }
     }
 

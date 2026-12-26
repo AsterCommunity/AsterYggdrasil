@@ -557,7 +557,7 @@ mod tests {
             .put_file(&preview_key, &source)
             .await
             .expect("the preview object should be planted");
-        let _ = std::fs::remove_file(&source);
+        drop(std::fs::remove_file(&source));
 
         let outcome = run_yggdrasil_texture_cleanup(state).await;
 
@@ -568,7 +568,11 @@ mod tests {
                     "unexpected summary: {summary}"
                 );
             }
-            other => panic!("expected a Worked outcome, got {other:?}"),
+            other @ (ScheduledRunOutcome::Idle
+            | ScheduledRunOutcome::Degraded { .. }
+            | ScheduledRunOutcome::Failed { .. }) => {
+                panic!("expected a Worked outcome, got {other:?}")
+            }
         }
 
         if let Err(error) = tokio::fs::remove_dir_all(root).await {
@@ -681,7 +685,9 @@ mod tests {
             let shutdown_token = shutdown_token.clone();
             async move {
                 shutdown_token.cancelled().await;
-                let _ = stopped_tx.send(());
+                stopped_tx
+                    .send(())
+                    .expect("the test awaits the stop signal");
             }
         });
 

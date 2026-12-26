@@ -75,7 +75,16 @@ pub(crate) const fn judge(standing: AdministratorStanding, _action: GuardedActio
 pub(crate) const fn guarded_change(change: &AdminChange<'_>) -> Option<GuardedAction> {
     match change {
         AdminChange::Status(AccountStatus::Disabled) => Some(GuardedAction::Disable),
-        _ => None,
+        AdminChange::PasswordChange(_)
+        | AdminChange::TemporaryPassword(..)
+        | AdminChange::Status(_)
+        | AdminChange::EndSessions
+        | AdminChange::Activate
+        | AdminChange::Prove
+        | AdminChange::Unprove
+        | AdminChange::RemoveSecondFactor
+        | AdminChange::Rename(_)
+        | AdminChange::Email(_) => None,
     }
 }
 

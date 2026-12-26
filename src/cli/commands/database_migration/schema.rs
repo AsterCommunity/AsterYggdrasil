@@ -80,7 +80,7 @@ where
                 Ok((name, raw_type))
             })
             .collect(),
-        _ => rows
+        DbBackend::MySql | DbBackend::Postgres | _ => rows
             .into_iter()
             .map(|row| {
                 let name = row

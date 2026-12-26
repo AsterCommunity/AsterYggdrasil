@@ -37,7 +37,7 @@ pub async fn until_waiting(probe: &DatabaseConnection, waiters: i64) {
                ON l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID \
              WHERE l.OBJECT_SCHEMA = DATABASE()"
         }
-        other => panic!("{other:?} does not lock rows"),
+        other @ (DbBackend::Sqlite | _) => panic!("{other:?} does not lock rows"),
     };
     timeout(DEADLINE, async {
         loop {

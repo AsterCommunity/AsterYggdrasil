@@ -182,7 +182,9 @@ pub async fn setup_instance_pair() -> (AppState, AppState, aster_forge_utils::ra
             "sqlite://{}?mode=rwc",
             guard.path().join("shared.sqlite").display()
         ),
-        _ => database::resolve_test_database_url().await,
+        database::TestDatabaseBackend::Postgres | database::TestDatabaseBackend::MySql => {
+            database::resolve_test_database_url().await
+        }
     };
     let first = setup_with_database_url(&database_url).await;
     let second = connect_peer_instance(&database_url).await;

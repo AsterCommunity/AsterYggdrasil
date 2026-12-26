@@ -72,7 +72,19 @@ fn retry_class(error: &AsterError) -> TaskRetryClass {
         | AsterError::DatabaseOperation(_)
         | AsterError::DatabaseOperationClassified { .. }
         | AsterError::InternalError(_) => TaskRetryClass::Auto,
-        _ => TaskRetryClass::Never,
+        AsterError::Public { .. }
+        | AsterError::DatabaseCommitOutcomeUnknown { .. }
+        | AsterError::ConfigError(_)
+        | AsterError::ValidationError(_)
+        | AsterError::AuthInvalidCredentials(_)
+        | AsterError::AuthTokenInvalid(_)
+        | AsterError::AuthTokenExpired(_)
+        | AsterError::AuthForbidden(_)
+        | AsterError::RecordNotFound(_)
+        | AsterError::ExternalAuthError(_)
+        | AsterError::MailNotConfigured(_)
+        | AsterError::MailDeliveryFailed(_)
+        | AsterError::TaskInterrupted(_) => TaskRetryClass::Never,
     }
 }
 

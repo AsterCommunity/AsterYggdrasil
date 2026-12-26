@@ -222,7 +222,9 @@ fn cell_into_target_value(
                     .parse::<f64>()
                     .map_err(|_| conversion_error("invalid float"))?,
             ),
-            _ => return Err(conversion_error("unsupported source type for float target")),
+            CellValue::Json(_) | CellValue::Bytes(_) | CellValue::Timestamp(_) => {
+                return Err(conversion_error("unsupported source type for float target"));
+            }
         };
         if value.is_some_and(|value| !value.is_finite() || f64::from(narrow_float(value)) != value)
         {
@@ -241,7 +243,13 @@ fn cell_into_target_value(
                     .map_err(|_| conversion_error("invalid timestamp"))?,
             ),
             CellValue::Null => None,
-            _ => return Err(conversion_error("unsupported timestamp value")),
+            CellValue::Bool(_)
+            | CellValue::Int64(_)
+            | CellValue::Float64(_)
+            | CellValue::Json(_)
+            | CellValue::Bytes(_) => {
+                return Err(conversion_error("unsupported timestamp value"));
+            }
         };
         let reject =
             || conversion_error("target timestamp precision would lose fractional seconds");
@@ -273,7 +281,10 @@ fn cell_into_target_value(
                     .ok_or_else(|| conversion_error("string value is not a valid boolean"))?,
             )
             .into(),
-            _ => {
+            CellValue::Float64(_)
+            | CellValue::Json(_)
+            | CellValue::Bytes(_)
+            | CellValue::Timestamp(_) => {
                 return Err(conversion_error(
                     "unsupported source type for boolean target",
                 ));
@@ -293,7 +304,12 @@ fn cell_into_target_value(
                     .map_err(|_| conversion_error("string value is not a valid i32"))?,
             )
             .into(),
-            _ => return Err(conversion_error("unsupported source type for int32 target")),
+            CellValue::Float64(_)
+            | CellValue::Json(_)
+            | CellValue::Bytes(_)
+            | CellValue::Timestamp(_) => {
+                return Err(conversion_error("unsupported source type for int32 target"));
+            }
         },
         BindingKind::Int64 => match cell {
             CellValue::Null => Option::<i64>::None.into(),
@@ -305,7 +321,12 @@ fn cell_into_target_value(
                     .map_err(|_| conversion_error("string value is not a valid i64"))?,
             )
             .into(),
-            _ => return Err(conversion_error("unsupported source type for int64 target")),
+            CellValue::Float64(_)
+            | CellValue::Json(_)
+            | CellValue::Bytes(_)
+            | CellValue::Timestamp(_) => {
+                return Err(conversion_error("unsupported source type for int64 target"));
+            }
         },
         BindingKind::Float32 | BindingKind::Float64 => match cell {
             CellValue::Null => Option::<f64>::None.into(),
@@ -333,7 +354,9 @@ fn cell_into_target_value(
                 }
                 Some(value).into()
             }
-            _ => return Err(conversion_error("unsupported source type for float target")),
+            CellValue::Json(_) | CellValue::Bytes(_) | CellValue::Timestamp(_) => {
+                return Err(conversion_error("unsupported source type for float target"));
+            }
         },
         BindingKind::String => match cell {
             CellValue::Null => Option::<String>::None.into(),
@@ -356,12 +379,25 @@ fn cell_into_target_value(
                     .map_err(|_| conversion_error("string value is not valid JSON"))?;
                 Some(value).into()
             }
-            _ => return Err(conversion_error("unsupported source type for JSON target")),
+            CellValue::Bool(_)
+            | CellValue::Int64(_)
+            | CellValue::Float64(_)
+            | CellValue::Bytes(_)
+            | CellValue::Timestamp(_) => {
+                return Err(conversion_error("unsupported source type for JSON target"));
+            }
         },
         BindingKind::Bytes => match cell {
             CellValue::Null => Option::<Vec<u8>>::None.into(),
             CellValue::Bytes(value) => Some(value).into(),
-            _ => return Err(conversion_error("unsupported source type for bytes target")),
+            CellValue::Bool(_)
+            | CellValue::Int64(_)
+            | CellValue::Float64(_)
+            | CellValue::Json(_)
+            | CellValue::String(_)
+            | CellValue::Timestamp(_) => {
+                return Err(conversion_error("unsupported source type for bytes target"));
+            }
         },
         BindingKind::TimestampWithTimeZone | BindingKind::TimestampPrecision(_) => match cell {
             CellValue::Null => Option::<DateTime<FixedOffset>>::None.into(),
@@ -372,7 +408,11 @@ fn cell_into_target_value(
                 })?)
                 .into()
             }
-            _ => {
+            CellValue::Bool(_)
+            | CellValue::Int64(_)
+            | CellValue::Float64(_)
+            | CellValue::Json(_)
+            | CellValue::Bytes(_) => {
                 return Err(conversion_error(
                     "unsupported source type for timestamp target",
                 ));

@@ -47,7 +47,9 @@ async fn assert_core_tables_exist(db: &DatabaseConnection, backend: DbBackend) {
                 .map(|row| row.try_get_by_index(0).expect("table name should exist"))
                 .collect::<Vec<String>>()
         }
-        backend => panic!("unsupported test database backend: {backend:?}"),
+        backend @ (DbBackend::Sqlite | _) => {
+            panic!("unsupported test database backend: {backend:?}")
+        }
     };
 
     for expected in [
@@ -254,7 +256,7 @@ async fn test_sqlite_transactions_are_serialized_by_single_connection_pool() {
         .await
         .expect("second sqlite transaction should commit");
 
-    let _ = tokio::fs::remove_file(database_path).await;
+    drop(tokio::fs::remove_file(database_path).await);
 }
 
 #[actix_web::test]
@@ -286,7 +288,7 @@ async fn exercise_permission_id_migration_rewrite(database_url: &str, backend: D
             .await
             .writer()
             .clone(),
-        _ => sea_orm::Database::connect(database_url)
+        DbBackend::Postgres | DbBackend::MySql | _ => sea_orm::Database::connect(database_url)
             .await
             .expect("migration rewrite database should connect"),
     };
@@ -340,7 +342,7 @@ async fn seed_legacy_permission_rows(db: &DatabaseConnection, backend: DbBackend
               created_at, updated_at) \
              VALUES ($1, $2, $3, $4, 'user', 'active', 1, $5, $6)"
         }
-        _ => {
+        DbBackend::MySql | DbBackend::Sqlite | _ => {
             "INSERT INTO users \
              (public_uuid, username, email, password_hash, role, status, session_version, \
               created_at, updated_at) \
@@ -368,7 +370,9 @@ async fn seed_legacy_permission_rows(db: &DatabaseConnection, backend: DbBackend
                 "INSERT INTO user_operator_scopes (user_id, scope, created_at) \
                  VALUES ($1, $2, $3)"
             }
-            _ => "INSERT INTO user_operator_scopes (user_id, scope, created_at) VALUES (?, ?, ?)",
+            DbBackend::MySql | DbBackend::Sqlite | _ => {
+                "INSERT INTO user_operator_scopes (user_id, scope, created_at) VALUES (?, ?, ?)"
+            }
         };
         db.execute_raw(Statement::from_sql_and_values(
             backend,
@@ -389,7 +393,7 @@ async fn seed_legacy_permission_rows(db: &DatabaseConnection, backend: DbBackend
              (user_id, scopes, status, reason, starts_at, created_at, updated_at) \
              VALUES ($1, $2, 'active', 'legacy restriction', $3, $4, $5)"
         }
-        _ => {
+        DbBackend::MySql | DbBackend::Sqlite | _ => {
             "INSERT INTO user_bans \
              (user_id, scopes, status, reason, starts_at, created_at, updated_at) \
              VALUES (?, ?, 'active', 'legacy restriction', ?, ?, ?)"
@@ -424,7 +428,7 @@ async fn seed_legacy_permission_rows(db: &DatabaseConnection, backend: DbBackend
                  (ban_id, event_type, previous_scopes, next_scopes, created_at) \
                  VALUES ($1, $2, $3, $4, $5)"
             }
-            _ => {
+            DbBackend::MySql | DbBackend::Sqlite | _ => {
                 "INSERT INTO user_ban_events \
                  (ban_id, event_type, previous_scopes, next_scopes, created_at) \
                  VALUES (?, ?, ?, ?, ?)"
@@ -552,7 +556,7 @@ async fn assert_operator_scope_column_width(
                AND TABLE_NAME = 'user_operator_scopes' \
                AND COLUMN_NAME = 'scope'"
         }
-        backend => panic!("unsupported backend: {backend:?}"),
+        backend @ (DbBackend::Sqlite | _) => panic!("unsupported backend: {backend:?}"),
     };
     let row = db
         .query_one_raw(Statement::from_string(backend, sql))
@@ -576,7 +580,7 @@ async fn test_sqlite_permission_id_migration_rewrite() {
     );
     let database_url = format!("sqlite://{database_path}");
     exercise_permission_id_migration_rewrite(&database_url, DbBackend::Sqlite).await;
-    let _ = tokio::fs::remove_file(database_path).await;
+    drop(tokio::fs::remove_file(database_path).await);
 }
 
 #[actix_web::test]

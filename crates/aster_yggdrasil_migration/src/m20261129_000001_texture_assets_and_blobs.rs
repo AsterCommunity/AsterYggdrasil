@@ -292,7 +292,7 @@ async fn finish_blob_foreign_key(manager: &SchemaManager<'_>) -> Result<(), DbEr
         DatabaseBackend::MySql => {
             "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND table_name = 'minecraft_textures' AND constraint_name = 'fk_minecraft_textures_blob'"
         }
-        _ => {
+        DatabaseBackend::Postgres | DatabaseBackend::Sqlite | _ => {
             "SELECT COUNT(*)::bigint FROM information_schema.table_constraints WHERE constraint_schema = current_schema() AND table_name = 'minecraft_textures' AND constraint_name = 'fk_minecraft_textures_blob'"
         }
     };

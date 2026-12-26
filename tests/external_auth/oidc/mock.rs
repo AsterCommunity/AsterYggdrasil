@@ -428,12 +428,12 @@ async fn mock_userinfo(provider: web::Data<MockOidcProvider>) -> impl Responder 
     let mut payload = serde_json::json!({ "sub": subject, "name": "OIDC Test User" });
     if let Some(email) = email {
         payload["email"] = serde_json::json!(email);
-        if let Some(verified) = provider
+        let verified = provider
             .token_email_verified
             .lock()
             .expect("email verified lock should not be poisoned")
-            .clone()
-        {
+            .clone();
+        if let Some(verified) = verified {
             payload["email_verified"] = verified;
         }
     }

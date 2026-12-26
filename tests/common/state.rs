@@ -191,7 +191,9 @@ async fn build_state_inner(
         clock,
     } = database;
     let config = Arc::new(config);
-    let _ = aster_yggdrasil::config::set_config_for_test(Arc::clone(&config));
+    drop(aster_yggdrasil::config::set_config_for_test(Arc::clone(
+        &config,
+    )));
 
     let system_config = system_config_store(&ready);
     let runtime_config = Arc::new(

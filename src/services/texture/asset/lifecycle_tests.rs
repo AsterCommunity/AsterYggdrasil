@@ -240,7 +240,7 @@ async fn reference_count_rejects_underflow_overflow_and_clears_pending_on_reviva
             .await
             .unwrap()
     );
-    let _ = tokio::fs::remove_dir_all(root).await;
+    drop(tokio::fs::remove_dir_all(root).await);
 }
 
 #[tokio::test]

@@ -192,10 +192,16 @@ allow_attributes_without_reason = "deny"
 arithmetic_side_effects = "deny"
 cast_possible_truncation = "deny"
 cast_sign_loss = "deny"
+dbg_macro = "deny"
 indexing_slicing = "deny"
+let_underscore_future = "deny"
+let_underscore_must_use = "deny"
 multiple_unsafe_ops_per_block = "deny"
+significant_drop_in_scrutinee = "deny"
 string_slice = "deny"
 undocumented_unsafe_blocks = "deny"
+unused_result_ok = "deny"
+wildcard_enum_match_arm = "deny"
 
 [lints]
 workspace = true

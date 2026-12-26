@@ -199,6 +199,10 @@ fn hex_digest(digest: &[u8]) -> String {
         // 2 hex chars per byte; a slice this large cannot exist in memory.
         String::with_capacity(digest.len().saturating_mul(2)),
         |mut out, byte| {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "writing to a `String` never fails"
+            )]
             let _ = write!(out, "{byte:02x}");
             out
         },

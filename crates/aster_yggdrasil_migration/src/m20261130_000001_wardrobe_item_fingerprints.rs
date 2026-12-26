@@ -110,7 +110,9 @@ async fn backfill_fingerprints(manager: &SchemaManager<'_>) -> Result<(), DbErr>
     // MySQL treats `||` as logical OR unless PIPES_AS_CONCAT is set.
     let fingerprint = match backend {
         DatabaseBackend::MySql => "CONCAT(t.texture_type, ':', t.texture_model, ':', b.hash)",
-        _ => "t.texture_type || ':' || t.texture_model || ':' || b.hash",
+        DatabaseBackend::Postgres | DatabaseBackend::Sqlite | _ => {
+            "t.texture_type || ':' || t.texture_model || ':' || b.hash"
+        }
     };
     manager
         .get_connection()

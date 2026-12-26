@@ -41,7 +41,9 @@ async fn require_round_status_locked<C: aster_forge_db::transaction::InTransacti
             EntryStatus::Published => {
                 crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPublished
             }
-            _ => crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
+            EntryStatus::PendingReview | EntryStatus::Rejected | EntryStatus::Withdrawn => {
+                crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending
+            }
         };
         return Err(AsterError::validation_error_code(
             code,

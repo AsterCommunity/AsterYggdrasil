@@ -54,7 +54,11 @@ async fn provider_lists_are_paginated_by_display_name() {
         provider.provider_kind = Set(kind);
         provider.protocol = Set(match kind {
             ExternalAuthProviderKind::GenericOAuth2 => ExternalAuthProtocol::OAuth2,
-            _ => ExternalAuthProtocol::Oidc,
+            ExternalAuthProviderKind::Oidc
+            | ExternalAuthProviderKind::GitHub
+            | ExternalAuthProviderKind::Google
+            | ExternalAuthProviderKind::Microsoft
+            | ExternalAuthProviderKind::Qq => ExternalAuthProtocol::Oidc,
         });
         insert_provider(&state, provider, None).await;
     }

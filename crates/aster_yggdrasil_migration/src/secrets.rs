@@ -266,7 +266,19 @@ impl SecretKeys {
                 CryptoError::SecretEnvelopeAuthentication => OpenSecretError::WrongMasterKey {
                     subject: subject.clone(),
                 },
-                source => OpenSecretError::Unreadable {
+                source @ (CryptoError::MalformedPasswordHash(_)
+                | CryptoError::InvalidPasswordHashParams(_)
+                | CryptoError::UnsupportedPasswordHash(_)
+                | CryptoError::PasswordHashing(_)
+                | CryptoError::InvalidPasswordHashPolicy { .. }
+                | CryptoError::PasswordHashVerificationLimit { .. }
+                | CryptoError::MessageAuthentication(_)
+                | CryptoError::MacMismatch
+                | CryptoError::InvalidSecretEnvelopePolicy
+                | CryptoError::InvalidSecretEnvelope
+                | CryptoError::UnsupportedSecretEnvelopeVersion
+                | CryptoError::SecretEnvelopeKeyDerivation
+                | CryptoError::SecretEnvelopeEncryption) => OpenSecretError::Unreadable {
                     subject: subject.clone(),
                     source,
                 },

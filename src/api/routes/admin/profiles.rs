@@ -495,6 +495,20 @@ pub async fn delete_minecraft_textures_by_hash(
 fn staff_texture_error(error: texture::TextureError) -> AsterError {
     match error.kind() {
         texture::TextureErrorKind::ForbiddenProfile => error.into_internal_error(),
-        _ => AsterError::internal_error(error.protocol_message()),
+        texture::TextureErrorKind::InvalidTextureType
+        | texture::TextureErrorKind::UploadDisabled
+        | texture::TextureErrorKind::UserBanForbidden
+        | texture::TextureErrorKind::InvalidToken
+        | texture::TextureErrorKind::NotFound
+        | texture::TextureErrorKind::InvalidContentType
+        | texture::TextureErrorKind::MissingFile
+        | texture::TextureErrorKind::InvalidPng
+        | texture::TextureErrorKind::InvalidDimensions
+        | texture::TextureErrorKind::InvalidDisplayName
+        | texture::TextureErrorKind::LibraryWithdrawn
+        | texture::TextureErrorKind::Storage
+        | texture::TextureErrorKind::Internal => {
+            AsterError::internal_error(error.protocol_message())
+        }
     }
 }

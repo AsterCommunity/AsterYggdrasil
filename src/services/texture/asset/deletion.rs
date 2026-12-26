@@ -80,7 +80,11 @@ pub(in crate::services::texture) async fn delete_asset_on(
         }
         AssetDeletionGuard::AdminWardrobe if !wardrobe => return Ok(None),
         AssetDeletionGuard::Unreferenced if wardrobe => return Ok(None),
-        _ => {}
+        AssetDeletionGuard::OwnedWardrobe(_)
+        | AssetDeletionGuard::OwnerDeletion(_)
+        | AssetDeletionGuard::AdminWardrobe
+        | AssetDeletionGuard::Unbound
+        | AssetDeletionGuard::Unreferenced => {}
     }
     let bindings = minecraft_profile_texture_repo::list_by_texture_id(txn, texture_id).await?;
     if matches!(

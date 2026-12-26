@@ -309,7 +309,7 @@ pub(super) async fn referencing(db: &DatabaseConnection, parent: &str) -> Vec<(S
              WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = ?",
             [parent.into()],
         ),
-        _ => Statement::from_sql_and_values(
+        DatabaseBackend::Sqlite | _ => Statement::from_sql_and_values(
             backend,
             "SELECT m.name, f.\"from\" FROM sqlite_master m, pragma_foreign_key_list(m.name) f \
              WHERE m.type = 'table' AND f.\"table\" = ?",

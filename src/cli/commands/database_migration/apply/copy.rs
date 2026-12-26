@@ -349,9 +349,10 @@ where
                             let expr = Expr::val(value);
                             if matches!(hints.get(&column.name), Some(BindingKind::Json)) {
                                 match target.get_database_backend() {
-                                    DbBackend::Postgres => expr.cast_as(Alias::new("json")),
-                                    DbBackend::MySql => expr.cast_as(Alias::new("json")),
-                                    _ => expr,
+                                    DbBackend::Postgres | DbBackend::MySql => {
+                                        expr.cast_as(Alias::new("json"))
+                                    }
+                                    DbBackend::Sqlite | _ => expr,
                                 }
                             } else if matches!(hints.get(&column.name), Some(BindingKind::Jsonb)) {
                                 expr.cast_as(Alias::new("jsonb"))
