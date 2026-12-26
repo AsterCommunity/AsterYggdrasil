@@ -179,6 +179,7 @@ export function PasswordChangeForm({
 }) {
 	const { t } = useTranslation();
 	const changePassword = useAuthStore((state) => state.changePassword);
+	const refreshUser = useAuthStore((state) => state.refreshUser);
 	const [state, dispatch] = useReducer(
 		(current, action) => reducer(current, action, mode),
 		initialState,
@@ -212,6 +213,18 @@ export function PasswordChangeForm({
 			dispatch({ type: "reset" });
 			onChanged();
 		} catch (error) {
+			// In first-password mode there is no current-password field to point at: the account
+			// got a password meanwhile (another tab), so show the refusal and refresh the user,
+			// which switches the form to the change mode.
+			if (
+				mode === "first" &&
+				error instanceof ApiError &&
+				error.code === "auth.current_password_required"
+			) {
+				handleApiError(error);
+				await refreshUser().catch(() => undefined);
+				return;
+			}
 			const refused = refusedField(error);
 			if (refused) dispatch({ type: "refused", ...refused });
 			else handleApiError(error);

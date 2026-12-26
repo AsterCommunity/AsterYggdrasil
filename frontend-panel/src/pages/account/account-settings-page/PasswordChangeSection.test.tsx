@@ -157,6 +157,34 @@ describe("PasswordChangeSection", () => {
 		});
 	});
 
+	it("shows the refusal and switches to the change form when the account has a password meanwhile", async () => {
+		renderSection(createAuthUser({ has_password: false }));
+		authServiceMock.changePassword.mockRejectedValue(
+			new ApiError(
+				"auth.current_password_required",
+				"current password is required",
+			),
+		);
+		authServiceMock.me.mockResolvedValue(
+			createAuthUser({ has_password: true }),
+		);
+
+		fireEvent.change(screen.getByLabelText("New password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.change(screen.getByLabelText("Confirm password"), {
+			target: { value: "new-password" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Set password" }));
+
+		expect(
+			await screen.findByLabelText("Current password"),
+		).toBeInTheDocument();
+		expect(toastMock.error).toHaveBeenCalledWith(
+			"Enter your current password.",
+		);
+	});
+
 	it("stops a confirmation that does not match before asking the server", () => {
 		renderSection();
 
