@@ -86,6 +86,12 @@ impl YggdrasilAccountHooks {
         self.runtime_config.auth().allow_user_registration
     }
 
+    /// Whether mail delivery is configured (an SMTP host and a from address): the external
+    /// sign-in's policy reads it, because a confirmation link cannot be sent without it.
+    pub(crate) fn mail_configured(&self) -> bool {
+        self.runtime_config.mail_settings().is_configured()
+    }
+
     /// Whether the local address policy (blocklist, then allowlist) lets `email` through.
     fn address_allowed(&self, email: &str) -> bool {
         self.runtime_config

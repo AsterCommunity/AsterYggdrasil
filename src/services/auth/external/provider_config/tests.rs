@@ -1,3 +1,4 @@
+use aster_forge_auth::external::sign_in::AccountCreation;
 use aster_forge_external_auth::provider::{
     ExternalAuthProviderOptions, MicrosoftExternalAuthProviderOptions,
 };
@@ -7,7 +8,7 @@ use aster_yggdrasil_model::types::external_auth::{
     StoredExternalAuthProviderOptions,
 };
 
-use super::{config_with_secret, stored_options};
+use super::{config_with_secret, provider_policy, stored_options};
 use crate::api::error_code::AsterErrorCode;
 
 fn provider_with_options(options: &str) -> external_auth_provider::Model {
@@ -91,5 +92,53 @@ fn the_driver_configuration_refuses_corrupt_stored_options() {
     assert_eq!(
         error.api_error_code(),
         AsterErrorCode::ExternalAuthProviderMisconfigured
+    );
+}
+
+#[test]
+fn after_mail_confirmation_is_immediate_without_mail_delivery() {
+    let mut provider = provider_with_options("");
+    provider.account_creation = ExternalAuthAccountCreation::AfterMailConfirmation;
+
+    assert_eq!(
+        provider_policy(&provider, true, true)
+            .unwrap()
+            .account_creation,
+        AccountCreation::AfterMailConfirmation
+    );
+    assert_eq!(
+        provider_policy(&provider, true, false)
+            .unwrap()
+            .account_creation,
+        AccountCreation::Immediate
+    );
+
+    provider.account_creation = ExternalAuthAccountCreation::Immediate;
+    for mail_configured in [true, false] {
+        assert_eq!(
+            provider_policy(&provider, true, mail_configured)
+                .unwrap()
+                .account_creation,
+            AccountCreation::Immediate,
+            "mail_configured {mail_configured}"
+        );
+    }
+}
+
+#[test]
+fn the_provider_policy_carries_registration_and_domain_rules() {
+    let mut provider = provider_with_options("");
+    provider.allowed_domains = Some(r#"["example.com","example.org"]"#.to_string());
+    provider.authoritative_domains = Some(r#"["example.org"]"#.to_string());
+
+    let policy = provider_policy(&provider, false, false).unwrap();
+    assert!(!policy.registration_open);
+    assert_eq!(
+        policy.allowed_domains,
+        Some(vec!["example.com".to_string(), "example.org".to_string()])
+    );
+    assert_eq!(
+        policy.authoritative_domains,
+        vec!["example.org".to_string()]
     );
 }

@@ -186,8 +186,15 @@ async fn the_subject_not_the_address_names_the_account() {
 
 #[actix_web::test]
 async fn an_unproven_address_goes_through_the_mail_step() {
-    for (case, verified) in [("false", Some(Value::Bool(false))), ("missing", None)] {
+    for (case, verified) in [
+        ("false", Some(Value::Bool(false))),
+        ("missing", None),
+        ("no address", Some(Value::Bool(true))),
+    ] {
         let (mock, server) = start_mock_external_auth_provider().await;
+        if case == "no address" {
+            mock.clear_email();
+        }
         match verified {
             Some(value) => mock.set_email_verified_claim(value),
             None => mock.clear_email_verified_claim(),
@@ -207,6 +214,29 @@ async fn an_unproven_address_goes_through_the_mail_step() {
         flow::mail_step_pending(&resp);
         server.stop(true).await;
     }
+}
+
+/// With mail delivery configured, the voucher authoritative for the domain still gets the mail
+/// step when stored to create accounts after mail confirmation: the switch is not overridden.
+#[actix_web::test]
+async fn an_authoritative_provider_respects_after_mail_confirmation_with_mail() {
+    let (mock, server) = start_mock_external_auth_provider().await;
+    let (state, mailbox) = common::setup_with_mailbox().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let (admin, _) = register_and_login!(app);
+    let mut options = vouching(&mock.issuer);
+    options.account_creation = ExternalAuthAccountCreation::AfterMailConfirmation;
+    let key = create_external_auth_provider_with_key(&app, &admin, options).await;
+
+    let resp = sign_in(&app, &mock, &key).await;
+    flow::mail_step_pending(&resp);
+    common::flush_mail_outbox(&state).await;
+    assert!(
+        mailbox.messages().is_empty(),
+        "the callback mails nothing: the mail step sends the link"
+    );
+    server.stop(true).await;
 }
 
 #[actix_web::test]

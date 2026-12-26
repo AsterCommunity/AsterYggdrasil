@@ -35,6 +35,7 @@
 			"enabledDesc": "Disabled providers are hidden from the login page. Existing account links are retained.",
 			"accountCreationImmediate": "Create the account at the first sign-in",
 			"accountCreationImmediateDesc": "When the provider vouches for the email address, the first sign-in creates the site account at once. Off: the user confirms the address by mail first. An address that already belongs to an account is never linked automatically: its owner signs in and links.",
+			"accountCreationNeedsMail": "While mail delivery (or the public site URL) is not configured, this option takes effect as \"Create the account at the first sign-in\"; a provider that does not vouch for the email address cannot create an account.",
 			"authoritativeDomains": "Authoritative domains",
 			"authoritativeDomainsDesc": "Email domains this provider is authoritative for: a verified address in them counts as proven. Comma or newline separated; leave empty for none.",
 			"trustedTenant": "Trusted tenant ID",

@@ -6594,7 +6594,9 @@ export interface components {
             /**
              * @description Whether a mailed link can go out: mail delivery and a public site URL (where the link
              *     points) are both configured. Without them the entry points that mail a link (a password
-             *     reset, an email change) are not offered.
+             *     reset, an email change) are not offered, and an external sign-in provider's
+             *     "create the account after mail confirmation" takes effect as creating it at the first
+             *     sign-in.
              */
             mail_links_available: boolean;
             /** @description Whether passkey login is offered on sign-in surfaces. */
@@ -13929,7 +13931,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Signed in, or sent to the mail step or the link page, or back to the login page with an error code */
+            /** @description Signed in, or sent to the mail step or the link page, or back to the login page with an error code (`mail.not_configured` when the address needs mail confirmation and mail delivery is not configured) */
             302: {
                 headers: {
                     [name: string]: unknown;
@@ -14042,6 +14044,13 @@ export interface operations {
             };
             /** @description Too many mails for this sign-in, or the per-IP auth rate limit */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `mail.not_configured`: mail delivery is not configured */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

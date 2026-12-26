@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **External sign-in without mail delivery** — While mail delivery is not configured (`mail_smtp_host` and `mail_from_address`), a provider stored to create accounts after mail confirmation now creates them at the first sign-in when the provider vouches for the address; a provider that does not vouch for it (no address, an unverified address, or no trusted tenant/authoritative domain) now refuses the callback with `mail.not_configured` instead of redirecting to the mail step, and the mail step's start route answers `503 mail.not_configured` without queuing mail. The admin form notes that the account-creation switch takes effect as immediate while mail delivery is unavailable.
 - **External sign-in** — Deleting a provider now rechecks the acting administrator's session and role in the deletion transaction. Unlinking an identity still requires its owner's live session; neither action requires a recent sign-in.
 
 ## [v0.1.0-beta.4] - 2026-12-22

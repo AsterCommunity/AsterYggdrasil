@@ -3,8 +3,11 @@
 //! (the login flow consumed in that browser, the code exchanged with no transaction open, then
 //! Forge's decision). Every answer carries the cookies Forge set or cleared, refusals included:
 //! the route copies them onto its response whatever it answers. An identity already linked signs its account in; a new one creates an
-//! account only when the provider vouches for a free address and creation is immediate. An address
-//! an account has is never linked by itself: its owner signs in and links on the link page.
+//! account only when the provider vouches for a free address and creation is immediate (or after
+//! mail confirmation, which counts as immediate while mail delivery is not configured). An address
+//! an account has is never linked by itself: its owner signs in and links on the link page. An
+//! address that still needs a mailed confirmation is refused as `mail.not_configured` while mail
+//! delivery is not configured.
 
 use actix_web::HttpRequest;
 use aster_forge_auth::cookies::{Answered, CookieHeaders};
@@ -195,7 +198,16 @@ pub async fn finish_login<S: SharedRuntimeState>(
             Ok(ExternalCallbackOutcome::SignInToLink { pending: link })
         }
         ExternalSignIn::VerificationRequired { link, .. } => {
-            Ok(ExternalCallbackOutcome::VerificationRequired { pending: link })
+            if state.runtime_config().mail_settings().is_configured() {
+                Ok(ExternalCallbackOutcome::VerificationRequired { pending: link })
+            } else {
+                // The provider does not vouch for the address, so only the mail step could
+                // confirm it; without mail delivery that step can never finish: refuse now
+                // instead of sending the browser to a page that cannot send its mail.
+                Err(AsterError::mail_not_configured(
+                    "configure mail delivery before confirming an email address by mail",
+                ))
+            }
         }
         ExternalSignIn::Rejected(rejection) => Err(rejected(rejection)),
     };

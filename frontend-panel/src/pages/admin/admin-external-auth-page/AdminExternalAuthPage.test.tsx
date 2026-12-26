@@ -8,6 +8,7 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminExternalAuthPage from "@/pages/admin/admin-external-auth-page/AdminExternalAuthPage";
+import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type {
 	AdminExternalAuthProviderInfo,
 	ExternalAuthProviderKindInfo,
@@ -182,10 +183,12 @@ describe("AdminExternalAuthPage", () => {
 			providerPage([provider()]),
 		);
 		clipboardMock.copy.mockResolvedValue(true);
+		useFrontendConfigStore.setState({ mailLinksAvailable: true });
 	});
 
 	afterEach(() => {
 		vi.restoreAllMocks();
+		useFrontendConfigStore.setState({ mailLinksAvailable: true });
 	});
 
 	it("loads providers and provider kinds into the table", async () => {
@@ -310,6 +313,26 @@ describe("AdminExternalAuthPage", () => {
 			"admin.externalAuth.updated",
 		);
 	});
+
+	it.each([true, false])(
+		"shows the account creation mail notice only when mail links are unavailable (%s)",
+		async (mailLinksAvailable) => {
+			useFrontendConfigStore.setState({ mailLinksAvailable });
+			await renderPage();
+
+			fireEvent.click(screen.getByText("Corporate OIDC"));
+			const dialog = topDialog();
+			expect(
+				await within(dialog).findByText(
+					"admin.externalAuth.accountCreationImmediate",
+				),
+			).toBeInTheDocument();
+			const notice = within(dialog).queryByText(
+				"admin.externalAuth.accountCreationNeedsMail",
+			);
+			expect(notice === null).toBe(mailLinksAvailable);
+		},
+	);
 
 	it("copies the callback URL the server answers", async () => {
 		await renderPage();

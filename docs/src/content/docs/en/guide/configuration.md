@@ -470,6 +470,8 @@ SMTP settings:
 | `mail_from_name` | `AsterYggdrasil` | From display name |
 | `mail_security` | `true` | Whether SMTP uses encryption: port 465 uses implicit TLS, other ports use STARTTLS when enabled |
 
+Mail delivery counts as configured only when both `mail_smtp_host` and `mail_from_address` are set. While it is not configured, an external sign-in provider's "create the account after mail confirmation" takes effect as "create the account at the first sign-in", and a sign-in that needs the address confirmed by mail fails with `mail.not_configured`.
+
 Mail templates: each of the ten mails (registration activation, contact-change confirmation/notice, password reset/notice, external-auth email verification, login email code, user invitation, address-in-use notice, sign-in-method-added notice) has a `mail_template_<code>_subject` / `mail_template_<code>_html` pair, defaulting to the templates bundled with the binary. The admin panel's mail page edits templates and sends test mails.
 
 ### Public texture library (texture_library group)

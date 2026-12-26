@@ -31,7 +31,9 @@ pub struct PublicBranding {
     pub passkey_login_enabled: bool,
     /// Whether a mailed link can go out: mail delivery and a public site URL (where the link
     /// points) are both configured. Without them the entry points that mail a link (a password
-    /// reset, an email change) are not offered.
+    /// reset, an email change) are not offered, and an external sign-in provider's
+    /// "create the account after mail confirmation" takes effect as creating it at the first
+    /// sign-in.
     pub mail_links_available: bool,
 }
 

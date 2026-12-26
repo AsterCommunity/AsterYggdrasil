@@ -13,6 +13,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type {
 	AdminExternalAuthProviderInfo,
 	ExternalAuthKind,
@@ -470,6 +471,9 @@ export function AccessPanel({
 	onFieldChange: ExternalAuthProviderFieldChange;
 }) {
 	const { t } = useTranslation();
+	const mailLinksAvailable = useFrontendConfigStore(
+		(state) => state.mailLinksAvailable,
+	);
 
 	return (
 		<section className="rounded-lg border border-border/70 bg-background/70 p-5">
@@ -510,6 +514,11 @@ export function AccessPanel({
 						<p className="text-sm text-muted-foreground">
 							{t("admin.externalAuth.accountCreationImmediateDesc")}
 						</p>
+						{mailLinksAvailable ? null : (
+							<p className="text-sm text-muted-foreground">
+								{t("admin.externalAuth.accountCreationNeedsMail")}
+							</p>
+						)}
 					</div>
 				</div>
 				<Field label={t("admin.externalAuth.allowedDomains")}>
