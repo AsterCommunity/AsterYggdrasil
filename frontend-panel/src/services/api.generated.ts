@@ -4427,7 +4427,7 @@ export interface components {
                  * @description Cursor numeric id used as a stable tie breaker.
                  */
                 id: number;
-                /** @description Cursor string value. */
+                /** @description Cursor position value, opaque to Forge: the endpoint encodes and decodes it. */
                 value: string;
             } | null;
             /**
@@ -4829,7 +4829,7 @@ export interface components {
                  * @description Cursor numeric id used as a stable tie breaker.
                  */
                 id: number;
-                /** @description Cursor string value. */
+                /** @description Cursor position value, opaque to Forge: the endpoint encodes and decodes it. */
                 value: string;
             } | null;
             /**
@@ -6962,14 +6962,18 @@ export interface components {
              */
             return_path?: string | null;
         };
-        /** @description String value plus numeric id cursor for resources sorted by text and then id. */
+        /**
+         * @description String value plus numeric id cursor for a resource ordered by an opaque string position and
+         *     then id. `value` is chosen by the endpoint (commonly a JSON-encoded sort value) and the
+         *     endpoint decides how to decode it; Forge only checks that it is non-blank.
+         */
         StringIdCursor: {
             /**
              * Format: int64
              * @description Cursor numeric id used as a stable tie breaker.
              */
             id: number;
-            /** @description Cursor string value. */
+            /** @description Cursor position value, opaque to Forge: the endpoint encodes and decodes it. */
             value: string;
         };
         /**
@@ -8585,7 +8589,7 @@ export interface operations {
                                  * @description Cursor numeric id used as a stable tie breaker.
                                  */
                                 id: number;
-                                /** @description Cursor string value. */
+                                /** @description Cursor position value, opaque to Forge: the endpoint encodes and decodes it. */
                                 value: string;
                             } | null;
                             /**
@@ -14377,7 +14381,7 @@ export interface operations {
                                  * @description Cursor numeric id used as a stable tie breaker.
                                  */
                                 id: number;
-                                /** @description Cursor string value. */
+                                /** @description Cursor position value, opaque to Forge: the endpoint encodes and decodes it. */
                                 value: string;
                             } | null;
                             /**
@@ -14447,7 +14451,7 @@ export interface operations {
                                  * @description Cursor numeric id used as a stable tie breaker.
                                  */
                                 id: number;
-                                /** @description Cursor string value. */
+                                /** @description Cursor position value, opaque to Forge: the endpoint encodes and decodes it. */
                                 value: string;
                             } | null;
                             /**
