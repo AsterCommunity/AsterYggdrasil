@@ -3,7 +3,11 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { appRoutes } from "@/router";
-import { loginPathWithReturn, safeReturnTo } from "@/router/routePaths";
+import {
+	isAppPath,
+	loginPathWithReturn,
+	safeReturnTo,
+} from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 import { useInitStatusStore } from "@/stores/initStatusStore";
 
@@ -166,6 +170,28 @@ describe("app route tree", () => {
 		expect(await screen.findByTestId("wardrobe")).toBeInTheDocument();
 		expect(router.state.location.pathname).toBe("/app/account/wardrobe");
 		expect(landingMock.goToLandingPage).not.toHaveBeenCalled();
+	});
+});
+
+describe("app path detection", () => {
+	it("matches only routes inside the /app service-worker scope", () => {
+		for (const pathname of [
+			"/app",
+			"/app/",
+			"/app/login",
+			"/app/account/wardrobe",
+		]) {
+			expect(isAppPath(pathname)).toBe(true);
+		}
+		for (const pathname of [
+			"/",
+			"/textures",
+			"/textures/21",
+			"/application",
+			"/app2/login",
+		]) {
+			expect(isAppPath(pathname)).toBe(false);
+		}
 	});
 });
 

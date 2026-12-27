@@ -221,6 +221,7 @@ export function useTextureWardrobePageController() {
 	const [texturePageSize, setTexturePageSize] = useState<number>(10);
 	const [activeTab, setActiveTab] = useState<MinecraftTextureType>("skin");
 	const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
+	const [uploadRefreshKey, setUploadRefreshKey] = useState(0);
 	const [dragActive, setDragActive] = useState(false);
 	const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
 	const [draftTagIds, setDraftTagIds] = useState<number[]>([]);
@@ -337,12 +338,12 @@ export function useTextureWardrobePageController() {
 			debouncedQuery,
 			selectedTagIds,
 			tagSearchMethod,
+			uploadRefreshKey,
 		],
 		loadPage: loadTexturePage,
 		onError: (error) => toast.error(formatUnknownError(error)),
 	});
-	const { setItems: setTextureItems, setTotal: setTextureTotalItems } =
-		textureList;
+	const { setItems: setTextureItems } = textureList;
 
 	useEffect(() => {
 		if (tagFilterOpen || editDialogOpen) {
@@ -403,20 +404,17 @@ export function useTextureWardrobePageController() {
 				name: uploadName,
 			});
 			toast.success(t("wardrobe.uploadSuccess"));
-			// Reload the first page for the new texture's tab; the tab switch
-			// is also a list dep, so the cursor list resets itself.
+			// The uploaded row is already on the server's first page. Bumping
+			// the list key reloads that page with the tab and filters current
+			// when the upload settles, even if the visible tab changed while
+			// the request was in flight.
 			setActiveTab(uploaded.texture_type);
 			dispatch({ type: "activeTexture", value: uploaded });
 			dispatch({ type: "file", value: null });
 			dispatch({ type: "uploadName", value: "" });
 			setUploadDialogOpen(false);
 			setDragActive(false);
-			const page = await textureList.reloadFirstPage();
-			if (uploaded.texture_type === libraryTextureType) {
-				setTextureItems((current) => [uploaded, ...current]);
-				setTextureTotalItems((current) => current + 1);
-			}
-			void page;
+			setUploadRefreshKey((current) => current + 1);
 		} catch (nextError) {
 			toast.error(formatUnknownError(nextError));
 		} finally {

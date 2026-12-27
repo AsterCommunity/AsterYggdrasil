@@ -1,4 +1,5 @@
 import {
+	act,
 	fireEvent,
 	render,
 	screen,
@@ -668,6 +669,124 @@ describe("TextureWardrobePage", () => {
 		});
 		await waitFor(() => {
 			expect(screen.getAllByText("blank-upload-has").length).toBeGreaterThan(0);
+		});
+	});
+
+	it("shows an uploaded texture once when the reloaded page already contains it", async () => {
+		const uploaded = texture({
+			display_name: null,
+			hash: "fresh-upload-hash",
+			id: 11,
+			name: "fresh-upload-skin",
+			url: "/textures/fresh-upload.png",
+		});
+		yggdrasilServiceMock.uploadWardrobeTexture.mockResolvedValueOnce(uploaded);
+		yggdrasilServiceMock.listWardrobeTextures
+			.mockResolvedValueOnce(wardrobePage([texture()]))
+			.mockResolvedValueOnce(wardrobePage([uploaded, texture()], 2));
+		await renderPage();
+
+		fireEvent.click(screen.getByRole("button", { name: "wardrobe.uploadTab" }));
+		const dialog = topDialog();
+		fireEvent.change(within(dialog).getByLabelText("profiles.file"), {
+			target: { files: [pngFile()] },
+		});
+		await within(dialog).findAllByText("profiles.selectedFileLabel");
+		fireEvent.click(
+			within(dialog).getByRole("button", { name: "common.upload" }),
+		);
+
+		await waitFor(() => {
+			expect(yggdrasilServiceMock.listWardrobeTextures).toHaveBeenCalledTimes(
+				2,
+			);
+		});
+		await waitFor(() => {
+			expect(
+				screen.getAllByRole("button", { name: /fresh-upload-skin/ }),
+			).toHaveLength(1);
+		});
+		expect(
+			screen.getByText(
+				'admin.pagination.entriesPage {"current":1,"pages":1,"total":2}',
+			),
+		).toBeInTheDocument();
+	});
+
+	it("reloads the visible tab when it changed while the upload was pending", async () => {
+		const oldCape = texture({
+			hash: "old-cape-hash",
+			id: 20,
+			name: "old-cape",
+			texture_type: "cape",
+			url: "/textures/old-cape.png",
+		});
+		const uploadedCape = texture({
+			display_name: null,
+			hash: "pending-cape-hash",
+			id: 21,
+			name: "pending-cape",
+			texture_type: "cape",
+			url: "/textures/pending-cape.png",
+		});
+		let resolveUpload:
+			| ((value: MinecraftWardrobeTextureMetadata) => void)
+			| null = null;
+		yggdrasilServiceMock.uploadWardrobeTexture.mockReturnValueOnce(
+			new Promise<MinecraftWardrobeTextureMetadata>((resolve) => {
+				resolveUpload = resolve;
+			}),
+		);
+		let capeCalls = 0;
+		yggdrasilServiceMock.listWardrobeTextures.mockImplementation(
+			async (query: { texture_type?: string }) => {
+				if (query.texture_type !== "cape") return wardrobePage([texture()]);
+				capeCalls += 1;
+				return capeCalls === 1
+					? wardrobePage([oldCape])
+					: wardrobePage([uploadedCape]);
+			},
+		);
+		await renderPage();
+
+		fireEvent.click(screen.getByRole("button", { name: "wardrobe.uploadTab" }));
+		const dialog = topDialog();
+		fireEvent.click(
+			within(dialog).getByRole("radio", { name: "home.textureTypeCape" }),
+		);
+		fireEvent.change(within(dialog).getByLabelText("profiles.file"), {
+			target: { files: [pngFile(64, 32, "cape.png")] },
+		});
+		await within(dialog).findAllByText("profiles.selectedFileLabel");
+		fireEvent.click(
+			within(dialog).getByRole("button", { name: "common.upload" }),
+		);
+		await waitFor(() => {
+			expect(yggdrasilServiceMock.uploadWardrobeTexture).toHaveBeenCalledWith(
+				expect.objectContaining({ textureType: "cape" }),
+			);
+		});
+
+		// The user can dismiss the dialog while the upload is still running.
+		fireEvent.keyDown(document, { key: "Escape" });
+		fireEvent.click(
+			await screen.findByRole("button", { name: "wardrobe.type.cape" }),
+		);
+		await waitFor(() => {
+			expect(capeCalls).toBe(1);
+		});
+
+		await act(async () => {
+			resolveUpload?.(uploadedCape);
+		});
+
+		await waitFor(() => {
+			expect(capeCalls).toBe(2);
+		});
+		await waitFor(() => {
+			expect(
+				screen.getAllByRole("button", { name: /pending-cape/ }),
+			).toHaveLength(1);
 		});
 	});
 
