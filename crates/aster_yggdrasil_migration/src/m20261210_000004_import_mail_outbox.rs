@@ -41,6 +41,7 @@ pub struct Migration;
 /// The legacy rows the import must not carry over, as the module describes.
 pub(crate) fn dropped_rows() -> DeleteStatement {
     let status = Expr::col(Alias::new(MAIL_OUTBOX_STATUS_COLUMN));
+    #[expect(clippy::disallowed_methods, reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)")]
     Query::delete()
         .from_table(Alias::new(MAIL_OUTBOX_TABLE))
         .cond_where(

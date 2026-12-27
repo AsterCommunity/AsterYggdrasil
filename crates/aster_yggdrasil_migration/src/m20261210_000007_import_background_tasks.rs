@@ -74,6 +74,7 @@ async fn convert_retention(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     let old_logged = old.chars().take(OLD_VALUE_LOG_CHARS).collect::<String>();
     if let Some(kept) = stored(db, DAYS_KEY).await? {
         // A stored day value wins; the hours are only deleted.
+        #[expect(clippy::disallowed_methods, reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)")]
         let delete = Query::delete()
             .from_table(Alias::new(CONFIG_TABLE))
             .and_where(Expr::col(Alias::new("key")).eq(HOURS_KEY))
@@ -98,6 +99,7 @@ async fn convert_retention(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     ))
     .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
     .map_err(|problem| DbErr::Custom(problem.to_string()))?;
+    #[expect(clippy::disallowed_methods, reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)")]
     let rename = Query::update()
         .table(Alias::new(CONFIG_TABLE))
         .value(Alias::new("key"), DAYS_KEY)

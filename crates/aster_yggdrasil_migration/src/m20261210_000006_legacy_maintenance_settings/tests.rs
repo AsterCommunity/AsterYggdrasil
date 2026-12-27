@@ -12,6 +12,7 @@ use crate::test_support::{migrate_until, secret_keys, system_clock, test_databas
 const MIGRATION: &str = "m20261210_000006_legacy_maintenance_settings";
 
 async fn store(db: &DatabaseConnection, key: &str, value: &str) {
+    #[expect(clippy::disallowed_methods, reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)")]
     let delete = Query::delete()
         .from_table(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("key")).eq(key))
