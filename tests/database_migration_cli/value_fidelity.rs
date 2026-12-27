@@ -96,7 +96,10 @@ async fn mysql_preserves_zero_ids_and_rejects_nontransactional_checkpoints() {
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["data"]["ready_to_cutover"], true);
-    assert_eq!(report["data"]["totals"]["target_rows"], 1);
+    // The copy carries the fixture's rows: the account plus the two user
+    // groups `seed_database` inserts unconditionally (the default and the VIP
+    // group, #345).
+    assert_eq!(report["data"]["totals"]["target_rows"], 3);
     let zero = db
         .query_one_raw(Statement::from_string(
             db.get_database_backend(),

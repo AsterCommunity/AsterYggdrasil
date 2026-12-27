@@ -57,7 +57,6 @@ pub async fn setup_with_mailbox() -> (AppState, MemoryMailSender) {
         migrated_database(&database_url, system_clock()).await,
         test_config(&database_url),
         mailbox.sender(),
-        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
     )
     .await;
     (state, mailbox)
@@ -73,7 +72,6 @@ pub async fn setup_without_flow_worker() -> (AppState, MemoryMailSender) {
         migrated_database(&database_url, system_clock()).await,
         test_config(&database_url),
         mailbox.sender(),
-        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
     )
     .await;
     (state, mailbox)
@@ -89,7 +87,6 @@ pub async fn setup_with_config(edit: impl FnOnce(&mut Config)) -> AppState {
         migrated_database(&database_url, system_clock()).await,
         config,
         MemoryMailSender::default().sender(),
-        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
     )
     .await
 }
@@ -105,7 +102,6 @@ pub async fn setup_with_manual_clock() -> (AppState, aster_forge_utils::time::Ma
         migrated_database(&database_url, clock).await,
         test_config(&database_url),
         MemoryMailSender::default().sender(),
-        std::sync::Arc::new(manual.clone()),
     )
     .await;
     (state, manual)
@@ -150,7 +146,6 @@ pub async fn setup_with_database_url(database_url: &str) -> AppState {
         migrated_database(database_url, system_clock()).await,
         test_config(database_url),
         MemoryMailSender::default().sender(),
-        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
     )
     .await
 }
@@ -163,7 +158,6 @@ pub async fn connect_peer_instance(database_url: &str) -> AppState {
         open_database(database_url, system_clock()).await,
         test_config(database_url),
         MemoryMailSender::default().sender(),
-        std::sync::Arc::new(aster_forge_utils::time::SystemClock),
     )
     .await
 }
@@ -199,15 +193,14 @@ pub async fn setup_with_clock(
     mail_sender: Arc<dyn aster_forge_mail::MailSender>,
 ) -> AppState {
     let database_url = database::resolve_test_database_url().await;
-    // Startup's shape: one time source behind both the stores' clock and the
-    // GCRA limiter, so budget refills move with the clock the test sets.
-    let time_source: Arc<dyn aster_forge_utils::time::TimeSource> = Arc::new(clock.clone());
-    let clock = aster_forge_db::clock::Clock::new(Arc::clone(&time_source));
+    // Startup's shape: one time source behind the stores' clock, the GCRA
+    // limiter and every other Forge constructor, so budget refills move with
+    // the clock the test sets.
+    let clock = aster_forge_db::clock::Clock::new(Arc::new(clock.clone()));
     build_state(
-        migrated_database(&database_url, clock).await,
+        migrated_database(&database_url, clock.clone()).await,
         test_config(&database_url),
         mail_sender,
-        time_source,
     )
     .await
 }
