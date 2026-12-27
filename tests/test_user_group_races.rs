@@ -8,12 +8,6 @@
 //! deletion. SQLite serializes writers instead of locking rows; its coverage is the sequential
 //! and concurrent behavior tests at the bottom (plus the HTTP suite).
 
-#![expect(
-    clippy::arithmetic_side_effects,
-    clippy::indexing_slicing,
-    reason = "Test-only code: fixture names and sizes use literal constants far below any bound; assertions index freshly built rows and fixture buffers with known shapes."
-)]
-
 mod common;
 
 use std::path::PathBuf;
