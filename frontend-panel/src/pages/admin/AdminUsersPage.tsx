@@ -605,7 +605,7 @@ function AdminUsersTableSection({
 		<AdminTableList
 			loading={list.loading}
 			items={list.items}
-			columns={6}
+			columns={8}
 			rows={6}
 			filtered={filtered}
 			emptyIcon={emptyIcon}

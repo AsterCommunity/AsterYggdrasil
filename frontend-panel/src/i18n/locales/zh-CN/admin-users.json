@@ -236,6 +236,7 @@
 				"email": "邮箱",
 				"account": "账号",
 				"role": "角色",
+				"group": "用户组",
 				"status": "状态",
 				"activity": "业务活动",
 				"updated": "更新时间",

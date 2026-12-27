@@ -37,6 +37,7 @@ export function UsersTableHeader() {
 					{t("admin.users.table.account")}
 				</TableHead>
 				<TableHead className="w-32">{t("admin.users.table.role")}</TableHead>
+				<TableHead className="w-36">{t("admin.users.table.group")}</TableHead>
 				<TableHead className="w-32">{t("admin.users.table.status")}</TableHead>
 				<TableHead className="w-44">
 					{t("admin.users.table.activity")}
@@ -115,6 +116,14 @@ export function UsersTableRow({
 			</TableCell>
 			<TableCell>
 				<RoleBadge userRole={user.role} />
+			</TableCell>
+			<TableCell>
+				<span
+					className="block max-w-32 truncate text-sm"
+					title={user.group_name}
+				>
+					{user.group_name}
+				</span>
 			</TableCell>
 			<TableCell>
 				<StatusBadge status={user.status} />

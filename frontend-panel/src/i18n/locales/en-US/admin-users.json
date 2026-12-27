@@ -237,6 +237,7 @@
 				"email": "Email",
 				"account": "Account",
 				"role": "Role",
+				"group": "User group",
 				"status": "Status",
 				"activity": "Activity",
 				"updated": "Updated",
