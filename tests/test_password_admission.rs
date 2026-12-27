@@ -71,6 +71,11 @@ async fn legacy_account(state: &AppState, username: &str, email: &str, password:
 }
 
 async fn store_hash(state: &AppState, id: i64, hash: &str) {
+    // The fixture writes a legacy hash behind the verifier's back, on purpose.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row by its primary key in a test fixture, behind the verifier's back (AsterForge #543)"
+    )]
     let update = Query::update()
         .table(Alias::new(ACCOUNTS))
         .value(Alias::new(PASSWORD_HASH), hash)

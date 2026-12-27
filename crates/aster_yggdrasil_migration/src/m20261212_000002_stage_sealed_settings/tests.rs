@@ -162,6 +162,10 @@ async fn empty_and_blank_values_stay_not_configured() {
 async fn a_rerun_after_staging_seals_each_value_once() {
     let (database, db) = staged_database("ygg_sealed_settings_rerun", &[(SMTP, "secret")]).await;
     // Put the plaintext back as if the emptying had not run, then run the migration again.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)"
+    )]
     let restore = Query::update()
         .table(Alias::new(SETTINGS))
         .value(Alias::new(SETTING_VALUE), "secret")

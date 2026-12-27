@@ -238,6 +238,10 @@ pub async fn update_review<C: ConnectionTrait>(
         // Historical backfilled rounds may carry a NULL `submitted_at`.
         None => filter.and(texture_library_round::Column::SubmittedAt.is_null()),
     };
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row's fenced write: the fence condition is the arbitration, re-evaluated by the one statement (AsterForge #543)"
+    )]
     let outcome = texture_library_round::Entity::update_many()
         .col_expr(
             texture_library_round::Column::Status,
@@ -294,11 +298,18 @@ pub async fn latest_round_is_withdrawn<C: ConnectionTrait>(
 
 /// Removes every round for a texture entirely: the texture returns to the
 /// never-submitted state (used when a wardrobe texture is hard-deleted).
-pub async fn delete_for_texture<C: ConnectionTrait>(db: &C, texture_id: i64) -> Result<()> {
-    texture_library_round::Entity::delete_many()
-        .filter(texture_library_round::Column::TextureId.eq(texture_id))
-        .exec(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
+pub async fn delete_for_texture<T: aster_forge_db::transaction::InTransaction>(
+    txn: &T,
+    texture_id: i64,
+) -> Result<()> {
+    // One statement per key in key order (AsterForge #543), matching the wardrobe's writes in
+    // the same deletion transaction.
+    aster_forge_db::lock::KeyOrdered::rows(
+        texture_library_round::Entity::find()
+            .filter(texture_library_round::Column::TextureId.eq(texture_id)),
+    )
+    .delete(txn)
+    .await
+    .map_aster_err(AsterError::database_operation)?;
     Ok(())
 }

@@ -384,6 +384,10 @@ async fn a_fresh_installation_imports_nothing() {
 
 /// Stores `value` under `key` as the only retention key.
 async fn store(db: &DatabaseConnection, key: &str, value: &str) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)"
+    )]
     let delete = Query::delete()
         .from_table(Alias::new(CONFIG_TABLE))
         .and_where(Expr::col(Alias::new("key")).is_in([HOURS_KEY, DAYS_KEY]))

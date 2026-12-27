@@ -247,6 +247,10 @@ pub async fn update<C: ConnectionTrait>(
     let admin_note = input.admin_note.unwrap_or(ban.admin_note);
     let starts_at = input.starts_at.unwrap_or(ban.starts_at);
     let expires_at = input.expires_at.unwrap_or(ban.expires_at);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row's fenced write: the fence condition is the arbitration, re-evaluated by the one statement (AsterForge #543)"
+    )]
     let outcome = UserBan::update_many()
         .col_expr(user_ban::Column::Scopes, Expr::value(scopes))
         .col_expr(user_ban::Column::Reason, Expr::value(reason))
@@ -282,6 +286,10 @@ pub async fn revoke<C: ConnectionTrait>(
     revoked_at: DateTime<Utc>,
 ) -> Result<Option<user_ban::Model>> {
     use sea_orm::sea_query::Expr;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row's fenced write: the fence condition is the arbitration, re-evaluated by the one statement (AsterForge #543)"
+    )]
     let outcome = UserBan::update_many()
         .col_expr(
             user_ban::Column::Status,

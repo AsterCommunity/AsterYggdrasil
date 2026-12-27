@@ -55,6 +55,10 @@ pub async fn touch<C: ConnectionTrait>(
     client: &SessionClient<'_>,
     now: DateTime<Utc>,
 ) -> Result<()> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row by its unique key; nothing to order against another multi-row writer (AsterForge #543)"
+    )]
     AuthSessionExtra::update_many()
         .col_expr(
             auth_session_extra::Column::UserAgent,

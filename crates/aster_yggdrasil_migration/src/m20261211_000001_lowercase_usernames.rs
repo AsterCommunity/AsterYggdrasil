@@ -52,6 +52,7 @@ impl MigrationTrait for Migration {
             if let Some(refused) = UsernameCollisions::of(&rows)? {
                 return Err(LowercaseError::Collisions(refused));
             }
+            #[expect(clippy::disallowed_methods, reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)")]
             let lowercase = Query::update()
                 .table(USERS)
                 .value(USERNAME, Func::lower(Expr::col(USERNAME)))

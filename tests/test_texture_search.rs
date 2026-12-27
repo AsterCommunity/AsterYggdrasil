@@ -763,9 +763,15 @@ async fn indexes_follow_inserts_updates_and_deletes() {
         assert_eq!(sqlite_fts_rows(&fx, "wardrobe_items_search_fts").await, 1);
     }
     // Leaving the wardrobe deletes the wardrobe row the name index points at.
-    wardrobe_item_repo::delete_for_texture(fx.state.writer_db(), texture_id)
+    let txn = aster_forge_db::transaction::begin_write(fx.state.writer_db())
+        .await
+        .expect("the test transaction should begin");
+    wardrobe_item_repo::delete_for_texture(&txn, texture_id)
         .await
         .unwrap();
+    aster_forge_db::transaction::commit(txn)
+        .await
+        .expect("the test transaction should commit");
     assert!(
         fx.public("glacier").await.is_empty(),
         "wardrobe entry deleted"

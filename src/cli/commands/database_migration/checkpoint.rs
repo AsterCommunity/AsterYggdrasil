@@ -252,6 +252,10 @@ pub(super) async fn initialize_checkpoint(
     let txn = aster_forge_db::transaction::begin_write(target)
         .await
         .map_aster_err(migration_database_error)?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the migration CLI runs alone under the cross-process migration lock (AsterForge #543)"
+    )]
     let supersede = Query::update()
         .table(Alias::new(CHECKPOINT_TABLE))
         .value(CheckpointColumn::Status, "superseded")
@@ -295,6 +299,10 @@ pub(super) async fn update_checkpoint<C>(db: &C, checkpoint: &MigrationCheckpoin
 where
     C: ConnectionTrait,
 {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the migration CLI runs alone under the cross-process migration lock (AsterForge #543)"
+    )]
     let statement = Query::update()
         .table(Alias::new(CHECKPOINT_TABLE))
         .value(
@@ -353,6 +361,10 @@ pub(super) async fn mark_checkpoint_failed(
     // Never write progress here: a commit may still be completing after a
     // connection error. The row lock serializes this status-only update with it.
     let now = now_ms();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the migration CLI runs alone under the cross-process migration lock (AsterForge #543)"
+    )]
     let statement = Query::update()
         .table(Alias::new(CHECKPOINT_TABLE))
         .value(CheckpointColumn::Status, "failed")

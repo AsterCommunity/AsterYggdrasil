@@ -104,6 +104,10 @@ pub async fn activate_upload<C: ConnectionTrait>(
     hash: &str,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row's fenced write: the fence condition is the arbitration, re-evaluated by the one statement (AsterForge #543)"
+    )]
     let result = TextureBlob::update_many()
         .col_expr(
             texture_blob::Column::State,
@@ -137,6 +141,10 @@ pub async fn increment_ref_count<C: ConnectionTrait>(
     id: i64,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row by its unique key; nothing to order against another multi-row writer (AsterForge #543)"
+    )]
     let result = TextureBlob::update_many()
         .col_expr(
             texture_blob::Column::CleanupPendingSince,
@@ -166,6 +174,10 @@ pub async fn decrement_ref_count<C: ConnectionTrait>(
     id: i64,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row by its unique key; nothing to order against another multi-row writer (AsterForge #543)"
+    )]
     let result = TextureBlob::update_many()
         .col_expr(
             texture_blob::Column::CleanupPendingSince,
@@ -207,6 +219,10 @@ pub async fn claim_cleanup<C: ConnectionTrait>(
     id: i64,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row's fenced write: the fence condition is the arbitration, re-evaluated by the one statement (AsterForge #543)"
+    )]
     let result = TextureBlob::update_many()
         .col_expr(
             texture_blob::Column::ActiveHash,
@@ -239,6 +255,10 @@ pub async fn claim_cleanup<C: ConnectionTrait>(
 
 /// Deletes a cleanup-claimed blob generation only when it is still claimed.
 pub async fn delete_claimed<C: ConnectionTrait>(db: &C, id: i64) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row's fenced write: the fence condition is the arbitration, re-evaluated by the one statement (AsterForge #543)"
+    )]
     let result = TextureBlob::delete_many()
         .filter(texture_blob::Column::Id.eq(id))
         .filter(texture_blob::Column::State.eq(MinecraftTextureBlobState::CleanupClaimed))
@@ -256,6 +276,10 @@ pub async fn claim_stale_upload<C: ConnectionTrait>(
     cutoff: chrono::DateTime<Utc>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row's fenced write: the fence condition is the arbitration, re-evaluated by the one statement (AsterForge #543)"
+    )]
     let result = TextureBlob::update_many()
         .col_expr(
             texture_blob::Column::State,

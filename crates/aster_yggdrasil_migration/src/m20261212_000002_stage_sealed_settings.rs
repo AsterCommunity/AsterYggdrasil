@@ -54,6 +54,10 @@ impl MigrationTrait for Migration {
             }
         }
         stage(manager, &secrets).await?;
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)"
+        )]
         let empty = Query::update()
             .table(Alias::new(SETTINGS))
             .value(Alias::new(SETTING_VALUE), "")

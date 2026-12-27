@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **批量写按键序执行** —— 产品的多行写现在按主键序取行（Forge 的 `KeyOrdered`，AsterForge #543），两个事务写同一批行时不再可能以相反的计划顺序相遇：profile 改名的会话失效、profile 与材质资产删除的成对写、以及 passkey 重置的批量删除。单行和带栅栏的写保留原语句，逐处带理由豁免于共享 lint 契约，clippy 契约同步到 aster-automation v0.1.15 清单。行为无变化：同样的行、同样的结果。
 - **CAPTCHA 迁移到 Forge 内核** —— 图片验证码服务改跑 Forge 的 captcha 内核(`aster_forge_auth::captcha` 加 `aster_forge_captcha` 的 image 驱动；Forge pin 移到 #1008 修订），不再自己维护挑战缓存、尝试预算和渲染器。线上契约不变——端点、DTO 字段、错误码、preset 参数全部保持——渲染器保留同一字符集、preset 表和答案归一化。新增：管理端配置动作的预览和每次挑战渲染失败回答 `503 auth.captcha_unavailable`（此前是内部错误），Turnstile 这类 token 提供方成为构建期选项。挑战缓存条目改存 `com.astercosm.yggdrasil.captcha:challenge:{id}`（尝试桶在 `:attempts:{id}`）；升级前版本存在 `auth:captcha:` 下的条目不再被读取、按 TTL 自然过期，升级无需迁移。
 - **S3 材质存储** — 启动时拒绝不合规的存储桶名。桶名须为 3–63 个 ASCII 小写字母、数字、点或连字符，以字母或数字开头和结尾，且不能有连续的点。
 

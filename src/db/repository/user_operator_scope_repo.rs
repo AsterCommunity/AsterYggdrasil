@@ -57,6 +57,10 @@ pub async fn replace_for_user<C: ConnectionTrait>(
     scopes: &[PermissionId],
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<()> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "this function is the table's only multi-row writer, so no second multi-row order exists to cycle with; the reinsert commits per row for a non-transactional caller, as documented (AsterForge #543)"
+    )]
     UserOperatorScope::delete_many()
         .filter(user_operator_scope::Column::UserId.eq(user_id))
         .exec(db)

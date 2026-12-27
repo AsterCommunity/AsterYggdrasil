@@ -60,6 +60,10 @@ impl MigrationTrait for Migration {
             ))
             .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
             .map_err(|problem| DbErr::Custom(problem.to_string()))?;
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)"
+            )]
             let update = Query::update()
                 .table(Alias::new(TABLE))
                 .value(Alias::new("value"), new.clone())
