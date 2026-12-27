@@ -1,8 +1,14 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { ensureAllLocaleFiles } from "@/i18n";
 import { server } from "@/test/server";
+
+// CI runners run the whole suite concurrently on slow machines: a `findBy*`
+// wait that fits in one second locally can brush the default timeout there
+// (the 2026-12-27 AdminSettingsPage navigation failure was exactly that).
+// Five seconds bounds a genuinely broken page instead of the runner's jitter.
+configure({ asyncUtilTimeout: 5_000 });
 
 // MSW runs globally with `onUnhandledFrame: "error"`: any request that
 // escapes `vi.mock` service boundaries and has no handler fails loudly
