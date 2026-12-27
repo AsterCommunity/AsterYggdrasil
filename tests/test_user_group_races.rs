@@ -168,11 +168,16 @@ async fn a_profile_committed_while_profile_creation_waits_on_the_owner_lock_coun
         .expect("the holder should take the owner lock in time")
         .expect("the holder should report its lock");
 
-    let create = tokio::spawn({
+    let mut create = tokio::spawn({
         let state = state.clone();
         async move { create_profile(&state, user_id, "RaceSecond").await }
     });
-    until_waiting(&probe, 1).await;
+    tokio::select! {
+        () = until_waiting(&probe, 1) => {}
+        result = &mut create => {
+            panic!("profile creation must wait on the owner lock before counting, but finished with {result:?}");
+        }
+    }
     release_tx.send(()).expect("the holder waits for release");
     timeout(DEADLINE, holder_task)
         .await
@@ -261,7 +266,7 @@ async fn a_texture_committed_while_upload_waits_on_the_owner_lock_counts_toward_
         .expect("the holder should report its lock");
 
     let source = source_file(&state, "race-texture", &png([9, 8, 7, 255])).await;
-    let upload = tokio::spawn({
+    let mut upload = tokio::spawn({
         let state = state.clone();
         async move {
             store_wardrobe_texture(
@@ -275,7 +280,12 @@ async fn a_texture_committed_while_upload_waits_on_the_owner_lock_counts_toward_
             .await
         }
     });
-    until_waiting(&probe, 1).await;
+    tokio::select! {
+        () = until_waiting(&probe, 1) => {}
+        result = &mut upload => {
+            panic!("texture upload must wait on the owner lock before counting, but finished with {result:?}");
+        }
+    }
     release_tx.send(()).expect("the holder waits for release");
     timeout(DEADLINE, holder_task)
         .await
@@ -337,7 +347,7 @@ async fn deleting_a_group_while_a_membership_move_waits_on_its_lock_refuses_the_
         .expect("the holder should take the group lock in time")
         .expect("the holder should report its lock");
 
-    let move_task = tokio::spawn({
+    let mut move_task = tokio::spawn({
         let state = state.clone();
         async move {
             let info = AuditRequestInfo {
@@ -357,7 +367,12 @@ async fn deleting_a_group_while_a_membership_move_waits_on_its_lock_refuses_the_
             .await
         }
     });
-    until_waiting(&probe, 1).await;
+    tokio::select! {
+        () = until_waiting(&probe, 1) => {}
+        result = &mut move_task => {
+            panic!("membership move must wait on the group lock before checking it, but finished with {result:?}");
+        }
+    }
     release_tx.send(()).expect("the holder waits for release");
     timeout(DEADLINE, holder_task)
         .await
