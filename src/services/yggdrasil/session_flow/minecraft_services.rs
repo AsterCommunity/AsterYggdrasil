@@ -4,15 +4,17 @@ use rsa::PrivateKey;
 use rsa::pkcs1::{EncodeRsaPrivateKey, EncodeRsaPublicKey, LineEnding};
 
 use crate::errors::AsterError;
-use crate::runtime::SharedRuntimeState;
+use crate::runtime::{RuntimeConfigRuntimeState, SharedRuntimeState};
 use crate::services::user;
+use crate::services::yggdrasil::signature;
 use aster_yggdrasil_model::types::permission::capability;
 use aster_yggdrasil_protocol::{
     MinecraftServicesBanStatus, MinecraftServicesCertificateResp, MinecraftServicesChatPreferences,
-    MinecraftServicesFriendsPreferences, MinecraftServicesKeyPair,
-    MinecraftServicesPlayerAttributesResp, MinecraftServicesPreferenceState,
-    MinecraftServicesPrivacyBlocklistResp, MinecraftServicesPrivilege, MinecraftServicesPrivileges,
-    MinecraftServicesPrivilegesResp, MinecraftServicesProfanityFilterPreferences,
+    MinecraftServicesFriendsPreferences, MinecraftServicesKeyInfo, MinecraftServicesKeyPair,
+    MinecraftServicesKeySetResp, MinecraftServicesPlayerAttributesResp,
+    MinecraftServicesPreferenceState, MinecraftServicesPrivacyBlocklistResp,
+    MinecraftServicesPrivilege, MinecraftServicesPrivileges, MinecraftServicesPrivilegesResp,
+    MinecraftServicesProfanityFilterPreferences,
 };
 
 use super::{YggdrasilError, YggdrasilErrorKind, launcher_session_for_protocol};
@@ -71,6 +73,24 @@ where
         public_key_signature_v2: DUMMY_PUBLIC_KEY_SIGNATURE.to_string(),
         expires_at: expires_at.to_rfc3339_opts(SecondsFormat::Secs, true),
         refreshed_after: refreshed_after.to_rfc3339_opts(SecondsFormat::Secs, true),
+    })
+}
+
+/// Serves the 26.x discovery key set (`GET /minecraftservices/publickeys`):
+/// the texture-signature public key as the single profile-property key, and
+/// an empty player-certificate list because this server issues no chat
+/// certificates. Public: the client requests it during discovery, without a
+/// bearer token.
+pub fn minecraft_services_public_keys<S: RuntimeConfigRuntimeState>(
+    state: &S,
+) -> std::result::Result<MinecraftServicesKeySetResp, YggdrasilError> {
+    let policy = state.runtime_config().yggdrasil();
+    let public_key =
+        signature::signature_public_key_spki_base64(&policy).map_err(YggdrasilError::from)?;
+    tracing::debug!("serving minecraft services public key set");
+    Ok(MinecraftServicesKeySetResp {
+        profile_property_keys: vec![MinecraftServicesKeyInfo { public_key }],
+        player_certificate_keys: Vec::new(),
     })
 }
 

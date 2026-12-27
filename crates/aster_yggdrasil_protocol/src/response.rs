@@ -164,6 +164,32 @@ pub struct MinecraftServicesPathError {
     pub path: String,
 }
 
+/// Key-set body for the 26.x `authentication/getPublicKeys` discovery
+/// endpoint (`GET /minecraftservices/publickeys`). authlib 13.0.85's
+/// `KeySetResponse` carries no signature fields: key trust rests on the
+/// TLS + discovery channel, so the body is the bare key lists.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct MinecraftServicesKeySetResp {
+    /// RSA public keys clients use to verify signed `textures` profile properties.
+    #[serde(rename = "profilePropertyKeys")]
+    pub profile_property_keys: Vec<MinecraftServicesKeyInfo>,
+    /// RSA public keys of the profile-key certificate chain; empty when this
+    /// server signs no chat certificates.
+    #[serde(rename = "playerCertificateKeys")]
+    pub player_certificate_keys: Vec<MinecraftServicesKeyInfo>,
+}
+
+/// One RSA public key entry of [`MinecraftServicesKeySetResp`].
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct MinecraftServicesKeyInfo {
+    /// Base64-encoded DER of the RSA key in X.509 SubjectPublicKeyInfo form,
+    /// the encoding authlib's `X509EncodedKeySpec` path parses.
+    #[serde(rename = "publicKey")]
+    pub public_key: String,
+}
+
 /// Privileges body for the Mojang Minecraft-services privilege check.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]

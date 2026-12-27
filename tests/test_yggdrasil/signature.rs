@@ -12,6 +12,8 @@ use actix_web::test;
 use aster_yggdrasil::config::yggdrasil::{
     YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY,
 };
+use base64::Engine;
+use rsa::pkcs8::{DecodePublicKey, EncodePublicKey};
 use serde_json::Value;
 
 /// Stores `private_key_pem` as the signing key, sealed, with its public key when it is a valid
@@ -276,4 +278,72 @@ async fn yggdrasil_profile_textures_invalid_runtime_key_returns_protocol_error()
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_ygg_error(resp, 500, "InternalServerError", "Internal server error.").await;
+}
+
+#[actix_web::test]
+async fn minecraft_services_public_keys_serves_signature_key_matching_metadata() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state);
+
+    // Public and unauthenticated: the 26.x client fetches it during discovery.
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/minecraftservices/publickeys")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+
+    let property_keys = body["profilePropertyKeys"]
+        .as_array()
+        .expect("profilePropertyKeys list should exist");
+    assert_eq!(
+        property_keys.len(),
+        1,
+        "the texture-signature key is the single profile property key"
+    );
+    assert_eq!(
+        body["playerCertificateKeys"]
+            .as_array()
+            .expect("playerCertificateKeys list should exist")
+            .len(),
+        0,
+        "no chat certificates are issued"
+    );
+    assert!(
+        body.get("publicKeySignature").is_none(),
+        "KeySetResponse carries no signature fields: trust rests on TLS + discovery"
+    );
+
+    let public_key_base64 = property_keys[0]["publicKey"]
+        .as_str()
+        .expect("publicKey should be a string");
+    let der = base64::engine::general_purpose::STANDARD
+        .decode(public_key_base64)
+        .expect("publicKey should be valid base64");
+    let key_set_key = rsa::PublicKey::from_public_key_der(&der)
+        .expect("publicKey should decode as X.509 SubjectPublicKeyInfo");
+
+    // Same key the metadata publishes as the `signaturePublickey` PEM.
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let metadata: Value = test::read_body_json(resp).await;
+    let metadata_pem = metadata["signaturePublickey"]
+        .as_str()
+        .expect("metadata should publish signaturePublickey");
+    let metadata_key = rsa::PublicKey::from_public_key_pem(metadata_pem)
+        .expect("metadata signaturePublickey should parse as PEM");
+    assert_eq!(
+        key_set_key
+            .to_public_key_der()
+            .expect("key-set key should encode")
+            .as_bytes(),
+        metadata_key
+            .to_public_key_der()
+            .expect("metadata key should encode")
+            .as_bytes(),
+        "key set and metadata must publish the same signature key"
+    );
 }

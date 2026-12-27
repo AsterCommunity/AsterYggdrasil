@@ -2613,6 +2613,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/yggdrasil/api/users/profiles/minecraft/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resolves one Minecraft profile name to its profile
+         *     (`api/users/profiles/minecraft/{name}`, the 26.x launcher's single-name
+         *     lookup): the length-one form of [`profiles_by_names`], answering a bare
+         *     404 when no live profile carries the name — the client treats any
+         *     non-200 as "no such profile".
+         */
+        get: operations["yggdrasil_profile_by_name"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/yggdrasil/authserver/authenticate": {
         parameters: {
             query?: never;
@@ -2774,6 +2797,29 @@ export interface paths {
             cookie?: never;
         };
         get: operations["minecraft_services_privileges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/yggdrasil/minecraftservices/publickeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Serves the 26.x `authentication/getPublicKeys` key set: the texture
+         *     signature public key under `profilePropertyKeys` (Base64 X.509
+         *     SubjectPublicKeyInfo) and an empty `playerCertificateKeys` list. Public
+         *     and unauthenticated: the 26.x client requests it while reading the
+         *     discovery snapshot, before any sign-in.
+         */
+        get: operations["minecraft_services_public_keys"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5868,6 +5914,11 @@ export interface components {
          *     [`Self::parse`] validates runtime input (configuration, a stored row). Don't build codes from
          *     user input or other unbounded values; they are a metric label.
          *
+         *     The code borrows a static literal or owns one parsed at runtime (a stored row), so it is
+         *     `Clone` and not `Copy`: a `const fn` building one from a match arm constructs a new value on
+         *     each call (a `Cow::Borrowed` of a literal, no copy of the text), and hashing or comparing
+         *     borrows it. Passing one across the outbox or a hook clones the enum, never the borrowed string.
+         *
          *     An invalid literal in a `const` item does not compile:
          *
          *     ```compile_fail,E0080
@@ -6003,12 +6054,35 @@ export interface components {
             /** @description Friend-list feature state, for example `ENABLED` or `DISABLED`. */
             friends: components["schemas"]["MinecraftServicesPreferenceState"];
         };
+        /** @description One RSA public key entry of [`MinecraftServicesKeySetResp`]. */
+        MinecraftServicesKeyInfo: {
+            /**
+             * @description Base64-encoded DER of the RSA key in X.509 SubjectPublicKeyInfo form,
+             *     the encoding authlib's `X509EncodedKeySpec` path parses.
+             */
+            publicKey: string;
+        };
         /** @description Key-pair payload body for the Mojang Minecraft-services certificate flow. */
         MinecraftServicesKeyPair: {
             /** @description PKCS#1 PEM private key returned to the authenticated client. */
             privateKey: string;
             /** @description PKCS#1 PEM public key paired with `privateKey`. */
             publicKey: string;
+        };
+        /**
+         * @description Key-set body for the 26.x `authentication/getPublicKeys` discovery
+         *     endpoint (`GET /minecraftservices/publickeys`). authlib 13.0.85's
+         *     `KeySetResponse` carries no signature fields: key trust rests on the
+         *     TLS + discovery channel, so the body is the bare key lists.
+         */
+        MinecraftServicesKeySetResp: {
+            /**
+             * @description RSA public keys of the profile-key certificate chain; empty when this
+             *     server signs no chat certificates.
+             */
+            playerCertificateKeys: components["schemas"]["MinecraftServicesKeyInfo"][];
+            /** @description RSA public keys clients use to verify signed `textures` profile properties. */
+            profilePropertyKeys: components["schemas"]["MinecraftServicesKeyInfo"][];
         };
         /** @description Minecraft services error body naming the rejecting path (Mojang 401 shape). */
         MinecraftServicesPathError: {
@@ -19011,6 +19085,45 @@ export interface operations {
             };
         };
     };
+    yggdrasil_profile_by_name: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Minecraft profile name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Profile matching the requested Minecraft name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YggdrasilProfile"];
+                };
+            };
+            /** @description Invalid profile name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YggdrasilErrorBody"];
+                };
+            };
+            /** @description No live profile carries the requested name */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     yggdrasil_authenticate: {
         parameters: {
             query?: never;
@@ -19381,6 +19494,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MinecraftServicesPathError"];
+                };
+            };
+        };
+    };
+    minecraft_services_public_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Minecraft services signing key set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MinecraftServicesKeySetResp"];
                 };
             };
         };

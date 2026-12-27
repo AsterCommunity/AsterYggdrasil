@@ -12,7 +12,9 @@ use aster_yggdrasil_migration::secrets::{SealedSecretSubject, SealedSetting, Sec
 use base64::Engine;
 use rsa::pkcs1::DecodeRsaPrivateKey;
 use rsa::pkcs1v15::SigningKey;
-use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding};
+use rsa::pkcs8::{
+    DecodePrivateKey, DecodePublicKey, EncodePrivateKey, EncodePublicKey, LineEnding,
+};
 use rsa::signature::{SignatureEncoding, Signer};
 use rsa::{PrivateKey, PublicKey};
 use sea_orm::DatabaseConnection;
@@ -127,6 +129,30 @@ const SIGNING_KEY: SealedSecretSubject =
 /// so the metadata never opens the private key.
 pub fn signature_public_key(policy: &RuntimeYggdrasilPolicy) -> &str {
     policy.signature_public_key.trim()
+}
+
+/// The signature public key in the Base64 DER X.509 SubjectPublicKeyInfo form
+/// the 26.x `authentication/getPublicKeys` key set serves. The PEM the
+/// metadata publishes and this encoding share one stored key: startup and the
+/// rotate action keep the stored public key matching the private one.
+///
+/// # Errors
+///
+/// A configuration error when the stored public key is not a valid RSA
+/// public-key PEM.
+pub fn signature_public_key_spki_base64(policy: &RuntimeYggdrasilPolicy) -> Result<String> {
+    let public_key =
+        rsa::PublicKey::from_public_key_pem(signature_public_key(policy)).map_err(|error| {
+            AsterError::config_error(format!(
+                "invalid yggdrasil signature public key PEM: {error}"
+            ))
+        })?;
+    let der = public_key.to_public_key_der().map_err(|error| {
+        AsterError::internal_error(format!(
+            "failed to encode yggdrasil signature public key as X.509 SubjectPublicKeyInfo: {error}"
+        ))
+    })?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(der.as_bytes()))
 }
 
 /// Signs a `textures` property value with RSA-SHA1 (PKCS#1 v1.5) and returns
