@@ -254,6 +254,10 @@ pub async fn replace_texture_tags<C: ConnectionTrait>(
     tag_ids: &[i64],
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<()> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "this function is the table's only multi-row writer, so no second multi-row order exists to cycle with; the reinsert commits per row for a non-transactional caller, as documented (AsterForge #543)"
+    )]
     MinecraftTextureTagBinding::delete_many()
         .filter(minecraft_texture_tag_binding::Column::TextureId.eq(texture_id))
         .exec(db)

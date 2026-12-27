@@ -439,21 +439,30 @@ async fn seal_in(
             Err(source) => return Ok(Err(SealStagedSecretsError::Seal { subject, source })),
         };
         let seal = match subject {
-            #[expect(clippy::disallowed_methods, reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)")]
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)"
+            )]
             SealedSecretSubject::ProviderClientSecret { provider_id } => Query::update()
                 .table(Alias::new(PROVIDERS))
                 .value(Alias::new(SEALED_CLIENT_SECRET), envelope)
                 .and_where(Expr::col(Alias::new("id")).eq(provider_id))
                 .and_where(Expr::col(Alias::new(SEALED_CLIENT_SECRET)).is_null())
                 .to_owned(),
-            #[expect(clippy::disallowed_methods, reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)")]
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)"
+            )]
             SealedSecretSubject::Setting(setting) => Query::update()
                 .table(Alias::new(SETTINGS))
                 .value(Alias::new(SETTING_VALUE), envelope)
                 .and_where(Expr::col(Alias::new(SETTING_KEY)).eq(setting.key()))
                 .and_where(Expr::col(Alias::new(SETTING_VALUE)).eq(""))
                 .to_owned(),
-            #[expect(clippy::disallowed_methods, reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)")]
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)"
+            )]
             SealedSecretSubject::ClientToken { session_id } => Query::update()
                 .table(Alias::new(YGGDRASIL_SESSION_EXTRAS))
                 .value(Alias::new(CLIENT_TOKEN), envelope)
@@ -462,7 +471,10 @@ async fn seal_in(
                 .to_owned(),
         };
         executor.execute(&seal).await?;
-        #[expect(clippy::disallowed_methods, reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)")]
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)"
+        )]
         let unstage = Query::delete()
             .from_table(Alias::new(STAGED))
             .and_where(Expr::col(Alias::new(PURPOSE)).eq(purpose.as_str()))

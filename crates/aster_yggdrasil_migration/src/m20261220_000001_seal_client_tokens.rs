@@ -96,7 +96,10 @@ async fn stage_plaintext_tokens(manager: &SchemaManager<'_>) -> Result<(), DbErr
 /// The plaintext goes: the column stays `NOT NULL`, so the staged tokens' rows hold the empty
 /// string until the run's second step seals them.
 async fn empty_column(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
-    #[expect(clippy::disallowed_methods, reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)"
+    )]
     let empty = Query::update()
         .table(Alias::new(YGGDRASIL_SESSION_EXTRAS))
         .value(Alias::new(CLIENT_TOKEN), "")

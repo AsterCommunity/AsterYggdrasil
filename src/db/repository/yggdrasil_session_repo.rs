@@ -152,6 +152,10 @@ pub async fn renew<T: InTransaction>(
     session_id: &str,
     selected_profile_id: Option<i64>,
 ) -> Result<()> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row by its unique key; nothing to order against another multi-row writer (AsterForge #543)"
+    )]
     YggdrasilSessionExtra::update_many()
         .col_expr(
             yggdrasil_session_extra::Column::SelectedProfileId,

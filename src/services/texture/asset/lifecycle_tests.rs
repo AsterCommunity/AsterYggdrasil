@@ -130,12 +130,15 @@ async fn delayed_cleanup_cannot_delete_reuploaded_generation() {
     let (state, owner, root) = state_and_owner().await;
     let first = upload(&state, owner, &root, MinecraftTextureModel::Default, None).await;
     // Last-reference release followed by a paused worker after claim.
-    crate::db::repository::wardrobe_item_repo::delete_for_texture(
-        state.writer_db(),
-        first.texture.id,
-    )
-    .await
-    .unwrap();
+    let txn = aster_forge_db::transaction::begin_write(state.writer_db())
+        .await
+        .expect("the test transaction should begin");
+    crate::db::repository::wardrobe_item_repo::delete_for_texture(&txn, first.texture.id)
+        .await
+        .unwrap();
+    aster_forge_db::transaction::commit(txn)
+        .await
+        .expect("the test transaction should commit");
     aster_yggdrasil_model::entities::minecraft_texture::Entity::delete_by_id(first.texture.id)
         .exec(state.writer_db())
         .await
@@ -269,6 +272,11 @@ async fn sweeper_preserves_live_upload_and_reclaims_abandoned_reservation() {
     tokio::fs::write(root.join(&key), [1]).await.unwrap();
     cleanup_orphan_texture_blobs(&state).await.unwrap();
     assert!(root.join(&key).exists());
+    // The fixture ages one row's clock behind the upkeep's back, on purpose.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row by its primary key in a test fixture, aging the clock behind the upkeep's back (AsterForge #543)"
+    )]
     texture_blob::Entity::update_many()
         .col_expr(
             texture_blob::Column::UpdatedAt,
@@ -642,9 +650,15 @@ async fn binding_rejects_an_owned_asset_outside_the_wardrobe() {
     .await
     .unwrap();
     // The asset stays owned but leaves the wardrobe (a retained history row).
-    wardrobe_item_repo::delete_for_texture(state.writer_db(), stored.texture.id)
+    let txn = aster_forge_db::transaction::begin_write(state.writer_db())
+        .await
+        .expect("the test transaction should begin");
+    wardrobe_item_repo::delete_for_texture(&txn, stored.texture.id)
         .await
         .unwrap();
+    aster_forge_db::transaction::commit(txn)
+        .await
+        .expect("the test transaction should commit");
 
     let error = bind_wardrobe_texture_to_profile(
         &state,
@@ -867,12 +881,15 @@ async fn blob_lookup_hit_for_a_deleted_asset_misses_without_invalidation() {
     // between commit and eviction (or published on another node).
     // The row is dropped directly (as in the half-finished-deletion fixture
     // above), bypassing the gateway on purpose.
-    crate::db::repository::wardrobe_item_repo::delete_for_texture(
-        state.writer_db(),
-        stored.texture.id,
-    )
-    .await
-    .unwrap();
+    let txn = aster_forge_db::transaction::begin_write(state.writer_db())
+        .await
+        .expect("the test transaction should begin");
+    crate::db::repository::wardrobe_item_repo::delete_for_texture(&txn, stored.texture.id)
+        .await
+        .unwrap();
+    aster_forge_db::transaction::commit(txn)
+        .await
+        .expect("the test transaction should commit");
     aster_yggdrasil_model::entities::minecraft_texture::Entity::delete_by_id(stored.texture.id)
         .exec(state.writer_db())
         .await

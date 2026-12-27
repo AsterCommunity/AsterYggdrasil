@@ -238,6 +238,10 @@ pub async fn update_review<C: ConnectionTrait>(
         // Historical backfilled rounds may carry a NULL `submitted_at`.
         None => filter.and(texture_library_round::Column::SubmittedAt.is_null()),
     };
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row's fenced write: the fence condition is the arbitration, re-evaluated by the one statement (AsterForge #543)"
+    )]
     let outcome = texture_library_round::Entity::update_many()
         .col_expr(
             texture_library_round::Column::Status,

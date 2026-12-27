@@ -108,6 +108,10 @@ pub async fn rebind_if_current<C: ConnectionTrait>(
     to_texture_id: i64,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row's fenced write: the fence condition is the arbitration, re-evaluated by the one statement (AsterForge #543)"
+    )]
     let result = MinecraftProfileTexture::update_many()
         .col_expr(
             minecraft_profile_texture::Column::TextureId,
@@ -297,6 +301,10 @@ pub async fn delete_binding_if_current<C: ConnectionTrait>(
     texture_type: MinecraftTextureType,
     texture_id: i64,
 ) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row's fenced write: the fence condition is the arbitration, re-evaluated by the one statement (AsterForge #543)"
+    )]
     let result = MinecraftProfileTexture::delete_many()
         .filter(minecraft_profile_texture::Column::ProfileId.eq(profile_id))
         .filter(minecraft_profile_texture::Column::TextureType.eq(texture_type))

@@ -160,7 +160,7 @@ pub async fn refresh_fingerprint<T: aster_forge_db::transaction::InTransaction>(
     // write several rows of this table, so they must take the rows in one order. Grandfathered
     // NULL fingerprints stay exempt, checked again under each row lock.
     let null_fingerprint = wardrobe_item::Column::Fingerprint.is_not_null();
-    let updated = aster_forge_db::lock::KeyOrdered::rows(
+    aster_forge_db::lock::KeyOrdered::rows(
         wardrobe_item::Entity::find()
             .filter(wardrobe_item::Column::TextureId.eq(texture.id))
             .filter(null_fingerprint.clone()),

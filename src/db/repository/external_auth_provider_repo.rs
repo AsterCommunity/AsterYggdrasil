@@ -253,6 +253,10 @@ pub async fn touch_updated_at(
     id: i64,
     updated_at: chrono::DateTime<Utc>,
 ) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row by its unique key; nothing to order against another multi-row writer (AsterForge #543)"
+    )]
     let result = ExternalAuthProvider::update_many()
         .col_expr(
             external_auth_provider::Column::UpdatedAt,

@@ -164,6 +164,10 @@ pub async fn handle<C: ConnectionTrait>(
     input: HandleTextureReport,
 ) -> Result<Option<minecraft_texture_report::Model>> {
     use sea_orm::sea_query::Expr;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row's fenced write: the fence condition is the arbitration, re-evaluated by the one statement (AsterForge #543)"
+    )]
     let outcome = MinecraftTextureReport::update_many()
         .col_expr(
             minecraft_texture_report::Column::Status,
@@ -216,6 +220,10 @@ pub async fn handle_pending_for_round<C: ConnectionTrait>(
     input: HandleTextureReport,
 ) -> Result<u64> {
     use sea_orm::sea_query::Expr;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "one conditional UPDATE is the documented concurrency design: a concurrent per-report resolution keeps its decision instead of a stale loop overwriting it (AsterForge #543)"
+    )]
     let outcome = MinecraftTextureReport::update_many()
         .col_expr(
             minecraft_texture_report::Column::Status,

@@ -49,7 +49,10 @@ impl MigrationTrait for Migration {
             if value.trim() != "true" {
                 continue;
             }
-            #[expect(clippy::disallowed_methods, reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)")]
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "frozen migration history: this write runs alone under the migration lock, so no concurrent writer can interleave (AsterForge #543)"
+            )]
             let update = Query::update()
                 .table(Alias::new(TABLE))
                 .value(Alias::new(VALUE), "false")

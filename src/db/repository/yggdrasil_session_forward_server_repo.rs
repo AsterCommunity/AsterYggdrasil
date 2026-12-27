@@ -215,6 +215,10 @@ pub async fn mark_success(
     id: i64,
     checked_at: chrono::DateTime<Utc>,
 ) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row by its unique key; nothing to order against another multi-row writer (AsterForge #543)"
+    )]
     let result = YggdrasilSessionForwardServer::update_many()
         .col_expr(
             yggdrasil_session_forward_server::Column::LastCheckedAt,
@@ -248,6 +252,10 @@ pub async fn mark_failure(
     checked_at: chrono::DateTime<Utc>,
     message: &str,
 ) -> Result<bool> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a single row by its unique key; nothing to order against another multi-row writer (AsterForge #543)"
+    )]
     let result = YggdrasilSessionForwardServer::update_many()
         .col_expr(
             yggdrasil_session_forward_server::Column::LastCheckedAt,
