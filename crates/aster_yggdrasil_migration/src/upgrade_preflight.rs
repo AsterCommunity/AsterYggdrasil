@@ -11,6 +11,7 @@
 
 use aster_forge_db_migration::{
     PendingProductMigrations, PreflightConnection, PreflightFuture, PreflightRefusal,
+    ProductContext,
 };
 use sea_orm_migration::MigrationName as _;
 
@@ -32,6 +33,7 @@ this start may have added settings to config.toml that it does not read.";
 pub(crate) fn refusals<'a>(
     db: PreflightConnection<'a>,
     pending: &'a PendingProductMigrations,
+    _context: &'a ProductContext,
 ) -> PreflightFuture<'a> {
     Box::pin(async move {
         let mut refusal = PreflightRefusal::new();

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use aster_forge_middleware::cors::CorsAllowedOrigins;
+use aster_forge_middleware::cors::{CorsAllowedOrigins, CorsCredentials, CorsGrant};
 
 use super::{CorsOrigins, build_cors_policy};
 use crate::config::cors::{
@@ -37,8 +37,7 @@ fn wildcards_mixed_with_origins_and_non_http_origins_are_refused() {
 #[test]
 fn disabled_cors_admits_no_origin() {
     let policy = build_cors_policy(&snapshot(&[(CORS_ALLOWED_ORIGINS.key(), "*")])).unwrap();
-    assert!(!policy.enabled);
-    assert_eq!(policy.allowed_origins, CorsAllowedOrigins::None);
+    assert_eq!(policy.grant, CorsGrant::Disabled);
 }
 
 #[test]
@@ -50,10 +49,12 @@ fn enabled_cors_reads_every_setting() {
         (CORS_MAX_AGE_SECS.key(), "0"),
     ]))
     .unwrap();
-    assert!(policy.enabled && policy.allow_credentials);
     assert_eq!(
-        policy.allowed_origins,
-        CorsAllowedOrigins::List(vec!["https://a.example.com".to_owned()])
+        policy.grant,
+        CorsGrant::List {
+            origins: vec!["https://a.example.com".to_owned()],
+            credentials: CorsCredentials::Allowed,
+        }
     );
     assert_eq!(policy.max_age_secs, 0);
 }

@@ -34,7 +34,9 @@ fn a_weak_padded_or_short_key_is_refused_naming_the_setting() {
         ("0123456789abcdef".to_owned(), "shorter"),
     ] {
         let error = parse(&key).unwrap_err().to_string();
-        assert!(error.contains("secrets.master_key"), "{error}");
+        // Forge's serde impl reports the problem; the config layer names the key.
+        assert!(error.contains("master_key"), "{error}");
+        assert!(error.contains("invalid master key"), "{error}");
         assert!(error.contains(problem), "{problem}: {error}");
         assert!(!error.contains(&key), "the key never shows: {error}");
     }

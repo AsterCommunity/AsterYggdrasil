@@ -21,6 +21,9 @@ impl From<sea_orm::DbErr> for AsterError {
 impl From<aster_forge_db::DbError> for AsterError {
     fn from(value: aster_forge_db::DbError) -> Self {
         let message = value.to_string();
+        if value.database_error_kind() == Some(aster_forge_db::DatabaseErrorKind::NotFound) {
+            return Self::record_not_found(message);
+        }
         match value.kind() {
             aster_forge_db::DbErrorKind::Unavailable => Self::database_connection(message),
             aster_forge_db::DbErrorKind::OutcomeUnknown => {
@@ -215,6 +218,13 @@ impl From<aster_forge_config::ConfigCoreError> for AsterError {
             // setting): it is the operator's fix, so it follows the section name.
             E::InvalidSection { source, .. } => Self::config_error(format!("{value}: {source}")),
             E::InvalidSetting { .. } | E::Load(_) => Self::config_error(value.to_string()),
+            // The runtime's notification transport being unreachable is the reload worker's
+            // business (a retry can land it), while the rest of a refused value is a product
+            // bug, so internal.
+            E::Notification(error) if error.is_unavailable() => Self::service_unavailable_code(
+                AsterErrorCode::RuntimeUnavailable,
+                "the runtime configuration's notification transport is unavailable",
+            ),
             E::InvalidDefinition { .. }
             | E::Store(_)
             | E::Notification(_)
@@ -322,9 +332,11 @@ impl From<aster_forge_mail::MailOutboxStoreError> for AsterError {
         use aster_forge_mail::MailOutboxStoreError as E;
         match value {
             E::Database(error) | E::AfterInsert(StampError::Database(error)) => Self::from(error),
-            E::InvalidEntry { .. } | E::IdempotencyConflict | E::Clock(_) | E::AfterInsert(_) => {
-                Self::internal_error(value.to_string())
-            }
+            E::InvalidEntry { .. }
+            | E::InvalidIdempotencyKey(_)
+            | E::IdempotencyConflict
+            | E::Clock(_)
+            | E::AfterInsert(_) => Self::internal_error(value.to_string()),
         }
     }
 }

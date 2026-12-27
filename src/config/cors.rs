@@ -9,7 +9,9 @@ use aster_forge_config::ConfigCoreError;
 use aster_forge_config::system::{
     ConfigReadError, ConfigValueLookup, ConfigValueType, SettingValue, SyncConfigSnapshot,
 };
-use aster_forge_middleware::cors::{CorsAllowedOrigins, RuntimeCorsPolicy};
+use aster_forge_middleware::cors::{
+    CorsAllowedOrigins, CorsCredentials, CorsGrant, RuntimeCorsPolicy,
+};
 use aster_forge_utils::setting::{Bounded, NonNegative};
 use aster_forge_utils::url::OriginWildcard;
 
@@ -169,15 +171,14 @@ fn refuse_wildcard_with_credentials(
     allow_credentials: bool,
 ) -> aster_forge_config::Result<()> {
     let CorsOrigins(allowed_origins) = origins;
-    RuntimeCorsPolicy {
-        enabled: true,
-        allowed_origins: allowed_origins.clone(),
-        allow_credentials,
-        max_age_secs: 0,
-        public_origins: aster_forge_utils::url::PublicSiteOrigins::default(),
-    }
-    .validate()
-    .map_err(|error| ConfigCoreError::rejected_value(key, error))
+    let credentials = if allow_credentials {
+        CorsCredentials::Allowed
+    } else {
+        CorsCredentials::Refused
+    };
+    CorsGrant::new(allowed_origins.clone(), credentials)
+        .map_err(|error| ConfigCoreError::rejected_value(key, error))
+        .map(|_| ())
 }
 
 /// The CORS policy the stored settings give. Disabled CORS admits no origin. A stored `*` with
@@ -197,26 +198,26 @@ pub fn build_cors_policy(
     let public_origins = PUBLIC_SITE_URL.read(values)?;
     if !CORS_ENABLED.read(values)? {
         return Ok(RuntimeCorsPolicy {
-            enabled: false,
-            allowed_origins: CorsAllowedOrigins::None,
-            allow_credentials: false,
+            grant: CorsGrant::Disabled,
             max_age_secs,
             public_origins,
         });
     }
     let CorsOrigins(allowed_origins) = CORS_ALLOWED_ORIGINS.read(values)?;
-    let allow_credentials = CORS_ALLOW_CREDENTIALS.read(values)?;
-    let policy = RuntimeCorsPolicy {
-        enabled: true,
+    let grant = CorsGrant::new(
         allowed_origins,
-        allow_credentials,
+        if CORS_ALLOW_CREDENTIALS.read(values)? {
+            CorsCredentials::Allowed
+        } else {
+            CorsCredentials::Refused
+        },
+    )
+    .map_err(|error| ConfigReadError::refused(CORS_ALLOW_CREDENTIALS.key(), error))?;
+    Ok(RuntimeCorsPolicy {
+        grant,
         max_age_secs,
         public_origins,
-    };
-    policy
-        .validate()
-        .map_err(|error| ConfigReadError::refused(CORS_ALLOW_CREDENTIALS.key(), error))?;
-    Ok(policy)
+    })
 }
 
 #[cfg(test)]
