@@ -1,6 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { usePwaUpdate } from "@/hooks/usePwaUpdate";
+import {
+	applyPwaUpdate,
+	reloadAfterUpdateActivation,
+	usePwaUpdate,
+} from "@/hooks/usePwaUpdate";
 
 type RegisterOptions = {
 	onRegistered?: (registration: unknown) => void;
@@ -12,6 +16,7 @@ const mockState = vi.hoisted(() => ({
 	offlineReady: false,
 	updateServiceWorker: vi.fn(),
 	toastInfo: vi.fn(),
+	toastDismiss: vi.fn(),
 	translate: vi.fn((key: string) => `translated:${key}`),
 	registerOptions: null as RegisterOptions | null,
 	registration: {
@@ -32,6 +37,7 @@ vi.mock("react-i18next", () => ({
 vi.mock("sonner", () => ({
 	toast: {
 		info: mockState.toastInfo,
+		dismiss: mockState.toastDismiss,
 	},
 }));
 
@@ -52,7 +58,8 @@ describe("usePwaUpdate", () => {
 		mockState.offlineReady = false;
 		mockState.updateServiceWorker.mockReset();
 		mockState.toastInfo.mockReset();
-		mockState.translate.mockClear();
+		mockState.toastDismiss.mockReset();
+		mockState.translate = vi.fn((key: string) => `translated:${key}`);
 		mockState.registerOptions = null;
 		mockState.registration.update.mockReset();
 		mockState.registration.update.mockResolvedValue(mockState.registration);
@@ -92,6 +99,7 @@ describe("usePwaUpdate", () => {
 						label: "translated:pwa.refresh",
 					}),
 					duration: Number.POSITIVE_INFINITY,
+					id: "pwa-update-available",
 				}),
 			);
 		});
@@ -102,6 +110,119 @@ describe("usePwaUpdate", () => {
 		toastOptions.action.onClick();
 
 		expect(mockState.updateServiceWorker).toHaveBeenCalledWith(true);
+	});
+
+	it("keeps one toast id when the translator identity is replaced", async () => {
+		mockState.needRefresh = true;
+
+		const { rerender } = renderHook(() => usePwaUpdate());
+		await waitFor(() => {
+			expect(mockState.toastInfo).toHaveBeenCalledTimes(1);
+		});
+
+		// react-i18next hands out a new `t` whenever a locale bundle is
+		// merged; the prompt must update the same toast instead of stacking.
+		mockState.translate = vi.fn((key: string) => `zh:${key}`);
+		rerender();
+
+		await waitFor(() => {
+			expect(mockState.toastInfo).toHaveBeenCalledTimes(2);
+		});
+		for (const call of mockState.toastInfo.mock.calls) {
+			expect(call[1]).toEqual(
+				expect.objectContaining({ id: "pwa-update-available" }),
+			);
+		}
+	});
+
+	it("dismisses the update toast when the prompt unmounts", async () => {
+		mockState.needRefresh = true;
+
+		const { unmount } = renderHook(() => usePwaUpdate());
+		await waitFor(() => {
+			expect(mockState.toastInfo).toHaveBeenCalled();
+		});
+
+		unmount();
+
+		expect(mockState.toastDismiss).toHaveBeenCalledWith("pwa-update-available");
+	});
+
+	it("reloads once a waiting worker activates when the page was uncontrolled", () => {
+		const reload = vi.fn();
+		reloadAfterUpdateActivation(null, reload);
+		expect(reload).toHaveBeenCalledTimes(1);
+
+		const listeners = new Set<() => void>();
+		const worker = {
+			state: "installed",
+			addEventListener: (_type: string, listener: () => void) => {
+				listeners.add(listener);
+			},
+			removeEventListener: (_type: string, listener: () => void) => {
+				listeners.delete(listener);
+			},
+		};
+		const controlledReload = vi.fn();
+		reloadAfterUpdateActivation(
+			worker as unknown as ServiceWorker,
+			controlledReload,
+		);
+		expect(controlledReload).not.toHaveBeenCalled();
+
+		worker.state = "activating";
+		for (const listener of listeners) listener();
+		expect(controlledReload).not.toHaveBeenCalled();
+
+		worker.state = "activated";
+		for (const listener of listeners) listener();
+		for (const listener of listeners) listener();
+		expect(controlledReload).toHaveBeenCalledTimes(1);
+		expect(listeners.size).toBe(0);
+	});
+
+	it("waits for the update to be applied before reloading an uncontrolled page", async () => {
+		let resolveUpdate: (() => void) | null = null;
+		const updateServiceWorker = vi.fn(
+			() =>
+				new Promise<void>((resolve) => {
+					resolveUpdate = resolve;
+				}),
+		);
+		const listeners = new Set<() => void>();
+		const worker = {
+			state: "installed",
+			addEventListener: (_type: string, listener: () => void) => {
+				listeners.add(listener);
+			},
+			removeEventListener: (_type: string, listener: () => void) => {
+				listeners.delete(listener);
+			},
+		};
+		const reload = vi.fn();
+
+		const pending = applyPwaUpdate(
+			worker as unknown as ServiceWorker,
+			updateServiceWorker,
+			reload,
+		);
+		expect(updateServiceWorker).toHaveBeenCalledWith(true);
+
+		worker.state = "activated";
+		for (const listener of listeners) listener();
+		expect(reload).not.toHaveBeenCalled();
+
+		resolveUpdate?.();
+		await pending;
+		expect(reload).toHaveBeenCalledTimes(1);
+	});
+
+	it("does not fall back to a self reload when the page has a controller", async () => {
+		const updateServiceWorker = vi.fn(async () => {});
+
+		await applyPwaUpdate(null, updateServiceWorker, null);
+
+		expect(updateServiceWorker).toHaveBeenCalledWith(true);
 	});
 
 	it("checks for updates after registration and starts an hourly update poll", async () => {

@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **受限会话的错误码** — 访问审查受限会话调用 `PUT /api/v1/auth/password` 现在回答 `403 auth.access_review_required` 而不是 `401 auth.token_invalid`；仅限改密的受限会话调用 `POST /api/v1/auth/access-review/finish` 现在回答 `403 auth.password_change_required` 而不是 `401 auth.token_invalid`。外部登录回调与邮件确认步骤读取的邮件发送策略（`MailDelivery`）现在只有从运行时设置读出的一份值，随 provider 策略一起返回，两处共用。
 - **未配置邮件发送时的外部登录** — 未配置邮件发送（`mail_smtp_host` 与 `mail_from_address`）时，设置为“通过邮件确认后创建账号”的提供方在提供方为地址担保时于首次登录直接创建账号；提供方不为地址担保（无邮箱、邮箱未验证，或没有受信任的租户/权威域名）时回调以 `mail.not_configured` 失败，不再跳转到邮件确认页；邮件确认步骤的发送路由回答 `503 mail.not_configured` 且不排队邮件。管理端表单使用新增的公开 `mail_configured` 标志（与还需公开站点地址的 `mail_links_available` 区分）注明邮件发送不可用时创建账号开关按立即创建生效。修改密码和设置首个密码现在带同步提交门闩，请求未完成时的再次提交会被忽略。
 - **外部登录** — 删除登录提供方时，在删除事务内重新核验操作者的会话和管理员角色。解绑外部身份仍要求所有者的会话有效；两项操作都不要求近期重新登录。
+- **PWA 更新提示** — 更新提示现在只在 `/app`（Service Worker 的 scope）内挂载；内置落地页（`/`、`/textures`）用同一份前端包渲染但在 scope 之外，等待中的 worker 永远无法接管或重载这类页面，提示此前会留在页面上而更新不生效。toast 使用固定 id，懒加载 i18n 合并 locale 包时只更新同一个提示而不再叠加重复 toast，提示组件卸载时一并关闭。在 worker 接管页面之前已经加载的页面（首次访问或从落地页客户端跳转进入）会在等待中的 worker 激活后自行重载，不再依赖对它不会触发的 workbox `controlling` 事件。
+- **衣柜上传列表** — 上传材质后不再显示两张新材质卡片或把分页总数多加一：上传成功后重载的服务端第一页已包含新行，列表通过刷新键重载第一页而不在本地额外插入响应，因此上传进行中切过的 tab 也会刷新。
+- **关于页许可证** — 管理端关于页现在显示项目双许可 `MIT OR Apache-2.0`，并分别链接 `LICENSE-MIT` 与 `LICENSE-APACHE`，取代原先的单一 `MIT` 以及不存在的 `/blob/master/LICENSE` 链接。
 
 ## [v0.1.0-beta.4] - 2026-12-22
 

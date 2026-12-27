@@ -17,7 +17,8 @@ import type { SystemInfoResponse } from "@/types/api";
 
 const REPOSITORY_URL = "https://github.com/AsterCommunity/AsterYggdrasil";
 const DOCS_URL = "https://yggdrasil.astercosm.com/";
-const LICENSE_URL = `${REPOSITORY_URL}/blob/master/LICENSE`;
+const MIT_LICENSE_URL = `${REPOSITORY_URL}/blob/master/LICENSE-MIT`;
+const APACHE_LICENSE_URL = `${REPOSITORY_URL}/blob/master/LICENSE-APACHE`;
 
 function formatVersion(version: string) {
 	if (!version || version === "unknown") return "unknown";
@@ -106,7 +107,7 @@ export default function AdminAboutPage() {
 			},
 			{
 				label: t("admin.aboutPage.license"),
-				value: "MIT",
+				value: "MIT OR Apache-2.0",
 				icon: "Scroll",
 			},
 		],
@@ -152,10 +153,16 @@ export default function AdminAboutPage() {
 				description: t("admin.aboutPage.repositoryDesc"),
 			},
 			{
-				href: LICENSE_URL,
+				href: MIT_LICENSE_URL,
 				icon: "Scale" as const,
-				label: t("admin.aboutPage.licenseLink"),
-				description: t("admin.aboutPage.licenseLinkDesc"),
+				label: t("admin.aboutPage.licenseMitLink"),
+				description: t("admin.aboutPage.licenseMitLinkDesc"),
+			},
+			{
+				href: APACHE_LICENSE_URL,
+				icon: "Scale" as const,
+				label: t("admin.aboutPage.licenseApacheLink"),
+				description: t("admin.aboutPage.licenseApacheLinkDesc"),
 			},
 		],
 		[t],

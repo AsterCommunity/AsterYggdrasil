@@ -115,6 +115,15 @@ function isWithin(pathname: string, base: string) {
 }
 
 /**
+ * Whether `pathname` belongs to the app routes under `/app`, which is also
+ * the service worker's scope. The built-in landing pages (`/`, `/textures`)
+ * render this bundle outside that scope.
+ */
+export function isAppPath(pathname: string) {
+	return isWithin(pathname, APP_BASE_PATH);
+}
+
+/**
  * Accepts only paths inside the app (`/app` or `/app/...`) or the public
  * texture library (`/textures` or `/textures/...`) as post-login
  * destinations; anything else (other sites, protocol-relative URLs, dot

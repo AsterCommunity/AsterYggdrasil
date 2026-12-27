@@ -38,6 +38,19 @@ describe("AdminAboutPage", () => {
 			"href",
 			"https://yggdrasil.astercosm.com/",
 		);
+		expect(screen.getByText("MIT OR Apache-2.0")).toBeInTheDocument();
+		expect(
+			screen.getByRole("link", { name: /查看 MIT 许可证/ }),
+		).toHaveAttribute(
+			"href",
+			"https://github.com/AsterCommunity/AsterYggdrasil/blob/master/LICENSE-MIT",
+		);
+		expect(
+			screen.getByRole("link", { name: /查看 Apache 2.0 许可证/ }),
+		).toHaveAttribute(
+			"href",
+			"https://github.com/AsterCommunity/AsterYggdrasil/blob/master/LICENSE-APACHE",
+		);
 		expect(screen.queryByText("/health")).not.toBeInTheDocument();
 		expect(screen.queryByText("unknown")).not.toBeInTheDocument();
 	});
