@@ -115,12 +115,20 @@ timeout_seconds = 5
 # Optional HTTP headers, such as Authorization. Use HTTPS with credentials.
 
 # Proxies whose X-Forwarded-For (and X-Forwarded-Proto/Host) are honored.
-# Leave empty when the service faces the internet directly. Behind a reverse
-# proxy or CDN, list every proxy hop in front of this service (the proxy's
-# address as this service sees it, plus the CDN's published ranges), or all
-# players share the proxy's IP. See docs/deployment/docker.md.
+# The default `["private"]` (also applied when the section is omitted) trusts
+# loopback proxies, RFC 1918 ranges, the RFC 6598 shared range (platform
+# forwarding planes such as Railway's edge) and IPv6 unique-local addresses —
+# which covers a loopback proxy, a Docker bridge, a platform forwarding plane
+# or a private LAN proxy out of the box, and behaves like before for a service
+# facing the internet directly (public peers are not in the preset). On a
+# shared network, VPC or cluster, set `trusted_proxies = []` or list only your
+# own proxy addresses, so another peer's headers are not taken at face value.
+# Behind a reverse proxy or CDN outside those ranges, list every proxy hop in
+# front of this service (its address as this service sees it, plus the CDN's
+# published ranges), or all players share the proxy's IP. See
+# docs/deployment/docker.md.
 [network_trust]
-trusted_proxies = []
+trusted_proxies = ["private"]
 
 [rate_limit]
 enabled = true

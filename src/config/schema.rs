@@ -232,12 +232,47 @@ impl ValidatableConfig for AuthConfig {
 ///
 /// Trusted proxy information affects real client IP detection for rate limiting,
 /// authentication, audit logging, and other request-bound modules.
-#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+///
+/// A configuration that omits `trusted_proxies` trusts the `private` preset
+/// (RFC 1918, the RFC 6598 shared range and RFC 4193 unique-local addresses):
+/// a fresh deployment behind a terminating reverse proxy — a platform's
+/// forwarding plane, a Docker bridge or a private LAN proxy — then accepts
+/// same-origin requests out of the box, where trusting nobody would refuse the
+/// first session POST as untrusted. A deployment on a shared network, VPC or
+/// cluster should set `trusted_proxies = []` explicitly (trusting nobody, as
+/// before the default changed) or list only its own proxy addresses, so another
+/// peer's forwarded headers are not taken at face value.
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(default, deny_unknown_fields)]
 pub struct NetworkTrustConfig {
-    /// Trusted upstream proxy IP ranges, in CIDR or single-IP form. An empty
-    /// or invalid entry refuses the whole configuration at load.
-    #[serde(default)]
+    /// Trusted upstream proxy IP ranges, in CIDR or single-IP form, or the
+    /// keyword `private` (the preset above). An empty or invalid entry refuses
+    /// the whole configuration at load; an explicit `[]` trusts nobody.
     pub trusted_proxies: TrustedProxies,
+}
+
+/// The `private` keyword of Forge's [`TrustedProxies`]: RFC 1918 (`10.0.0.0/8`,
+/// `172.16.0.0/12`, `192.168.0.0/16`), the RFC 6598 shared range (`100.64.0.0/10`) and RFC 4193
+/// unique-local addresses (`fc00::/7`).
+pub const TRUSTED_PROXIES_PRIVATE_KEYWORD: &str = "private";
+
+/// The configuration's default trust: the `private` preset. It always parses.
+fn default_trusted_proxies() -> TrustedProxies {
+    #[expect(
+        clippy::expect_used,
+        reason = "the private keyword is one of TrustedProxies::parse's accepted entries by \
+                  construction, so the default cannot fail; a failure would be Forge's bug"
+    )]
+    TrustedProxies::parse(&[TRUSTED_PROXIES_PRIVATE_KEYWORD])
+        .expect("the private preset always parses")
+}
+
+impl Default for NetworkTrustConfig {
+    fn default() -> Self {
+        Self {
+            trusted_proxies: default_trusted_proxies(),
+        }
+    }
 }
 
 impl ValidatableConfig for NetworkTrustConfig {

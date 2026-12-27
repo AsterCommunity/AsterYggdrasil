@@ -38,13 +38,13 @@ use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::db::repository::{minecraft_profile_repo, passkey_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::DatabaseRuntimeState as _;
-use crate::services::auth::external::MailDelivery;
 use crate::services::commit_effects::{CommitEffects, EffectHandles};
 use crate::services::mail::template::{
     MailTemplatePayload, format_mail_duration, recipient_display_name,
 };
 use crate::services::ops::audit::AuditRequestInfo;
 use crate::services::{texture, yggdrasil::session_flow};
+use aster_forge_auth::external::sign_in::MailAvailability;
 
 /// The app pages the account flows' mailed links open (`/app` is the panel's base path); each
 /// page reads the link's secret from the URL's fragment and posts it to its `/api/v1/auth/...`
@@ -88,9 +88,14 @@ impl YggdrasilAccountHooks {
     }
 
     /// Whether mail delivery is configured (an SMTP host and a from address): the external
-    /// sign-in's policy reads it, because a confirmation link cannot be sent without it.
-    pub(crate) fn mail_delivery(&self) -> MailDelivery {
-        MailDelivery::of(&self.runtime_config)
+    /// sign-in's policy reads it, because a confirmation link cannot be sent without it, and its
+    /// flows refuse a sign-in that needs the mail step before any pending row is stored.
+    pub(crate) fn mail_availability(&self) -> MailAvailability {
+        if self.runtime_config.mail_settings().is_configured() {
+            MailAvailability::Available
+        } else {
+            MailAvailability::Unavailable
+        }
     }
 
     /// Whether the local address policy (blocklist, then allowlist) lets `email` through.
@@ -317,6 +322,10 @@ impl AccountHooks for YggdrasilAccountHooks {
             // nothing, as before the adoption.
             MailFlow::AddressTaken => false,
         })
+    }
+
+    async fn has_passkey(&self, account: &Account) -> Result<bool> {
+        passkey_repo::exists_for_user(self.effects.writer_db(), account.id().get()).await
     }
 
     fn flow_mail(

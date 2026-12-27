@@ -2,7 +2,7 @@
 //! vouch for is confirmed by a link mailed to it, opened (or pasted) in the browser that started
 //! the sign-in. A free address creates the account, proven by its mailbox; one an account has asks
 //! its owner to sign in and link (a mailbox never links). Every answer carries the cookies Forge
-//! cleared (a spent or gone sign-in's), refusals included. Requesting the mail refuses as
+//! cleared (a spent or gone sign-in's), refusals included. Forge refuses the request with
 //! `mail.not_configured`, writing nothing, while mail delivery is not configured.
 
 use actix_web::HttpRequest;
@@ -12,7 +12,6 @@ use aster_forge_auth::external::sign_in::{
     MailStepConfirmation, MailStepRejection, MailStepRequest,
 };
 
-use super::provider_config::MailDelivery;
 use super::sign_in::{
     domain_not_allowed, pending_answer, provider_unavailable, registration_closed, start_again,
     try_again,
@@ -61,7 +60,6 @@ pub async fn request_mail_step<S: SharedRuntimeState>(
     email: &str,
     cookies: CookieHeaders<'_>,
 ) -> Result<Answered<Result<()>>> {
-    MailDelivery::of(state.runtime_config()).require_configured()?;
     let link = match pending_answer(pending) {
         Ok(link) => link,
         Err(refused) => return Ok(refused),
@@ -148,6 +146,11 @@ fn rejected(rejection: MailStepRejection) -> AsterError {
         MailStepRejection::ProviderUnavailable => provider_unavailable(),
         MailStepRejection::DomainNotAllowed => domain_not_allowed(),
         MailStepRejection::RegistrationClosed => registration_closed(),
+        // Forge refuses the request while mail delivery is not configured, before it writes a
+        // flow row or mails a link.
+        MailStepRejection::MailUnavailable => AsterError::mail_not_configured(
+            "configure mail delivery before confirming an email address by mail",
+        ),
         MailStepRejection::TryAgain => try_again(),
         // The identity was linked meanwhile (sign in with the provider again), or the provider
         // changed during the step: either way the sign-in starts again.

@@ -106,6 +106,9 @@ pub struct TestOidcProviderOptions {
     pub account_creation: ExternalAuthAccountCreation,
     pub allowed_domains: Vec<String>,
     pub authoritative_domains: Vec<String>,
+    /// The provider row's `email_verified_claim`: the ID token claim that vouches for the
+    /// address when the standard `email_verified` claim does not.
+    pub email_verified_claim: Option<String>,
 }
 
 impl TestOidcProviderOptions {
@@ -117,6 +120,7 @@ impl TestOidcProviderOptions {
             account_creation: ExternalAuthAccountCreation::AfterMailConfirmation,
             allowed_domains: vec!["example.com".to_string()],
             authoritative_domains: Vec::new(),
+            email_verified_claim: None,
         }
     }
 }
@@ -135,22 +139,26 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
+    let mut payload = serde_json::json!({
+        "provider_kind": "oidc",
+        "display_name": format!("{} OIDC", options.display_name_prefix),
+        "icon_url": "/static/external-auth/mock.svg",
+        "issuer_url": options.issuer_url,
+        "client_id": TEST_CLIENT_ID,
+        "client_secret": "super-secret",
+        "enabled": options.enabled,
+        "account_creation": options.account_creation,
+        "allowed_domains": options.allowed_domains,
+        "authoritative_domains": options.authoritative_domains
+    });
+    if let Some(claim) = &options.email_verified_claim {
+        payload["email_verified_claim"] = serde_json::json!(claim);
+    }
     let req = crate::common::request::post()
         .uri("/api/v1/admin/external-auth/providers")
         .insert_header(("Cookie", common::access_cookie_header(admin_token)))
         .insert_header(common::csrf_header_for(admin_token))
-        .set_json(serde_json::json!({
-            "provider_kind": "oidc",
-            "display_name": format!("{} OIDC", options.display_name_prefix),
-            "icon_url": "/static/external-auth/mock.svg",
-            "issuer_url": options.issuer_url,
-            "client_id": TEST_CLIENT_ID,
-            "client_secret": "super-secret",
-            "enabled": options.enabled,
-            "account_creation": options.account_creation,
-            "allowed_domains": options.allowed_domains,
-            "authoritative_domains": options.authoritative_domains
-        }))
+        .set_json(payload)
         .to_request();
     let resp = test::call_service(app, req).await;
     assert_eq!(resp.status(), 201);

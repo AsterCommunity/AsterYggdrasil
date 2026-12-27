@@ -370,7 +370,6 @@ use utoipa::{Modify, OpenApi};
             aster_forge_api::CreatedAtCursorQuery,
             aster_forge_api::UpdatedAtCursorQuery,
             crate::api::routes::auth::session::AuthSessionCursorQuery,
-            crate::api::routes::auth::passkeys::AuthCreatedAtCursorQuery,
             aster_forge_api::CursorPage<crate::services::ops::config::SystemConfig, aster_forge_api::IdCursor>,
             aster_forge_api::CursorPage<crate::services::auth::external::ExternalAuthPublicProvider, aster_forge_api::StringIdCursor>,
             aster_forge_api::CursorPage<crate::services::auth::external::AdminExternalAuthProviderInfo, aster_forge_api::StringIdCursor>,

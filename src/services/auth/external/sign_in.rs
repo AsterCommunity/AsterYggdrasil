@@ -20,7 +20,7 @@ use serde::Serialize;
 
 use super::ExternalAuthCallbackQuery;
 use super::normalize::{callback_url, normalize_key, normalize_return_path};
-use super::provider_config::{MailDelivery, driver_config, provider_policy};
+use super::provider_config::driver_config;
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
@@ -144,11 +144,6 @@ pub async fn finish_login<S: SharedRuntimeState>(
     let provider =
         external_auth_provider_repo::find_by_id(state.writer_db(), callback.provider().get())
             .await?;
-    let policy = provider_policy(
-        &provider,
-        state.runtime_config().auth().allow_user_registration,
-        MailDelivery::of(state.runtime_config()),
-    )?;
     let driver = default_registry().get_driver(provider.provider_kind.into())?;
     let config = driver_config(state.config(), &provider)?;
     let profile = driver
@@ -202,12 +197,12 @@ pub async fn finish_login<S: SharedRuntimeState>(
         ExternalSignIn::SignInToLink { link, .. } => {
             Ok(ExternalCallbackOutcome::SignInToLink { pending: link })
         }
-        // The provider does not vouch for the address, so only the mail step could confirm
-        // it; the policy refuses the outcome as `mail_not_configured` while mail delivery is
-        // not configured instead of sending the browser to a page that cannot send its mail.
-        ExternalSignIn::VerificationRequired { link, .. } => policy
-            .require_mail_delivery()
-            .map(|()| ExternalCallbackOutcome::VerificationRequired { pending: link }),
+        // The provider does not vouch for the address, so only the mail step could confirm it;
+        // Forge's flows refuse such an answer as `MailUnavailable` while mail delivery is not
+        // configured, before a pending sign-in is stored, so this arm only runs with mail.
+        ExternalSignIn::VerificationRequired { link, .. } => {
+            Ok(ExternalCallbackOutcome::VerificationRequired { pending: link })
+        }
         ExternalSignIn::Rejected(rejection) => Err(rejected(rejection)),
     };
     Ok(Answered {
@@ -310,6 +305,11 @@ fn rejected(rejection: ExternalRejection) -> AsterError {
             AsterError::auth_invalid_credentials("invalid credentials")
         }
         ExternalRejection::RegistrationClosed => registration_closed(),
+        // Forge refuses a sign-in that needs the mail step while mail delivery is not
+        // configured, before a pending sign-in is stored.
+        ExternalRejection::MailUnavailable => AsterError::mail_not_configured(
+            "configure mail delivery before confirming an email address by mail",
+        ),
         ExternalRejection::TryAgain => try_again(),
         ExternalRejection::ProviderChanged | ExternalRejection::LoginExpired => start_again(),
     }

@@ -3794,19 +3794,15 @@ export interface components {
             /** @description Display name at query time. */
             username: string;
         };
-        /** @description Cursor query for paginating the current user's passkeys. */
-        AuthCreatedAtCursorQuery: {
-            /**
-             * Format: date-time
-             * @description Resume listing after passkeys created at or before this timestamp.
-             */
-            after_created_at?: string | null;
-            /**
-             * Format: int64
-             * @description Tiebreaker passkey ID for entries sharing the same `after_created_at`.
-             */
-            after_id?: number | null;
-        };
+        /**
+         * @description How the account can confirm it is you when an operation needs a recent sign-in the session no
+         *     longer has: the first method to offer at the `/auth/reverify` prompt (`password`, `passkey`
+         *     or `totp`), `provider_only` when no form can confirm it and the client guides the user back
+         *     through their linked provider, or `unavailable` when nothing can. A hint: the operation and
+         *     the confirmation check the method again.
+         * @enum {string}
+         */
+        AuthReverifyMethod: "password" | "passkey" | "totp" | "provider_only" | "unavailable";
         /** @description Cursor query for paginating the current user's auth sessions. */
         AuthSessionCursorQuery: {
             /** @description Tiebreaker session ID for entries sharing the same `last_seen_at`. */
@@ -4299,6 +4295,11 @@ export interface components {
              *     display value: the operation judges the window again.
              */
             recent_until?: string | null;
+            /**
+             * @description How the account can confirm it is you for such an operation: the method to offer, or
+             *     `provider_only`/`unavailable` to guide the user back in instead of showing a prompt.
+             */
+            reverify: components["schemas"]["AuthReverifyMethod"];
             /**
              * @description The session's restriction, the same value the sign-in and refresh answers report as
              *     `status`: `authenticated` for a full session, `password_change_required` or
@@ -8117,7 +8118,7 @@ export interface operations {
             query?: {
                 /** @description Requested page size. */
                 limit?: number | null;
-                /** @description Config ID to start after for the next page. */
+                /** @description Id of the previous page's last item. */
                 after_id?: number | null;
             };
             header?: never;
@@ -14923,6 +14924,11 @@ export interface operations {
                              */
                             recent_until?: string | null;
                             /**
+                             * @description How the account can confirm it is you for such an operation: the method to offer, or
+                             *     `provider_only`/`unavailable` to guide the user back in instead of showing a prompt.
+                             */
+                            reverify: components["schemas"]["AuthReverifyMethod"];
+                            /**
                              * @description The session's restriction, the same value the sign-in and refresh answers report as
                              *     `status`: `authenticated` for a full session, `password_change_required` or
                              *     `access_review_required` for a restricted one. The server decides it at the session's
@@ -14963,9 +14969,9 @@ export interface operations {
             query?: {
                 /** @description Requested page size. */
                 limit?: number | null;
-                /** @description Resume listing after passkeys created at or before this timestamp. */
+                /** @description Cursor creation timestamp. */
                 after_created_at?: string | null;
-                /** @description Tiebreaker passkey ID for entries sharing the same `after_created_at`. */
+                /** @description Cursor numeric id used as a stable tie breaker. */
                 after_id?: number | null;
             };
             header?: never;

@@ -40,6 +40,7 @@ pub struct MockOidcProvider {
     token_subject: Arc<Mutex<String>>,
     token_email: Arc<Mutex<Option<String>>>,
     token_email_verified: Arc<Mutex<Option<serde_json::Value>>>,
+    token_extra_claims: Arc<Mutex<serde_json::Map<String, serde_json::Value>>>,
     token_audience: Arc<Mutex<String>>,
     token_nonce_override: Arc<Mutex<Option<String>>>,
     discovery_issuer_override: Arc<Mutex<Option<String>>>,
@@ -79,6 +80,7 @@ impl MockOidcProvider {
             token_subject: Arc::new(Mutex::new("oidc-subject-1".to_string())),
             token_email: Arc::new(Mutex::new(Some("oidc-user@example.com".to_string()))),
             token_email_verified: Arc::new(Mutex::new(Some(serde_json::json!(true)))),
+            token_extra_claims: Arc::new(Mutex::new(serde_json::Map::new())),
             token_audience: Arc::new(Mutex::new(TEST_CLIENT_ID.to_string())),
             token_nonce_override: Arc::new(Mutex::new(None)),
             discovery_issuer_override: Arc::new(Mutex::new(None)),
@@ -167,6 +169,22 @@ impl MockOidcProvider {
             .expect("email verified lock should not be poisoned") = None;
     }
 
+    /// Adds `name: value` to the ID token's claims: a claim the product's
+    /// `email_verified_claim` setting can name.
+    pub fn set_extra_claim(&self, name: &str, value: serde_json::Value) {
+        self.token_extra_claims
+            .lock()
+            .expect("extra claims lock should not be poisoned")
+            .insert(name.to_owned(), value);
+    }
+
+    pub fn clear_extra_claims(&self) {
+        self.token_extra_claims
+            .lock()
+            .expect("extra claims lock should not be poisoned")
+            .clear();
+    }
+
     pub fn set_audience(&self, audience: &str) {
         *self
             .token_audience
@@ -229,6 +247,11 @@ impl MockOidcProvider {
             .lock()
             .expect("nonce override lock should not be poisoned")
             .clone();
+        let extra = self
+            .token_extra_claims
+            .lock()
+            .expect("extra claims lock should not be poisoned")
+            .clone();
         let nonce = nonce_override.as_deref().unwrap_or(nonce);
         let now = aster_yggdrasil::runtime::clock::system_clock()
             .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
@@ -248,6 +271,9 @@ impl MockOidcProvider {
             if let Some(email_verified) = email_verified {
                 claims["email_verified"] = email_verified;
             }
+        }
+        for (name, value) in extra {
+            claims[name] = value;
         }
         let mut header = Header::new(Algorithm::RS256);
         header.kid = Some(TEST_KID.to_string());

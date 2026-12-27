@@ -173,7 +173,7 @@ fn load_creates_default_config_under_data_dir() {
     assert_eq!(cfg.texture_storage.local_root, rooted(&dir, "data/storage"));
     assert_eq!(
         cfg.network_trust.trusted_proxies,
-        aster_forge_utils::net::TrustedProxies::default()
+        crate::config::schema::NetworkTrustConfig::default().trusted_proxies
     );
     assert!(dir.join(DEFAULT_CONFIG_PATH).exists());
     assert!(generated.contains("# AsterYggdrasil configuration file"));
@@ -205,7 +205,7 @@ fn load_creates_default_config_under_data_dir() {
     assert!(generated.contains(r#"local_root = "storage""#));
     assert!(generated.contains("[object_storage.s3]"));
     assert!(generated.contains("[network_trust]"));
-    assert!(generated.contains(r#"trusted_proxies = []"#));
+    assert!(generated.contains(r#"trusted_proxies = ["private"]"#));
     let default_concurrency = aster_forge_auth::credentials::DEFAULT_PASSWORD_HASH_MAX_CONCURRENCY;
     assert!(generated.contains(&format!(
         "password_hash_max_concurrency = {default_concurrency}"
@@ -734,4 +734,103 @@ fn load_at_refuses_the_shipped_sample_secrets() {
     assert!(!error.contains("replace-with"), "{error}");
 
     drop(std::fs::remove_dir_all(instance));
+}
+
+/// The preset addresses a fresh deployment behind a terminating reverse proxy
+/// must trust: RFC 1918, RFC 6598 shared (platform forwarding planes) and RFC
+/// 4193 unique local. Everything public stays untrusted, as before.
+#[test]
+fn a_missing_trusted_proxies_trusts_the_private_preset() {
+    use aster_forge_utils::net::TrustedProxies;
+
+    let cfg: crate::config::schema::Config = toml::from_str("").unwrap();
+    let proxies = cfg.network_trust.trusted_proxies;
+    assert_eq!(
+        proxies,
+        crate::config::schema::NetworkTrustConfig::default().trusted_proxies
+    );
+    for ip in [
+        "100.64.0.37",
+        "fd12::1",
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.1.1",
+    ] {
+        assert!(
+            proxies.contains(ip.parse().unwrap()),
+            "{ip} is in the private preset and must be trusted"
+        );
+    }
+    for ip in ["203.0.113.1", "2001:db8::1"] {
+        assert!(
+            !proxies.contains(ip.parse().unwrap()),
+            "{ip} is public and must not be trusted"
+        );
+    }
+    // Equality on TrustedProxies compares the parsed list, so this also pins
+    // the preset's exact expansion, keyword or CIDR spelling alike.
+    assert_eq!(
+        proxies,
+        TrustedProxies::parse(&[
+            "10.0.0.0/8",
+            "172.16.0.0/12",
+            "192.168.0.0/16",
+            "100.64.0.0/10",
+            "fc00::/7",
+        ])
+        .unwrap()
+    );
+}
+
+/// An explicit `[]` keeps meaning "trust nobody": the opt-out for deployments
+/// on a shared network, VPC or cluster where untrusted peers reach the
+/// listener directly.
+#[test]
+fn an_explicit_empty_trusted_proxies_trusts_nobody() {
+    let cfg: crate::config::schema::Config =
+        toml::from_str("[network_trust]\ntrusted_proxies = []\n").unwrap();
+    let proxies = cfg.network_trust.trusted_proxies;
+    for ip in [
+        "100.64.0.37",
+        "fd12::1",
+        "10.0.0.1",
+        "172.16.0.1",
+        "192.168.1.1",
+        "203.0.113.1",
+        "2001:db8::1",
+        "127.0.0.1",
+    ] {
+        assert!(
+            !proxies.contains(ip.parse().unwrap()),
+            "an explicit [] trusts nobody, including {ip}"
+        );
+    }
+}
+
+/// An entry the `private` preset already covers is refused at load: it names
+/// the same network twice, so the operator must say which one they mean.
+#[test]
+fn a_private_entry_conflicts_with_a_covered_cidr() {
+    let error = toml::from_str::<crate::config::schema::Config>(
+        "[network_trust]\ntrusted_proxies = [\"private\", \"10.0.0.0/8\"]\n",
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("covered"),
+        "the load error names the covered entry: {error}"
+    );
+}
+
+/// A misspelled key inside `[network_trust]` refuses the load instead of being ignored: the
+/// field is absent, so the omitted-field default (the private preset) would otherwise take
+/// effect while the operator believes they wrote an opt-out.
+#[test]
+fn an_unknown_network_trust_key_refuses_the_configuration() {
+    let error =
+        toml::from_str::<crate::config::schema::Config>("[network_trust]\ntrusted_proxy = []\n")
+            .unwrap_err();
+    assert!(
+        error.to_string().contains("trusted_proxy"),
+        "the load error names the unknown key: {error}"
+    );
 }

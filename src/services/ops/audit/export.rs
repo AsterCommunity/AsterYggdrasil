@@ -42,6 +42,8 @@ pub struct AuditCsvActors {
 impl AuditCsvProductColumns for AuditCsvActors {
     type Column = AuditCsvColumn;
     type Batch = HashMap<i64, String>;
+    /// The actor's current username.
+    type Row = String;
     type Error = AsterError;
 
     async fn load_batch(&self, entries: &[AuditLogEntry]) -> Result<Self::Batch> {
@@ -59,16 +61,18 @@ impl AuditCsvProductColumns for AuditCsvActors {
             .collect())
     }
 
+    fn lookup<'a>(&self, batch: &'a Self::Batch, entry: &AuditLogEntry) -> Option<&'a Self::Row> {
+        batch.get(&entry.user_id)
+    }
+
     fn cell<'a>(
         &'a self,
         column: AuditCsvColumn,
         entry: &'a AuditLogEntry,
-        usernames: &'a Self::Batch,
+        row: Option<&'a Self::Row>,
     ) -> CsvCell<'a> {
         match column {
-            AuditCsvColumn::ActorUsername => {
-                CsvCell::from(usernames.get(&entry.user_id).map(String::as_str))
-            }
+            AuditCsvColumn::ActorUsername => CsvCell::from(row.map(String::as_str)),
             AuditCsvColumn::Details => CsvCell::from(entry.details.as_deref()),
         }
     }

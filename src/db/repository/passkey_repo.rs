@@ -2,15 +2,15 @@
 
 use crate::errors::{AsterError, Result};
 
-use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit, SortOrder};
+use aster_forge_db::sort::{after_value, order_by_column_with_id};
 use aster_forge_db::{DatabaseErrorKind, database_error_kind};
 use aster_yggdrasil_model::entities::passkey::{self, Entity as Passkey};
 use aster_yggdrasil_model::types::passkey::StoredPasskeyCredential;
 use chrono::Utc;
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, ConnectionTrait,
-    DatabaseConnection, DbErr, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
-    sea_query::Expr,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection, DbErr,
+    EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
 };
 
 /// A passkey to register, as [`create`] stores it: `created_at` and `updated_at` are `now`,
@@ -80,6 +80,17 @@ pub async fn list_for_user(db: &DatabaseConnection, user_id: i64) -> Result<Vec<
         .map_err(AsterError::from)
 }
 
+/// Whether the user holds at least one passkey: the reverify prompt's hint, read without a lock
+/// (the passkey assertion itself is the authority).
+pub async fn exists_for_user(db: &DatabaseConnection, user_id: i64) -> Result<bool> {
+    Passkey::find()
+        .filter(passkey::Column::UserId.eq(user_id))
+        .one(db)
+        .await
+        .map(|row| row.is_some())
+        .map_err(AsterError::from)
+}
+
 /// Paginates a user's passkeys using a keyset cursor over `(created_at, id)`, newest first.
 ///
 /// `limit` is the page size; `after` is the cursor of the last item of the previous page.
@@ -94,23 +105,24 @@ pub async fn list_for_user_cursor(
     let mut query = Passkey::find().filter(passkey::Column::UserId.eq(user_id));
     let total = query.clone().count(db).await.map_err(AsterError::from)?;
     if let Some((created_at, id)) = after {
-        query = query.filter(
-            Condition::any()
-                .add(passkey::Column::CreatedAt.lt(created_at))
-                .add(
-                    Condition::all()
-                        .add(passkey::Column::CreatedAt.eq(created_at))
-                        .add(passkey::Column::Id.lt(id)),
-                ),
-        );
+        query = query.filter(after_value(
+            passkey::Column::CreatedAt,
+            passkey::Column::Id,
+            created_at,
+            id,
+            SortOrder::Desc,
+        ));
     }
-    let items = query
-        .order_by_desc(passkey::Column::CreatedAt)
-        .order_by_desc(passkey::Column::Id)
-        .limit(limit.overfetch())
-        .all(db)
-        .await
-        .map_err(AsterError::from)?;
+    let items = order_by_column_with_id(
+        query,
+        passkey::Column::CreatedAt,
+        SortOrder::Desc,
+        passkey::Column::Id,
+    )
+    .limit(limit.overfetch())
+    .all(db)
+    .await
+    .map_err(AsterError::from)?;
     Ok(CursorPage::from_overfetch(items, total, limit, |last| {
         DateTimeIdCursor {
             value: last.created_at,

@@ -129,15 +129,15 @@ fn mail_settings(
 ) -> aster_forge_config::Result<MailRuntimeSettings> {
     build_mail_settings(lookup)
         .map(|settings| settings.sender().clone())
-        .map_err(|error| ConfigCoreError::rejected_value(error.key(), error))
+        .map_err(ConfigCoreError::from)
 }
 
 fn read_sibling<T: SettingValue>(
     lookup: &dyn ConfigValueLookup<Product>,
     key: &ConfigKey<T, Product>,
 ) -> aster_forge_config::Result<T> {
-    key.read(lookup)
-        .map_err(|error| ConfigCoreError::rejected_value(key.key(), error))
+    // `ConfigReadError` keeps its key as the core's `InvalidTypedValue`.
+    key.read(lookup).map_err(ConfigCoreError::from)
 }
 
 #[cfg(test)]

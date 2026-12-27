@@ -1,7 +1,6 @@
 //! The admin task API over Forge's queue: listing, an operator's retry, and the cleanup of
 //! finished tasks.
 
-use aster_forge_db::clock::WaitBound;
 use std::collections::{HashMap, HashSet};
 
 use aster_forge_api::{CursorPage, IdCursor, PageLimit};
@@ -9,7 +8,7 @@ use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::{Account, AccountStore};
 use aster_forge_tasks::{
     CancelOutcome, RetryOutcome, TaskEntry, TaskFailureRetry, TaskFilter, TaskHandler as _,
-    TaskSetAside, TaskStatus, TaskView,
+    TaskKindFilter, TaskSetAside, TaskStatus, TaskView,
 };
 use aster_forge_utils::numbers::i64_to_i32;
 use chrono::Utc;
@@ -47,7 +46,9 @@ pub(crate) struct AdminTaskCleanupFilters {
 /// The queue's filter for an optional kind and status.
 fn task_filter(kind: Option<BackgroundTaskKind>, statuses: &[TaskStatus]) -> TaskFilter<'_> {
     TaskFilter {
-        kind: kind.map(BackgroundTaskKind::name),
+        kind: kind.map_or(TaskKindFilter::Any, |kind| {
+            TaskKindFilter::Only(kind.name())
+        }),
         statuses,
         subject: None,
     }
@@ -92,29 +93,20 @@ pub(crate) async fn list_tasks_paginated_for_admin(
 }
 
 /// Deletes the finished tasks matching `filters` that finished before its cutoff, returning how
-/// many it deleted.
+/// many it deleted. A cutoff in the future keeps nothing finished; a filter naming a non-finished
+/// status is refused with a validation error (`purge_finished_before`'s typed check).
 pub(crate) async fn cleanup_tasks_for_admin(
     state: &(impl TaskQueueRuntimeState + DatabaseRuntimeState),
     filters: AdminTaskCleanupFilters,
 ) -> Result<u64> {
-    if filters.status.is_some_and(|status| !status.is_terminal()) {
-        return Err(AsterError::validation_error(
-            "only completed task statuses can be cleaned up",
-        ));
-    }
-    // Forge purges by age; a cutoff in the future keeps nothing finished, as before.
-    // No lock: a stale age cutoff only keeps more finished tasks.
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "chrono's DateTime - DateTime never panics; any pair of dates fits a TimeDelta."
-    )]
-    let retention = (state.clock().now_unlocked(WaitBound::NoLock)? - filters.finished_before)
-        .to_std()
-        .unwrap_or_default();
     let statuses: Vec<TaskStatus> = filters.status.into_iter().map(TaskStatus::from).collect();
     Ok(state
         .task_queue()
-        .purge_finished(&task_filter(filters.kind, &statuses), retention, u64::MAX)
+        .purge_finished_before(
+            &task_filter(filters.kind, &statuses),
+            filters.finished_before,
+            u64::MAX,
+        )
         .await?)
 }
 
@@ -247,7 +239,7 @@ fn task_entry(task: &TaskView) -> AdminTaskEntry {
         return undecodable();
     };
     let lifecycle = task.lifecycle();
-    let status = BackgroundTaskStatus::from(lifecycle.phase.status());
+    let status = BackgroundTaskStatus::from(task.status());
     let (progress_current, progress_total) = task.progress();
     let last_error = task.error().map(|(_, message)| message.to_owned());
     AdminTaskEntry::Task(TaskInfo {
@@ -264,7 +256,7 @@ fn task_entry(task: &TaskView) -> AdminTaskEntry {
         progress_total,
         progress_percent: progress_percent(status, progress_current, progress_total),
         status_text: task.status_text().map(str::to_owned),
-        attempt_count: lifecycle.attempts,
+        attempt_count: task.attempt_count(),
         max_attempts,
         presentation: Some(build_task_presentation(
             &payload,
@@ -278,7 +270,7 @@ fn task_entry(task: &TaskView) -> AdminTaskEntry {
         // A failure an operator may retry, or a task set aside because its finish kept failing.
         can_retry: task.failure_retry() == Some(TaskFailureRetry::Manual)
             || lifecycle.set_aside == TaskSetAside::ForFinish,
-        lease_expires_at: lifecycle.phase.lease_expires_at(),
+        lease_expires_at: task.lease_expires_at(),
         started_at: task.started_at(),
         finished_at: lifecycle.phase.finished_at(),
         created_at: task.created_at(),

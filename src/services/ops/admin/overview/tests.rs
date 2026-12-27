@@ -797,7 +797,8 @@ async fn overview_reports_task_counts_and_warning_only_for_pending_or_retry_task
     let ran = crate::runtime::tasks::task_consumers(&state)
         .run_due()
         .await
-        .expect("the queued task should run");
+        .expect("the queued task should run")
+        .claimed;
     assert_eq!(ran, 1);
     queue_preview(&state, &"a".repeat(64)).await;
     queue_preview(&state, &"b".repeat(64)).await;

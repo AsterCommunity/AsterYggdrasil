@@ -69,6 +69,7 @@ fn audit_writer_health_report(
 ) -> HealthComponentReport {
     let snapshot = writer.snapshot();
     let buffered = &snapshot.writer;
+    let snapshot_refusals = snapshot.refusals();
 
     let message = format!(
         "persisted {}, queued {}, refused_full {}, refused_not_running {}{}{}",
@@ -76,13 +77,13 @@ fn audit_writer_health_report(
         buffered.queued,
         buffered.refused.full,
         buffered.refused.not_running,
-        if snapshot.refused_invalid > 0 {
-            format!(", refused_invalid {}", snapshot.refused_invalid)
+        if snapshot_refusals.invalid > 0 {
+            format!(", refused_invalid {}", snapshot_refusals.invalid)
         } else {
             String::new()
         },
-        if snapshot.refused_clock > 0 {
-            format!(", refused_clock {}", snapshot.refused_clock)
+        if snapshot_refusals.clock > 0 {
+            format!(", refused_clock {}", snapshot_refusals.clock)
         } else {
             String::new()
         },
@@ -96,10 +97,7 @@ fn audit_writer_health_report(
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         writer.snapshot_since(&mut checkpoint)
     };
-    let refusals_grew = delta.refused_full > 0
-        || delta.refused_not_running > 0
-        || delta.refused_invalid > 0
-        || delta.refused_clock > 0;
+    let refusals_grew = delta.refused.any();
     let degraded = delta.state == BufferedWriterState::Stopped
         || refusals_grew
         || delta.batch_failure.is_some()
