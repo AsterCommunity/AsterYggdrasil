@@ -21,12 +21,14 @@ pub(crate) async fn tasks(state: &AppState) -> Vec<TaskView> {
         .collect()
 }
 
-/// Runs every due task to its end, as the consumers would, and returns how many attempts ran.
+/// Runs every due task to its end, as the consumers would, and returns how many dispatches
+/// claimed a task.
 pub(crate) async fn run_due(state: &AppState) -> usize {
     crate::runtime::tasks::task_consumers(state)
         .run_due()
         .await
         .expect("the due tasks should run")
+        .claimed
 }
 
 /// The builtin Steve skin's hash: a preview of it renders without an upload.

@@ -1,6 +1,7 @@
 //! The signed-in user's view and the credential input policies shared by the local flows.
 
 use aster_forge_auth::credentials::{NewPasswordError, PasswordRejected};
+use aster_forge_auth::flows::ReverifyMethods;
 use aster_forge_db::clock::WaitBound;
 use chrono::{DateTime, Utc};
 
@@ -82,6 +83,39 @@ impl AuthUserInfo {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+#[serde(rename_all = "snake_case")]
+/// How the account can confirm it is you when an operation needs a recent sign-in the session no
+/// longer has: the first method to offer at the `/auth/reverify` prompt (`password`, `passkey`
+/// or `totp`), `provider_only` when no form can confirm it and the client guides the user back
+/// through their linked provider, or `unavailable` when nothing can. A hint: the operation and
+/// the confirmation check the method again.
+pub enum AuthReverifyMethod {
+    /// Confirm in place with the account's local password.
+    Password,
+    /// Confirm in place with a passkey of the account.
+    Passkey,
+    /// Confirm in place with a code from the account's active TOTP.
+    Totp,
+    /// No in-place factor: sign in again through the linked external provider.
+    ProviderOnly,
+    /// No in-place factor and no linked provider: nothing can confirm the account.
+    Unavailable,
+}
+
+impl From<ReverifyMethods> for AuthReverifyMethod {
+    fn from(method: ReverifyMethods) -> Self {
+        match method {
+            ReverifyMethods::Password => Self::Password,
+            ReverifyMethods::Passkey => Self::Passkey,
+            ReverifyMethods::Totp => Self::Totp,
+            ReverifyMethods::ProviderOnly => Self::ProviderOnly,
+            ReverifyMethods::Unavailable => Self::Unavailable,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 /// `/auth/me`'s answer: the signed-in user, the session's restriction, and its recent window with
@@ -101,6 +135,9 @@ pub struct CurrentUserInfo {
     /// the user to confirm it's them (`/auth/reverify`) first when it is `null` or about to pass. A
     /// display value: the operation judges the window again.
     pub recent_until: Option<DateTime<Utc>>,
+    /// How the account can confirm it is you for such an operation: the method to offer, or
+    /// `provider_only`/`unavailable` to guide the user back in instead of showing a prompt.
+    pub reverify: AuthReverifyMethod,
     /// The server's time when it answered: compare `recent_until` with it, not with the browser's
     /// clock, which may differ.
     pub now: DateTime<Utc>,
@@ -116,13 +153,22 @@ pub async fn current_user_info<S: SharedRuntimeState>(
     signed_in: &SignedInUser,
 ) -> Result<CurrentUserInfo> {
     let user = auth_user_info(state, signed_in.user()).await?;
-    // Unlocked: only shown to the client, which compares `recent_until` with it; nothing here
-    // decides on it.
+    // A hint read without a lock: what the confirmation prompt offers, or how the client guides
+    // the user back in when no form can confirm the account. The operation that asks for a
+    // recent sign-in checks the method again under its lock.
+    let reverify = state
+        .accounts()
+        .flows()
+        .reverify_methods(signed_in.live().account())
+        .await?;
+    // Unlocked, after the reads: only shown to the client, which compares `recent_until` with
+    // it; nothing here decides on it.
     let now = state.clock().now_unlocked(WaitBound::NoLock)?;
     Ok(CurrentUserInfo {
         user,
         session_status: AuthTokenStatus::of(signed_in.live().restriction()),
         recent_until: signed_in.live().recent_until(),
+        reverify: reverify.into(),
         now,
     })
 }

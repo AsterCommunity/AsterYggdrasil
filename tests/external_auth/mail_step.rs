@@ -174,12 +174,24 @@ async fn closed_registration_refuses_the_mail_for_a_new_account() {
     let at = to_mail_step(&app, &mock, &key).await;
     flow::set_registration_open(&state, false);
 
-    let token = mailed(&app, &state, &mailbox, &at, "new-player@example.com").await;
-    let resp = flow::confirm_mail_step(&app, Some(&at.browser_cookie), &at.pending, &token).await;
+    // The ask refuses while registration is closed, before it writes a flow row or mails a
+    // link: the pending sign-in carries no address, so deciding by account existence would
+    // make the ask an account-existence oracle.
+    let resp = flow::request_mail_step(
+        &app,
+        &at.browser_cookie,
+        &at.pending,
+        "new-player@example.com",
+    )
+    .await;
     assert_eq!(resp.status(), 403);
     assert_eq!(
         flow::error_code(resp).await,
         ApiErrorCode::AuthRegistrationDisabled.as_str()
+    );
+    assert!(
+        mailbox.messages().is_empty(),
+        "a closed registration mails nothing"
     );
     server.stop(true).await;
 }

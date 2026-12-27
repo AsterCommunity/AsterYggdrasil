@@ -8,7 +8,8 @@ use super::conditions::{
 };
 use super::search::fetch_search_slice;
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::{CursorPage, PageLimit};
+use aster_forge_api::{CursorPage, PageLimit, SortOrder};
+use aster_forge_db::sort::{after_value, order_by_column_with_id};
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
 use aster_yggdrasil_model::entities::texture_library_round;
 use aster_yggdrasil_model::types::yggdrasil::{
@@ -17,8 +18,8 @@ use aster_yggdrasil_model::types::yggdrasil::{
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
-    QuerySelect, Select,
+    ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect,
+    Select,
 };
 
 /// Optional filters for wardrobe texture listings; all set filters combine with AND.
@@ -239,23 +240,24 @@ async fn fetch_updated_at_slice<C: ConnectionTrait>(
 
     let mut query = base;
     if let Some(after) = after {
-        query = query.filter(
-            Condition::any()
-                .add(minecraft_texture::Column::UpdatedAt.lt(after.updated_at))
-                .add(
-                    Condition::all()
-                        .add(minecraft_texture::Column::UpdatedAt.eq(after.updated_at))
-                        .add(minecraft_texture::Column::Id.lt(after.id)),
-                ),
-        );
+        query = query.filter(after_value(
+            minecraft_texture::Column::UpdatedAt,
+            minecraft_texture::Column::Id,
+            after.updated_at,
+            after.id,
+            SortOrder::Desc,
+        ));
     }
 
     let items = load_assets(
         db,
-        query
-            .order_by_desc(minecraft_texture::Column::UpdatedAt)
-            .order_by_desc(minecraft_texture::Column::Id)
-            .limit(limit.overfetch()),
+        order_by_column_with_id(
+            query,
+            minecraft_texture::Column::UpdatedAt,
+            SortOrder::Desc,
+            minecraft_texture::Column::Id,
+        )
+        .limit(limit.overfetch()),
     )
     .await?;
     Ok(CursorPage::from_overfetch(items, total, limit, |last| {

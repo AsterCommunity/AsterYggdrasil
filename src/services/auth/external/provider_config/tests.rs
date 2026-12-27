@@ -8,7 +8,7 @@ use aster_yggdrasil_model::types::external_auth::{
     StoredExternalAuthProviderOptions,
 };
 
-use super::{MailDelivery, config_with_secret, provider_policy, stored_options};
+use super::{MailAvailability, config_with_secret, provider_policy, stored_options};
 use crate::api::error_code::AsterErrorCode;
 
 fn provider_with_options(options: &str) -> external_auth_provider::Model {
@@ -101,29 +101,26 @@ fn after_mail_confirmation_is_immediate_without_mail_delivery() {
     provider.account_creation = ExternalAuthAccountCreation::AfterMailConfirmation;
 
     assert_eq!(
-        provider_policy(&provider, true, MailDelivery::Configured)
+        provider_policy(&provider, true, MailAvailability::Available)
             .unwrap()
-            .provider
             .account_creation,
         AccountCreation::AfterMailConfirmation
     );
     assert_eq!(
-        provider_policy(&provider, true, MailDelivery::Unconfigured)
+        provider_policy(&provider, true, MailAvailability::Unavailable)
             .unwrap()
-            .provider
             .account_creation,
         AccountCreation::Immediate
     );
 
     provider.account_creation = ExternalAuthAccountCreation::Immediate;
-    for mail_delivery in [MailDelivery::Configured, MailDelivery::Unconfigured] {
+    for mail in [MailAvailability::Available, MailAvailability::Unavailable] {
         assert_eq!(
-            provider_policy(&provider, true, mail_delivery)
+            provider_policy(&provider, true, mail)
                 .unwrap()
-                .provider
                 .account_creation,
             AccountCreation::Immediate,
-            "mail_delivery {mail_delivery:?}"
+            "mail {mail:?}"
         );
     }
 }
@@ -134,38 +131,14 @@ fn the_provider_policy_carries_registration_and_domain_rules() {
     provider.allowed_domains = Some(r#"["example.com","example.org"]"#.to_string());
     provider.authoritative_domains = Some(r#"["example.org"]"#.to_string());
 
-    let policy = provider_policy(&provider, false, MailDelivery::Unconfigured).unwrap();
-    assert!(!policy.provider.registration_open);
+    let policy = provider_policy(&provider, false, MailAvailability::Unavailable).unwrap();
+    assert!(!policy.registration_open);
     assert_eq!(
-        policy.provider.allowed_domains,
+        policy.allowed_domains,
         Some(vec!["example.com".to_string(), "example.org".to_string()])
     );
     assert_eq!(
-        policy.provider.authoritative_domains,
+        policy.authoritative_domains,
         vec!["example.org".to_string()]
     );
-}
-
-#[test]
-fn mail_delivery_reads_the_mail_settings_and_refuses_the_mail_step_without_them() {
-    use crate::config::RuntimeConfig;
-    use crate::config::mail::{MAIL_FROM_ADDRESS, MAIL_SMTP_HOST};
-    use crate::config::test_support::entry;
-
-    let runtime_config = |rows: &[(&str, &str)]| {
-        RuntimeConfig::load_at_startup(rows.iter().map(|(key, value)| entry(key, value)).collect())
-            .expect("the settings load")
-    };
-
-    let without = MailDelivery::of(&runtime_config(&[]));
-    assert_eq!(without, MailDelivery::Unconfigured);
-    let error = without.require_configured().unwrap_err();
-    assert_eq!(error.api_error_code(), AsterErrorCode::MailNotConfigured);
-
-    let with = MailDelivery::of(&runtime_config(&[
-        (MAIL_SMTP_HOST.key(), "smtp.example.com"),
-        (MAIL_FROM_ADDRESS.key(), "noreply@example.com"),
-    ]));
-    assert_eq!(with, MailDelivery::Configured);
-    assert!(with.require_configured().is_ok());
 }

@@ -6,6 +6,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use aster_forge_config::ConfigCoreError;
+use aster_forge_config::ConfigValueProblem;
 use aster_forge_config::system::{
     ConfigReadError, ConfigValueLookup, ConfigValueType, SettingValue, SyncConfigSnapshot,
 };
@@ -132,7 +133,7 @@ pub fn check_credentials_against_origins(
 ) -> aster_forge_config::Result<()> {
     let allow_credentials = normalized_value
         .parse::<bool>()
-        .map_err(|error| ConfigCoreError::rejected_value(key, error))?;
+        .map_err(|_| ConfigCoreError::invalid_value_of(key, ConfigValueProblem::NotBoolean))?;
     let origins = read_sibling(lookup, &CORS_ALLOWED_ORIGINS)?;
     refuse_wildcard_with_credentials(key, &origins, allow_credentials)
 }
@@ -158,8 +159,8 @@ fn read_sibling<T: SettingValue>(
     lookup: &dyn ConfigValueLookup<Product>,
     key: &aster_forge_config::system::ConfigKey<T, Product>,
 ) -> aster_forge_config::Result<T> {
-    key.read(lookup)
-        .map_err(|error| ConfigCoreError::rejected_value(key.key(), error))
+    // `ConfigReadError` keeps its key as the core's `InvalidTypedValue`.
+    key.read(lookup).map_err(ConfigCoreError::from)
 }
 
 /// Builds the policy the pair forms — as if CORS were enabled — and hands the

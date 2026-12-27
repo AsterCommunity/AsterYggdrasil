@@ -367,13 +367,15 @@ impl From<aster_forge_tasks::TaskStop> for AsterError {
     }
 }
 
-/// The task queue's errors: a database failure keeps its classification; every other case is a
-/// product bug or a row no Forge version writes, never the caller's input.
+/// The task queue's errors: a database failure keeps its classification; a purge filter naming a
+/// live status is the caller's mistake, and every other case is a product bug or a row no Forge
+/// version writes, never the caller's input.
 impl From<aster_forge_tasks::TaskStoreError> for AsterError {
     fn from(value: aster_forge_tasks::TaskStoreError) -> Self {
         use aster_forge_tasks::TaskStoreError as E;
         match value {
             E::Database(error) => Self::from(error),
+            E::NonFinishedPurgeStatus { .. } => Self::validation_error(value.to_string()),
             E::InvalidEntry { .. }
             | E::Clock(_)
             | E::AfterInsert(_)

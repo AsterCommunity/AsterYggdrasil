@@ -1,8 +1,9 @@
 //! Repository helpers for user capability bans.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit, SortOrder};
 use aster_forge_db::lock::{Locked, LockedOne, LockingSelect};
+use aster_forge_db::sort::{after_value, order_by_column_with_id};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::user_ban::{self, Entity as UserBan};
 use aster_yggdrasil_model::entities::user_ban_event::{self, Entity as UserBanEvent};
@@ -197,24 +198,25 @@ pub async fn list_cursor<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)?;
 
     if let Some((created_at, id)) = after {
-        query = query.filter(
-            Condition::any()
-                .add(user_ban::Column::CreatedAt.lt(created_at))
-                .add(
-                    Condition::all()
-                        .add(user_ban::Column::CreatedAt.eq(created_at))
-                        .add(user_ban::Column::Id.lt(id)),
-                ),
-        );
+        query = query.filter(after_value(
+            user_ban::Column::CreatedAt,
+            user_ban::Column::Id,
+            created_at,
+            id,
+            SortOrder::Desc,
+        ));
     }
 
-    let items = query
-        .order_by_desc(user_ban::Column::CreatedAt)
-        .order_by_desc(user_ban::Column::Id)
-        .limit(limit.overfetch())
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
+    let items = order_by_column_with_id(
+        query,
+        user_ban::Column::CreatedAt,
+        SortOrder::Desc,
+        user_ban::Column::Id,
+    )
+    .limit(limit.overfetch())
+    .all(db)
+    .await
+    .map_aster_err(AsterError::database_operation)?;
     Ok(CursorPage::from_overfetch(items, total, limit, |ban| {
         DateTimeIdCursor {
             value: ban.created_at,

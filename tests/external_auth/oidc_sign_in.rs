@@ -239,6 +239,42 @@ async fn an_authoritative_provider_respects_after_mail_confirmation_with_mail() 
     server.stop(true).await;
 }
 
+/// A provider naming its own `email_verified_claim` reads that claim of the verified ID token:
+/// `mail_verified: true` vouches for the address even though the standard `email_verified`
+/// claim is false, and a false custom claim leaves the address unproven (refused at the mail
+/// step while mail delivery is unconfigured).
+#[actix_web::test]
+async fn a_configured_email_verified_claim_replaces_the_standard_one() {
+    for (claim, vouched) in [
+        (serde_json::json!(true), true),
+        (serde_json::json!(false), false),
+    ] {
+        let (mock, server) = start_mock_external_auth_provider().await;
+        mock.set_extra_claim("mail_verified", claim);
+        mock.set_email_verified(false);
+        let state = common::setup().await;
+        configure_oidc_public_site_url(&state);
+        let app = create_test_app!(state);
+        let (admin, _) = register_and_login!(app);
+        let mut options = vouching(&mock.issuer);
+        options.email_verified_claim = Some("mail_verified".to_owned());
+        let key = create_external_auth_provider_with_key(&app, &admin, options).await;
+
+        let resp = sign_in(&app, &mock, &key).await;
+        if vouched {
+            flow::assert_signed_in_redirect(&resp);
+        } else {
+            // The default test state configures mail delivery: the unproven address goes to
+            // the mail step, which mails its confirmation link.
+            assert!(
+                !flow::mail_step_pending(&resp).is_empty(),
+                "a false custom claim leaves the address to the mail step"
+            );
+        }
+        server.stop(true).await;
+    }
+}
+
 #[actix_web::test]
 async fn a_malformed_email_verified_claim_signs_nobody_in() {
     let (mock, server) = start_mock_external_auth_provider().await;

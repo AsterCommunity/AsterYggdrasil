@@ -1,7 +1,8 @@
 //! Repository helpers for public texture library reports.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
-use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit};
+use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit, SortOrder};
+use aster_forge_db::sort::{after_value, order_by_column_with_id};
 use aster_yggdrasil_model::entities::minecraft_texture_report::{
     self, Entity as MinecraftTextureReport,
 };
@@ -10,8 +11,8 @@ use aster_yggdrasil_model::types::{
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait,
-    QueryFilter, QueryOrder, QuerySelect, Set,
+    ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter,
+    QuerySelect, Set,
 };
 
 /// Input for submitting a report against a public texture library entry.
@@ -125,24 +126,25 @@ pub async fn list_cursor<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)?;
 
     if let Some((created_at, id)) = after {
-        query = query.filter(
-            Condition::any()
-                .add(minecraft_texture_report::Column::CreatedAt.lt(created_at))
-                .add(
-                    Condition::all()
-                        .add(minecraft_texture_report::Column::CreatedAt.eq(created_at))
-                        .add(minecraft_texture_report::Column::Id.lt(id)),
-                ),
-        );
+        query = query.filter(after_value(
+            minecraft_texture_report::Column::CreatedAt,
+            minecraft_texture_report::Column::Id,
+            created_at,
+            id,
+            SortOrder::Desc,
+        ));
     }
 
-    let items = query
-        .order_by_desc(minecraft_texture_report::Column::CreatedAt)
-        .order_by_desc(minecraft_texture_report::Column::Id)
-        .limit(limit.overfetch())
-        .all(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
+    let items = order_by_column_with_id(
+        query,
+        minecraft_texture_report::Column::CreatedAt,
+        SortOrder::Desc,
+        minecraft_texture_report::Column::Id,
+    )
+    .limit(limit.overfetch())
+    .all(db)
+    .await
+    .map_aster_err(AsterError::database_operation)?;
     Ok(CursorPage::from_overfetch(items, total, limit, |report| {
         DateTimeIdCursor {
             value: report.created_at,

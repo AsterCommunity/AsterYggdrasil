@@ -1,7 +1,7 @@
 //! A provider row as the external sign-in reads it: the driver's configuration, with its client
 //! secret opened, and the policy Forge's external flows judge a sign-in with.
 
-use aster_forge_auth::external::sign_in::{AccountCreation, ProviderPolicy};
+use aster_forge_auth::external::sign_in::{AccountCreation, MailAvailability, ProviderPolicy};
 use aster_forge_external_auth::provider::{
     ExternalAuthProviderConfig, ExternalAuthProviderOptions, MicrosoftTenantId, microsoft,
     parse_external_auth_provider_options,
@@ -11,7 +11,7 @@ use aster_yggdrasil_model::entities::external_auth_provider;
 use aster_yggdrasil_model::types::external_auth::ExternalAuthAccountCreation;
 
 use crate::api::error_code::AsterErrorCode;
-use crate::config::{Config, RuntimeConfig};
+use crate::config::Config;
 use crate::errors::{AsterError, Result};
 use crate::utils::OUTBOUND_HTTP_USER_AGENT;
 
@@ -106,67 +106,9 @@ fn open_client_secret(keys: &SecretKeys, provider_id: i64, envelope: &str) -> Re
     })
 }
 
-/// Whether mail delivery is configured (an SMTP host and a from address), as the external
-/// sign-in's policy reads it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MailDelivery {
-    /// Mail delivery is configured: a confirmation link can be sent.
-    Configured,
-    /// Mail delivery is not configured: no confirmation link can be sent.
-    Unconfigured,
-}
-
-impl MailDelivery {
-    /// The mail delivery the runtime configuration gives now (an SMTP host and a from address).
-    #[must_use]
-    pub fn of(runtime_config: &RuntimeConfig) -> Self {
-        if runtime_config.mail_settings().is_configured() {
-            Self::Configured
-        } else {
-            Self::Unconfigured
-        }
-    }
-
-    /// Refuses a step that needs the mail step's confirmation link while mail delivery is not
-    /// configured.
-    ///
-    /// # Errors
-    ///
-    /// `mail.not_configured` while mail delivery is not configured.
-    pub fn require_configured(self) -> Result<()> {
-        match self {
-            Self::Configured => Ok(()),
-            Self::Unconfigured => Err(AsterError::mail_not_configured(
-                "configure mail delivery before confirming an email address by mail",
-            )),
-        }
-    }
-}
-
-/// The external sign-in policy of `provider` under Yggdrasil's settings: the policy Forge's
-/// external flows read, and the mail delivery the callback and the mail step consult.
-#[derive(Clone, Debug)]
-pub struct ExternalSignInPolicy {
-    /// The policy Forge's external flows read.
-    pub provider: ProviderPolicy,
-    mail_delivery: MailDelivery,
-}
-
-impl ExternalSignInPolicy {
-    /// Refuses a sign-in step that needs the mail step's confirmation link while mail delivery
-    /// is not configured.
-    ///
-    /// # Errors
-    ///
-    /// `mail.not_configured` while mail delivery is not configured.
-    pub fn require_mail_delivery(&self) -> Result<()> {
-        self.mail_delivery.require_configured()
-    }
-}
-
 /// The policy Forge's external flows judge a sign-in through `provider` with; `registration_open`
-/// says whether the instance takes new accounts at all, and `mail_delivery` whether mail delivery
-/// can send a confirmation link.
+/// says whether the instance takes new accounts at all, and `mail` whether mail delivery can send
+/// a confirmation link.
 ///
 /// A stored trusted tenant that no longer fits the provider (its tenant changed outside the admin
 /// form, which refuses that) counts as none, with a warning, so sign-ins go on without the
@@ -174,10 +116,8 @@ impl ExternalSignInPolicy {
 ///
 /// Without mail delivery a provider stored to create accounts after mail confirmation creates
 /// them at the first sign-in instead: the confirmation the setting asks for could never be sent.
-/// An address the provider does not vouch for is then refused (`mail.not_configured`) by the
-/// sign-in itself, never sent to the mail step: the returned policy's
-/// [`require_mail_delivery`](ExternalSignInPolicy::require_mail_delivery) says so for the
-/// callback and the mail step.
+/// An address the provider does not vouch for is refused (`mail.not_configured`) by Forge's
+/// flows themselves, before a pending sign-in is stored or a mail is written.
 ///
 /// # Errors
 ///
@@ -185,43 +125,39 @@ impl ExternalSignInPolicy {
 pub fn provider_policy(
     provider: &external_auth_provider::Model,
     registration_open: bool,
-    mail_delivery: MailDelivery,
-) -> Result<ExternalSignInPolicy> {
+    mail: MailAvailability,
+) -> Result<ProviderPolicy> {
     let allowed_domains = parse_allowed_domains(provider.allowed_domains.as_deref())?;
-    Ok(ExternalSignInPolicy {
-        provider: ProviderPolicy {
-            enabled: provider.enabled,
-            display_name: provider.display_name.clone(),
-            kind: provider.provider_kind.into(),
-            account_creation: match provider.account_creation {
-                ExternalAuthAccountCreation::Immediate => AccountCreation::Immediate,
-                ExternalAuthAccountCreation::AfterMailConfirmation
-                    if mail_delivery == MailDelivery::Unconfigured =>
-                {
-                    AccountCreation::Immediate
-                }
-                ExternalAuthAccountCreation::AfterMailConfirmation => {
-                    AccountCreation::AfterMailConfirmation
-                }
-            },
-            registration_open,
-            allowed_domains: (!allowed_domains.is_empty()).then_some(allowed_domains),
-            authoritative_domains: parse_allowed_domains(
-                provider.authoritative_domains.as_deref(),
-            )?,
-            trusted_tenant: provider.trusted_tenant.as_deref().and_then(|tenant| {
-                trusted_tenant(provider, tenant)
-                    .inspect_err(|error| {
-                        tracing::warn!(
-                            provider_id = provider.id,
-                            %error,
-                            "the trusted tenant no longer fits the provider; treated as none"
-                        );
-                    })
-                    .ok()
-            }),
+    Ok(ProviderPolicy {
+        enabled: provider.enabled,
+        display_name: provider.display_name.clone(),
+        kind: provider.provider_kind.into(),
+        account_creation: match provider.account_creation {
+            ExternalAuthAccountCreation::Immediate => AccountCreation::Immediate,
+            ExternalAuthAccountCreation::AfterMailConfirmation
+                if mail == MailAvailability::Unavailable =>
+            {
+                AccountCreation::Immediate
+            }
+            ExternalAuthAccountCreation::AfterMailConfirmation => {
+                AccountCreation::AfterMailConfirmation
+            }
         },
-        mail_delivery,
+        registration_open,
+        mail,
+        allowed_domains: (!allowed_domains.is_empty()).then_some(allowed_domains),
+        authoritative_domains: parse_allowed_domains(provider.authoritative_domains.as_deref())?,
+        trusted_tenant: provider.trusted_tenant.as_deref().and_then(|tenant| {
+            trusted_tenant(provider, tenant)
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        provider_id = provider.id,
+                        %error,
+                        "the trusted tenant no longer fits the provider; treated as none"
+                    );
+                })
+                .ok()
+        }),
     })
 }
 

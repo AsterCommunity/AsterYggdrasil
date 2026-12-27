@@ -45,9 +45,10 @@ impl Write<'_> {
                 .map(Switch::get)
                 .map_err(|error| ConfigCoreError::rejected_value(switch.key(), error));
         }
+        // `ConfigReadError` keeps its key as the core's `InvalidTypedValue`.
         Ok(switch
             .read(self.current)
-            .map_err(|error| ConfigCoreError::rejected_value(switch.key(), error))?
+            .map_err(ConfigCoreError::from)?
             .get())
     }
 
@@ -59,7 +60,7 @@ impl Write<'_> {
         } else {
             PUBLIC_SITE_URL
                 .read(self.current)
-                .map_err(|error| ConfigCoreError::rejected_value(PUBLIC_SITE_URL.key(), error))?
+                .map_err(ConfigCoreError::from)?
         };
         Ok(!origins.as_slice().is_empty())
     }

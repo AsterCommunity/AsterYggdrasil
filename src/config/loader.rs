@@ -291,7 +291,9 @@ pub(super) const GENERATED_SECRETS: &[GeneratedSecret<'static>] = &[
 ];
 
 /// The configuration file written on first start: the default configuration with its comments,
-/// without the generated secrets, which Forge adds.
+/// without the generated secrets, which Forge adds. The trusted-proxy default is written as the
+/// `private` keyword, not the CIDRs it expands to, so the template names the setting the
+/// operator overrides.
 fn default_config_template() -> Result<String> {
     let defaults =
         toml::to_string_pretty(&Config::default()).map_aster_err(AsterError::config_error)?;
@@ -313,6 +315,17 @@ fn default_config_template() -> Result<String> {
         }
         table.remove(secret.key);
     }
+    let Some(network_trust) = document
+        .get_mut("network_trust")
+        .and_then(toml_edit::Item::as_table_like_mut)
+    else {
+        return Err(AsterError::config_error(
+            "the default configuration has no [network_trust] table",
+        ));
+    };
+    let mut proxies = toml_edit::Array::new();
+    proxies.push(crate::config::schema::TRUSTED_PROXIES_PRIVATE_KEYWORD);
+    network_trust.insert("trusted_proxies", toml_edit::value(proxies));
     Ok(format!(
         "# AsterYggdrasil configuration file\n\
          # Generated on first startup; edit as needed.\n\

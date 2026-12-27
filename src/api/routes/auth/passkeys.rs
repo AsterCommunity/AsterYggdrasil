@@ -15,29 +15,13 @@ use actix_web::{HttpRequest, HttpResponse, web};
 use aster_forge_api::{CursorPage, DateTimeIdCursor};
 use aster_forge_api::{LimitQuery, parse_datetime_id_cursor};
 use aster_forge_auth::browser::RequestSourceMode;
-use chrono::{DateTime, Utc};
-use serde::Deserialize;
-use validator::Validate;
-
-#[derive(Debug, Clone, Copy, Default, Deserialize, Validate)]
-#[cfg_attr(
-    all(debug_assertions, feature = "openapi"),
-    derive(utoipa::IntoParams, utoipa::ToSchema)
-)]
-/// Cursor query for paginating the current user's passkeys.
-pub struct AuthCreatedAtCursorQuery {
-    /// Resume listing after passkeys created at or before this timestamp.
-    pub after_created_at: Option<DateTime<Utc>>,
-    /// Tiebreaker passkey ID for entries sharing the same `after_created_at`.
-    pub after_id: Option<i64>,
-}
 
 #[aster_forge_api_docs_macros::path(
     get,
     path = "/api/v1/auth/passkeys",
     tag = "auth",
     operation_id = "list_passkeys",
-    params(LimitQuery, AuthCreatedAtCursorQuery),
+    params(LimitQuery, aster_forge_api::CreatedAtCursorQuery),
     responses(
         (status = 200, description = "Registered passkeys for current user", body = inline(ApiResponse<CursorPage<passkey::PasskeyInfo, DateTimeIdCursor>>)),
         (status = 401, description = "Not authenticated"),
@@ -50,7 +34,7 @@ pub async fn list_passkeys(
     state: web::Data<AppState>,
     req: HttpRequest,
     page: web::Query<LimitQuery>,
-    cursor_query: web::Query<AuthCreatedAtCursorQuery>,
+    cursor_query: web::Query<aster_forge_api::CreatedAtCursorQuery>,
 ) -> Result<HttpResponse> {
     let user = local::current_user(state.get_ref(), &req)
         .await?

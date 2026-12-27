@@ -9,20 +9,7 @@ use crate::services::{ops::audit, ops::config};
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_forge_api::{CursorPage, IdCursor};
-use aster_forge_api::{LimitQuery, parse_id_cursor};
-use serde::Deserialize;
-
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
-#[cfg_attr(
-    all(debug_assertions, feature = "openapi"),
-    derive(utoipa::IntoParams, utoipa::ToSchema)
-)]
-/// Cursor pagination query for config listing, addressing entries after the
-/// given config ID.
-pub struct ConfigCursorQuery {
-    /// Config ID to start after for the next page.
-    pub after_id: Option<i64>,
-}
+use aster_forge_api::{IdCursorQuery, LimitQuery};
 
 fn current_admin_user_id(req: &HttpRequest) -> Result<i64> {
     req.extensions()
@@ -36,7 +23,7 @@ fn current_admin_user_id(req: &HttpRequest) -> Result<i64> {
     path = "/api/v1/admin/config",
     tag = "admin",
     operation_id = "list_config",
-    params(LimitQuery, ConfigCursorQuery),
+    params(LimitQuery, IdCursorQuery),
     responses(
         (status = 200, description = "List config entries", body = inline(ApiResponse<CursorPage<config::SystemConfig, IdCursor>>)),
         (status = 401, description = "Unauthorized"),
@@ -48,10 +35,10 @@ fn current_admin_user_id(req: &HttpRequest) -> Result<i64> {
 pub async fn list_config(
     state: web::Data<AppState>,
     query: web::Query<LimitQuery>,
-    cursor: web::Query<ConfigCursorQuery>,
+    cursor: web::Query<IdCursorQuery>,
 ) -> Result<HttpResponse> {
     let limit = query.limit_or(50, 100);
-    let after_id = parse_id_cursor(cursor.after_id, "config")?;
+    let after_id = cursor.cursor("config")?;
     tracing::debug!(
         limit = limit.get(),
         has_cursor = after_id.is_some(),
