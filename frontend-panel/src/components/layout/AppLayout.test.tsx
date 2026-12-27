@@ -103,6 +103,7 @@ describe("AppLayout", () => {
 			"/app/account/settings",
 			"/app/admin",
 			"/app/admin/users",
+			"/app/admin/user-groups",
 			"/app/admin/external-auth",
 			"/app/admin/yggdrasil-forwarding",
 			"/app/admin/texture-library",

@@ -644,6 +644,10 @@ fn texture_error_to_api_error(error: texture::TextureError) -> AsterError {
             AsterErrorCode::UserBanForbidden,
             error.protocol_message(),
         ),
+        texture::TextureErrorKind::LimitExceeded => AsterError::validation_error_code(
+            AsterErrorCode::MinecraftTextureLimitExceeded,
+            error.protocol_message(),
+        ),
         texture::TextureErrorKind::NotFound => AsterError::record_not_found_code(
             AsterErrorCode::MinecraftTextureNotFound,
             error.protocol_message(),

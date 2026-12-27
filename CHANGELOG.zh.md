@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`/auth/me` 返回重新验证方式** — `GET /api/v1/auth/me` 新增 `reverify`（`password`、`passkey`、`totp`、`provider_only` 或 `unavailable`）：操作要求近期登录而会话已过期时，账号能在原地确认身份的第一个方式；没有任何可确认方式且已绑定外部登录时为 `provider_only`，客户端引导用户回到 provider 重新登录；什么都不可用时为 `unavailable`。无锁读取的提示：操作与确认会再次核对该方式。
+- **用户组与档案/材质配额** — 管理员可管理用户组（`GET/POST /api/v1/admin/user-groups`、`GET/PATCH/DELETE /api/v1/admin/user-groups/{id}`），每个组设置 Minecraft 角色档案上限与材质上传上限；`0` 表示不限制，初始默认组（`默认用户组`）为 `0`/`0`。每个账号归属一个用户组，未显式分组时回落到不可删除的默认组；其他组只有在没有成员时才能删除（`user_group.not_empty`）。创建档案以及衣柜上传、启动器上传、公共材质库复制路径在达到上限时分别返回 `minecraft_profile.limit_exceeded` / `minecraft_texture.limit_exceeded`（启动器材质上传回答 `403 ForbiddenOperationException`）；重复内容复用不占额度，删除后释放额度。管理后台新增“用户组”页面，用户详情页可调整账号所属用户组。
 - **`/auth/me` 返回会话限制** — `GET /api/v1/auth/me` 新增 `session_status`（`AuthTokenStatus`：`authenticated`、`password_change_required`、`access_review_required`），与登录和刷新响应里的 `status` 是同一个值。客户端从服务端读取会话的下一步，而不是从用户字段推导或自己在客户端保存标记。
 - **外部登录创建的账号可设置首个密码** — 外部 provider 创建的账号没有本地密码。现在可通过 `PUT /api/v1/auth/password` 不携带 `current_password` 设置首个密码；近期登录证明该请求（超过 Forge 的 10 分钟近期窗口回答 `401 auth.sign_in_again`）。账号没有密码时 `AuthUserInfo.has_password` 为 `false`，个人设置页显示没有当前密码栏的“设置密码”表单。`GET /api/v1/auth/external-auth/links` 现要求完整会话，因此外部登录新建的账号会先被送到强制设置密码页。新增运行时设置 `auth_external_first_password_required`（默认 `true`）：外部登录新建的账号起始即要求修改密码，登录后跳到 `/app/force-password-change`；设为 `false` 则保持无密码，由用户随时设置。账号已有密码却省略 `current_password` 的请求回答 `400 auth.current_password_required`。
 

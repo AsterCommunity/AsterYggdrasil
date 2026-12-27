@@ -84,6 +84,7 @@ mod tests {
             avatar_source: AvatarSource::Upload,
             avatar_key: Some(avatar_key.to_string()),
             avatar_version: version,
+            user_group_id: None,
             created_at: crate::runtime::clock::system_clock()
                 .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
                 .expect("the system clock should read"),

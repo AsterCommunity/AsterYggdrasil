@@ -619,6 +619,8 @@ mod texture;
 mod texture_cache;
 #[path = "test_yggdrasil/texture_images.rs"]
 mod texture_images;
+#[path = "test_yggdrasil/user_groups.rs"]
+mod user_groups;
 #[path = "test_yggdrasil/wardrobe.rs"]
 mod wardrobe;
 #[path = "test_yggdrasil/wardrobe_upload.rs"]

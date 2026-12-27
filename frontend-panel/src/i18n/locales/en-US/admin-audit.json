@@ -8,6 +8,9 @@
 				"admin_create_invitation": "Created invitation",
 				"admin_create_user": "Created user",
 				"admin_create_user_ban": "Created user ban",
+				"admin_create_user_group": "Created user group",
+				"admin_update_user_group": "Updated user group",
+				"admin_delete_user_group": "Deleted user group",
 				"admin_create_yggdrasil_session_forward_server": "Created Yggdrasil session forwarding server",
 				"admin_delete_config": "Deleted config",
 				"admin_delete_external_auth_provider": "Deleted external auth provider",
@@ -109,6 +112,7 @@
 				"task": "Background task",
 				"user": "User",
 				"user_ban": "User ban",
+				"user_group": "User group",
 				"yggdrasil_session": "Yggdrasil session",
 				"yggdrasil_token": "Yggdrasil token"
 			},

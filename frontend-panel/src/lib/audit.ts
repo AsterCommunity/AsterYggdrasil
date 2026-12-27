@@ -19,6 +19,7 @@ export const AUDIT_ENTITY_TYPE_FILTER_VALUES = [
 	"mail",
 	"task",
 	"user_ban",
+	"user_group",
 	"minecraft_profile",
 	"minecraft_texture",
 	"yggdrasil_token",

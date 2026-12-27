@@ -171,6 +171,11 @@ export const adminRouteWarmupLoaders = [
 		load: () => import("@/pages/admin/AdminUserInvitationsPage"),
 	},
 	{
+		key: "route:admin-user-groups",
+		label: "AdminUserGroupsPage",
+		load: () => import("@/pages/admin/AdminUserGroupsPage"),
+	},
+	{
 		key: "route:admin-minecraft-profile",
 		label: "AdminMinecraftProfilePage",
 		load: () => import("@/pages/admin/AdminMinecraftProfilePage"),

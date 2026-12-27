@@ -18,6 +18,7 @@ pub mod system_info;
 pub mod tasks;
 pub mod texture_library;
 pub mod user_bans;
+pub mod user_groups;
 pub mod users;
 pub mod yggdrasil;
 
@@ -51,6 +52,9 @@ pub use texture_library::{
 pub use user_bans::{
     create_user_ban, get_user_ban, list_user_ban_events, list_user_bans, revoke_user_ban,
     update_user_ban,
+};
+pub use user_groups::{
+    create_user_group, delete_user_group, get_user_group, list_user_groups, update_user_group,
 };
 pub use users::{
     create_user, create_user_invitation, delete_user, get_user, list_user_invitations, list_users,
@@ -196,6 +200,15 @@ pub fn routes(rate_limits: &IpRateLimits) -> impl actix_web::dev::HttpServiceFac
                         "/{user_id}/minecraft-profiles",
                         web::get().to(list_user_minecraft_profiles),
                     ),
+            )
+            .service(
+                web::scope("/user-groups")
+                    .wrap(RequireAdminOrScope::new(permission::admin::USERS))
+                    .route("", web::get().to(list_user_groups))
+                    .route("", web::post().to(create_user_group))
+                    .route("/{id}", web::get().to(get_user_group))
+                    .route("/{id}", web::patch().to(update_user_group))
+                    .route("/{id}", web::delete().to(delete_user_group)),
             )
             .service(
                 web::scope("/user-bans")

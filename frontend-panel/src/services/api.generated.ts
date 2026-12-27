@@ -876,6 +876,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/user-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists every user group with its limits and member count; the default group comes first. */
+        get: operations["admin_list_user_groups"];
+        put?: never;
+        /** Creates a user group with profile and texture quotas and records it in the audit log. */
+        post: operations["admin_create_user_group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/user-groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Returns one user group by ID. */
+        get: operations["admin_get_user_group"];
+        put?: never;
+        post?: never;
+        /**
+         * Deletes a non-default user group; its members fall back to the default group, and the
+         *     deletion is recorded in the audit log.
+         */
+        delete: operations["admin_delete_user_group"];
+        options?: never;
+        head?: never;
+        /** Updates a user group's name and quotas and records the change in the audit log. */
+        patch: operations["admin_update_user_group"];
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -3514,6 +3554,13 @@ export interface components {
             email_verified_at?: string | null;
             /**
              * Format: int64
+             * @description Effective user group identifier (the default group when none is assigned).
+             */
+            group_id: number;
+            /** @description Effective user group display name. */
+            group_name: string;
+            /**
+             * Format: int64
              * @description Account identifier.
              */
             id: number;
@@ -3679,7 +3726,7 @@ export interface components {
             retryable: boolean;
         };
         /** @enum {string} */
-        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.current_password_required" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.access_review_required" | "auth.access_review_not_due" | "auth.access_review_pending" | "auth.recent_sign_in_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.captcha_unavailable" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.sign_in_again" | "auth.link_not_valid" | "auth.email_change_limited" | "auth.email_change_not_pending" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "auth.initial_admin_email_standing_blocked" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.value_too_large" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_library_withdrawn" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
+        AsterErrorCode: "success" | "bad_request" | "validation.failed" | "request.malformed" | "request.payload_too_large" | "not_found" | "internal_server_error" | "database.error" | "cache.error" | "storage.error" | "config.error" | "runtime.unavailable" | "endpoint.not_found" | "endpoint.method_not_allowed" | "rate_limited" | "auth.setup_required" | "auth.setup_already_completed" | "auth.registration_disabled" | "auth.password_policy_failed" | "auth.current_password_required" | "auth.username_exists" | "auth.email_exists" | "auth.email_blocked" | "auth.email_not_allowlisted" | "auth.user_disabled" | "auth.pending_activation" | "auth.password_change_required" | "auth.access_review_required" | "auth.access_review_not_due" | "auth.access_review_pending" | "auth.recent_sign_in_required" | "auth.passkey_login_disabled" | "auth.captcha_required" | "auth.captcha_invalid" | "auth.captcha_expired" | "auth.captcha_unavailable" | "auth.contact_verification_invalid" | "auth.contact_verification_expired" | "mail.not_configured" | "mail.delivery_failed" | "auth.credentials_failed" | "auth.token_expired" | "auth.token_invalid" | "auth.session_not_found" | "auth.sign_in_again" | "auth.link_not_valid" | "auth.email_change_limited" | "auth.email_change_not_pending" | "auth.session_revocation_failed" | "auth.csrf_missing" | "auth.csrf_invalid" | "auth.admin_required" | "auth.initial_admin_email_standing_blocked" | "forbidden" | "external_auth.error" | "external_auth.provider_not_found" | "external_auth.provider_disabled" | "external_auth.provider_misconfigured" | "external_auth.state_invalid" | "external_auth.state_expired" | "external_auth.callback_failed" | "external_auth.identity_conflict" | "external_auth.callback_redirect_uri_required" | "mail.template_invalid" | "mail.outbox_not_found" | "config.not_found" | "config.read_only" | "config.validation_failed" | "config.value_too_large" | "config.action_not_found" | "config.action_invalid" | "config.action_failed" | "audit_log.invalid_filter" | "task.not_found" | "task.invalid_state" | "task.retry_not_allowed" | "task.cleanup_failed" | "task.lease_conflict" | "minecraft_profile.not_found" | "minecraft_profile.uuid_invalid" | "minecraft_profile.name_invalid" | "minecraft_profile.name_taken" | "minecraft_profile.limit_exceeded" | "minecraft_profile.delete_forbidden" | "permission.not_registered" | "user_ban.not_found" | "user_ban.already_active" | "user_ban.not_active" | "user_ban.duration_invalid" | "user_ban.reason_invalid" | "user_ban.forbidden" | "user_group.not_found" | "user_group.name_invalid" | "user_group.name_taken" | "user_group.default_protected" | "user_group.not_empty" | "minecraft_texture.not_found" | "minecraft_texture.invalid_type" | "minecraft_texture.upload_disabled" | "minecraft_texture.invalid_png" | "minecraft_texture.invalid_dimensions" | "minecraft_texture.invalid_model" | "minecraft_texture.unsupported_mime" | "minecraft_texture.too_large" | "minecraft_texture.storage_failed" | "minecraft_texture.bind_conflict" | "minecraft_texture.limit_exceeded" | "wardrobe.texture_not_found" | "wardrobe.texture_type_mismatch" | "wardrobe.texture_delete_conflict" | "wardrobe.texture_name_invalid" | "wardrobe.texture_name_taken" | "wardrobe.texture_library_withdrawn" | "wardrobe.texture_duplicate" | "texture_library.tag_not_found" | "texture_library.tag_name_invalid" | "texture_library.tag_color_invalid" | "texture_library.tag_name_taken" | "texture_library.texture_not_found" | "texture_library.disabled" | "texture_library.texture_not_pending" | "texture_library.texture_not_published" | "texture_library.review_note_invalid" | "texture_report.texture_not_reportable" | "texture_report.self_report_not_allowed" | "texture_report.pending_exists" | "texture_report.message_invalid" | "texture_report.not_found" | "texture_report.not_pending" | "passkey.name_invalid" | "passkey.name_too_long" | "passkey.not_discoverable" | "avatar.not_found" | "avatar.file_required" | "avatar.upload_read_failed" | "avatar.empty_image" | "avatar.source_invalid" | "avatar.size_invalid" | "avatar.render_failed" | "avatar.output_invalid" | "config.public_site_url_required" | "config.public_site_url_invalid" | "frontend_config.unavailable";
         /**
          * @description One auditable operation, persisted with its stable snake_case name.
          *
@@ -3687,7 +3734,7 @@ export interface components {
          *     the admin audit view; never rename an existing entry.
          * @enum {string}
          */
-        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_activation_mailed" | "user_activation_failed" | "user_activation_refused" | "user_address_taken_noticed" | "user_password_reset_refused" | "user_credentials_removed" | "user_cancel_email_change" | "user_email_change_refused" | "user_finish_access_review" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "user_passkey_counter_regression" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_prove_email" | "admin_unprove_email" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_change_refused" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "task_cancel" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "user_external_auth_create" | "user_external_auth_email_proven" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check" | "user_reverify" | "user_email_proven";
+        AuditAction: "system_setup" | "server_start" | "server_shutdown" | "config_update" | "config_delete" | "config_action_execute" | "user_register" | "user_login" | "user_logout" | "user_refresh_token" | "user_revoke_session" | "user_revoke_other_sessions" | "user_change_password" | "user_confirm_registration" | "user_request_email_change" | "user_resend_email_change" | "user_confirm_email_change" | "user_request_password_reset" | "user_confirm_password_reset" | "user_activation_mailed" | "user_activation_failed" | "user_activation_refused" | "user_address_taken_noticed" | "user_password_reset_refused" | "user_credentials_removed" | "user_cancel_email_change" | "user_email_change_refused" | "user_finish_access_review" | "user_update_profile" | "user_passkey_register" | "user_passkey_rename" | "user_passkey_delete" | "user_passkey_login" | "user_passkey_counter_regression" | "admin_create_user" | "admin_update_user" | "admin_disable_user" | "admin_delete_user" | "admin_create_invitation" | "admin_revoke_invitation" | "admin_revoke_user_sessions" | "admin_prove_email" | "admin_unprove_email" | "admin_create_user_ban" | "admin_update_user_ban" | "admin_revoke_user_ban" | "admin_create_user_group" | "admin_update_user_group" | "admin_delete_user_group" | "admin_change_refused" | "admin_delete_config" | "admin_cleanup_tasks" | "task_retry" | "task_cancel" | "admin_create_external_auth_provider" | "admin_update_external_auth_provider" | "admin_delete_external_auth_provider" | "admin_test_external_auth_provider" | "admin_create_yggdrasil_session_forward_server" | "admin_update_yggdrasil_session_forward_server" | "admin_delete_yggdrasil_session_forward_server" | "mail_send" | "mail_delivery_failed" | "external_auth_provider_create" | "external_auth_provider_update" | "external_auth_provider_delete" | "user_external_auth_login" | "user_external_auth_link" | "user_external_auth_unlink" | "user_external_auth_create" | "user_external_auth_email_proven" | "minecraft_profile_create" | "minecraft_profile_rename" | "minecraft_profile_delete" | "minecraft_texture_upload" | "minecraft_texture_bind" | "minecraft_texture_delete" | "minecraft_texture_library_submit" | "minecraft_texture_library_withdraw" | "minecraft_texture_library_approve" | "minecraft_texture_library_reject" | "minecraft_texture_library_unpublish" | "minecraft_texture_report_create" | "minecraft_texture_report_accept" | "minecraft_texture_report_reject" | "yggdrasil_authenticate" | "yggdrasil_refresh_token" | "yggdrasil_invalidate_token" | "yggdrasil_signout" | "yggdrasil_join_server" | "yggdrasil_session_forward_check" | "user_reverify" | "user_email_proven";
         /**
          * @description Kind of the entity an audit entry points at, paired with the entry's
          *     entity id.
@@ -3696,7 +3743,7 @@ export interface components {
          *     the admin audit view; never rename an existing entry.
          * @enum {string}
          */
-        AuditEntityType: "system" | "system_config" | "user" | "invitation" | "auth_session" | "passkey" | "external_auth_provider" | "external_auth_identity" | "api_token" | "mail" | "task" | "user_ban" | "minecraft_profile" | "minecraft_texture" | "yggdrasil_token" | "yggdrasil_session";
+        AuditEntityType: "system" | "system_config" | "user" | "invitation" | "auth_session" | "passkey" | "external_auth_provider" | "external_auth_identity" | "api_token" | "mail" | "task" | "user_ban" | "user_group" | "minecraft_profile" | "minecraft_texture" | "yggdrasil_token" | "yggdrasil_session";
         /** @description One audit log record as served to the admin audit query API. */
         AuditLogEntry: {
             /** @description Audited action kind. */
@@ -4213,6 +4260,21 @@ export interface components {
              */
             starts_at?: string | null;
         };
+        /** @description Admin request body for creating a user group with profile and texture quotas. */
+        CreateUserGroupReq: {
+            /**
+             * Format: int64
+             * @description Maximum Minecraft profiles per member; `0` means unlimited.
+             */
+            max_profiles: number;
+            /**
+             * Format: int64
+             * @description Maximum textures per member; `0` means unlimited.
+             */
+            max_textures: number;
+            /** @description Group display name; 1-64 characters after trimming. */
+            name: string;
+        };
         /** @description Admin request body for inviting a new user by email. */
         CreateUserInvitationReq: {
             /** @description Recipient email address; must be valid and not already registered. */
@@ -4544,6 +4606,13 @@ export interface components {
                 email_standing: components["schemas"]["UserEmailStanding"];
                 /** @description When the owner proved the address, if they did. */
                 email_verified_at?: string | null;
+                /**
+                 * Format: int64
+                 * @description Effective user group identifier (the default group when none is assigned).
+                 */
+                group_id: number;
+                /** @description Effective user group display name. */
+                group_name: string;
                 /**
                  * Format: int64
                  * @description Account identifier.
@@ -7428,6 +7497,11 @@ export interface components {
             password?: string | null;
             role?: components["schemas"]["UserRole"] | null;
             status?: components["schemas"]["UserStatus"] | null;
+            /**
+             * Format: int64
+             * @description Moves the account to this user group (`null` or omission keeps the current group).
+             */
+            user_group_id?: number | null;
             /** @description New username when provided; validated like registration. */
             username?: string | null;
         };
@@ -7552,6 +7626,21 @@ export interface components {
              * @description Replacement start time; omit to keep.
              */
             starts_at?: string | null;
+        };
+        /** @description Admin request body for partially updating a user group. Omitted fields keep their value. */
+        UpdateUserGroupReq: {
+            /**
+             * Format: int64
+             * @description Replacement profile limit; `0` means unlimited.
+             */
+            max_profiles?: number | null;
+            /**
+             * Format: int64
+             * @description Replacement texture limit; `0` means unlimited.
+             */
+            max_textures?: number | null;
+            /** @description Replacement group display name; 1-64 characters after trimming. */
+            name?: string | null;
         };
         /** @description Request body for updating one texture in the current user's wardrobe. */
         UpdateWardrobeTextureReq: {
@@ -7704,6 +7793,37 @@ export interface components {
          * @enum {string}
          */
         UserEmailStanding: "awaiting_activation" | "unchecked" | "assumed" | "proven";
+        /** @description Administrator-facing view of a user group. */
+        UserGroupInfo: {
+            /** @description Creation time. */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description Group identifier.
+             */
+            id: number;
+            /** @description Whether this is the default group every account falls back to. */
+            is_default: boolean;
+            /**
+             * Format: int64
+             * @description Maximum Minecraft profiles per member; `0` means unlimited.
+             */
+            max_profiles: number;
+            /**
+             * Format: int64
+             * @description Maximum textures per member; `0` means unlimited.
+             */
+            max_textures: number;
+            /**
+             * Format: int64
+             * @description Number of accounts whose effective group is this one.
+             */
+            member_count: number;
+            /** @description Display name. */
+            name: string;
+            /** @description Last change time. */
+            updated_at: string;
+        };
         /**
          * @description Lifecycle state of an invitation, as an administrator's list shows it.
          * @enum {string}
@@ -12186,6 +12306,409 @@ export interface operations {
             };
         };
     };
+    admin_list_user_groups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description User groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        data?: {
+                            /** @description Creation time. */
+                            created_at: string;
+                            /**
+                             * Format: int64
+                             * @description Group identifier.
+                             */
+                            id: number;
+                            /** @description Whether this is the default group every account falls back to. */
+                            is_default: boolean;
+                            /**
+                             * Format: int64
+                             * @description Maximum Minecraft profiles per member; `0` means unlimited.
+                             */
+                            max_profiles: number;
+                            /**
+                             * Format: int64
+                             * @description Maximum textures per member; `0` means unlimited.
+                             */
+                            max_textures: number;
+                            /**
+                             * Format: int64
+                             * @description Number of accounts whose effective group is this one.
+                             */
+                            member_count: number;
+                            /** @description Display name. */
+                            name: string;
+                            /** @description Last change time. */
+                            updated_at: string;
+                        }[];
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_create_user_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUserGroupReq"];
+            };
+        };
+        responses: {
+            /** @description User group created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Administrator-facing view of a user group. */
+                        data?: {
+                            /** @description Creation time. */
+                            created_at: string;
+                            /**
+                             * Format: int64
+                             * @description Group identifier.
+                             */
+                            id: number;
+                            /** @description Whether this is the default group every account falls back to. */
+                            is_default: boolean;
+                            /**
+                             * Format: int64
+                             * @description Maximum Minecraft profiles per member; `0` means unlimited.
+                             */
+                            max_profiles: number;
+                            /**
+                             * Format: int64
+                             * @description Maximum textures per member; `0` means unlimited.
+                             */
+                            max_textures: number;
+                            /**
+                             * Format: int64
+                             * @description Number of accounts whose effective group is this one.
+                             */
+                            member_count: number;
+                            /** @description Display name. */
+                            name: string;
+                            /** @description Last change time. */
+                            updated_at: string;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Invalid user group or name already taken */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_get_user_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User group ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description User group */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Administrator-facing view of a user group. */
+                        data?: {
+                            /** @description Creation time. */
+                            created_at: string;
+                            /**
+                             * Format: int64
+                             * @description Group identifier.
+                             */
+                            id: number;
+                            /** @description Whether this is the default group every account falls back to. */
+                            is_default: boolean;
+                            /**
+                             * Format: int64
+                             * @description Maximum Minecraft profiles per member; `0` means unlimited.
+                             */
+                            max_profiles: number;
+                            /**
+                             * Format: int64
+                             * @description Maximum textures per member; `0` means unlimited.
+                             */
+                            max_textures: number;
+                            /**
+                             * Format: int64
+                             * @description Number of accounts whose effective group is this one.
+                             */
+                            member_count: number;
+                            /** @description Display name. */
+                            name: string;
+                            /** @description Last change time. */
+                            updated_at: string;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description User group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_delete_user_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User group ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description User group deleted; its members returned to the default group */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Administrator-facing view of a user group. */
+                        data?: {
+                            /** @description Creation time. */
+                            created_at: string;
+                            /**
+                             * Format: int64
+                             * @description Group identifier.
+                             */
+                            id: number;
+                            /** @description Whether this is the default group every account falls back to. */
+                            is_default: boolean;
+                            /**
+                             * Format: int64
+                             * @description Maximum Minecraft profiles per member; `0` means unlimited.
+                             */
+                            max_profiles: number;
+                            /**
+                             * Format: int64
+                             * @description Maximum textures per member; `0` means unlimited.
+                             */
+                            max_textures: number;
+                            /**
+                             * Format: int64
+                             * @description Number of accounts whose effective group is this one.
+                             */
+                            member_count: number;
+                            /** @description Display name. */
+                            name: string;
+                            /** @description Last change time. */
+                            updated_at: string;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description The default user group cannot be deleted */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description User group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    admin_update_user_group: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User group ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserGroupReq"];
+            };
+        };
+        responses: {
+            /** @description User group updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        code: components["schemas"]["AsterErrorCode"];
+                        /** @description Administrator-facing view of a user group. */
+                        data?: {
+                            /** @description Creation time. */
+                            created_at: string;
+                            /**
+                             * Format: int64
+                             * @description Group identifier.
+                             */
+                            id: number;
+                            /** @description Whether this is the default group every account falls back to. */
+                            is_default: boolean;
+                            /**
+                             * Format: int64
+                             * @description Maximum Minecraft profiles per member; `0` means unlimited.
+                             */
+                            max_profiles: number;
+                            /**
+                             * Format: int64
+                             * @description Maximum textures per member; `0` means unlimited.
+                             */
+                            max_textures: number;
+                            /**
+                             * Format: int64
+                             * @description Number of accounts whose effective group is this one.
+                             */
+                            member_count: number;
+                            /** @description Display name. */
+                            name: string;
+                            /** @description Last change time. */
+                            updated_at: string;
+                        };
+                        error?: components["schemas"]["ApiErrorInfo_TupleUnit"];
+                        msg: string;
+                    };
+                };
+            };
+            /** @description Invalid user group or name already taken */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description User group not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     admin_list_users: {
         parameters: {
             query?: {
@@ -12624,6 +13147,13 @@ export interface operations {
                             email_verified_at?: string | null;
                             /**
                              * Format: int64
+                             * @description Effective user group identifier (the default group when none is assigned).
+                             */
+                            group_id: number;
+                            /** @description Effective user group display name. */
+                            group_name: string;
+                            /**
+                             * Format: int64
                              * @description Account identifier.
                              */
                             id: number;
@@ -12771,6 +13301,13 @@ export interface operations {
                             email_standing: components["schemas"]["UserEmailStanding"];
                             /** @description When the owner proved the address, if they did. */
                             email_verified_at?: string | null;
+                            /**
+                             * Format: int64
+                             * @description Effective user group identifier (the default group when none is assigned).
+                             */
+                            group_id: number;
+                            /** @description Effective user group display name. */
+                            group_name: string;
                             /**
                              * Format: int64
                              * @description Account identifier.

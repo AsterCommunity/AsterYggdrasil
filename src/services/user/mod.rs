@@ -8,5 +8,6 @@ pub use admin_actor::ResourceWriter;
 pub(super) use admin_actor::role_in;
 mod admin_guard;
 pub mod ban;
+pub mod group;
 pub mod invitation;
 pub mod profile;

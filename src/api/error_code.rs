@@ -175,6 +175,13 @@ define_error_codes! {
     UserBanReasonInvalid => "user_ban.reason_invalid",
     UserBanForbidden => "user_ban.forbidden",
 
+    // User group and quota errors.
+    UserGroupNotFound => "user_group.not_found",
+    UserGroupNameInvalid => "user_group.name_invalid",
+    UserGroupNameTaken => "user_group.name_taken",
+    UserGroupDefaultProtected => "user_group.default_protected",
+    UserGroupNotEmpty => "user_group.not_empty",
+
     // Minecraft texture asset and binding errors.
     MinecraftTextureNotFound => "minecraft_texture.not_found",
     MinecraftTextureInvalidType => "minecraft_texture.invalid_type",
@@ -186,6 +193,7 @@ define_error_codes! {
     MinecraftTextureTooLarge => "minecraft_texture.too_large",
     MinecraftTextureStoreFailed => "minecraft_texture.storage_failed",
     MinecraftTextureBindConflict => "minecraft_texture.bind_conflict",
+    MinecraftTextureLimitExceeded => "minecraft_texture.limit_exceeded",
 
     // Wardrobe-specific texture library errors.
     WardrobeTextureNotFound => "wardrobe.texture_not_found",

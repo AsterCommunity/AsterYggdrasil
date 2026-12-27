@@ -46,6 +46,9 @@ const AdminUsersPage = lazyWithPreload(
 const AdminUserInvitationsPage = lazyWithPreload(
 	() => import("@/pages/admin/AdminUserInvitationsPage"),
 );
+const AdminUserGroupsPage = lazyWithPreload(
+	() => import("@/pages/admin/AdminUserGroupsPage"),
+);
 const AdminMinecraftProfilePage = lazyWithPreload(
 	() => import("@/pages/admin/AdminMinecraftProfilePage"),
 );
@@ -75,6 +78,10 @@ export const adminRoutes = [
 					{
 						path: adminPaths.userInvitations,
 						element: <AdminUserInvitationsPage />,
+					},
+					{
+						path: adminPaths.userGroups,
+						element: <AdminUserGroupsPage />,
 					},
 					{
 						path: adminPaths.minecraftProfile,

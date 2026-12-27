@@ -670,6 +670,7 @@ where
                 else {
                     return Ok(None);
                 };
+                let owner_group = owner.user_group_id;
                 let now = state.clock().now(&owner)?;
                 if let Some(existing) = minecraft_texture_repo::find_wardrobe_by_fingerprint(
                     txn,
@@ -694,6 +695,8 @@ where
                     }
                     return Ok(Some(existing));
                 }
+                // Only a new texture row consumes quota; a content reuse above does not.
+                user_services::group::ensure_texture_slot_in(txn, user_id, owner_group).await?;
                 let blob = match crate::db::repository::texture_blob_repo::find_active_by_hash(
                     txn,
                     &processing.hash,

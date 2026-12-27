@@ -102,6 +102,12 @@ aster_forge_macros::str_enum! {
         AdminUpdateUserBan => "admin_update_user_ban",
         /// Audit action stored and serialized as `admin_revoke_user_ban`.
         AdminRevokeUserBan => "admin_revoke_user_ban",
+        /// Audit action stored and serialized as `admin_create_user_group`.
+        AdminCreateUserGroup => "admin_create_user_group",
+        /// Audit action stored and serialized as `admin_update_user_group`.
+        AdminUpdateUserGroup => "admin_update_user_group",
+        /// Audit action stored and serialized as `admin_delete_user_group`.
+        AdminDeleteUserGroup => "admin_delete_user_group",
         /// Audit action stored and serialized as `admin_change_refused`.
         AdminChangeRefused => "admin_change_refused",
         /// Audit action stored and serialized as `admin_delete_config`.
@@ -264,6 +270,9 @@ impl AuditAction {
             | Self::AdminCreateUserBan
             | Self::AdminUpdateUserBan
             | Self::AdminRevokeUserBan
+            | Self::AdminCreateUserGroup
+            | Self::AdminUpdateUserGroup
+            | Self::AdminDeleteUserGroup
             | Self::AdminChangeRefused => "admin",
             Self::MinecraftTextureLibraryApprove
             | Self::MinecraftTextureLibraryReject
@@ -319,6 +328,8 @@ aster_forge_macros::str_enum! {
         Task => "task",
         /// Audit entity type stored and serialized as `user_ban`.
         UserBan => "user_ban",
+        /// Audit entity type stored and serialized as `user_group`.
+        UserGroup => "user_group",
         /// Audit entity type stored and serialized as `minecraft_profile`.
         MinecraftProfile => "minecraft_profile",
         /// Audit entity type stored and serialized as `minecraft_texture`.

@@ -6,6 +6,7 @@
 			"overview": "概况",
 			"settings": "系统设置",
 			"users": "用户",
+			"userGroups": "用户组",
 			"config": "配置",
 			"externalAuth": "外部认证",
 			"yggdrasilForwarding": "Yggdrasil 转发",

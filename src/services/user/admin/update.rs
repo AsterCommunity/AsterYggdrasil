@@ -25,7 +25,7 @@ use super::{
     AdminEmailStandingAction, AdminUpdateUserInput, AdminUserInfo, account_status, get_user,
 };
 use crate::api::error_code::AsterErrorCode;
-use crate::db::repository::{account_profile_repo, user_operator_scope_repo};
+use crate::db::repository::{account_profile_repo, user_group_repo, user_operator_scope_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
 use crate::runtime::{MailRuntimeState, SharedRuntimeState};
@@ -300,6 +300,25 @@ where
             } else {
                 None
             };
+            // The group must exist when the request names one; moving into the default group
+            // stores no explicit membership (`None`), matching every account without a group.
+            let group_change = match input.user_group_id {
+                Some(group_id) => {
+                    // Lock the target group: a concurrent deletion counts its members and
+                    // deletes the row under this lock, so the assignment either lands before the
+                    // deletion (which then refuses with `not_empty`) or sees the group gone.
+                    let group = user_group_repo::lock_by_id(&txn, group_id)
+                        .await?
+                        .ok_or_else(|| {
+                            AsterError::record_not_found_code(
+                                AsterErrorCode::UserGroupNotFound,
+                                format!("user group #{group_id}"),
+                            )
+                        })?;
+                    Some((!group.is_default).then_some(group.id))
+                }
+                None => None,
+            };
             let administered = flows.administer_in(held, &changes, info).await?;
             if let Some(refused) = refusal(administered.outcome()) {
                 // A withdrawal the actor may otherwise make hits the initial-administrator guard
@@ -320,16 +339,21 @@ where
                 return Ok(Answer::Refused(refused));
             }
             let mailed = administered.mailed();
-            if let Some((role, scopes)) = new_role {
+            if new_role.is_some() || group_change.is_some() {
                 let held = administered.into_held();
                 let txn = held.auth().transaction();
                 let now = held.locked_at();
                 let mut active: aster_yggdrasil_model::entities::account_profile::ActiveModel =
                     profile.into_row().into();
-                active.role = Set(role);
+                if let Some((role, scopes)) = new_role {
+                    active.role = Set(role);
+                    user_operator_scope_repo::replace_for_user(&txn, id, &scopes, now).await?;
+                }
+                if let Some(group_id) = group_change {
+                    active.user_group_id = Set(group_id);
+                }
                 active.updated_at = Set(now);
                 account_profile_repo::update(&txn, active).await?;
-                user_operator_scope_repo::replace_for_user(&txn, id, &scopes, now).await?;
             }
             Ok(Answer::Written { mailed })
         },

@@ -506,6 +506,7 @@ fn staff_texture_error(error: texture::TextureError) -> AsterError {
         | texture::TextureErrorKind::InvalidDimensions
         | texture::TextureErrorKind::InvalidDisplayName
         | texture::TextureErrorKind::LibraryWithdrawn
+        | texture::TextureErrorKind::LimitExceeded
         | texture::TextureErrorKind::Storage
         | texture::TextureErrorKind::Internal => {
             AsterError::internal_error(error.protocol_message())

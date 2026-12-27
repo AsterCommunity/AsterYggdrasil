@@ -21,7 +21,7 @@ use aster_yggdrasil_model::entities::{
     account_profile, auth_session_extra, external_auth_provider, minecraft_profile,
     minecraft_profile_texture, minecraft_texture, minecraft_texture_report, minecraft_texture_tag,
     minecraft_texture_tag_binding, passkey, texture_blob, texture_library_round, user_ban,
-    user_ban_event, user_operator_scope, wardrobe_item, yggdrasil_session_extra,
+    user_ban_event, user_group, user_operator_scope, wardrobe_item, yggdrasil_session_extra,
     yggdrasil_session_forward_server,
 };
 use sea_orm::{
@@ -68,6 +68,7 @@ fn all_entity_schemas() -> Vec<EntitySchema> {
         entity_schema!(texture_library_round::Entity),
         entity_schema!(user_ban::Entity),
         entity_schema!(user_ban_event::Entity),
+        entity_schema!(user_group::Entity),
         entity_schema!(user_operator_scope::Entity),
         entity_schema!(wardrobe_item::Entity),
         entity_schema!(yggdrasil_session_extra::Entity),

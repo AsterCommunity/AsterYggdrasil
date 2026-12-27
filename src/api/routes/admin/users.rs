@@ -384,6 +384,7 @@ pub async fn update_user(
             must_change_password: body.must_change_password,
             activate: body.activate,
             email_standing: body.email_standing,
+            user_group_id: body.user_group_id,
         },
         &info,
     )

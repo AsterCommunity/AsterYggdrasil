@@ -6,7 +6,10 @@ import { handleApiError } from "@/hooks/useApiError";
 import { canAdminister, canAssignRights } from "@/lib/adminActor";
 import { logger } from "@/lib/logger";
 import { passwordSchema } from "@/lib/validation";
-import { adminMinecraftProfileService } from "@/services/adminService";
+import {
+	adminMinecraftProfileService,
+	adminUserGroupService,
+} from "@/services/adminService";
 import { useAuthStore } from "@/stores/authStore";
 import type {
 	AdminUserInfo,
@@ -14,6 +17,7 @@ import type {
 	MinecraftTextureMetadata,
 	PermissionId,
 	UpdateAdminUserRequest,
+	UserGroupInfo,
 	UserRole,
 	UserStatus,
 } from "@/types/api";
@@ -43,6 +47,7 @@ type UserDetailDraftState = {
 	activating: boolean;
 	confirmPassword: string;
 	email: string;
+	groupId: number;
 	password: string;
 	passwordError?: string;
 	confirmPasswordError?: string;
@@ -63,6 +68,7 @@ type UserDetailDraftAction =
 	| { type: "set_busy"; field: BusyField; value: boolean }
 	| { type: "set_confirm_password"; value: string }
 	| { type: "set_email"; value: string }
+	| { type: "set_group_id"; value: number }
 	| { type: "set_password"; value: string }
 	| {
 			type: "set_password_errors";
@@ -85,6 +91,7 @@ function createUserDraftState(user: AdminUserInfo): UserDetailDraftState {
 		activating: false,
 		confirmPassword: "",
 		email: user.email,
+		groupId: user.group_id,
 		password: "",
 		revokingSessions: false,
 		savingForcePasswordChange: false,
@@ -131,6 +138,11 @@ function userDetailDraftReducer(
 				...state,
 				email: action.value,
 			};
+		case "set_group_id":
+			return {
+				...state,
+				groupId: action.value,
+			};
 		case "set_password":
 			return {
 				...state,
@@ -170,6 +182,7 @@ function userDetailDraftKey(user: AdminUserInfo) {
 		user.id,
 		user.username,
 		user.email,
+		user.group_id,
 		(user.operator_scopes ?? []).join(","),
 		user.role,
 		user.status,
@@ -233,11 +246,13 @@ export function UserDetailPanel({
 	const previousMinecraftProfileUserIdRef = useRef(user.id);
 	const standingActionLockRef = useRef(false);
 	const [profilesLoading, setProfilesLoading] = useState(true);
+	const [groups, setGroups] = useState<UserGroupInfo[]>([]);
 	const {
 		activating,
 		confirmPassword,
 		confirmPasswordError,
 		email,
+		groupId,
 		operatorScopes,
 		password,
 		passwordError,
@@ -255,6 +270,7 @@ export function UserDetailPanel({
 	const hasProfileChanges =
 		username.trim() !== user.username ||
 		email.trim() !== user.email ||
+		groupId !== user.group_id ||
 		role !== user.role ||
 		(role === "operator" &&
 			operatorScopes.join(",") !== (user.operator_scopes ?? []).join(",")) ||
@@ -316,6 +332,22 @@ export function UserDetailPanel({
 		};
 	}, [minecraftProfileCursorStack, minecraftProfilePageSize, user.id]);
 
+	useEffect(() => {
+		let cancelled = false;
+		async function loadGroups() {
+			try {
+				const list = await adminUserGroupService.list();
+				if (!cancelled) setGroups(list);
+			} catch (error) {
+				if (!cancelled) handleApiError(error);
+			}
+		}
+		void loadGroups();
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+
 	const runPanelAction = async (
 		field: BusyField,
 		action: () => Promise<void>,
@@ -341,6 +373,7 @@ export function UserDetailPanel({
 
 		if (nextUsername !== user.username) data.username = nextUsername;
 		if (nextEmail !== user.email) data.email = nextEmail;
+		if (groupId !== user.group_id) data.user_group_id = groupId;
 		if (role !== user.role) data.role = role;
 		if (
 			role === "operator" &&
@@ -458,7 +491,10 @@ export function UserDetailPanel({
 							<fieldset disabled={!manageable} className="grid min-w-0 gap-5">
 								<UserDetailAccountSection
 									rightsLocked={!canAssignRights(actor)}
+									currentGroupName={user.group_name}
 									email={email}
+									groupOptions={groups}
+									groupId={groupId}
 									operatorScopes={operatorScopes}
 									role={role}
 									savingProfile={savingProfile}
@@ -466,6 +502,9 @@ export function UserDetailPanel({
 									username={username}
 									onEmailChange={(value) =>
 										dispatch({ type: "set_email", value })
+									}
+									onGroupChange={(value) =>
+										dispatch({ type: "set_group_id", value })
 									}
 									onPermissionIdsChange={(value) =>
 										dispatch({ type: "set_operator_scopes", value })

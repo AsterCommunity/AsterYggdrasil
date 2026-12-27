@@ -110,6 +110,12 @@ describe("UsersTableRow", () => {
 		expect(screen.queryByText("User")).not.toBeInTheDocument();
 	});
 
+	it("shows the user group the account belongs to", () => {
+		renderRow(user({ group_id: 2, group_name: "VIP" }));
+
+		expect(screen.getByText("VIP")).toBeInTheDocument();
+	});
+
 	it("opens details from row keyboard and click interactions", () => {
 		const { onEdit } = renderRow();
 		const row = screen.getByRole("row");

@@ -13,6 +13,7 @@ pub mod texture_blob_repo;
 pub mod texture_library_round_repo;
 mod texture_search;
 pub mod user_ban_repo;
+pub mod user_group_repo;
 pub mod user_operator_scope_repo;
 pub mod wardrobe_item_repo;
 pub mod yggdrasil_session_forward_server_repo;

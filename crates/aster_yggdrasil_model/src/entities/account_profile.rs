@@ -23,6 +23,8 @@ pub struct Model {
     pub avatar_key: Option<String>,
     /// Bumped on every avatar change, for cache busting.
     pub avatar_version: i32,
+    /// The user group the account belongs to; `None` means the default group.
+    pub user_group_id: Option<i64>,
     /// When the account was created.
     pub created_at: DateTimeUtc,
     /// When this row last changed.
@@ -41,6 +43,13 @@ pub enum Relation {
     /// The operator's permission scopes.
     #[sea_orm(has_many = "super::user_operator_scope::Entity")]
     UserOperatorScopes,
+    /// The user group the account belongs to, when assigned explicitly.
+    #[sea_orm(
+        belongs_to = "super::user_group::Entity",
+        from = "Column::UserGroupId",
+        to = "super::user_group::Column::Id"
+    )]
+    UserGroup,
 }
 
 impl Related<super::minecraft_profile::Entity> for Entity {
@@ -58,6 +67,12 @@ impl Related<super::passkey::Entity> for Entity {
 impl Related<super::user_operator_scope::Entity> for Entity {
     fn to() -> RelationDef {
         Relation::UserOperatorScopes.def()
+    }
+}
+
+impl Related<super::user_group::Entity> for Entity {
+    fn to() -> RelationDef {
+        Relation::UserGroup.def()
     }
 }
 

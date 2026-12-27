@@ -57,6 +57,7 @@ export const adminPaths = {
 	overview: "/app/admin",
 	users: "/app/admin/users",
 	userInvitations: "/app/admin/users/invitations",
+	userGroups: "/app/admin/user-groups",
 	externalAuth: "/app/admin/external-auth",
 	yggdrasilForwarding: "/app/admin/yggdrasil-forwarding",
 	textureLibrary: "/app/admin/texture-library",

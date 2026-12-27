@@ -127,6 +127,12 @@ async fn prepare_state(
         clock.now_unlocked(aster_forge_db::clock::WaitBound::NoLock)?,
     )
     .await?;
+    crate::services::user::group::ensure_default_group(
+        db_handles.writer(),
+        // No lock: it stamps a new row no other transaction holds.
+        clock.now_unlocked(aster_forge_db::clock::WaitBound::NoLock)?,
+    )
+    .await?;
     let cache = create_runtime_cache(config.as_ref(), metrics).await?;
     let rate_limiter = crate::api::middleware::rate_limit::start_rate_limiter(
         Arc::clone(&cache),

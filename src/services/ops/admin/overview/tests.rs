@@ -463,6 +463,9 @@ fn audit_entity_type_for_action(action: AuditAction) -> AuditEntityType {
         | AuditAction::AdminCreateUserBan
         | AuditAction::AdminUpdateUserBan
         | AuditAction::AdminRevokeUserBan
+        | AuditAction::AdminCreateUserGroup
+        | AuditAction::AdminUpdateUserGroup
+        | AuditAction::AdminDeleteUserGroup
         | AuditAction::AdminChangeRefused
         | AuditAction::AdminDeleteConfig
         | AuditAction::AdminCleanupTasks

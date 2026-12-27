@@ -96,6 +96,7 @@ pub async fn create<T: InTransaction>(
         avatar_source: Set(AvatarSource::None),
         avatar_key: Set(None),
         avatar_version: Set(0),
+        user_group_id: Set(None),
         created_at: Set(profile.now),
         updated_at: Set(profile.now),
     }

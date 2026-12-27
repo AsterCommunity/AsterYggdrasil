@@ -18,10 +18,10 @@ pub use account::{
 pub use admin::{
     AdminMinecraftProfileListQuery, AdminTaskCleanupReq, AdminTaskListQuery, AdminUserBanListQuery,
     AdminUserListQuery, AdminYggdrasilSessionForwardServerListQuery, CreateAdminUserReq,
-    CreateExternalAuthProviderReq, CreateUserBanReq, CreateUserInvitationReq,
+    CreateExternalAuthProviderReq, CreateUserBanReq, CreateUserGroupReq, CreateUserInvitationReq,
     CreateYggdrasilSessionForwardServerReq, ExecuteConfigActionReq, ExecuteConfigActionResp,
     ExternalAuthProviderTestParamsReq, RemovedCountResponse, RevokeUserBanReq, SetConfigReq,
-    UpdateAdminUserReq, UpdateExternalAuthProviderReq, UpdateUserBanReq,
+    UpdateAdminUserReq, UpdateExternalAuthProviderReq, UpdateUserBanReq, UpdateUserGroupReq,
     UpdateYggdrasilSessionForwardServerReq,
 };
 pub use auth::{

@@ -30,6 +30,8 @@ pub enum TextureErrorKind {
     /// self-withdrawal removed its public grant, so new profile bindings are
     /// refused until it is resubmitted. Existing bindings keep wearing.
     LibraryWithdrawn,
+    /// The owner's user group already holds its maximum number of textures.
+    LimitExceeded,
     /// Object storage or the local upload staging files failed; details stay
     /// server-side.
     Storage,
@@ -111,7 +113,8 @@ impl TextureError {
             TextureErrorKind::ForbiddenProfile
             | TextureErrorKind::UploadDisabled
             | TextureErrorKind::UserBanForbidden
-            | TextureErrorKind::LibraryWithdrawn => actix_web::http::StatusCode::FORBIDDEN,
+            | TextureErrorKind::LibraryWithdrawn
+            | TextureErrorKind::LimitExceeded => actix_web::http::StatusCode::FORBIDDEN,
             TextureErrorKind::NotFound => actix_web::http::StatusCode::NOT_FOUND,
             TextureErrorKind::InvalidTextureType
             | TextureErrorKind::InvalidContentType
@@ -133,7 +136,8 @@ impl TextureError {
             | TextureErrorKind::ForbiddenProfile
             | TextureErrorKind::UploadDisabled
             | TextureErrorKind::UserBanForbidden
-            | TextureErrorKind::LibraryWithdrawn => "ForbiddenOperationException",
+            | TextureErrorKind::LibraryWithdrawn
+            | TextureErrorKind::LimitExceeded => "ForbiddenOperationException",
             TextureErrorKind::NotFound => "IllegalArgumentException",
             TextureErrorKind::InvalidTextureType
             | TextureErrorKind::InvalidContentType
@@ -163,6 +167,7 @@ impl TextureError {
                 "This texture was withdrawn from the texture library and cannot be equipped until it is resubmitted."
                     .to_string()
             }
+            TextureErrorKind::LimitExceeded => "Texture upload limit reached.".to_string(),
             TextureErrorKind::NotFound => self
                 .detail
                 .clone()
@@ -203,6 +208,16 @@ impl From<AsterError> for TextureError {
         if matches!(value, AsterError::AuthForbidden(_)) {
             return Self {
                 kind: TextureErrorKind::ForbiddenProfile,
+                detail: None,
+                source: Some(value),
+            };
+        }
+        if value.api_error_code_override()
+            == Some(crate::api::error_code::AsterErrorCode::MinecraftTextureLimitExceeded)
+        {
+            tracing::debug!(error = %value, "texture service rejected by user group quota");
+            return Self {
+                kind: TextureErrorKind::LimitExceeded,
                 detail: None,
                 source: Some(value),
             };
