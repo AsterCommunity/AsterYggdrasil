@@ -427,3 +427,20 @@ async fn the_synthetic_signing_key_seals_and_verifies_after_the_upgrade() {
     assert!(!verifies(public_key.trim(), "other", &signature));
     db.close().await.unwrap();
 }
+
+/// The X.509 SubjectPublicKeyInfo encoding rejects a corrupt stored public key
+/// with the configuration error the key-set endpoint maps to a 500.
+#[test]
+fn spki_base64_rejects_a_corrupt_public_key_pem() {
+    let keys = secret_keys();
+    let private_key = generate_private_key_pem(2048).unwrap();
+    let policy = policy_with_keys("not a pem", sealed(&keys, &private_key));
+
+    let error = signature_public_key_spki_base64(&policy).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("invalid yggdrasil signature public key PEM"),
+        "unexpected error: {error}"
+    );
+}

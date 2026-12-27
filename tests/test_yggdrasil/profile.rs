@@ -405,6 +405,53 @@ async fn yggdrasil_profile_name_summary_cache_refreshes_after_rename() {
 }
 
 #[actix_web::test]
+async fn yggdrasil_profile_by_name_serves_existing_missing_and_case_folded_names() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state);
+    let access = setup_admin!(app);
+    let profile_id = create_profile!(app, &access, "FoldCase1");
+
+    // Existing name: the 26.x NameAndId shape — exactly `id` and `name`.
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/api/users/profiles/minecraft/FoldCase1")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(
+        body.as_object().unwrap().len(),
+        2,
+        "26.x NameAndId carries only id and name"
+    );
+    assert_eq!(body["id"], profile_id);
+    assert_eq!(body["name"], "FoldCase1");
+
+    // Letter case does not matter, as in the batch lookup.
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/api/users/profiles/minecraft/foldCASE1")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["id"], profile_id);
+    assert_eq!(body["name"], "FoldCase1");
+
+    // A well-formed unknown name is a bare 404; the 26.x client reads null.
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/api/users/profiles/minecraft/MissingName")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+
+    // A name no live profile can carry is rejected like in the batch lookup.
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/api/users/profiles/minecraft/bad-name")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+}
+
+#[actix_web::test]
 async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_profiles() {
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state);

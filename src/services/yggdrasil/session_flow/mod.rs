@@ -20,7 +20,7 @@ pub(crate) use forward_body::read_forwarded_body;
 pub use metadata::metadata;
 pub use minecraft_services::{
     minecraft_services_player_attributes, minecraft_services_privacy_blocklist,
-    minecraft_services_privileges, profile_key_certificate,
+    minecraft_services_privileges, minecraft_services_public_keys, profile_key_certificate,
 };
 pub(crate) use profile::delete_profile_on;
 pub use profile::{

@@ -47,7 +47,8 @@ pub use request::{
 pub use response::{
     MinecraftServicesBanStatus, MinecraftServicesBannedScopes, MinecraftServicesCertificateResp,
     MinecraftServicesChatPreferences, MinecraftServicesFriendsPreferences,
-    MinecraftServicesKeyPair, MinecraftServicesPathError, MinecraftServicesPlayerAttributesResp,
+    MinecraftServicesKeyInfo, MinecraftServicesKeyPair, MinecraftServicesKeySetResp,
+    MinecraftServicesPathError, MinecraftServicesPlayerAttributesResp,
     MinecraftServicesPreferenceState, MinecraftServicesPrivacyBlocklistResp,
     MinecraftServicesPrivilege, MinecraftServicesPrivileges, MinecraftServicesPrivilegesResp,
     MinecraftServicesProfanityFilterPreferences, YggdrasilAuthenticateResp, YggdrasilErrorBody,

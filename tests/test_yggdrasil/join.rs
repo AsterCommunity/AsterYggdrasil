@@ -468,3 +468,37 @@ async fn yggdrasil_join_works_when_cache_disabled_because_memory_fallback_is_use
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 200);
 }
+
+#[actix_web::test]
+async fn session_lookup_endpoints_reject_invalid_fields() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state);
+
+    // `join` demands an unsigned UUID for the selected profile.
+    let req = crate::common::request::post()
+        .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
+        .set_json(serde_json::json!({
+            "accessToken": "some-token",
+            "selectedProfile": "with-hyphens-0000-0000-000000000000",
+            "serverId": "server-id-hash"
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["error"], "IllegalArgumentException");
+
+    // `hasJoined` demands a well-formed player name.
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=bad-name&serverId=hash")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+
+    // The profile-by-uuid lookup demands an unsigned UUID in the path.
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/sessionserver/session/minecraft/profile/not-a-uuid")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+}

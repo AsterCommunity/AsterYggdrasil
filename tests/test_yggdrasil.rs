@@ -623,3 +623,47 @@ mod texture_images;
 mod wardrobe;
 #[path = "test_yggdrasil/wardrobe_upload.rs"]
 mod wardrobe_upload;
+
+#[actix_web::test]
+async fn yggdrasil_authserver_rejects_blank_request_fields() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state);
+
+    // Every authserver handler validates its request body before touching
+    // credentials; a blank required field is a 400 IllegalArgumentException.
+    for (uri, body) in [
+        (
+            "/api/yggdrasil/authserver/authenticate",
+            serde_json::json!({
+                "username": "   ",
+                "password": "password1234",
+                "agent": { "name": "Minecraft", "version": 1 }
+            }),
+        ),
+        (
+            "/api/yggdrasil/authserver/refresh",
+            serde_json::json!({ "accessToken": "  " }),
+        ),
+        (
+            "/api/yggdrasil/authserver/validate",
+            serde_json::json!({ "accessToken": "" }),
+        ),
+        (
+            "/api/yggdrasil/authserver/invalidate",
+            serde_json::json!({ "accessToken": "  " }),
+        ),
+        (
+            "/api/yggdrasil/authserver/signout",
+            serde_json::json!({ "username": "admin@example.com", "password": "  " }),
+        ),
+    ] {
+        let req = crate::common::request::post()
+            .uri(uri)
+            .set_json(body)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 400, "blank fields must reject {uri}");
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(body["error"], "IllegalArgumentException", "for {uri}");
+    }
+}

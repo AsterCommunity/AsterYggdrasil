@@ -130,6 +130,31 @@ pub async fn privacy_blocklist(state: web::Data<AppState>, req: HttpRequest) -> 
 
 #[aster_forge_api_docs_macros::path(
     get,
+    path = "/api/yggdrasil/minecraftservices/publickeys",
+    tag = "yggdrasil",
+    operation_id = "minecraft_services_public_keys",
+    responses(
+        (status = 200, description = "Minecraft services signing key set", body = aster_yggdrasil_protocol::MinecraftServicesKeySetResp),
+    ),
+)]
+/// Serves the 26.x `authentication/getPublicKeys` key set: the texture
+/// signature public key under `profilePropertyKeys` (Base64 X.509
+/// SubjectPublicKeyInfo) and an empty `playerCertificateKeys` list. Public
+/// and unauthenticated: the 26.x client requests it while reading the
+/// discovery snapshot, before any sign-in.
+pub async fn public_keys(state: web::Data<AppState>) -> HttpResponse {
+    tracing::debug!("received minecraft services public keys request");
+    match session_flow::minecraft_services_public_keys(state.get_ref()) {
+        Ok(response) => {
+            tracing::debug!("minecraft services public keys request completed");
+            HttpResponse::Ok().json(response)
+        }
+        Err(error) => minecraft_services_error_response(error, "/publickeys"),
+    }
+}
+
+#[aster_forge_api_docs_macros::path(
+    get,
     path = "/api/yggdrasil/sessionserver/blockedservers",
     tag = "yggdrasil",
     operation_id = "minecraft_services_blocked_servers",
