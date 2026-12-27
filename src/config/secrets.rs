@@ -9,7 +9,7 @@
 use aster_forge_config::ValidatableConfig;
 use aster_forge_crypto::MasterKey;
 use aster_yggdrasil_migration::secrets::SecretKeys;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 
 /// The configuration key, for the generated secrets and operator messages.
 pub const MASTER_KEY_PATH: [&str; 2] = ["secrets", "master_key"];
@@ -20,10 +20,6 @@ pub const MASTER_KEY_PATH: [&str; 2] = ["secrets", "master_key"];
 pub struct SecretsConfig {
     /// The master key, validated when the file is read: a weak, padded or malformed key refuses
     /// startup with the problem named.
-    #[serde(
-        deserialize_with = "deserialize_master_key",
-        serialize_with = "serialize_master_key"
-    )]
     pub master_key: MasterKey,
 }
 
@@ -54,18 +50,6 @@ impl ValidatableConfig for SecretsConfig {
     fn validate(&self) -> aster_forge_config::Result<()> {
         Ok(())
     }
-}
-
-fn deserialize_master_key<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<MasterKey, D::Error> {
-    let key = String::deserialize(deserializer)?;
-    MasterKey::new(key)
-        .map_err(|problem| serde::de::Error::custom(format_args!("secrets.master_key: {problem}")))
-}
-
-fn serialize_master_key<S: Serializer>(key: &MasterKey, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.serialize_str(key.expose_secret())
 }
 
 mod published_samples;

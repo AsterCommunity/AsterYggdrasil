@@ -5,8 +5,8 @@ use aster_forge_config::system::{
 };
 use aster_forge_mail::{
     DEFAULT_MAIL_SECURITY, DEFAULT_MAIL_SMTP_PORT, MailFromAddress, MailFromName,
-    MailRuntimeSettings, MailTemplateBody, MailTemplateCode, MailTemplateSubject, SmtpHost,
-    SmtpPort,
+    MailRuntimeSettings, MailSecurity, MailTemplateBody, MailTemplateCode, MailTemplateSubject,
+    SmtpHost, SmtpPort,
 };
 use aster_forge_utils::setting::Switch;
 use aster_yggdrasil_migration::secrets::{
@@ -54,7 +54,7 @@ aster_forge_config::define_config_group! {
         .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
         .described("Display name used for transactional email delivery");
     /// Whether SMTP uses encryption. Port 465 uses implicit TLS; other ports use STARTTLS when enabled.
-    pub const MAIL_SECURITY: Switch = ("mail_security", || Switch::from(DEFAULT_MAIL_SECURITY))
+    pub const MAIL_SECURITY: Switch = ("mail_security", || Switch::from(DEFAULT_MAIL_SECURITY.encrypts()))
         .i18n("settings_item_mail_security_label", "settings_item_mail_security_desc")
         .in_category(CONFIG_CATEGORY_MAIL_CONFIG)
         .described("Whether SMTP uses encryption. Port 465 uses implicit TLS; other ports use STARTTLS when enabled");
@@ -522,7 +522,11 @@ where
             smtp_password: String::new(),
             from_address: MAIL_FROM_ADDRESS.read(values)?.into_string(),
             from_name: MAIL_FROM_NAME.read(values)?.into_string(),
-            encryption_enabled: MAIL_SECURITY.read(values)?.get(),
+            security: if MAIL_SECURITY.read(values)?.get() {
+                MailSecurity::Auto
+            } else {
+                MailSecurity::Plaintext
+            },
         },
         smtp_password: MAIL_SMTP_PASSWORD.read(values)?,
     })

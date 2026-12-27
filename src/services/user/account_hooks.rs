@@ -115,7 +115,8 @@ impl YggdrasilAccountHooks {
         recipient_name: Option<&str>,
     ) -> Result<MailOutboxCreate> {
         Ok(MailOutboxCreate {
-            idempotency_key: mail.idempotency_key().clone(),
+            // The store validates the key at create_in; it travels as text now.
+            idempotency_key: mail.idempotency_key().as_str().to_owned(),
             template_code: template.code(),
             to_address: mail.recipient().to_owned(),
             to_name: recipient_name.map(str::to_owned),

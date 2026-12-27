@@ -9,7 +9,7 @@ fn the_mail_settings_have_secure_defaults() {
     let settings = build_mail_settings(&snapshot(&[])).unwrap();
     assert!(!settings.is_configured());
     let settings = settings.sender();
-    assert!(settings.encryption_enabled);
+    assert_eq!(settings.security, aster_forge_mail::MailSecurity::Auto);
     assert_eq!(settings.smtp_port, aster_forge_mail::DEFAULT_MAIL_SMTP_PORT);
     assert_eq!(settings.from_name, DEFAULT_MAIL_FROM_NAME.as_str());
 }
@@ -28,7 +28,7 @@ fn the_pre_adoption_smtp_rows_read_back() {
     let settings = settings.sender();
     assert_eq!(settings.smtp_host, "127.0.0.1");
     assert_eq!(u64::from(settings.smtp_port), 2601);
-    assert!(!settings.encryption_enabled);
+    assert_eq!(settings.security, aster_forge_mail::MailSecurity::Plaintext);
     assert_eq!(settings.from_address, "noreply@example.org");
     assert_eq!(settings.from_name, "Seed Craft");
 }

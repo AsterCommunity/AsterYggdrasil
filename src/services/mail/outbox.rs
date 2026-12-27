@@ -75,7 +75,8 @@ impl MailTemplatePayload {
         supersede: MailSupersede,
     ) -> Result<MailOutboxCreate> {
         Ok(MailOutboxCreate {
-            idempotency_key,
+            // The store validates the key at create_in; it travels as text now.
+            idempotency_key: idempotency_key.into_string(),
             template_code: self.template().code(),
             to_address: to_address.to_string(),
             to_name: to_name.map(str::to_string),
