@@ -27,6 +27,11 @@ frontend-panel/test-results/
 frontend-panel/.playwright/
 frontend-panel/coverage/
 
+# Railway IaC — SDK 只在本地供 railway config 命令解析,manifest 不入库
+/node_modules/
+/package.json
+/bun.lock
+
 # 公开文档
 docs/node_modules/
 docs/dist/
