@@ -5,12 +5,14 @@ description: AsterYggdrasil deployment overview covering launch checks, public U
 
 :::tip[What this covers]
 This page helps you decide what to check before going live. For concrete Docker setup, read [Docker Deployment](/en/deployment/docker/).
+To see it running first, try the [live demo](https://demo.yggdrasil.astercosm.com/) (Railway-hosted demo instance, PostgreSQL + persistent volume).
 :::
 
 ## Quick Routing
 
 | What you want to do | Where to go |
 | --- | --- |
+| Try the live demo first | [Live Demo](https://demo.yggdrasil.astercosm.com/) |
 | Run it locally first | [Getting Started](/en/guide/getting-started/) |
 | Deploy with Docker | [Docker Deployment](/en/deployment/docker/) |
 | Look up operations commands and options | [Operations CLI](/en/deployment/cli/) |
