@@ -221,7 +221,8 @@ async fn build_state_inner(
             audit_store: audit_store.clone(),
         }),
     );
-    let rate_limiter = rate_limit::rate_limiter_for(&cache, &config.rate_limit, time_source).await;
+    let rate_limiter =
+        rate_limit::rate_limiter_for(&cache, &config.rate_limit, Arc::clone(&time_source)).await;
     let task_queue = aster_forge_tasks::TaskQueue::new(
         aster_forge_tasks::TaskStore::connect(&ready, RuntimeId::generate())
             .expect("the test task store should connect"),
@@ -256,7 +257,7 @@ async fn build_state_inner(
     .expect("the test account kernel should connect");
     let state = AppState::from_parts(AppStateParts {
         rate_limiter,
-        time_source: Arc::new(aster_forge_utils::time::SystemClock),
+        time_source,
         db_handles: handles,
         config: Arc::clone(&config),
         runtime_config,
