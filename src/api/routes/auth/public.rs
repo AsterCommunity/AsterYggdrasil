@@ -49,14 +49,14 @@ pub async fn check(state: web::Data<AppState>) -> Result<HttpResponse> {
 /// Returns which flows currently require a captcha challenge, letting clients
 /// render the captcha UI before login, registration, or invitation acceptance.
 pub async fn captcha_policy(state: web::Data<AppState>) -> Result<HttpResponse> {
-    let policy = captcha::policy(state.get_ref());
+    let policy = state.captcha().public_policy();
     Ok(
         HttpResponse::Ok().json(ApiResponse::ok(crate::api::dto::PublicCaptchaPolicyResp {
             enabled: policy.enabled,
-            login_required: policy.login_required(),
-            register_required: policy.register_required(),
-            invitation_accept_required: policy.invitation_accept_required(),
-            register_activation_resend_required: policy.register_activation_resend_required(),
+            login_required: policy.login_required,
+            register_required: policy.register_required,
+            invitation_accept_required: policy.invitation_accept_required,
+            register_activation_resend_required: policy.register_activation_resend_required,
         })),
     )
 }

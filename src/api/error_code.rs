@@ -101,6 +101,7 @@ define_error_codes! {
     AuthCaptchaRequired => "auth.captcha_required",
     AuthCaptchaInvalid => "auth.captcha_invalid",
     AuthCaptchaExpired => "auth.captcha_expired",
+    AuthCaptchaUnavailable => "auth.captcha_unavailable",
     ContactVerificationInvalid => "auth.contact_verification_invalid",
     ContactVerificationExpired => "auth.contact_verification_expired",
     MailNotConfigured => "mail.not_configured",

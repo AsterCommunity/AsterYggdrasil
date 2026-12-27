@@ -80,6 +80,9 @@ pub struct AppState {
     /// attempt budgets (the captcha's per-challenge buckets) acquire through
     /// it. `Clone` shares the backend's limiter state.
     pub rate_limiter: aster_forge_cache::GcraLimiter,
+    /// The CAPTCHA kernel over the process cache: the auth flows' image
+    /// challenges and their per-challenge attempt budgets.
+    pub captcha: Arc<aster_forge_auth::captcha::Captcha>,
     /// Outbound HTTP client dedicated to Yggdrasil session forwarding.
     pub yggdrasil_session_forward_http_client: aster_forge_http::HttpClient,
     /// Registry of valid permission identifiers used at authorization
@@ -137,6 +140,8 @@ pub struct AppStateParts {
     /// The process's one GCRA limiter on `cache`, already past its startup
     /// checks; every rate-limit tier is built on it.
     pub rate_limiter: aster_forge_cache::GcraLimiter,
+    /// The process's time source, the clock's: the captcha kernel reads it.
+    pub time_source: Arc<dyn aster_forge_utils::time::TimeSource>,
     /// Forge's account kernel, connected from the migrated database.
     pub accounts: AccountKernel,
     /// Reads the process logging guard's cumulative sink counters.
@@ -156,6 +161,12 @@ impl AppState {
         );
         let yggdrasil_session_forward_http_client =
             Self::new_yggdrasil_session_forward_http_client()?;
+        let captcha = crate::services::auth::captcha::kernel(
+            parts.cache.clone(),
+            parts.rate_limiter.clone(),
+            parts.time_source.clone(),
+            *parts.runtime_config.captcha(),
+        );
         Ok(Self {
             db_handles: parts.db_handles,
             config: parts.config,
@@ -181,6 +192,7 @@ impl AppState {
             started_at: Self::new_started_at(),
             ip_rate_limits,
             rate_limiter: parts.rate_limiter,
+            captcha,
             yggdrasil_session_forward_http_client,
             permission_registry: Arc::new(
                 aster_yggdrasil_model::types::permission::PermissionRegistry::builtin().map_err(
@@ -243,6 +255,11 @@ impl AppState {
     /// The process's one GCRA limiter, shared with every rate-limit tier.
     pub fn rate_limiter(&self) -> &aster_forge_cache::GcraLimiter {
         &self.rate_limiter
+    }
+
+    /// The CAPTCHA kernel enforcing the auth flows' image challenges.
+    pub fn captcha(&self) -> &aster_forge_auth::captcha::Captcha {
+        &self.captcha
     }
 
     /// Object storage handle for Minecraft texture files.

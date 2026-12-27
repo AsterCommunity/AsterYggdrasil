@@ -1,7 +1,10 @@
 use std::collections::BTreeMap;
 
+use aster_forge_auth::captcha::CaptchaRequirement;
+use aster_forge_captcha::CaptchaRenderPreset;
+
 use super::{
-    CaptchaRenderPreset, RuntimeAuthPolicy, RuntimeCaptchaPolicy, RuntimeEmailCodeLoginPolicy,
+    RuntimeAuthPolicy, RuntimeEmailCodeLoginPolicy, captcha_policy, captcha_policy_with_pending,
 };
 use crate::config::auth_runtime::{
     AUTH_ALLOW_USER_REGISTRATION, AUTH_CAPTCHA_ENABLED, AUTH_CAPTCHA_LENGTH, AUTH_CAPTCHA_PRESET,
@@ -60,21 +63,9 @@ fn a_lifetime_beyond_thirty_days_is_refused() {
 }
 
 #[test]
-fn the_captcha_preset_reads_names_and_refuses_array_shapes() {
-    assert_eq!(
-        " hardened ".parse::<CaptchaRenderPreset>(),
-        Ok(CaptchaRenderPreset::Hardened)
-    );
-    // Forge #890 dropped the one-item-array compat: every array shape is malformed now.
-    assert!(r#"["readable"]"#.parse::<CaptchaRenderPreset>().is_err());
-    assert!("extreme".parse::<CaptchaRenderPreset>().is_err());
-    assert_eq!(CaptchaRenderPreset::Balanced.to_string(), "balanced");
-}
-
-#[test]
 fn the_captcha_length_is_bounded() {
     for (value, accepted) in [("3", false), ("4", true), ("8", true), ("9", false)] {
-        let result = RuntimeCaptchaPolicy::build(&snapshot(&[(AUTH_CAPTCHA_LENGTH.key(), value)]));
+        let result = captcha_policy(&snapshot(&[(AUTH_CAPTCHA_LENGTH.key(), value)]));
         assert_eq!(result.is_ok(), accepted, "{value}");
     }
 }
@@ -82,23 +73,21 @@ fn the_captcha_length_is_bounded() {
 /// A preview takes the pending values and keeps every value the admin did not submit.
 #[test]
 fn pending_values_replace_only_the_keys_they_name() {
-    let stored =
-        RuntimeCaptchaPolicy::build(&snapshot(&[(AUTH_CAPTCHA_TTL_SECS.key(), "90")])).unwrap();
+    let stored = snapshot(&[(AUTH_CAPTCHA_TTL_SECS.key(), "90")]);
     let pending = BTreeMap::from([
         (AUTH_CAPTCHA_ENABLED.key().to_owned(), "true".to_owned()),
         (AUTH_CAPTCHA_PRESET.key().to_owned(), "hardened".to_owned()),
     ]);
-    let preview = stored.with_pending(&pending).unwrap();
+    let preview = captcha_policy_with_pending(&stored, &pending).unwrap();
     assert!(preview.enabled);
-    assert_eq!(preview.preset, CaptchaRenderPreset::Hardened);
-    assert_eq!(preview.ttl_secs, 90);
-    assert!(preview.login_required());
+    assert_eq!(preview.image.preset, CaptchaRenderPreset::Hardened);
+    assert_eq!(preview.ttl.as_secs(), 90);
+    assert!(preview.requires(CaptchaRequirement::Login));
 }
 
 #[test]
 fn a_pending_value_that_does_not_parse_is_refused() {
-    let stored = RuntimeCaptchaPolicy::build(&snapshot(&[])).unwrap();
     let pending = BTreeMap::from([(AUTH_CAPTCHA_LENGTH.key().to_owned(), "12".to_owned())]);
-    let error = stored.with_pending(&pending).unwrap_err();
+    let error = captcha_policy_with_pending(&snapshot(&[]), &pending).unwrap_err();
     assert_eq!(error.key(), AUTH_CAPTCHA_LENGTH.key());
 }

@@ -1,6 +1,7 @@
 use crate::config::audit::AUDIT_LOG_RECORDED_ACTIONS;
+use aster_forge_captcha::CaptchaRenderPreset;
+
 use crate::config::auth_runtime::AUTH_CAPTCHA_PRESET;
-use crate::config::auth_runtime::CaptchaRenderPreset;
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::texture_preview::{TEXTURE_PREVIEW_ENGINE, TEXTURE_PREVIEW_PROFILE};
 use crate::config::texture_preview::{TexturePreviewEngine, TexturePreviewQualityProfile};

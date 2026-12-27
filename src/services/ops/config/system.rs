@@ -5,7 +5,8 @@ use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::yggdrasil::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
-    ConfigSyncRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState, SharedRuntimeState,
+    CaptchaRuntimeState, ConfigSyncRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState,
+    SharedRuntimeState,
 };
 use crate::services::ops::audit::{self, AuditContext};
 use aster_forge_api::{CursorPage, IdCursor, PageLimit};
@@ -24,12 +25,12 @@ use utoipa::ToSchema;
 /// Capability bound for config mutation paths: besides the shared state they
 /// must propagate changes cross-process and record mutation metrics.
 pub(crate) trait SystemConfigMutationState:
-    SharedRuntimeState + ConfigSyncRuntimeState + MetricsRuntimeState
+    SharedRuntimeState + CaptchaRuntimeState + ConfigSyncRuntimeState + MetricsRuntimeState
 {
 }
 
 impl<T> SystemConfigMutationState for T where
-    T: SharedRuntimeState + ConfigSyncRuntimeState + MetricsRuntimeState
+    T: SharedRuntimeState + CaptchaRuntimeState + ConfigSyncRuntimeState + MetricsRuntimeState
 {
 }
 
@@ -390,6 +391,7 @@ async fn save_config(
             .await?;
         state.runtime_config().values().apply(saved.clone());
         state.accounts().refresh_flow_policy(state.runtime_config());
+        crate::services::auth::captcha::refresh_policy(state);
         state
             .config_sync()
             .publish_reload([saved.key.clone()])

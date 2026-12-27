@@ -170,7 +170,7 @@ async fn prepare_state(
                 clock.clone(),
                 Arc::clone(&texture_storage),
             ),
-            time_source,
+            time_source: Arc::clone(&time_source),
         },
     )
     .await?;
@@ -199,6 +199,7 @@ async fn prepare_state(
         mail_outbox,
         task_queue,
         rate_limiter,
+        time_source: Arc::clone(&time_source),
         accounts,
         logging_health,
     })?;

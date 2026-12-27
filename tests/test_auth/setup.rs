@@ -351,9 +351,13 @@ async fn captcha_budget_spent_while_challenge_is_cached_answers_expired() {
         .to_string();
 
     // Drain the challenge's bucket directly: the default policy grants three
-    // attempts per 120-second period. The key is the service's GCRA namespace
-    // plus the challenge id; this pins that namespace to the wire behavior.
-    let bucket_key = format!("com.astercosm.yggdrasil.captcha-attempts:{challenge_id}");
+    // attempts per 120-second period. The key is the kernel's namespace plus
+    // its `:attempts:` segment and the challenge id; this pins that layout to
+    // the wire behavior.
+    let bucket_key = format!(
+        "{}:attempts:{challenge_id}",
+        aster_yggdrasil::services::auth::captcha::CAPTCHA_NAMESPACE
+    );
     let limit = GcraLimit::new(Duration::from_secs(120), NonZeroU32::new(3).unwrap())
         .expect("the budget limit should be valid");
     for _ in 0..3 {
@@ -410,11 +414,15 @@ async fn captcha_challenge_pins_its_budget_period_at_issuance() {
 
     // The cached challenge carries the issuance-time refill period (the
     // default `auth_captcha_ttl_secs` is 120), so a later policy TTL change
-    // cannot re-arm this challenge's budget.
+    // cannot re-arm this challenge's budget. The key is the kernel's
+    // namespace plus its `:challenge:` segment and the id.
     use aster_forge_cache::CacheExt as _;
     let cached: Option<serde_json::Value> = state
         .cache()
-        .get(&format!("auth:captcha:{challenge_id}"))
+        .get(&format!(
+            "{}:challenge:{challenge_id}",
+            aster_yggdrasil::services::auth::captcha::CAPTCHA_NAMESPACE
+        ))
         .await;
     assert_eq!(
         cached.expect("the challenge should be cached")["budget_period_secs"],
@@ -437,14 +445,23 @@ async fn captcha_expired_cached_challenge_answers_expired() {
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
 
+    // The kernel's record: a unix-seconds expiry. This one read before the
+    // Unix-epoch issue the kernel's clock guard exists for.
     let expired_entry = serde_json::json!({
         "answer_hash": "1111111111111111111111111111111111111111111111111111111111111111",
         "budget_period_secs": 120,
-        "expires_at": "2000-01-01T00:00:00Z"
+        "expires_at": 946_684_800_i64
     });
     state
         .cache()
-        .set("auth:captcha:expired-challenge", &expired_entry, Some(120))
+        .set(
+            &format!(
+                "{}:challenge:expired-challenge",
+                aster_yggdrasil::services::auth::captcha::CAPTCHA_NAMESPACE
+            ),
+            &expired_entry,
+            Some(120),
+        )
         .await;
 
     let req = crate::common::request::post()
@@ -480,8 +497,10 @@ async fn captcha_legacy_challenge_without_budget_period_answers_expired() {
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
 
-    // The pre-GCRA entry shape: the counter fields ride along but are not
-    // readable by the new budget, so the entry carries no period at all.
+    // A pre-upgrade record (a DateTime expiry, the old counter fields, no
+    // pinned period) does not parse as the kernel's record: it is refused as
+    // expired and never restarts from a full budget. Entries under the old
+    // `auth:captcha:` namespace are simply never read.
     let legacy = serde_json::json!({
         "answer_hash": "0000000000000000000000000000000000000000000000000000000000000000",
         "attempts": 1,
@@ -490,7 +509,14 @@ async fn captcha_legacy_challenge_without_budget_period_answers_expired() {
     });
     state
         .cache()
-        .set("auth:captcha:legacy-challenge", &legacy, Some(120))
+        .set(
+            &format!(
+                "{}:challenge:legacy-challenge",
+                aster_yggdrasil::services::auth::captcha::CAPTCHA_NAMESPACE
+            ),
+            &legacy,
+            Some(120),
+        )
         .await;
 
     let req = crate::common::request::post()

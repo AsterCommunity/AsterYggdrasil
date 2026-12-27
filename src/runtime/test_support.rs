@@ -146,10 +146,12 @@ async fn state_and_flow_worker(
     )
     .await
     .expect("the test cache should build");
+    let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
+        Arc::new(aster_forge_utils::time::SystemClock);
     let rate_limiter = crate::api::middleware::rate_limit::start_rate_limiter(
         Arc::clone(&cache),
         &config.rate_limit,
-        Arc::new(aster_forge_utils::time::SystemClock),
+        Arc::clone(&time_source),
     )
     .await
     .expect("the test rate limiter should start");
@@ -186,7 +188,7 @@ async fn state_and_flow_worker(
                 clock.clone(),
                 Arc::clone(&texture_storage),
             ),
-            time_source: Arc::new(aster_forge_utils::time::SystemClock),
+            time_source: Arc::clone(&time_source),
         },
     )
     .await
@@ -213,6 +215,7 @@ async fn state_and_flow_worker(
         mail_outbox,
         task_queue,
         rate_limiter,
+        time_source,
         accounts,
         logging_health: Arc::new(aster_forge_logging::SinkHealth::default),
     })
