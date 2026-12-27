@@ -5,12 +5,14 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 
 :::tip[这一篇覆盖什么]
 这页用于梳理上线前检查项。具体 Docker 配置看 [Docker 部署](/deployment/docker/)。
+想先看实际运行效果，可以直接访问 [在线 Demo](https://demo.yggdrasil.astercosm.com/)（Railway 托管的演示实例，PostgreSQL + 持久卷）。
 :::
 
 ## 入口速查
 
 | 你想做什么 | 去哪里 |
 | --- | --- |
+| 先在线体验一下 | [在线 Demo](https://demo.yggdrasil.astercosm.com/) |
 | 先在本机跑通 | [快速开始](/guide/getting-started/) |
 | 用 Docker 上线 | [Docker 部署](/deployment/docker/) |
 | 查运维命令的参数和用法 | [运维 CLI](/deployment/cli/) |

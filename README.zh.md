@@ -12,7 +12,8 @@
 </p>
 
 <p align="center">
-  <a href="https://yggdrasil.astercosm.com/"><img alt="Documentation Site" src="https://img.shields.io/badge/docs-Astro-0F766E?style=for-the-badge&logo=astro&logoColor=white"></a>
+  <a href="https://yggdrasil.docs.astercosm.com/"><img alt="Documentation Site" src="https://img.shields.io/badge/docs-Astro-0F766E?style=for-the-badge&logo=astro&logoColor=white"></a>
+  <a href="https://demo.yggdrasil.astercosm.com/"><img alt="Demo" src="https://img.shields.io/badge/demo-live-15803D?style=for-the-badge"></a>
   <a href="README.md"><img alt="English README" src="https://img.shields.io/badge/README-English-2563EB?style=for-the-badge"></a>
   <a href="docs/src/content/docs/guide/getting-started.md"><img alt="Getting Started" src="https://img.shields.io/badge/%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-guide-2563EB?style=for-the-badge"></a>
   <a href="docs/src/content/docs/guide/launcher-setup.md"><img alt="Launcher Setup" src="https://img.shields.io/badge/authlib--injector-%E6%8E%A5%E5%85%A5-0EA5E9?style=for-the-badge"></a>
@@ -78,7 +79,8 @@ cargo run
 
 ## 文档
 
-- [文档站](https://yggdrasil.astercosm.com/) · 英文文档源码位于 `docs/src/content/docs/en/`
+- [文档站](https://yggdrasil.docs.astercosm.com/) · 英文文档源码位于 `docs/src/content/docs/en/`
+- [在线 Demo](https://demo.yggdrasil.astercosm.com/) · Railway 托管的演示实例（PostgreSQL）
 - [快速开始](docs/src/content/docs/guide/getting-started.md) · [启动器接入](docs/src/content/docs/guide/launcher-setup.md) · [玩家档案](docs/src/content/docs/guide/profiles.md) · [配置说明](docs/src/content/docs/guide/configuration.md)
 - [管理员指南](docs/src/content/docs/guide/admin-guide.md) · [后台任务](docs/src/content/docs/guide/audit-tasks.md) · [用户封禁](docs/src/content/docs/guide/user-bans.md)
 - [Docker 部署](docs/src/content/docs/deployment/docker.md) · [配置示例](config.example.toml)
