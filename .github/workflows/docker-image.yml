@@ -35,24 +35,42 @@ jobs:
           - variant: default
             features: server,operations-cli
             suffix: ""
+            dockerfile: Dockerfile
             platform: linux/amd64
             arch: amd64
             runner: ubuntu-latest
           - variant: default
             features: server,operations-cli
             suffix: ""
+            dockerfile: Dockerfile
             platform: linux/arm64
             arch: arm64
             runner: ubuntu-24.04-arm
           - variant: metrics
             features: server,operations-cli,metrics
             suffix: "-metrics"
+            dockerfile: Dockerfile
             platform: linux/amd64
             arch: amd64
             runner: ubuntu-latest
           - variant: metrics
             features: server,operations-cli,metrics
             suffix: "-metrics"
+            dockerfile: Dockerfile
+            platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - variant: railway
+            features: server,operations-cli
+            suffix: "-railway"
+            dockerfile: Dockerfile.railway
+            platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - variant: railway
+            features: server,operations-cli
+            suffix: "-railway"
+            dockerfile: Dockerfile.railway
             platform: linux/arm64
             arch: arm64
             runner: ubuntu-24.04-arm
@@ -127,6 +145,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
+          file: ${{ matrix.dockerfile }}
           platforms: ${{ matrix.platform }}
           push: true
           tags: ${{ steps.image-tags.outputs.tags }}
@@ -157,6 +176,8 @@ jobs:
             suffix: ""
           - variant: metrics
             suffix: "-metrics"
+          - variant: railway
+            suffix: "-railway"
 
     steps:
       - name: Login to Docker Hub
