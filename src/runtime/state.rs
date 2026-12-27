@@ -140,8 +140,6 @@ pub struct AppStateParts {
     /// The process's one GCRA limiter on `cache`, already past its startup
     /// checks; every rate-limit tier is built on it.
     pub rate_limiter: aster_forge_cache::GcraLimiter,
-    /// The process's time source, the clock's: the captcha kernel reads it.
-    pub time_source: Arc<dyn aster_forge_utils::time::TimeSource>,
     /// Forge's account kernel, connected from the migrated database.
     pub accounts: AccountKernel,
     /// Reads the process logging guard's cumulative sink counters.
@@ -158,13 +156,13 @@ impl AppState {
             &parts.rate_limiter,
             &parts.config.rate_limit,
             &rate_limit_metrics,
-        );
+        )?;
         let yggdrasil_session_forward_http_client =
             Self::new_yggdrasil_session_forward_http_client()?;
         let captcha = crate::services::auth::captcha::kernel(
             parts.cache.clone(),
             parts.rate_limiter.clone(),
-            parts.time_source.clone(),
+            parts.clock.time_source(),
             *parts.runtime_config.captcha(),
         );
         Ok(Self {

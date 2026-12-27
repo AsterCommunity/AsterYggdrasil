@@ -14,16 +14,16 @@
 
 use std::sync::Arc;
 
+use actix_web::HttpResponse;
 use actix_web::middleware::Condition;
-use actix_web::{HttpResponse, HttpResponseBuilder};
 use aster_forge_cache::{CacheBackend, GcraFallback, GcraLimiter};
 use aster_forge_metrics::SharedMetricsRecorder;
 use aster_forge_middleware::rate_limit::actix::{
-    ClientAddressKeyExtractor, RateLimit, RateLimiterConfig,
-    build_ip_rate_limit_config_with_rejection_response,
+    ClientAddressKeyExtractor, RateLimit, RateLimitTierHandle, RateLimits,
 };
 use aster_forge_middleware::rate_limit::{
-    RateLimitClientMetrics, RateLimitMetrics, RateLimitRejection, RateLimitTier,
+    RateLimitClientMetrics, RateLimitEnforcement, RateLimitMetrics, RateLimitRejection,
+    RateLimitTier,
 };
 use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_forge_utils::time::TimeSource;
@@ -82,83 +82,123 @@ pub type IpRateLimitMiddleware = Condition<RateLimit<ClientAddressKeyExtractor>>
 /// validation, texture bytes) carries none; see `routes::yggdrasil`.
 #[derive(Clone)]
 pub struct IpRateLimits {
-    enabled: bool,
-    auth: RateLimiterConfig<ClientAddressKeyExtractor>,
-    yggdrasil_auth: RateLimiterConfig<ClientAddressKeyExtractor>,
-    public: RateLimiterConfig<ClientAddressKeyExtractor>,
-    api: RateLimiterConfig<ClientAddressKeyExtractor>,
-    yggdrasil_api: RateLimiterConfig<ClientAddressKeyExtractor>,
+    auth: RateLimitTierHandle<ClientAddressKeyExtractor>,
+    yggdrasil_auth: RateLimitTierHandle<ClientAddressKeyExtractor>,
+    public: RateLimitTierHandle<ClientAddressKeyExtractor>,
+    api: RateLimitTierHandle<ClientAddressKeyExtractor>,
+    yggdrasil_api: RateLimitTierHandle<ClientAddressKeyExtractor>,
 }
 
 impl IpRateLimits {
     /// Builds every tier on the process's `limiter` from the static
     /// rate-limit config. Each tier keys by the `ClientAddress` the app's
-    /// `ClientAddressMiddleware` stored. Limits were validated when the
-    /// configuration loaded, so this cannot fail.
+    /// `ClientAddressMiddleware` stored, and the configuration's `enabled`
+    /// switch becomes the tiers' enforcement (a disabled tier passes every
+    /// request without resolving a key). Limits were validated when the
+    /// configuration loaded, and the tier ids are distinct constants.
+    ///
+    /// # Errors
+    ///
+    /// A configuration error when a tier id repeats (Forge refuses a set with
+    /// two tiers of one id, because they would share buckets on a shared
+    /// cache).
     pub fn new(
         limiter: &GcraLimiter,
         rate_limit: &RateLimitConfig,
         metrics: &RateLimitMetrics,
-    ) -> Self {
-        let site = |id, limit, fallback| {
-            build_ip_rate_limit_config_with_rejection_response(
-                limiter,
-                RateLimitTier::new(id, limit, fallback, metrics.clone()),
-                rate_limit_response,
-            )
+    ) -> Result<Self> {
+        let enforcement = if rate_limit.enabled {
+            RateLimitEnforcement::Enforced
+        } else {
+            RateLimitEnforcement::Disabled
         };
-        let protocol = |id, limit, fallback| {
-            build_ip_rate_limit_config_with_rejection_response(
-                limiter,
-                RateLimitTier::new(id, limit, fallback, metrics.clone()),
-                crate::api::middleware::yggdrasil_rate_limit::ip_rate_limit_response,
-            )
+        // A missing ClientAddress is a wiring failure (no client-address
+        // middleware), not a protocol error: the site envelope's 500 for every
+        // tier, whatever surface it guards.
+        let missing_address_response = |mut response: actix_web::HttpResponseBuilder| {
+            response.json(ApiResponse::<()>::error_body(
+                AsterErrorCode::InternalServerError,
+                "Internal Server Error",
+                None,
+            ))
         };
-        Self {
-            enabled: rate_limit.enabled,
-            auth: site(AUTH_TIER, rate_limit.auth, GcraFallback::Local),
+        let mut limits = RateLimits::new(limiter);
+        let duplicate =
+            |error: aster_forge_middleware::rate_limit::actix::DuplicateRateLimitTier| {
+                AsterError::config_error(format!(
+                    "the shared rate limiter cannot start (its checks run even with \
+                 [rate_limit] enabled = false): {error}"
+                ))
+            };
+        let site = |limits: &mut RateLimits, id, limit, fallback| {
+            limits
+                .add(
+                    RateLimitTier::new(id, limit, fallback, metrics.clone()),
+                    enforcement,
+                    ClientAddressKeyExtractor::new(rate_limit_response, missing_address_response),
+                )
+                .map_err(duplicate)
+        };
+        let protocol = |limits: &mut RateLimits, id, limit, fallback| {
+            limits
+                .add(
+                    RateLimitTier::new(id, limit, fallback, metrics.clone()),
+                    enforcement,
+                    ClientAddressKeyExtractor::new(
+                        crate::api::middleware::yggdrasil_rate_limit::ip_rate_limit_response,
+                        missing_address_response,
+                    ),
+                )
+                .map_err(duplicate)
+        };
+        Ok(Self {
+            auth: site(&mut limits, AUTH_TIER, rate_limit.auth, GcraFallback::Local)?,
             yggdrasil_auth: protocol(
+                &mut limits,
                 YGGDRASIL_AUTH_TIER,
                 rate_limit.yggdrasil_auth,
                 GcraFallback::Local,
-            ),
-            public: site(PUBLIC_TIER, rate_limit.public, GcraFallback::Local),
-            api: site(API_TIER, rate_limit.api, GcraFallback::Local),
-            yggdrasil_api: protocol(YGGDRASIL_API_TIER, rate_limit.api, GcraFallback::Local),
-        }
+            )?,
+            public: site(
+                &mut limits,
+                PUBLIC_TIER,
+                rate_limit.public,
+                GcraFallback::Local,
+            )?,
+            api: site(&mut limits, API_TIER, rate_limit.api, GcraFallback::Local)?,
+            yggdrasil_api: protocol(
+                &mut limits,
+                YGGDRASIL_API_TIER,
+                rate_limit.api,
+                GcraFallback::Local,
+            )?,
+        })
     }
 
     /// Middleware for the site's credential and auth-flow endpoints.
     pub fn auth(&self) -> IpRateLimitMiddleware {
-        self.middleware(&self.auth)
+        self.auth.middleware()
     }
 
     /// Middleware for the password-taking Yggdrasil `authserver` endpoints.
     pub fn yggdrasil_auth(&self) -> IpRateLimitMiddleware {
-        self.middleware(&self.yggdrasil_auth)
+        self.yggdrasil_auth.middleware()
     }
 
     /// Middleware for anonymous site reads.
     pub fn public(&self) -> IpRateLimitMiddleware {
-        self.middleware(&self.public)
+        self.public.middleware()
     }
 
     /// Middleware for the session-authenticated site API, `/admin` included.
     pub fn api(&self) -> IpRateLimitMiddleware {
-        self.middleware(&self.api)
+        self.api.middleware()
     }
 
     /// Middleware for the token-authenticated Yggdrasil texture upload and
     /// delete endpoints.
     pub fn yggdrasil_api(&self) -> IpRateLimitMiddleware {
-        self.middleware(&self.yggdrasil_api)
-    }
-
-    fn middleware(
-        &self,
-        config: &RateLimiterConfig<ClientAddressKeyExtractor>,
-    ) -> IpRateLimitMiddleware {
-        Condition::new(self.enabled, RateLimit::new(config))
+        self.yggdrasil_api.middleware()
     }
 }
 
@@ -209,7 +249,7 @@ pub fn rate_limit_metrics(recorder: &SharedMetricsRecorder) -> Result<RateLimitM
 
 fn rate_limit_response(
     rejection: RateLimitRejection,
-    mut response: HttpResponseBuilder,
+    mut response: actix_web::HttpResponseBuilder,
 ) -> HttpResponse {
     // Forge already set Retry-After; keep the envelope fields product-owned.
     response.json(rate_limited_body(rejection.retry_after_seconds()))

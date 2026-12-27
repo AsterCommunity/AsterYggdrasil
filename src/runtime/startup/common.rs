@@ -72,9 +72,7 @@ async fn prepare_state(
     config_sync: aster_forge_config::system::ConfigSyncRuntime,
     logging_health: LoggingHealth,
 ) -> Result<PreparedState> {
-    let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
-        Arc::new(aster_forge_utils::time::SystemClock);
-    let clock = aster_forge_db::clock::Clock::new(Arc::clone(&time_source));
+    let clock = aster_forge_db::clock::Clock::new(Arc::new(aster_forge_utils::time::SystemClock));
     let database = crate::db::runtime::prepare_database(
         &config.database_config()?,
         metrics,
@@ -137,7 +135,7 @@ async fn prepare_state(
     let rate_limiter = crate::api::middleware::rate_limit::start_rate_limiter(
         Arc::clone(&cache),
         &config.rate_limit,
-        Arc::clone(&time_source),
+        clock.time_source(),
     )
     .await?;
     let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
@@ -176,7 +174,7 @@ async fn prepare_state(
                 clock.clone(),
                 Arc::clone(&texture_storage),
             ),
-            time_source: Arc::clone(&time_source),
+            time_source: clock.time_source(),
         },
     )
     .await?;
@@ -205,7 +203,6 @@ async fn prepare_state(
         mail_outbox,
         task_queue,
         rate_limiter,
-        time_source: Arc::clone(&time_source),
         accounts,
         logging_health,
     })?;

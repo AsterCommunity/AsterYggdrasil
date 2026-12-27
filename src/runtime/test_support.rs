@@ -55,6 +55,7 @@ pub async fn default_ip_rate_limits() -> IpRateLimits {
         &config.rate_limit,
         &aster_forge_middleware::rate_limit::RateLimitMetrics::disabled(),
     )
+    .expect("the default config's distinct tier ids cannot collide")
 }
 
 /// A migrated test database: the writer connection and the `ForgeReady` proof
@@ -154,12 +155,11 @@ async fn state_and_flow_worker(
     )
     .await
     .expect("the test cache should build");
-    let time_source: Arc<dyn aster_forge_utils::time::TimeSource> =
-        Arc::new(aster_forge_utils::time::SystemClock);
+    let clock_source = clock.time_source();
     let rate_limiter = crate::api::middleware::rate_limit::start_rate_limiter(
         Arc::clone(&cache),
         &config.rate_limit,
-        Arc::clone(&time_source),
+        Arc::clone(&clock_source),
     )
     .await
     .expect("the test rate limiter should start");
@@ -196,7 +196,7 @@ async fn state_and_flow_worker(
                 clock.clone(),
                 Arc::clone(&texture_storage),
             ),
-            time_source: Arc::clone(&time_source),
+            time_source: Arc::clone(&clock_source),
         },
     )
     .await
@@ -209,7 +209,7 @@ async fn state_and_flow_worker(
         cache,
         texture_storage,
         mail_sender,
-        config_sync: ConfigSyncRuntime::disabled(PRODUCT_NAMESPACE, RuntimeId::generate()),
+        config_sync: ConfigSyncRuntime::disabled_for(PRODUCT_NAMESPACE),
         metrics: aster_forge_metrics::NoopMetrics::arc(),
         audit_writer,
         audit_store,
@@ -223,7 +223,6 @@ async fn state_and_flow_worker(
         mail_outbox,
         task_queue,
         rate_limiter,
-        time_source,
         accounts,
         logging_health: Arc::new(aster_forge_logging::SinkHealth::default),
     })
