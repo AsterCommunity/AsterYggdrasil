@@ -53,6 +53,16 @@ describe("AdminUserGroupsPage", () => {
 		adminUserGroupServiceMock.create.mockResolvedValue(
 			createUserGroup({ id: 3, name: "Staff", is_default: false }),
 		);
+		adminUserGroupServiceMock.update.mockResolvedValue(
+			createUserGroup({
+				id: 2,
+				name: "VIP Plus",
+				max_profiles: 7,
+				max_textures: 0,
+				is_default: false,
+				member_count: 4,
+			}),
+		);
 		adminUserGroupServiceMock.delete.mockResolvedValue(
 			createUserGroup({ id: 2, name: "VIP", is_default: false }),
 		);
@@ -99,6 +109,55 @@ describe("AdminUserGroupsPage", () => {
 			max_profiles: 2,
 			max_textures: 5,
 		});
+	});
+
+	it("edits a group's name and quotas from a prefilled dialog", async () => {
+		renderPage();
+		const vipRow = (await screen.findByText("VIP")).closest("tr");
+		expect(vipRow).not.toBeNull();
+		fireEvent.click(
+			within(vipRow as HTMLElement).getByRole("button", { name: "编辑" }),
+		);
+		const dialog = await screen.findByRole("dialog");
+		expect(within(dialog).getByLabelText("用户组名称")).toHaveValue("VIP");
+		expect(within(dialog).getByLabelText("角色档案上限")).toHaveValue(2);
+		expect(within(dialog).getByLabelText("材质上传上限")).toHaveValue(3);
+
+		fireEvent.change(within(dialog).getByLabelText("用户组名称"), {
+			target: { value: "VIP Plus" },
+		});
+		fireEvent.change(within(dialog).getByLabelText("角色档案上限"), {
+			target: { value: "7" },
+		});
+		fireEvent.change(within(dialog).getByLabelText("材质上传上限"), {
+			target: { value: "0" },
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+
+		expect(adminUserGroupServiceMock.update).toHaveBeenCalledWith(2, {
+			name: "VIP Plus",
+			max_profiles: 7,
+			max_textures: 0,
+		});
+	});
+
+	it("rejects blank names and invalid quota input before calling the API", async () => {
+		renderPage();
+		fireEvent.click(await screen.findByRole("button", { name: "新建用户组" }));
+		let dialog = await screen.findByRole("dialog");
+		fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
+		expect(adminUserGroupServiceMock.create).not.toHaveBeenCalled();
+
+		fireEvent.change(within(dialog).getByLabelText("用户组名称"), {
+			target: { value: "Bad Quota" },
+		});
+		fireEvent.change(within(dialog).getByLabelText("角色档案上限"), {
+			target: { value: "-1" },
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
+		expect(adminUserGroupServiceMock.create).not.toHaveBeenCalled();
+		dialog = screen.getByRole("dialog");
+		expect(within(dialog).getByLabelText("角色档案上限")).toHaveValue(-1);
 	});
 
 	it("refuses to delete a group with members and deletes an empty one after confirmation", async () => {

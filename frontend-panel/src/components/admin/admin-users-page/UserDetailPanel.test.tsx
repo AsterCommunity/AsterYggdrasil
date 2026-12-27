@@ -337,6 +337,22 @@ describe("UserDetailPanel", () => {
 		expect(screen.getByText("共 5 条 · 第 1 / 1 页")).toBeInTheDocument();
 	});
 
+	it("moves the account to another user group and saves only that change", async () => {
+		adminUserGroupServiceMock.list.mockResolvedValue([
+			createUserGroup(),
+			createUserGroup({ id: 2, name: "VIP", is_default: false }),
+		]);
+		const { onUpdate } = renderPanel();
+
+		fireEvent.click(screen.getByRole("combobox", { name: "用户组" }));
+		const option = await screen.findByRole("option", { name: "VIP" });
+		fireEvent.pointerDown(option);
+		fireEvent.click(option);
+		fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+
+		expect(onUpdate).toHaveBeenCalledWith(7, { user_group_id: 2 });
+	});
+
 	it("saves only changed profile fields", async () => {
 		const { onUpdate } = renderPanel();
 
