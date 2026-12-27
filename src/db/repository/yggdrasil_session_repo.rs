@@ -187,33 +187,51 @@ pub async fn session_ids_for_profile<C: ConnectionTrait>(
 /// Marks every launcher session that selected `profile_id` temporarily invalid (the profile was
 /// renamed): `validate` refuses them and `refresh` renews them with the new name. Returns how
 /// many.
-pub async fn temporarily_invalidate_for_profile<C: ConnectionTrait>(
-    db: &C,
+pub async fn temporarily_invalidate_for_profile<T: aster_forge_db::transaction::InTransaction>(
+    txn: &T,
     profile_id: i64,
     now: DateTime<Utc>,
 ) -> Result<u64> {
-    let result = YggdrasilSessionExtra::update_many()
-        .col_expr(
+    // One statement per key in key order (AsterForge #543): the invalidation and the profile
+    // deletion's protocol-state delete both write several rows of this table, so they must take
+    // the rows in one order. A session already invalidated stays as it is, checked again under
+    // its row lock.
+    let updated = aster_forge_db::lock::KeyOrdered::rows(
+        YggdrasilSessionExtra::find()
+            .filter(yggdrasil_session_extra::Column::SelectedProfileId.eq(profile_id))
+            .filter(yggdrasil_session_extra::Column::TemporarilyInvalidatedAt.is_null()),
+    )
+    .recheck(
+        sea_orm::Condition::all()
+            .add(yggdrasil_session_extra::Column::TemporarilyInvalidatedAt.is_null()),
+    )
+    .update(txn, |update| {
+        update.col_expr(
             yggdrasil_session_extra::Column::TemporarilyInvalidatedAt,
             Expr::value(Some(now)),
         )
-        .filter(yggdrasil_session_extra::Column::SelectedProfileId.eq(profile_id))
-        .filter(yggdrasil_session_extra::Column::TemporarilyInvalidatedAt.is_null())
-        .exec(db)
-        .await
-        .map_err(AsterError::from)?;
-    Ok(result.rows_affected)
+    })
+    .await
+    .map_err(AsterError::from)?;
+    Ok(updated)
 }
 
 /// Deletes the protocol state of every launcher session that selected `profile_id` (the profile
 /// is being deleted, in this transaction): Forge's sessions stay until they expire, but a session
 /// without protocol state is refused on every request, so its token stops at once. Returns how
 /// many.
-pub async fn delete_for_profile<C: ConnectionTrait>(db: &C, profile_id: i64) -> Result<u64> {
-    let result = YggdrasilSessionExtra::delete_many()
-        .filter(yggdrasil_session_extra::Column::SelectedProfileId.eq(profile_id))
-        .exec(db)
-        .await
-        .map_err(AsterError::from)?;
-    Ok(result.rows_affected)
+pub async fn delete_for_profile<T: aster_forge_db::transaction::InTransaction>(
+    txn: &T,
+    profile_id: i64,
+) -> Result<u64> {
+    // One statement per key in key order (AsterForge #543), matching the rename's
+    // invalidation of the same rows.
+    let deleted = aster_forge_db::lock::KeyOrdered::rows(
+        YggdrasilSessionExtra::find()
+            .filter(yggdrasil_session_extra::Column::SelectedProfileId.eq(profile_id)),
+    )
+    .delete(txn)
+    .await
+    .map_err(AsterError::from)?;
+    Ok(deleted)
 }

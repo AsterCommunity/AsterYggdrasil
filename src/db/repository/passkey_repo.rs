@@ -283,10 +283,13 @@ pub async fn delete_all_for_user_in<T: aster_forge_db::transaction::InTransactio
     txn: &T,
     user_id: i64,
 ) -> Result<u64> {
-    let result = Passkey::delete_many()
-        .filter(passkey::Column::UserId.eq(user_id))
-        .exec(txn)
-        .await
-        .map_err(AsterError::from)?;
-    Ok(result.rows_affected)
+    // One statement per key in key order (AsterForge #543): the Forge account's lock is held,
+    // so the rows cannot move between the key read and the deletes.
+    let deleted = aster_forge_db::lock::KeyOrdered::rows(
+        Passkey::find().filter(passkey::Column::UserId.eq(user_id)),
+    )
+    .delete(txn)
+    .await
+    .map_err(AsterError::from)?;
+    Ok(deleted)
 }

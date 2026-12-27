@@ -152,17 +152,28 @@ pub async fn collect_or_find_duplicate<C: InTransaction>(
 /// changed. Grandfathered duplicates (NULL fingerprint) stay exempt. A
 /// collision with another entry of the same owner fails with a classified
 /// `UniqueConstraint` error.
-pub async fn refresh_fingerprint<C: ConnectionTrait>(db: &C, texture: &TextureAsset) -> Result<()> {
-    wardrobe_item::Entity::update_many()
-        .col_expr(
+pub async fn refresh_fingerprint<T: aster_forge_db::transaction::InTransaction>(
+    txn: &T,
+    texture: &TextureAsset,
+) -> Result<()> {
+    // One statement per key in key order (AsterForge #543): this and `delete_for_texture` both
+    // write several rows of this table, so they must take the rows in one order. Grandfathered
+    // NULL fingerprints stay exempt, checked again under each row lock.
+    let null_fingerprint = wardrobe_item::Column::Fingerprint.is_not_null();
+    let updated = aster_forge_db::lock::KeyOrdered::rows(
+        wardrobe_item::Entity::find()
+            .filter(wardrobe_item::Column::TextureId.eq(texture.id))
+            .filter(null_fingerprint.clone()),
+    )
+    .recheck(sea_orm::Condition::all().add(null_fingerprint))
+    .update(txn, |update| {
+        update.col_expr(
             wardrobe_item::Column::Fingerprint,
             sea_orm::sea_query::Expr::value(wardrobe_fingerprint(texture)),
         )
-        .filter(wardrobe_item::Column::TextureId.eq(texture.id))
-        .filter(wardrobe_item::Column::Fingerprint.is_not_null())
-        .exec(db)
-        .await
-        .map_err(AsterError::from)?;
+    })
+    .await
+    .map_err(AsterError::from)?;
     Ok(())
 }
 
@@ -211,12 +222,18 @@ pub async fn update_display_name<C: ConnectionTrait>(
 }
 
 /// Removes a wardrobe entry (the texture asset itself is unaffected).
-pub async fn delete_for_texture<C: ConnectionTrait>(db: &C, texture_id: i64) -> Result<()> {
-    wardrobe_item::Entity::delete_many()
-        .filter(wardrobe_item::Column::TextureId.eq(texture_id))
-        .exec(db)
-        .await
-        .map_aster_err(AsterError::database_operation)?;
+pub async fn delete_for_texture<T: aster_forge_db::transaction::InTransaction>(
+    txn: &T,
+    texture_id: i64,
+) -> Result<()> {
+    // One statement per key in key order (AsterForge #543), matching
+    // `refresh_fingerprint`'s writes to the same rows.
+    aster_forge_db::lock::KeyOrdered::rows(
+        wardrobe_item::Entity::find().filter(wardrobe_item::Column::TextureId.eq(texture_id)),
+    )
+    .delete(txn)
+    .await
+    .map_aster_err(AsterError::database_operation)?;
     Ok(())
 }
 
