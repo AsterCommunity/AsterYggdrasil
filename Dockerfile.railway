@@ -1,9 +1,11 @@
-# Railway-specific build file. Railway's builder hard-rejects the docker
-# VOLUME directive, so this file is the canonical Dockerfile minus the
-# single `VOLUME ["/data"]` line; /data still works as a plain writable
-# directory (mount a Railway Volume there if persistence is wanted).
-# Keep this file byte-identical to ./Dockerfile except for this comment
-# block and that line. Selected per service via RAILWAY_DOCKERFILE_PATH.
+# Railway-specific build file. Diverges from ./Dockerfile in three ways,
+# all forced by the Railway platform (keep the rest byte-identical):
+#   1. no `VOLUME` directive: Railway's builder hard-rejects it;
+#   2. no `USER` directive: the container starts as root;
+#   3. an entrypoint that chowns /data (Railway mounts volumes root-owned,
+#      so a non-root process could not write its instance data) and then
+#      drops to the aster user via su-exec before exec'ing the binary.
+# Selected per service via RAILWAY_DOCKERFILE_PATH.
 # Stage 1: Build frontend
 FROM node:24-alpine AS frontend
 
@@ -44,11 +46,13 @@ RUN cargo build --release --locked --no-default-features --features "${CARGO_FEA
 # Stage 3: Alpine runtime
 FROM alpine:3.23
 
-RUN apk add --no-cache ca-certificates sqlite-libs wget && \
+RUN apk add --no-cache ca-certificates sqlite-libs wget su-exec && \
     addgroup -S -g 10001 aster && \
     adduser -S -D -H -u 10001 -G aster -s /sbin/nologin aster && \
     mkdir -p /data && \
-    chown -R aster:aster /data
+    chown -R aster:aster /data && \
+    printf '#!/bin/sh\nset -e\nif [ "$(id -u)" = "0" ] && [ -d /data ]; then\n\tchown -R aster:aster /data\nfi\nexec su-exec aster:aster /usr/local/bin/aster_yggdrasil\n' > /usr/local/bin/entrypoint && \
+    chmod 755 /usr/local/bin/entrypoint
 
 LABEL maintainer="AptS:1547 <apts-1547@esaps.net>"
 LABEL org.opencontainers.image.title="AsterYggdrasil"
@@ -67,6 +71,4 @@ ENV ASTER__DATABASE__URL=sqlite:///data/asteryggdrasil.db?mode=rwc
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/health/ready"]
 
-USER aster:aster
-
-ENTRYPOINT ["/usr/local/bin/aster_yggdrasil"]
+ENTRYPOINT ["/usr/local/bin/entrypoint"]
