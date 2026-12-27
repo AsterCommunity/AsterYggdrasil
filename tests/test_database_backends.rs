@@ -54,6 +54,7 @@ async fn assert_core_tables_exist(db: &DatabaseConnection, backend: DbBackend) {
 
     for expected in [
         "account_profiles",
+        "user_groups",
         "aster_forge_auth_accounts",
         "aster_forge_auth_sessions",
         "auth_session_extras",
@@ -72,6 +73,32 @@ async fn assert_core_tables_exist(db: &DatabaseConnection, backend: DbBackend) {
             "{expected} table should exist in {table_names:?}"
         );
     }
+    let profile_group_column = match backend {
+        DbBackend::Postgres => {
+            "SELECT COUNT(*) FROM information_schema.columns \
+             WHERE table_schema = 'public' AND table_name = 'account_profiles' \
+               AND column_name = 'user_group_id'"
+        }
+        DbBackend::MySql => {
+            "SELECT COUNT(*) FROM information_schema.columns \
+             WHERE table_schema = DATABASE() AND table_name = 'account_profiles' \
+               AND column_name = 'user_group_id'"
+        }
+        backend @ (DbBackend::Sqlite | _) => {
+            panic!("unsupported test database backend: {backend:?}")
+        }
+    };
+    let column_count: i64 = db
+        .query_one_raw(Statement::from_string(backend, profile_group_column))
+        .await
+        .expect("the column probe should query")
+        .expect("COUNT returns a row")
+        .try_get_by_index(0)
+        .expect("the count decodes as an integer");
+    assert_eq!(
+        column_count, 1,
+        "account_profiles.user_group_id must exist on {backend:?}"
+    );
 }
 
 async fn assert_mysql_datetime_columns(db: &DatabaseConnection) {
