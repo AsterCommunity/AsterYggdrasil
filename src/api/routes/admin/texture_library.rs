@@ -649,7 +649,8 @@ fn texture_library_delete_error_to_api_error(error: texture::TextureError) -> As
         | texture::TextureErrorKind::InvalidPng
         | texture::TextureErrorKind::InvalidDimensions
         | texture::TextureErrorKind::InvalidDisplayName
-        | texture::TextureErrorKind::LibraryWithdrawn => {
+        | texture::TextureErrorKind::LibraryWithdrawn
+        | texture::TextureErrorKind::LimitExceeded => {
             AsterError::internal_error(error.protocol_message())
         }
     }

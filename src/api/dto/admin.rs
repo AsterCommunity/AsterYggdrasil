@@ -285,6 +285,35 @@ pub struct UpdateAdminUserReq {
     /// account out is a disable). The initial administrator's proven address stays proven.
     /// Cannot be combined with `email` or `activate`.
     pub email_standing: Option<AdminEmailStandingAction>,
+    /// Moves the account to this user group (`null` or omission keeps the current group).
+    pub user_group_id: Option<i64>,
+}
+
+/// Admin request body for creating a user group with profile and texture quotas.
+#[derive(Debug, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct CreateUserGroupReq {
+    /// Group display name; 1-64 characters after trimming.
+    #[validate(length(min = 1, max = 64, message = "name must be 1-64 characters"))]
+    pub name: String,
+    /// Maximum Minecraft profiles per member; `0` means unlimited.
+    pub max_profiles: u64,
+    /// Maximum textures per member; `0` means unlimited.
+    pub max_textures: u64,
+}
+
+/// Admin request body for partially updating a user group. Omitted fields keep their value.
+#[derive(Debug, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct UpdateUserGroupReq {
+    /// Replacement group display name; 1-64 characters after trimming.
+    pub name: Option<String>,
+    /// Replacement profile limit; `0` means unlimited.
+    pub max_profiles: Option<u64>,
+    /// Replacement texture limit; `0` means unlimited.
+    pub max_textures: Option<u64>,
 }
 
 /// Cursor query for the admin Minecraft profile list, ordered by id.

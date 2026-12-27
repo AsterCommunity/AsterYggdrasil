@@ -130,6 +130,14 @@ async fn state_and_flow_worker(
     crate::services::auth::external::ensure_microsoft_tenant_options(db_handles.writer())
         .await
         .expect("test Microsoft tenant backfill should succeed");
+    crate::services::user::group::ensure_default_group(
+        db_handles.writer(),
+        clock
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the test clock should read"),
+    )
+    .await
+    .expect("test default user group should seed");
     let runtime_config = Arc::new(
         RuntimeConfig::load_at_startup(
             system_config

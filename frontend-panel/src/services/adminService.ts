@@ -35,6 +35,7 @@ import type {
 	CreateExternalAuthProviderRequest,
 	CreateMinecraftTextureTagRequest,
 	CreateUserBanRequest,
+	CreateUserGroupRequest,
 	CreateUserInvitationRequest,
 	CreateYggdrasilSessionForwardServerRequest,
 	ExecuteConfigActionRequest,
@@ -60,7 +61,9 @@ import type {
 	UpdateExternalAuthProviderRequest,
 	UpdateMinecraftTextureTagRequest,
 	UpdateUserBanRequest,
+	UpdateUserGroupRequest,
 	UpdateYggdrasilSessionForwardServerRequest,
+	UserGroupInfo,
 	YggdrasilProfilePage,
 } from "@/types/api";
 import { api, downloadFile } from "./http";
@@ -415,6 +418,26 @@ export const adminUserService = {
 		),
 	revokeInvitation: (id: number) =>
 		api.post<AdminUserInvitationInfo>(`/admin/users/invitations/${id}/revoke`),
+};
+
+export const adminUserGroupService = {
+	list: () => api.get<UserGroupInfo[]>("/admin/user-groups"),
+	get: (id: number) =>
+		api.get<OperationData<"admin_get_user_group">>(`/admin/user-groups/${id}`),
+	create: (data: CreateUserGroupRequest) =>
+		api.post<
+			OperationData<"admin_create_user_group", 201>,
+			OperationRequestBody<"admin_create_user_group">
+		>("/admin/user-groups", data),
+	update: (id: number, data: UpdateUserGroupRequest) =>
+		api.patch<
+			OperationData<"admin_update_user_group">,
+			OperationRequestBody<"admin_update_user_group">
+		>(`/admin/user-groups/${id}`, data),
+	delete: (id: number) =>
+		api.delete<OperationData<"admin_delete_user_group">>(
+			`/admin/user-groups/${id}`,
+		),
 };
 
 export const adminExternalAuthService = {

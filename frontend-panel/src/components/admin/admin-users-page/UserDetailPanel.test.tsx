@@ -8,6 +8,7 @@ import {
 	createAdminUser,
 	createAuthUser,
 	createUserBanPage,
+	createUserGroup,
 } from "@/test/fixtures";
 import type { AdminUserInfo } from "@/types/api";
 
@@ -20,12 +21,17 @@ const adminUserServiceMock = vi.hoisted(() => ({
 	listBans: vi.fn(),
 }));
 
+const adminUserGroupServiceMock = vi.hoisted(() => ({
+	list: vi.fn(),
+}));
+
 vi.mock("@/services/adminService", async (importOriginal) => {
 	const actual =
 		await importOriginal<typeof import("@/services/adminService")>();
 	return {
 		...actual,
 		adminMinecraftProfileService: adminMinecraftProfileServiceMock,
+		adminUserGroupService: adminUserGroupServiceMock,
 		adminUserService: {
 			...actual.adminUserService,
 			...adminUserServiceMock,
@@ -99,6 +105,7 @@ describe("UserDetailPanel", () => {
 		});
 		adminMinecraftProfileServiceMock.listTextures.mockResolvedValue([]);
 		adminUserServiceMock.listBans.mockResolvedValue(createUserBanPage([]));
+		adminUserGroupServiceMock.list.mockResolvedValue([createUserGroup()]);
 	});
 
 	it("renders page detail sections without internal session version", () => {

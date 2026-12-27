@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { adminPaths } from "@/router/routePaths";
 
-export type UsersSection = "users" | "invitations";
+export type UsersSection = "users" | "invitations" | "groups";
 
 export function UsersSectionNav({ active }: { active: UsersSection }) {
 	const { t } = useTranslation();
@@ -27,6 +27,15 @@ export function UsersSectionNav({ active }: { active: UsersSection }) {
 			>
 				<Icon name="EnvelopeSimple" className="size-4" />
 				{t("admin.users.invitationRecords")}
+			</Button>
+			<Button
+				type="button"
+				variant={active === "groups" ? "default" : "outline"}
+				size="sm"
+				render={<Link to={adminPaths.userGroups} />}
+			>
+				<Icon name="Shield" className="size-4" />
+				{t("admin.users.userGroups")}
 			</Button>
 		</>
 	);

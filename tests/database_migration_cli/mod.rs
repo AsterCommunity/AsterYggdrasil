@@ -41,6 +41,7 @@ pub(crate) const TABLES: &[&str] = &[
     "aster_forge_external_auth_login_flows",
     "aster_forge_external_auth_pending_flows",
     "account_profiles",
+    "user_groups",
     "auth_session_extras",
     "yggdrasil_session_extras",
     "external_auth_providers",
@@ -265,6 +266,23 @@ fn account_sql(id: usize, username: &str, now: &str) -> String {
 pub(crate) async fn seed_database(url: &str, user_count: usize) -> DatabaseConnection {
     let db = migrated_database(url).await;
     let now = "2026-11-28T09:02:03.123456+08:00";
+    let group_key = |name: &str| {
+        let key = hex::encode(
+            aster_yggdrasil::db::repository::user_group_repo::name_key(name).as_bytes(),
+        );
+        if db.get_database_backend() == sea_orm::DbBackend::Postgres {
+            format!("decode('{key}', 'hex')")
+        } else {
+            format!("X'{key}'")
+        }
+    };
+    db.execute_unprepared_sql(&format!(
+        "INSERT INTO user_groups (id, name, name_key, max_profiles, max_textures, is_default, created_at, updated_at) VALUES (1, '默认用户组', {}, 0, 0, TRUE, '{now}', '{now}'), (2, 'VIP', {}, 2, 3, FALSE, '{now}', '{now}')",
+        group_key("默认用户组"),
+        group_key("VIP")
+    ), None)
+    .await
+    .expect("fixture user groups should insert");
     for id in 1..=user_count {
         db.execute_unprepared_sql(&account_sql(id, &format!("migration-user-{id}"), now), None)
             .await
@@ -279,6 +297,14 @@ pub(crate) async fn seed_database(url: &str, user_count: usize) -> DatabaseConne
         ), None)
         .await
         .expect("fixture account profile should insert");
+    }
+    if user_count > 0 {
+        db.execute_unprepared_sql(
+            "UPDATE account_profiles SET user_group_id = 2 WHERE id = 1",
+            None,
+        )
+        .await
+        .expect("fixture group membership should update");
     }
 
     if user_count > 0 {

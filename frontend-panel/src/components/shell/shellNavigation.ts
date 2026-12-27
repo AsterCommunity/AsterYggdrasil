@@ -81,6 +81,13 @@ export const adminNavItems: ShellNavItem[] = [
 		preload: () => import("@/pages/admin/AdminUsersPage"),
 	},
 	{
+		to: adminPaths.userGroups,
+		labelKey: "admin.nav.userGroups",
+		icon: "Shield",
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.users",
+		preload: () => import("@/pages/admin/AdminUserGroupsPage"),
+	},
+	{
 		to: adminPaths.externalAuth,
 		labelKey: "admin.nav.externalAuth",
 		icon: "SignIn",

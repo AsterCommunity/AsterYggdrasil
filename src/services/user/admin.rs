@@ -29,7 +29,7 @@ use utoipa::ToSchema;
 
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{
-    account_profile_repo, minecraft_profile_repo, user_operator_scope_repo,
+    account_profile_repo, minecraft_profile_repo, user_group_repo, user_operator_scope_repo,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
@@ -68,6 +68,10 @@ pub struct AdminUserInfo {
     pub session_version: u64,
     /// Number of Minecraft profiles owned by the account.
     pub profile_count: u64,
+    /// Effective user group identifier (the default group when none is assigned).
+    pub group_id: i64,
+    /// Effective user group display name.
+    pub group_name: String,
     /// Display profile summary including the avatar for admin viewing.
     pub profile: UserProfileInfo,
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
@@ -164,6 +168,9 @@ pub struct AdminUpdateUserInput {
     /// An explicit action on the address's standing; it cannot be combined with an address
     /// change or an activation (one decision of the standing per batch).
     pub email_standing: Option<AdminEmailStandingAction>,
+    /// Moves the account to this user group; the default group is stored as no explicit
+    /// membership.
+    pub user_group_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -351,6 +358,18 @@ where
     let mut profiles = account_profile_repo::find_by_ids(db, &ids).await?;
     let profile_counts = minecraft_profile_repo::count_by_user_ids(db, &ids).await?;
     let scopes = user_operator_scope_repo::list_for_user_ids(db, &ids).await?;
+    let groups = user_group_repo::list_all(db).await?;
+    let default_group = groups
+        .iter()
+        .find(|group| group.is_default)
+        .ok_or_else(|| {
+            tracing::error!("the default user group is missing");
+            AsterError::internal_error("the default user group is missing")
+        })?;
+    let group_names = groups
+        .iter()
+        .map(|group| (group.id, group.name.as_str()))
+        .collect::<HashMap<_, _>>();
     let gravatar_base_url = profile::resolve_gravatar_base_url(state);
     let mut users = Vec::with_capacity(accounts.len());
     for account in accounts {
@@ -364,12 +383,21 @@ where
             );
             continue;
         };
+        let (group_id, group_name) = profile
+            .user_group_id
+            .and_then(|group_id| {
+                group_names
+                    .get(&group_id)
+                    .map(|name| (group_id, (*name).to_owned()))
+            })
+            .unwrap_or_else(|| (default_group.id, default_group.name.clone()));
         let user = AccountUser::new(account, profile)?;
         users.push(admin_info(
             &user,
             &profile_counts,
             &scopes,
             &gravatar_base_url,
+            (group_id, group_name),
         ));
     }
     Ok(users)
@@ -380,6 +408,7 @@ fn admin_info(
     profile_counts: &HashMap<i64, u64>,
     scopes: &BTreeMap<i64, Vec<PermissionId>>,
     gravatar_base_url: &str,
+    (group_id, group_name): (i64, String),
 ) -> AdminUserInfo {
     let (id, account, role) = (user.id(), user.account(), user.role());
     let standing = account.standing();
@@ -403,6 +432,8 @@ fn admin_info(
         must_change_password: account.must_change_password(),
         session_version: account.session_version().value(),
         profile_count: profile_counts.get(&id).copied().unwrap_or(0),
+        group_id,
+        group_name,
         profile: profile::build_profile_info(user, AvatarAudience::AdminUser, gravatar_base_url),
         created_at: account.created_at(),
         updated_at: user.profile().updated_at,

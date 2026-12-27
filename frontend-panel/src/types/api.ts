@@ -173,6 +173,11 @@ export type CreateAdminUserRequest =
 	components["schemas"]["CreateAdminUserReq"];
 export type UpdateAdminUserRequest =
 	components["schemas"]["UpdateAdminUserReq"];
+export type UserGroupInfo = components["schemas"]["UserGroupInfo"];
+export type CreateUserGroupRequest =
+	components["schemas"]["CreateUserGroupReq"];
+export type UpdateUserGroupRequest =
+	components["schemas"]["UpdateUserGroupReq"];
 export type AdminExternalAuthProviderInfo =
 	components["schemas"]["AdminExternalAuthProviderInfo"];
 export type AdminExternalAuthProviderPage =

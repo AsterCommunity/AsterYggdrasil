@@ -80,6 +80,15 @@ pub async fn count_all<C: ConnectionTrait>(db: &C) -> Result<u64> {
         .map_aster_err(AsterError::database_operation)
 }
 
+/// Counts profiles owned by `user_id`.
+pub async fn count_by_user_id<C: ConnectionTrait>(db: &C, user_id: i64) -> Result<u64> {
+    MinecraftProfile::find()
+        .filter(minecraft_profile::Column::UserId.eq(user_id))
+        .count(db)
+        .await
+        .map_aster_err(AsterError::database_operation)
+}
+
 /// Counts profiles created in the `[start, end)` interval.
 pub async fn count_created_between<C: ConnectionTrait>(
     db: &C,

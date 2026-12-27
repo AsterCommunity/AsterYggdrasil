@@ -77,6 +77,14 @@ pub(super) async fn migrated_database(
     )
     .await
     .expect("yggdrasil session forward defaults should seed");
+    aster_yggdrasil::services::user::group::ensure_default_group(
+        writer,
+        aster_yggdrasil::runtime::clock::system_clock()
+            .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+            .expect("the system clock should read"),
+    )
+    .await
+    .expect("the default user group should seed");
     aster_yggdrasil::services::yggdrasil::signature::ensure_signature_key(
         &system_config,
         writer,

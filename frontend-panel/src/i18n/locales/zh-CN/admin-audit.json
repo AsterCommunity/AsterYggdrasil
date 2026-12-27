@@ -8,6 +8,9 @@
 				"admin_create_invitation": "创建邀请",
 				"admin_create_user": "创建用户",
 				"admin_create_user_ban": "创建用户封禁",
+				"admin_create_user_group": "创建用户组",
+				"admin_update_user_group": "更新用户组",
+				"admin_delete_user_group": "删除用户组",
 				"admin_create_yggdrasil_session_forward_server": "创建 Yggdrasil 会话转发服务",
 				"admin_delete_config": "删除配置",
 				"admin_delete_external_auth_provider": "删除外部认证提供方",
@@ -109,6 +112,7 @@
 				"task": "后台任务",
 				"user": "用户",
 				"user_ban": "用户封禁",
+				"user_group": "用户组",
 				"yggdrasil_session": "Yggdrasil 会话",
 				"yggdrasil_token": "Yggdrasil token"
 			},

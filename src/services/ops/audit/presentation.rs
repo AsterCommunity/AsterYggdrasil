@@ -63,6 +63,9 @@ pub fn build_audit_presentation(
         | AuditAction::AdminCreateUserBan
         | AuditAction::AdminUpdateUserBan
         | AuditAction::AdminRevokeUserBan
+        | AuditAction::AdminCreateUserGroup
+        | AuditAction::AdminUpdateUserGroup
+        | AuditAction::AdminDeleteUserGroup
         | AuditAction::AdminChangeRefused
         | AuditAction::AdminDeleteConfig
         | AuditAction::AdminCleanupTasks
@@ -243,6 +246,9 @@ fn summary_message(
         | AuditAction::AdminRevokeUserSessions
         | AuditAction::AdminProveEmail
         | AuditAction::AdminUnproveEmail
+        | AuditAction::AdminCreateUserGroup
+        | AuditAction::AdminUpdateUserGroup
+        | AuditAction::AdminDeleteUserGroup
         | AuditAction::AdminChangeRefused
         | AuditAction::AdminCleanupTasks
         | AuditAction::TaskRetry
@@ -546,6 +552,9 @@ fn detail_message(
         | AuditAction::AdminRevokeUserSessions
         | AuditAction::AdminProveEmail
         | AuditAction::AdminUnproveEmail
+        | AuditAction::AdminCreateUserGroup
+        | AuditAction::AdminUpdateUserGroup
+        | AuditAction::AdminDeleteUserGroup
         | AuditAction::AdminChangeRefused
         | AuditAction::AdminDeleteConfig
         | AuditAction::TaskCancel => None,

@@ -44,6 +44,10 @@ export function UserDetailSidebar({ user }: { user: AdminUserInfo }) {
 				<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
 					<SidebarMetric label="ID" value={String(user.id)} mono />
 					<SidebarMetric
+						label={t("admin.users.groupLabel")}
+						value={user.group_name}
+					/>
+					<SidebarMetric
 						label={t("admin.users.profileCountLabel")}
 						value={String(user.profile_count)}
 					/>

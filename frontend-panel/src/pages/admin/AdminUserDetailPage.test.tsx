@@ -8,6 +8,7 @@ import {
 	createAdminUser,
 	createAuthUser,
 	createUserBanPage,
+	createUserGroup,
 } from "@/test/fixtures";
 import AdminUserDetailPage from "./AdminUserDetailPage";
 
@@ -22,12 +23,17 @@ const adminMinecraftProfileServiceMock = vi.hoisted(() => ({
 	listByUserPage: vi.fn(),
 }));
 
+const adminUserGroupServiceMock = vi.hoisted(() => ({
+	list: vi.fn(),
+}));
+
 vi.mock("@/services/adminService", async (importOriginal) => {
 	const actual =
 		await importOriginal<typeof import("@/services/adminService")>();
 	return {
 		...actual,
 		adminMinecraftProfileService: adminMinecraftProfileServiceMock,
+		adminUserGroupService: adminUserGroupServiceMock,
 		adminUserService: adminUserServiceMock,
 	};
 });
@@ -86,6 +92,7 @@ describe("AdminUserDetailPage", () => {
 			limit: 5,
 			total: 0,
 		});
+		adminUserGroupServiceMock.list.mockResolvedValue([createUserGroup()]);
 	});
 
 	it("uses the account username in the page title", async () => {

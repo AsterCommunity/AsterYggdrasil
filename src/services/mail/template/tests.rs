@@ -27,6 +27,7 @@ fn profile_of(display_name: Option<&str>) -> account_profile::Model {
         avatar_source: AvatarSource::None,
         avatar_key: None,
         avatar_version: 0,
+        user_group_id: None,
         created_at: chrono::DateTime::UNIX_EPOCH,
         updated_at: chrono::DateTime::UNIX_EPOCH,
     }

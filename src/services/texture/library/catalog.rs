@@ -173,12 +173,12 @@ where
             // stale snapshot.
             // The caller's account was deleted and purged while the request ran: answer as the
             // session check answers an account without its profile row.
-            if crate::db::repository::account_profile_repo::lock_by_id(txn, user_id)
-                .await?
-                .is_none()
-            {
+            let Some(owner) =
+                crate::db::repository::account_profile_repo::lock_by_id(txn, user_id).await?
+            else {
                 return Err(AsterError::auth_token_invalid("the account has no profile"));
-            }
+            };
+            let owner_group = owner.user_group_id;
             // The published-round check below is the publicness gate; the
             // source must merely exist under its lock.
             let source = minecraft_texture_repo::lock_by_id(txn, source.id)
@@ -203,6 +203,7 @@ where
                 let tags = minecraft_texture_tag_repo::list_for_texture(txn, existing.id).await?;
                 return Ok((existing, tags));
             }
+            crate::services::user::group::ensure_texture_slot_in(txn, user_id, owner_group).await?;
             let copied = minecraft_texture_repo::create(txn, minecraft_texture_repo::CreateMinecraftTexture {
                 user_id, blob_id: source.blob_id, texture_type: source.texture_type,
                 texture_model: source.texture_model, width: source.width, height: source.height,

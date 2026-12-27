@@ -149,8 +149,15 @@ where
     let profile = aster_forge_db::transaction::with_transaction(
         state.writer_db(),
         async |txn| -> Result<minecraft_profile::Model> {
-            // No lock: nothing below locks a row. The reading comes after the transaction began
-            // (on SQLite, after its write lock) and only dates the new row. No decision reads it:
+            // Lock the owner's profile row: it serializes profile creations of one account so
+            // the group quota below cannot be passed by two concurrent requests, and it orders this
+            // transaction with a concurrent group reassignment or default-group fallback.
+            let group_id = crate::db::repository::account_profile_repo::lock_by_id(txn, user_id)
+                .await?
+                .and_then(|owner| owner.user_group_id);
+            user::group::ensure_profile_slot_in(txn, user_id, group_id).await?;
+            // No lock: the owner row above is the transaction's only lock; the reading comes
+            // after the transaction began and only dates the new row. No decision reads it:
             // the name check is the unique index's. An insert that waits for a concurrent
             // same-name insert either fails on the index or, if that one rolls back, lands with
             // the stamp taken before the wait; nothing compares that stamp.

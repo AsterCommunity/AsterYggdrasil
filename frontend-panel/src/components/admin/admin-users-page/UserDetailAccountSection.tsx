@@ -7,7 +7,12 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
-import type { PermissionId, UserRole, UserStatus } from "@/types/api";
+import type {
+	PermissionId,
+	UserGroupInfo,
+	UserRole,
+	UserStatus,
+} from "@/types/api";
 import {
 	AdminScopePolicyNote,
 	OperatorScopeSelector,
@@ -16,7 +21,10 @@ import { UserDetailField } from "./UserDetailField";
 import { RoleBadge, StatusBadge } from "./UsersTable";
 
 export function UserDetailAccountSection({
+	currentGroupName,
 	email,
+	groupOptions,
+	groupId,
 	operatorScopes,
 	rightsLocked,
 	role,
@@ -24,12 +32,16 @@ export function UserDetailAccountSection({
 	status,
 	username,
 	onEmailChange,
+	onGroupChange,
 	onPermissionIdsChange,
 	onRoleChange,
 	onStatusChange,
 	onUsernameChange,
 }: {
+	currentGroupName: string;
 	email: string;
+	groupOptions: UserGroupInfo[];
+	groupId: number;
 	operatorScopes: PermissionId[];
 	/** Roles and permissions are the administrators' to change. */
 	rightsLocked: boolean;
@@ -38,6 +50,7 @@ export function UserDetailAccountSection({
 	status: UserStatus;
 	username: string;
 	onEmailChange: (value: string) => void;
+	onGroupChange: (value: number) => void;
 	onPermissionIdsChange: (value: PermissionId[]) => void;
 	onRoleChange: (value: UserRole) => void;
 	onStatusChange: (value: UserStatus) => void;
@@ -124,6 +137,36 @@ export function UserDetailAccountSection({
 							<SelectItem value="disabled">
 								<StatusBadge status="disabled" />
 							</SelectItem>
+						</SelectContent>
+					</Select>
+				</UserDetailField>
+				<UserDetailField label={t("admin.users.groupLabel")}>
+					<Select
+						value={String(groupId)}
+						onValueChange={(value) => {
+							const next = Number(value);
+							if (Number.isSafeInteger(next)) onGroupChange(next);
+						}}
+					>
+						<SelectTrigger
+							aria-label={t("admin.users.groupLabel")}
+							disabled={savingProfile}
+						>
+							<SelectValue>
+								{(value: string | null) => {
+									const selected = groupOptions.find(
+										(option) => String(option.id) === value,
+									);
+									return <span>{selected?.name ?? currentGroupName}</span>;
+								}}
+							</SelectValue>
+						</SelectTrigger>
+						<SelectContent>
+							{groupOptions.map((option) => (
+								<SelectItem key={option.id} value={String(option.id)}>
+									{option.name}
+								</SelectItem>
+							))}
 						</SelectContent>
 					</Select>
 				</UserDetailField>

@@ -17,6 +17,7 @@ import type {
 	TaskInfo,
 	UserBanEventInfo,
 	UserBanInfo,
+	UserGroupInfo,
 	UserProfileInfo,
 } from "@/types/api";
 
@@ -77,8 +78,26 @@ export function createAdminUser(
 		must_change_password: false,
 		session_version: 1,
 		profile_count: 0,
+		group_id: 1,
+		group_name: "默认用户组",
 		operator_scopes: [],
 		profile: createUserProfileInfo(),
+		created_at: "2026-06-18T00:00:00.000Z",
+		updated_at: "2026-06-18T00:00:00.000Z",
+		...overrides,
+	};
+}
+
+export function createUserGroup(
+	overrides: Partial<UserGroupInfo> = {},
+): UserGroupInfo {
+	return {
+		id: 1,
+		name: "默认用户组",
+		max_profiles: 0,
+		max_textures: 0,
+		is_default: true,
+		member_count: 1,
 		created_at: "2026-06-18T00:00:00.000Z",
 		updated_at: "2026-06-18T00:00:00.000Z",
 		...overrides,
