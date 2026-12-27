@@ -6,7 +6,7 @@ import starlightCopyButton from "starlight-copy-button";
 import starlightLinksValidator from "starlight-links-validator";
 import starlightScrollToTop from "starlight-scroll-to-top";
 
-const siteUrl = "https://yggdrasil.astercosm.com";
+const siteUrl = "https://yggdrasil.docs.astercosm.com";
 
 function assertUniqueSidebarLinks(sidebar) {
 	const seen = new Map();

@@ -113,7 +113,7 @@ const sidebar = assertUniqueSidebarLinks([
 ]);
 
 export default defineConfig({
-	site: "https://yggdrasil.astercosm.com",
+	site: "https://yggdrasil.docs.astercosm.com",
 	trailingSlash: "always",
 	build: { format: "directory" },
 	markdown: {
