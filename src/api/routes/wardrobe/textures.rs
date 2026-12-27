@@ -82,10 +82,6 @@ where
         .collect()
 }
 
-/// Registers the current-user `/wardrobe` scope (under `/me`) where the
-/// logged-in user manages their own skins and capes, their tags, their
-/// texture library submissions, and copies of published library textures.
-/// The `/me` scope carries the `JwtAuth` and `api`-tier wraps; this scope adds
 #[aster_forge_api_docs_macros::path(
     get,
     path = "/api/v1/me/wardrobe/textures",
