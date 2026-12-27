@@ -10,6 +10,7 @@
 
 use std::sync::Arc;
 
+use aster_forge_auth::captcha::CaptchaPolicy;
 use aster_forge_config::system::{
     ConfigReadError, ConfigSource, DerivedConfig, Loaded, SyncConfigSnapshot, SyncRuntimeConfig,
     SystemConfigEntry,
@@ -19,9 +20,7 @@ use aster_forge_utils::avatar::GravatarBaseUrl;
 use aster_forge_utils::url::PublicSiteOrigins;
 
 use crate::config::audit::AuditLogRuntimeSettings;
-use crate::config::auth_runtime::{
-    RuntimeAuthPolicy, RuntimeCaptchaPolicy, RuntimeEmailCodeLoginPolicy,
-};
+use crate::config::auth_runtime::{RuntimeAuthPolicy, RuntimeEmailCodeLoginPolicy, captcha_policy};
 use crate::config::branding::SiteBranding;
 use crate::config::definitions::{CONFIG_REGISTRY, Product};
 use crate::config::local_email_policy::LocalEmailPolicy;
@@ -53,7 +52,7 @@ struct Derived {
     audit_log: DerivedConfig<AuditLogRuntimeSettings>,
     auth: DerivedConfig<RuntimeAuthPolicy>,
     email_code_login: DerivedConfig<RuntimeEmailCodeLoginPolicy>,
-    captcha: DerivedConfig<RuntimeCaptchaPolicy>,
+    captcha: DerivedConfig<CaptchaPolicy>,
     local_email_policy: DerivedConfig<LocalEmailPolicy>,
     cors: DerivedConfig<RuntimeCorsPolicy>,
     mail_settings: DerivedConfig<mail::MailSettings>,
@@ -134,9 +133,9 @@ impl RuntimeConfig {
         self.derived.email_code_login.get()
     }
 
-    /// The CAPTCHA settings.
+    /// The CAPTCHA settings (the kernel policy the captcha routes and the public config read).
     #[must_use]
-    pub fn captcha(&self) -> Arc<RuntimeCaptchaPolicy> {
+    pub fn captcha(&self) -> Arc<CaptchaPolicy> {
         self.derived.captcha.get()
     }
 
@@ -213,7 +212,7 @@ impl Derived {
             audit_log: DerivedConfig::new(loaded, AuditLogRuntimeSettings::build)?,
             auth: DerivedConfig::new(loaded, RuntimeAuthPolicy::build)?,
             email_code_login: DerivedConfig::new(loaded, RuntimeEmailCodeLoginPolicy::build)?,
-            captcha: DerivedConfig::new(loaded, RuntimeCaptchaPolicy::build)?,
+            captcha: DerivedConfig::new(loaded, captcha_policy)?,
             local_email_policy: DerivedConfig::new(loaded, LocalEmailPolicy::build)?,
             cors: DerivedConfig::new(loaded, cors::build_cors_policy)?,
             mail_settings: DerivedConfig::new(loaded, mail::build_mail_settings)?,

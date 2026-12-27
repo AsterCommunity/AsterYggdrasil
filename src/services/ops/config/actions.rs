@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 
+use crate::config::auth_runtime::captcha_policy_with_pending;
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::yggdrasil::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
-    ConfigSyncRuntimeState, MailRuntimeState, MetricsRuntimeState, SharedRuntimeState,
+    CaptchaRuntimeState, ConfigSyncRuntimeState, MailRuntimeState, MetricsRuntimeState,
+    SharedRuntimeState,
 };
 use crate::services::mail::{audit as mail_audit, sender as mail_sender};
 use crate::services::{
@@ -27,12 +29,20 @@ pub const AUTH_CAPTCHA_CONFIG_ACTION_KEY: &str = "auth_captcha";
 pub const YGGDRASIL_CONFIG_ACTION_KEY: &str = "yggdrasil";
 
 pub(crate) trait ConfigActionRuntimeState:
-    SharedRuntimeState + MailRuntimeState + ConfigSyncRuntimeState + MetricsRuntimeState
+    SharedRuntimeState
+    + CaptchaRuntimeState
+    + MailRuntimeState
+    + ConfigSyncRuntimeState
+    + MetricsRuntimeState
 {
 }
 
 impl<T> ConfigActionRuntimeState for T where
-    T: SharedRuntimeState + MailRuntimeState + ConfigSyncRuntimeState + MetricsRuntimeState
+    T: SharedRuntimeState
+        + CaptchaRuntimeState
+        + MailRuntimeState
+        + ConfigSyncRuntimeState
+        + MetricsRuntimeState
 {
 }
 
@@ -270,15 +280,13 @@ async fn execute_auth_captcha_action(
     match input.action {
         ConfigActionType::PreviewCaptcha => {
             let overrides = normalize_captcha_action_values(state, input.values)?;
-            let policy = state
-                .runtime_config()
-                .captcha()
-                .with_pending(&overrides)
-                .map_err(|error| AsterError::validation_error(error.to_string()))?;
+            let policy =
+                captcha_policy_with_pending(state.runtime_config().values().as_ref(), &overrides)
+                    .map_err(|error| AsterError::validation_error(error.to_string()))?;
             Ok(ConfigActionResult {
                 message: "Captcha preview generated".to_string(),
                 target_email: None,
-                value: Some(captcha::preview_image(&policy).await?),
+                value: Some(captcha::preview_image(state, &policy).await?),
             })
         }
         ConfigActionType::SendTestEmail => Err(AsterError::validation_error(

@@ -6,18 +6,17 @@
 //! token.
 
 use std::collections::BTreeMap;
-use std::fmt;
-use std::str::FromStr;
 
+use aster_forge_auth::captcha::{CaptchaMaxAttempts, CaptchaPolicy, CaptchaTtl};
 use aster_forge_auth::flows::RegistrationWindow;
 use aster_forge_auth::tokens::TokenLifetime;
 use aster_forge_auth::verification::{CooldownPeriod, TokenTtl};
-use aster_forge_config::ConfigValueProblem;
+use aster_forge_cache::GcraFallback;
+use aster_forge_captcha::{CaptchaLength, CaptchaRenderPreset, ImageOptions};
 use aster_forge_config::system::{
-    ConfigKey, ConfigReadError, ConfigValueLookup, ConfigValueType, SettingValue,
-    SyncConfigSnapshot, parse_single_string_enum_selection,
+    ConfigKey, ConfigReadError, ConfigValueLookup, SettingValue, SyncConfigSnapshot,
 };
-use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, DurationBounds, Switch};
+use aster_forge_utils::setting::Switch;
 use aster_forge_validation::email::policy::EmailPolicyList;
 
 use crate::config::definitions::{
@@ -138,7 +137,7 @@ aster_forge_config::define_config_group! {
         .in_category(CONFIG_CATEGORY_AUTH_CAPTCHA)
         .described("Number of characters in generated captcha challenges");
     /// Maximum answer attempts before a captcha challenge is consumed.
-    pub const AUTH_CAPTCHA_MAX_ATTEMPTS: CaptchaAttempts = ("auth_captcha_max_attempts", CaptchaAttempts::new::<3>)
+    pub const AUTH_CAPTCHA_MAX_ATTEMPTS: CaptchaMaxAttempts = ("auth_captcha_max_attempts", CaptchaMaxAttempts::new::<3>)
         .i18n("settings_item_auth_captcha_max_attempts_label", "settings_item_auth_captcha_max_attempts_desc")
         .in_category(CONFIG_CATEGORY_AUTH_CAPTCHA)
         .described("Maximum answer attempts before a captcha challenge is consumed");
@@ -167,151 +166,6 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_auth_local_email_blocklist_label", "settings_item_auth_local_email_blocklist_desc")
         .in_category(CONFIG_CATEGORY_AUTH_EMAIL_POLICY)
         .described("Blocked local-account email addresses and exact ASCII domains. Blocklist wins over allowlist");
-}
-
-/// The CAPTCHA answer lifetime: 1 second to 1 hour.
-#[derive(Debug)]
-pub enum CaptchaTtlBounds {}
-
-impl Bounds for CaptchaTtlBounds {
-    const MIN: u64 = 1;
-    const MAX: u64 = 60 * 60;
-    const NAME: &'static str = "captcha lifetime (seconds)";
-}
-
-impl DurationBounds for CaptchaTtlBounds {}
-
-/// A value of [`CaptchaTtlBounds`].
-pub type CaptchaTtl = Bounded<CaptchaTtlBounds>;
-
-/// The CAPTCHA code length: 4 to 8 characters.
-#[derive(Debug)]
-pub enum CaptchaLengthBounds {}
-
-impl Bounds for CaptchaLengthBounds {
-    const MIN: u64 = 4;
-    const MAX: u64 = 8;
-    const NAME: &'static str = "captcha length (characters)";
-}
-
-impl CountBounds for CaptchaLengthBounds {}
-
-/// A value of [`CaptchaLengthBounds`].
-pub type CaptchaLength = Bounded<CaptchaLengthBounds>;
-
-/// The answers a CAPTCHA challenge accepts: 1 to 10.
-#[derive(Debug)]
-pub enum CaptchaAttemptsBounds {}
-
-impl Bounds for CaptchaAttemptsBounds {
-    const MIN: u64 = 1;
-    const MAX: u64 = 10;
-    const NAME: &'static str = "captcha attempts";
-}
-
-impl CountBounds for CaptchaAttemptsBounds {}
-
-/// A value of [`CaptchaAttemptsBounds`].
-pub type CaptchaAttempts = Bounded<CaptchaAttemptsBounds>;
-
-/// Difficulty preset for CAPTCHA image rendering; maps to concrete render
-/// parameters via [`CaptchaRenderPreset::render_params`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CaptchaRenderPreset {
-    /// Low distortion, generous letter spacing: easiest for humans.
-    Readable,
-    /// Middle ground between readability and bot resistance (the default).
-    Balanced,
-    /// Heavy distortion, noise, and compression: hardest to solve.
-    Hardened,
-}
-
-impl CaptchaRenderPreset {
-    /// Every preset in canonical order, used for validation and schema docs.
-    pub const ALL: [Self; 3] = [Self::Readable, Self::Balanced, Self::Hardened];
-
-    /// Lowercase name as stored in the runtime config value.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Readable => "readable",
-            Self::Balanced => "balanced",
-            Self::Hardened => "hardened",
-        }
-    }
-
-    fn from_name(value: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|preset| preset.as_str() == value.trim())
-    }
-
-    /// Concrete image render parameters (height, noise, distortion, JPEG
-    /// compression) for this preset.
-    pub const fn render_params(self) -> CaptchaRenderParams {
-        match self {
-            Self::Readable => CaptchaRenderParams {
-                height: 54,
-                complexity: 1,
-                compression: 86,
-                interference_lines: 1,
-                interference_ellipses: 0,
-                distortion: 1,
-            },
-            Self::Balanced => CaptchaRenderParams {
-                height: 58,
-                complexity: 2,
-                compression: 78,
-                interference_lines: 2,
-                interference_ellipses: 1,
-                distortion: 2,
-            },
-            Self::Hardened => CaptchaRenderParams {
-                height: 64,
-                complexity: 4,
-                compression: 58,
-                interference_lines: 4,
-                interference_ellipses: 3,
-                distortion: 4,
-            },
-        }
-    }
-}
-
-/// One of the preset names, surrounding whitespace ignored; any other shape, a JSON array
-/// included, is refused (Forge dropped the one-item-array compat).
-impl FromStr for CaptchaRenderPreset {
-    type Err = ConfigValueProblem;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        parse_single_string_enum_selection(value, "readable, balanced, hardened", Self::from_name)
-    }
-}
-
-impl fmt::Display for CaptchaRenderPreset {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.as_str())
-    }
-}
-
-impl SettingValue for CaptchaRenderPreset {
-    const VALUE_TYPE: ConfigValueType = ConfigValueType::StringEnum;
-}
-
-/// Concrete CAPTCHA image render parameters selected by a preset.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CaptchaRenderParams {
-    /// Captcha image height in pixels.
-    pub height: u32,
-    /// Text complexity level (letter style/overlap) used by the renderer.
-    pub complexity: u32,
-    /// JPEG compression quality (0-100); lower quality adds noise.
-    pub compression: u32,
-    /// Number of interference lines drawn across the image.
-    pub interference_lines: u32,
-    /// Number of interference ellipses drawn across the image.
-    pub interference_ellipses: u32,
-    /// Text distortion intensity level applied by the renderer.
-    pub distortion: u32,
 }
 
 /// Core account auth switches.
@@ -377,124 +231,79 @@ impl RuntimeEmailCodeLoginPolicy {
     }
 }
 
-/// CAPTCHA challenge settings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RuntimeCaptchaPolicy {
-    /// Whether the CAPTCHA master switch is on.
-    pub enabled: bool,
-    /// Whether login should require a CAPTCHA (when enabled).
-    pub login_required: bool,
-    /// Whether registration should require a CAPTCHA (when enabled).
-    pub register_required: bool,
-    /// Whether invitation acceptance should require a CAPTCHA (when enabled).
-    pub invitation_accept_required: bool,
-    /// Whether resending register activation mail should require a CAPTCHA
-    /// (when enabled).
-    pub register_activation_resend_required: bool,
-    /// CAPTCHA answer lifetime, in seconds.
-    pub ttl_secs: u64,
-    /// Image difficulty preset.
-    pub preset: CaptchaRenderPreset,
-    /// CAPTCHA code length, in characters.
-    pub length: u64,
-    /// Verification attempts allowed per challenge.
-    pub max_attempts: u64,
+/// The captcha attempt budget's behavior while the shared cache is unavailable: this product's
+/// availability decision, the same fallback every Yggdrasil rate limit takes — an in-flight
+/// challenge keeps counting on the instance's own bucket, so a cache outage never fails a login.
+const CAPTCHA_GCRA_FALLBACK: GcraFallback = GcraFallback::Local;
+
+/// The CAPTCHA policy the stored settings give: Forge's kernel policy with the image options
+/// the preset and length keys name.
+///
+/// # Errors
+/// Returns the [`ConfigReadError`] of a stored value that does not parse.
+pub fn captcha_policy(
+    values: &(impl ConfigValueLookup<Product> + ?Sized),
+) -> Result<CaptchaPolicy, ConfigReadError> {
+    captcha_policy_with_pending(values, &BTreeMap::new())
 }
 
-impl RuntimeCaptchaPolicy {
-    /// The settings the stored values give.
-    ///
-    /// # Errors
-    /// Returns the [`ConfigReadError`] of a stored value that does not parse.
-    pub fn build(values: &SyncConfigSnapshot<Product>) -> Result<Self, ConfigReadError> {
-        Ok(Self {
-            enabled: AUTH_CAPTCHA_ENABLED.read(values)?.get(),
-            login_required: AUTH_CAPTCHA_LOGIN_REQUIRED.read(values)?.get(),
-            register_required: AUTH_CAPTCHA_REGISTER_REQUIRED.read(values)?.get(),
-            invitation_accept_required: AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED.read(values)?.get(),
-            register_activation_resend_required: AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED
-                .read(values)?
-                .get(),
-            ttl_secs: AUTH_CAPTCHA_TTL_SECS.read(values)?.as_secs(),
-            preset: AUTH_CAPTCHA_PRESET.read(values)?,
-            length: AUTH_CAPTCHA_LENGTH.read(values)?.into(),
-            max_attempts: AUTH_CAPTCHA_MAX_ATTEMPTS.read(values)?.into(),
-        })
-    }
-
-    /// This policy with the values of `pending` (keys to stored text, as an admin submitted them
-    /// for a preview) in place of the stored ones; a key `pending` does not name keeps its value.
-    ///
-    /// # Errors
-    /// Returns the [`ConfigReadError`] of a pending value that does not parse.
-    pub fn with_pending(
-        &self,
-        pending: &BTreeMap<String, String>,
-    ) -> Result<Self, ConfigReadError> {
-        let lookup = CONFIG_REGISTRY.lookup(|key: &str| pending.get(key).cloned());
-        Ok(Self {
-            enabled: pending_or(pending, &AUTH_CAPTCHA_ENABLED, &lookup)?
-                .map_or(self.enabled, Switch::get),
-            login_required: pending_or(pending, &AUTH_CAPTCHA_LOGIN_REQUIRED, &lookup)?
-                .map_or(self.login_required, Switch::get),
-            register_required: pending_or(pending, &AUTH_CAPTCHA_REGISTER_REQUIRED, &lookup)?
-                .map_or(self.register_required, Switch::get),
-            invitation_accept_required: pending_or(
-                pending,
-                &AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED,
-                &lookup,
-            )?
-            .map_or(self.invitation_accept_required, Switch::get),
-            register_activation_resend_required: pending_or(
-                pending,
-                &AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED,
-                &lookup,
-            )?
-            .map_or(self.register_activation_resend_required, Switch::get),
-            ttl_secs: pending_or(pending, &AUTH_CAPTCHA_TTL_SECS, &lookup)?
-                .map_or(self.ttl_secs, CaptchaTtl::as_secs),
-            preset: pending_or(pending, &AUTH_CAPTCHA_PRESET, &lookup)?.unwrap_or(self.preset),
-            length: pending_or(pending, &AUTH_CAPTCHA_LENGTH, &lookup)?
-                .map_or(self.length, u64::from),
-            max_attempts: pending_or(pending, &AUTH_CAPTCHA_MAX_ATTEMPTS, &lookup)?
-                .map_or(self.max_attempts, u64::from),
-        })
-    }
-
-    /// Whether login should present a CAPTCHA: requires the master switch.
-    pub fn login_required(&self) -> bool {
-        self.enabled && self.login_required
-    }
-
-    /// Whether registration should present a CAPTCHA: requires the master
-    /// switch.
-    pub fn register_required(&self) -> bool {
-        self.enabled && self.register_required
-    }
-
-    /// Whether accepting a user invitation should present a CAPTCHA: requires
-    /// the master switch.
-    pub fn invitation_accept_required(&self) -> bool {
-        self.enabled && self.invitation_accept_required
-    }
-
-    /// Whether resending register activation mail should present a CAPTCHA:
-    /// requires the master switch.
-    pub fn register_activation_resend_required(&self) -> bool {
-        self.enabled && self.register_activation_resend_required
-    }
+/// [`captcha_policy`] with the values of `pending` (keys to stored text, as an administrator
+/// submitted them for a preview) in place of the stored ones; a key `pending` does not name
+/// keeps its value.
+///
+/// # Errors
+/// Returns the [`ConfigReadError`] of a pending value that does not parse.
+pub fn captcha_policy_with_pending(
+    values: &(impl ConfigValueLookup<Product> + ?Sized),
+    pending: &BTreeMap<String, String>,
+) -> Result<CaptchaPolicy, ConfigReadError> {
+    let lookup = CONFIG_REGISTRY.lookup(|key: &str| pending.get(key).cloned());
+    Ok(CaptchaPolicy {
+        enabled: pending_or_else(pending, &AUTH_CAPTCHA_ENABLED, &lookup, values)?.get(),
+        login_required: pending_or_else(pending, &AUTH_CAPTCHA_LOGIN_REQUIRED, &lookup, values)?
+            .get(),
+        register_required: pending_or_else(
+            pending,
+            &AUTH_CAPTCHA_REGISTER_REQUIRED,
+            &lookup,
+            values,
+        )?
+        .get(),
+        invitation_accept_required: pending_or_else(
+            pending,
+            &AUTH_CAPTCHA_INVITATION_ACCEPT_REQUIRED,
+            &lookup,
+            values,
+        )?
+        .get(),
+        register_activation_resend_required: pending_or_else(
+            pending,
+            &AUTH_CAPTCHA_REGISTER_ACTIVATION_RESEND_REQUIRED,
+            &lookup,
+            values,
+        )?
+        .get(),
+        ttl: pending_or_else(pending, &AUTH_CAPTCHA_TTL_SECS, &lookup, values)?,
+        max_attempts: pending_or_else(pending, &AUTH_CAPTCHA_MAX_ATTEMPTS, &lookup, values)?,
+        image: ImageOptions {
+            preset: pending_or_else(pending, &AUTH_CAPTCHA_PRESET, &lookup, values)?,
+            length: pending_or_else(pending, &AUTH_CAPTCHA_LENGTH, &lookup, values)?,
+        },
+        fallback: CAPTCHA_GCRA_FALLBACK,
+    })
 }
 
-/// The pending value of `key`, read from `lookup`, when `pending` names it.
-fn pending_or<T: SettingValue>(
+/// The value of `key`: the pending one when `pending` names it, else the stored one.
+fn pending_or_else<T: SettingValue>(
     pending: &BTreeMap<String, String>,
     key: &ConfigKey<T, Product>,
-    lookup: &impl ConfigValueLookup<Product>,
-) -> Result<Option<T>, ConfigReadError> {
+    lookup: &(impl ConfigValueLookup<Product> + ?Sized),
+    values: &(impl ConfigValueLookup<Product> + ?Sized),
+) -> Result<T, ConfigReadError> {
     if pending.contains_key(key.key()) {
-        key.read(lookup).map(Some)
+        key.read(lookup)
     } else {
-        Ok(None)
+        key.read(values)
     }
 }
 

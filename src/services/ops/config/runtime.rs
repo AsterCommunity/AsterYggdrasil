@@ -15,7 +15,9 @@ use aster_forge_metrics::SharedMetricsRecorder;
 use tokio_util::sync::CancellationToken;
 
 use crate::errors::{AsterError, Result};
-use crate::runtime::{AccountRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState};
+use crate::runtime::{
+    AccountRuntimeState, CaptchaRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState,
+};
 
 /// Runs the config reload subscription worker until shutdown.
 ///
@@ -29,6 +31,7 @@ pub async fn run_config_reload_subscription<S>(
 ) -> Result<()>
 where
     S: RuntimeConfigRuntimeState
+        + CaptchaRuntimeState
         + MetricsRuntimeState
         + AccountRuntimeState
         + Send
@@ -51,11 +54,13 @@ where
     let runtime_config = state.runtime_config();
     let cache = runtime_config.values().as_ref();
     let accounts = state.accounts();
+    let captcha_state = state.as_ref();
     let load_all = || async move {
         let changed = cache.replace(store.list_all().await.map_err(ConfigCoreError::store)?);
         tracing::debug!(changed = changed.len(), "reloaded runtime config");
         // The account flows hold their policy: hand them the reloaded one.
         accounts.refresh_flow_policy(runtime_config);
+        crate::services::auth::captcha::refresh_policy(captcha_state);
         Ok::<(), ConfigCoreError>(())
     };
 

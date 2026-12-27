@@ -65,6 +65,12 @@ pub trait RateLimitRuntimeState {
     fn rate_limiter(&self) -> &aster_forge_cache::GcraLimiter;
 }
 
+/// Exposes the CAPTCHA kernel enforcing the auth flows' image challenges.
+pub trait CaptchaRuntimeState {
+    /// The kernel built at startup over the process cache.
+    fn captcha(&self) -> &aster_forge_auth::captcha::Captcha;
+}
+
 /// Exposes the object storage handle for Minecraft texture files.
 pub trait TextureStorageRuntimeState {
     /// Texture object storage backend selected at startup.
@@ -221,6 +227,12 @@ impl CacheRuntimeState for AppState {
 impl RateLimitRuntimeState for AppState {
     fn rate_limiter(&self) -> &aster_forge_cache::GcraLimiter {
         self.rate_limiter()
+    }
+}
+
+impl CaptchaRuntimeState for AppState {
+    fn captcha(&self) -> &aster_forge_auth::captcha::Captcha {
+        self.captcha()
     }
 }
 

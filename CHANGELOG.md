@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **CAPTCHA over Forge's kernel** — The image captcha service now runs Forge's captcha kernel (`aster_forge_auth::captcha` over `aster_forge_captcha`'s image driver; Forge pin moved to the #1008 revision) instead of the product's own challenge cache, attempt budget and renderer. The wire contract is unchanged — the same endpoints, DTO fields, error codes and preset parameters — and the renderer keeps the same charset, presets and answer normalization. New: the admin config action's preview and every challenge render failures answer `503 auth.captcha_unavailable` (a provider failure was an internal error before), and the Turnstile token-provider shape becomes a build-time option. Challenge cache entries now live under `com.astercosm.yggdrasil.captcha:challenge:{id}` (attempt buckets under `:attempts:{id}`); entries a pre-upgrade release cached under `auth:captcha:` are never read and expire by their TTL, so an upgrade needs no migration.
 - **S3 texture storage** — Startup now rejects invalid bucket names. Use 3–63 lowercase ASCII letters, digits, dots or hyphens, with alphanumeric ends and no consecutive dots.
 
 ### Fixed

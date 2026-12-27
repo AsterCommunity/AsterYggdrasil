@@ -1,5 +1,6 @@
 use crate::config::site_url;
 use crate::runtime::{RuntimeConfigRuntimeState, SharedRuntimeState};
+use aster_forge_auth::captcha::CaptchaRequirement;
 use serde::Serialize;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
@@ -139,10 +140,11 @@ pub fn get_public_captcha_config(state: &impl RuntimeConfigRuntimeState) -> Publ
     let policy = state.runtime_config().captcha();
     PublicCaptchaConfig {
         enabled: policy.enabled,
-        login_required: policy.login_required(),
-        register_required: policy.register_required(),
-        invitation_accept_required: policy.invitation_accept_required(),
-        register_activation_resend_required: policy.register_activation_resend_required(),
+        login_required: policy.requires(CaptchaRequirement::Login),
+        register_required: policy.requires(CaptchaRequirement::Register),
+        invitation_accept_required: policy.requires(CaptchaRequirement::InvitationAccept),
+        register_activation_resend_required: policy
+            .requires(CaptchaRequirement::RegisterActivationResend),
     }
 }
 

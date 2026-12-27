@@ -256,6 +256,7 @@ async fn build_state_inner(
     .expect("the test account kernel should connect");
     let state = AppState::from_parts(AppStateParts {
         rate_limiter,
+        time_source: Arc::new(aster_forge_utils::time::SystemClock),
         db_handles: handles,
         config: Arc::clone(&config),
         runtime_config,

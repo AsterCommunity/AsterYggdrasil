@@ -418,6 +418,8 @@ pub fn apply_setting(state: &AppState, key: &str, value: &str) {
         .values()
         .apply(system_config_model(key, value));
     refresh_flow_policy(state);
+    // The captcha kernel holds its policy the way production's write path pushes it.
+    aster_yggdrasil::services::auth::captcha::refresh_policy(state);
 }
 
 /// Hands the account flows the policy `state`'s settings give now, as a reload does.
