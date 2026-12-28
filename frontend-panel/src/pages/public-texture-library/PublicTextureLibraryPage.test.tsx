@@ -237,7 +237,7 @@ describe("PublicTextureLibraryPage", () => {
 		expect(
 			document.querySelector('img[src="/textures/shared-slim.png"]')
 				?.parentElement,
-		).toHaveClass("grid", "place-items-center");
+		).toHaveClass("flex", "items-center", "justify-center");
 	});
 
 	it("searches public textures without reloading the tag list", async () => {
