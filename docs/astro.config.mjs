@@ -413,7 +413,7 @@ export default defineConfig({
 				},
 				en: {
 					label: "English",
-					lang: "en-US",
+					lang: "en",
 				},
 			},
 			favicon: "/favicon.svg",
