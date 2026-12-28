@@ -55,7 +55,7 @@ export function RecentLooksCard({
 				>
 					<span className="sr-only">{t("account.overview.recentLoading")}</span>
 					{RECENT_LOOK_SKELETON_KEYS.map((key) => (
-						<Skeleton key={key} className="h-32 rounded-xl" />
+						<Skeleton key={key} className="h-40 rounded-xl" />
 					))}
 				</div>
 			) : textures.length === 0 ? (
@@ -89,7 +89,7 @@ export function RecentLooksCard({
 								<MinecraftTextureImagePreview
 									alt={texture.name}
 									aspect="portrait"
-									className="aspect-auto h-32"
+									className="aspect-auto h-40"
 									previewUrl={texture.preview_url}
 									textureUrl={texture.url}
 								/>
@@ -106,7 +106,7 @@ export function RecentLooksCard({
 					))}
 					<Link
 						to={accountPaths.wardrobe}
-						className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl bg-secondary/45 px-3 text-center text-xs font-semibold text-muted-foreground transition-colors hover:bg-primary-soft hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+						className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl bg-secondary/45 px-3 text-center text-xs font-semibold text-muted-foreground transition-colors hover:bg-primary-soft hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
 					>
 						<Icon name="Plus" className="size-6" />
 						{t("account.overview.recentAdd")}
