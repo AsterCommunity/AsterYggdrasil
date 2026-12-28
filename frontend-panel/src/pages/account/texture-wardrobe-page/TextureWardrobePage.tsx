@@ -97,9 +97,6 @@ export default function TextureWardrobePage() {
 						{t("wardrobe.description")}
 					</p>
 				</div>
-				<p className="text-sm font-medium text-muted-foreground sm:pt-2">
-					{t("wardrobe.heroAside")}
-				</p>
 			</header>
 
 			<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(24rem,0.48fr)]">
@@ -200,7 +197,6 @@ export default function TextureWardrobePage() {
 					setDragActive(false);
 				}}
 				open={uploadDialogOpen}
-				previewTexture={previewTexture}
 				submitting={submitting}
 				textureType={textureType}
 				uploadName={uploadName}

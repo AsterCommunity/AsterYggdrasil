@@ -6,7 +6,7 @@ import {
 	within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MinecraftProfilesPage from "@/pages/account/MinecraftProfilesPage";
 import {
 	baseProfiles,
@@ -19,8 +19,10 @@ import {
 	renderPage,
 	rowFor,
 	texture,
+	topDialog,
 	uploadedTexture,
 } from "@/pages/account/minecraft-profiles-page/testSupport";
+import { useAuthStore } from "@/stores/authStore";
 import { profileTextureStore } from "@/stores/profileTextureStore";
 
 const toastMock = vi.hoisted(() => ({
@@ -112,7 +114,38 @@ vi.mock("@/components/yggdrasil/MinecraftPreview", () => ({
 	),
 }));
 
+const originalRefreshQuotas = useAuthStore.getState().refreshQuotas;
+
+function quotaUser(quotas: Record<string, unknown>) {
+	return {
+		id: 7,
+		username: "alex",
+		email: "alex@example.com",
+		email_change_pending: false,
+		email_standing: "proven",
+		must_change_password: false,
+		has_password: true,
+		operator_scopes: [],
+		profile: {
+			display_name: null,
+			avatar: {
+				source: "none",
+				url_512: null,
+				url_1024: null,
+				version: 0,
+			},
+		},
+		role: "user",
+		status: "active",
+		quotas,
+	};
+}
+
 describe("MinecraftProfilesPage", () => {
+	afterEach(() => {
+		useAuthStore.setState({ user: null, refreshQuotas: originalRefreshQuotas });
+	});
+
 	beforeEach(() => {
 		vi.clearAllMocks();
 		// The profile texture cache is a module-level singleton; without this
@@ -212,6 +245,9 @@ describe("MinecraftProfilesPage", () => {
 		).toBeVisible();
 		expect(
 			screen.getByTestId("profile-rename-action-profile-one"),
+		).toBeVisible();
+		expect(
+			screen.getByTestId("profile-card-delete-action-profile-one"),
 		).toBeVisible();
 		expect(
 			screen.getByTestId("profile-delete-action-profile-one"),
@@ -587,5 +623,77 @@ describe("MinecraftProfilesPage", () => {
 		expect(screen.getByTestId("minecraft-preview")).toHaveTextContent(
 			"OldName",
 		);
+	});
+
+	it("starts profile deletion from the identity card more menu", async () => {
+		await renderPage();
+		fireEvent.click(screen.getByTestId("profile-actions-profile-two"));
+		fireEvent.click(
+			await screen.findByTestId("profile-card-delete-action-profile-two"),
+		);
+		const dialog = topDialog();
+		expect(
+			within(dialog).getByText(
+				'profiles.deleteProfileDescription {"name":"SecondName"}',
+			),
+		).toBeInTheDocument();
+	});
+
+	it("shows the profile quota hint and blocks creation when the limit is reached", async () => {
+		useAuthStore.setState({
+			user: quotaUser({
+				max_profiles: 1,
+				max_textures: 0,
+				used_profiles: 1,
+				used_textures: 0,
+				remaining_profiles: 0,
+				remaining_textures: null,
+			}),
+		});
+		await renderPage();
+
+		expect(
+			screen.getByText('profiles.quotaReached {"used":1,"max":1}'),
+		).toBeInTheDocument();
+		const input = screen.getByLabelText("profiles.profileName");
+		fireEvent.change(input, { target: { value: "BlockedName" } });
+		expect(
+			screen.getByRole("button", { name: /common.create/ }),
+		).toBeDisabled();
+		fireEvent.submit(input.closest("form") as HTMLFormElement);
+		expect(yggdrasilServiceMock.createProfile).not.toHaveBeenCalled();
+		expect(toastMock.error).toHaveBeenCalledWith("profiles.quotaReachedToast");
+	});
+
+	it("shows remaining quota under the limit and refreshes quotas after creation", async () => {
+		const refreshQuotas = vi.fn().mockResolvedValue(undefined);
+		useAuthStore.setState({
+			user: quotaUser({
+				max_profiles: 2,
+				max_textures: 0,
+				used_profiles: 0,
+				used_textures: 0,
+				remaining_profiles: 2,
+				remaining_textures: null,
+			}),
+			refreshQuotas,
+		});
+		await renderPage();
+
+		expect(
+			screen.getByText(
+				'profiles.quotaRemaining {"used":0,"max":2,"remaining":2}',
+			),
+		).toBeInTheDocument();
+		fireEvent.change(screen.getByLabelText("profiles.profileName"), {
+			target: { value: "CreatedName" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: /common.create/ }));
+		await waitFor(() => {
+			expect(yggdrasilServiceMock.createProfile).toHaveBeenCalledWith({
+				name: "CreatedName",
+			});
+		});
+		await waitFor(() => expect(refreshQuotas).toHaveBeenCalled());
 	});
 });

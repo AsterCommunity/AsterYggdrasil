@@ -98,7 +98,6 @@ export function ShellSidebar({
 				{hasAdminView ? (
 					<ShellSidebarViewSwitch
 						activeView={resolvedView}
-						collapsed={false}
 						onViewChange={onViewChange}
 					/>
 				) : null}
@@ -127,10 +126,9 @@ export function ShellSidebar({
 				)}
 			>
 				<ShellSidebarBrand branding={branding} collapsed={desktopCollapsed} />
-				{hasAdminView ? (
+				{hasAdminView && !desktopCollapsed ? (
 					<ShellSidebarViewSwitch
 						activeView={resolvedView}
-						collapsed={desktopCollapsed}
 						onViewChange={onViewChange}
 					/>
 				) : null}
@@ -152,11 +150,9 @@ export function ShellSidebar({
  */
 function ShellSidebarViewSwitch({
 	activeView,
-	collapsed,
 	onViewChange,
 }: {
 	activeView: "account" | "admin";
-	collapsed: boolean;
 	onViewChange: (view: "account" | "admin") => void;
 }) {
 	const { t } = useTranslation();
@@ -164,37 +160,6 @@ function ShellSidebarViewSwitch({
 		{ id: "account", labelKey: "shell.views.mine", icon: "House" },
 		{ id: "admin", labelKey: "shell.views.admin", icon: "Shield" },
 	] as const;
-
-	if (collapsed) {
-		return (
-			<fieldset
-				aria-label={t("shell.switchView")}
-				className="grid justify-items-center gap-1.5 border-0 px-2 pb-3"
-			>
-				{items.map((item) => {
-					const active = activeView === item.id;
-					return (
-						<button
-							key={item.id}
-							type="button"
-							aria-label={t(item.labelKey)}
-							aria-pressed={active}
-							title={t(item.labelKey)}
-							onClick={() => onViewChange(item.id)}
-							className={cn(
-								"grid size-10 place-items-center rounded-xl transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/30 focus-visible:outline-none",
-								active
-									? "bg-primary-soft text-sidebar-accent-foreground"
-									: "text-muted-foreground hover:bg-secondary hover:text-sidebar-foreground",
-							)}
-						>
-							<Icon name={item.icon} className="size-5" />
-						</button>
-					);
-				})}
-			</fieldset>
-		);
-	}
 
 	return (
 		<div className="px-4 pb-3">

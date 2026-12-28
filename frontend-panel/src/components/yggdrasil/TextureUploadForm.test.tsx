@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAuthStore } from "@/stores/authStore";
 import { TextureUploadForm } from "./TextureUploadForm";
 
 const detectMock = vi.hoisted(() => vi.fn());
@@ -30,6 +31,10 @@ vi.mock("@/components/ui/dialog", () => ({
 }));
 
 describe("TextureUploadForm", () => {
+	afterEach(() => {
+		useAuthStore.setState({ user: null });
+	});
+
 	beforeEach(() => {
 		vi.clearAllMocks();
 		Object.defineProperty(URL, "createObjectURL", {
@@ -77,6 +82,49 @@ describe("TextureUploadForm", () => {
 			expect(onModelChange).toHaveBeenCalledWith("slim");
 		});
 		expect(screen.getByText("profiles.modelDetectedSlim")).toBeInTheDocument();
+	});
+
+	it("shows remaining texture quota and blocks submit when exhausted", () => {
+		useAuthStore.setState({
+			user: {
+				quotas: {
+					max_profiles: 0,
+					max_textures: 2,
+					used_profiles: 0,
+					used_textures: 2,
+					remaining_profiles: null,
+					remaining_textures: 0,
+				},
+			} as never,
+		});
+		const file = new File(["png"], "skin.png", { type: "image/png" });
+
+		render(
+			<TextureUploadForm
+				description="desc"
+				dragActive={false}
+				file={file}
+				fileInputId="test-quota-file"
+				model="default"
+				onCancel={vi.fn()}
+				onDragEnter={vi.fn()}
+				onDragLeave={vi.fn()}
+				onDrop={vi.fn()}
+				onFileChange={vi.fn()}
+				onModelChange={vi.fn()}
+				onSubmit={vi.fn()}
+				onTextureTypeChange={vi.fn()}
+				submitting={false}
+				submittingLabel="submitting"
+				submitLabel="submit"
+				textureType="skin"
+				title="title"
+			/>,
+		);
+
+		expect(screen.getByText("wardrobe.quotaReached")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "submit" })).toBeDisabled();
+		expect(screen.getByLabelText("profiles.file")).toBeDisabled();
 	});
 
 	it("does not run skin model detection for cape uploads", () => {

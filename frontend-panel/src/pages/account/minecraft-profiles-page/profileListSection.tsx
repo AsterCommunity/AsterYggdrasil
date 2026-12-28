@@ -51,8 +51,10 @@ export function ProfileListSection({
 		onOpenRenameDialog,
 		onPreviousProfilePage,
 		profileCurrentPage,
+		accountQuotas,
 		profileName,
 		profileNextDisabled,
+		profileQuotaReached,
 		profilePageSize,
 		profilePrevDisabled,
 		profileSkinUrls,
@@ -97,8 +99,10 @@ export function ProfileListSection({
 
 			<div className="mt-5 grid gap-4">
 				<ProfileCreateForm
+					accountQuotas={accountQuotas}
 					loading={loading}
 					profileName={profileName}
+					profileQuotaReached={profileQuotaReached}
 					dispatch={dispatch}
 					onSubmit={onCreateProfile}
 				/>
@@ -171,17 +175,34 @@ function ProfileListSkeleton() {
 type ProfilesDispatch = MinecraftProfilesPageController["dispatch"];
 
 function ProfileCreateForm({
+	accountQuotas,
 	dispatch,
 	loading,
 	onSubmit,
 	profileName,
+	profileQuotaReached,
 }: {
+	accountQuotas: MinecraftProfilesPageController["accountQuotas"];
 	dispatch: ProfilesDispatch;
 	loading: boolean;
 	onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 	profileName: string;
+	profileQuotaReached: boolean;
 }) {
 	const { t } = useTranslation();
+	const quotaHint =
+		accountQuotas && accountQuotas.max_profiles > 0
+			? profileQuotaReached
+				? t("profiles.quotaReached", {
+						used: accountQuotas.used_profiles,
+						max: accountQuotas.max_profiles,
+					})
+				: t("profiles.quotaRemaining", {
+						used: accountQuotas.used_profiles,
+						max: accountQuotas.max_profiles,
+						remaining: accountQuotas.remaining_profiles ?? 0,
+					})
+			: null;
 
 	return (
 		<div className="rounded-xl bg-secondary/45 p-4">
@@ -189,6 +210,19 @@ function ProfileCreateForm({
 			<p className="mt-1 text-xs leading-5 text-muted-foreground">
 				{t("profiles.createDescription")}
 			</p>
+			{quotaHint ? (
+				<p
+					role="status"
+					className={cn(
+						"mt-1.5 text-xs",
+						profileQuotaReached
+							? "font-medium text-destructive"
+							: "text-muted-foreground",
+					)}
+				>
+					{quotaHint}
+				</p>
+			) : null}
 			<form
 				className="mt-3 grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"
 				onSubmit={onSubmit}
@@ -211,7 +245,7 @@ function ProfileCreateForm({
 				</div>
 				<Button
 					type="submit"
-					disabled={loading || !profileName.trim()}
+					disabled={loading || !profileName.trim() || profileQuotaReached}
 					className="rounded-xl sm:min-w-28"
 				>
 					<Icon name={loading ? "Spinner" : "Plus"} className="size-4" />
@@ -386,6 +420,24 @@ function ProfileCard({
 							className="size-4 text-muted-foreground"
 						/>
 						<span>{t("profiles.renameShortAction")}</span>
+					</DropdownMenuItem>
+					<div className="my-1 h-px bg-border/60" />
+					<DropdownMenuItem
+						render={
+							<button
+								type="button"
+								data-testid={`profile-card-delete-action-${profile.id}`}
+							/>
+						}
+						variant="destructive"
+						className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-destructive transition-colors hover:bg-destructive/10 focus:bg-destructive/10"
+						onClick={() => {
+							dispatch({ type: "selectedUuid", value: profile.id });
+							dispatch({ type: "deleteProfileDialogOpen", value: true });
+						}}
+					>
+						<Icon name="Trash" className="size-4" />
+						<span>{t("profiles.deleteProfileAction")}</span>
 					</DropdownMenuItem>
 				</DropdownMenuContent>
 			</DropdownMenu>

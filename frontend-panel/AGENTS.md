@@ -75,6 +75,7 @@ bun run test:e2e
 - 材质库是社区发现页：大预览、标签/关键词、作者和详情页（正/背/侧预览）、复制到衣柜、举报。
 - 帮助与指南承载启动器接入（API Root、拖拽接入、服务端 JVM 参数）和常见问题。
 - 双主题：默认 Light，支持 Dark 和 System（跟随系统，可被用户手动覆盖并记住）；token 和主题策略见 `frontend-uiux-guidelines.md` §5。
+- 配额提示与拦截：`/auth/me` 返回 `quotas`（`max_*` 为 0 表示不限，`remaining_*` 为 null 表示不限）；创建身份与上传/复制材质前检查剩余额度，为 0 时直接拦截并显示上限；剩余额度展示在身份创建表单和上传材质弹窗里，不放在材质衣柜页头；创建/删除/上传/复制成功后刷新 `quotas`。
 - 视觉沿用 AsterDrive 的 D9 borderless：卡片、侧栏、顶部栏默认无边框无阴影，用表面色阶分区；状态提示用语义色浅底而不是描边。
 - 帮助与指南页提供“玩家文档”外链（`https://yggdrasil.docs.astercosm.com/players/`）；`/admin/about` 按 AsterDrive 关于页形态改造，文档链接指向 `https://yggdrasil.docs.astercosm.com/`。
 - 管理区围绕用户、玩家身份、材质、认证源、系统设置、任务和审计；保持应用模式，不引入玩家空间的氛围背景。

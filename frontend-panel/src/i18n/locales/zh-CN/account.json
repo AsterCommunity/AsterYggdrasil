@@ -230,19 +230,20 @@
 		"uploadToWardrobeToast": "材质已加入材质衣柜",
 		"modelDetectedDefault": "已识别为经典模型",
 		"modelDetectedSlim": "已识别为细胳膊模型",
-		"selectedFilePreview": "所选材质预览"
+		"selectedFilePreview": "所选材质预览",
+		"quotaRemaining": "已用 {{used}} / {{max}}，还能创建 {{remaining}} 个",
+		"quotaReached": "已达身份数量上限（{{used}} / {{max}}），删除旧身份后可再创建",
+		"quotaReachedToast": "已达到玩家身份数量上限"
 	},
 	"wardrobe": {
 		"title": "材质衣柜",
 		"description": "管理已上传的皮肤和披风，并将材质按需绑定到 Minecraft 玩家身份",
-		"heroAside": "个人材质衣柜",
 		"totalTextures": "{{count}} 个材质",
 		"uploadTab": "上传材质",
 		"uploadTitle": "上传到材质衣柜",
 		"uploadDescription": "上传皮肤或披风到材质衣柜，之后可绑定到任意玩家身份",
 		"uploading": "上传中",
 		"textureName": "材质名称",
-		"textureNamePlaceholder": "留空则显示 {{name}}",
 		"textureNamePlaceholderFallback": "留空则使用默认名称",
 		"libraryTitle": "已上传材质",
 		"libraryDescription": "查看可复用的个人皮肤和披风资产",
@@ -327,7 +328,11 @@
 		"type": {
 			"skin": "皮肤",
 			"cape": "披风"
-		}
+		},
+		"quotaRemaining": "已用 {{used}} / {{max}}，还能上传 {{remaining}} 个材质",
+		"quotaReached": "已达材质数量上限（{{used}} / {{max}}），删除旧材质后可再上传",
+		"quotaReachedToast": "已达到材质上传数量上限",
+		"textureNamePlaceholder": "留空则显示 {{name}}"
 	},
 	"library": {
 		"title": "公开材质库",

@@ -15,6 +15,7 @@ import { useTextureTagPager } from "@/hooks/useTextureTagPager";
 import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
 import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
+import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { profileTextureStore } from "@/stores/profileTextureStore";
 import { textureTagStore } from "@/stores/textureTagStore";
@@ -231,6 +232,9 @@ export function useTextureWardrobePageController() {
 	const [editTagIds, setEditTagIds] = useState<number[]>([]);
 	const [editTagQuery, setEditTagQuery] = useState("");
 	const yggdrasilConfig = useFrontendConfigStore((store) => store.yggdrasil);
+	const textureQuota = useAuthStore((state) => state.user?.quotas ?? null);
+	const refreshQuotas = useAuthStore((state) => state.refreshQuotas);
+	const textureQuotaReached = textureQuota?.remaining_textures === 0;
 	const {
 		activeTexture,
 		deleteDialogOpen,
@@ -394,6 +398,10 @@ export function useTextureWardrobePageController() {
 	async function uploadTexture(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (!file) return;
+		if (textureQuotaReached) {
+			toast.error(t("wardrobe.quotaReachedToast"));
+			return;
+		}
 		if (!(await validateTextureFile(file))) return;
 		dispatch({ type: "submitting", value: true });
 		try {
@@ -404,6 +412,7 @@ export function useTextureWardrobePageController() {
 				name: uploadName,
 			});
 			toast.success(t("wardrobe.uploadSuccess"));
+			void refreshQuotas().catch(() => undefined);
 			// The uploaded row is already on the server's first page. Bumping
 			// the list key reloads that page with the tab and filters current
 			// when the upload settles, even if the visible tab changed while
@@ -620,6 +629,7 @@ export function useTextureWardrobePageController() {
 				dispatch({ type: "activeTexture", value: null });
 			}
 			toast.success(t("wardrobe.deleteSuccess"));
+			void refreshQuotas().catch(() => undefined);
 			dispatch({ type: "deleteDialogOpen", value: false });
 			await textureList.reload();
 		} catch (nextError) {

@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { detectSkinModelFromFile } from "@/lib/minecraftSkinModelDetection";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/stores/authStore";
 import type { MinecraftTextureModel, MinecraftTextureType } from "@/types/api";
 
 export type TextureUploadFormProps = {
@@ -77,6 +78,8 @@ export function TextureUploadForm({
 	title,
 }: TextureUploadFormProps) {
 	const { t } = useTranslation();
+	const textureQuota = useAuthStore((state) => state.user?.quotas ?? null);
+	const textureQuotaReached = textureQuota?.remaining_textures === 0;
 	const onModelChangeRef = useRef(onModelChange);
 	const [detectedModel, setDetectedModel] =
 		useState<MinecraftTextureModel | null>(null);
@@ -164,6 +167,28 @@ export function TextureUploadForm({
 						) : null}
 					</div>
 				) : null}
+				{textureQuota && textureQuota.max_textures > 0 ? (
+					<p
+						role="status"
+						className={cn(
+							"text-xs",
+							textureQuotaReached
+								? "font-medium text-destructive"
+								: "text-muted-foreground",
+						)}
+					>
+						{textureQuotaReached
+							? t("wardrobe.quotaReached", {
+									used: textureQuota.used_textures,
+									max: textureQuota.max_textures,
+								})
+							: t("wardrobe.quotaRemaining", {
+									used: textureQuota.used_textures,
+									max: textureQuota.max_textures,
+									remaining: textureQuota.remaining_textures ?? 0,
+								})}
+					</p>
+				) : null}
 				{onNameChange ? (
 					<div className="grid gap-1.5">
 						<Label htmlFor={`${fileInputId}-name`}>
@@ -185,6 +210,7 @@ export function TextureUploadForm({
 						"border-primary/45 bg-primary-soft/60 hover:border-primary hover:bg-primary-soft",
 						dragActive &&
 							"border-primary bg-primary-soft ring-3 ring-primary/20",
+						textureQuotaReached && "pointer-events-none opacity-60",
 					)}
 					onDragEnter={onDragEnter}
 					onDragOver={onDragEnter}
@@ -196,6 +222,7 @@ export function TextureUploadForm({
 						type="file"
 						accept="image/png"
 						aria-label={t("profiles.file")}
+						disabled={textureQuotaReached}
 						className="sr-only"
 						onChange={(event) =>
 							void onFileChange(event.currentTarget.files?.[0] ?? null)
@@ -240,7 +267,9 @@ export function TextureUploadForm({
 				</Button>
 				<Button
 					type="submit"
-					disabled={submitDisabled ?? (!file || submitting)}
+					disabled={
+						(submitDisabled ?? (!file || submitting)) || textureQuotaReached
+					}
 				>
 					{submitting ? submittingLabel : submitLabel}
 				</Button>

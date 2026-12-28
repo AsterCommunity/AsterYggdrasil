@@ -16,6 +16,7 @@ import { logger } from "@/lib/logger";
 import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
 import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
+import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { profileTextureStore } from "@/stores/profileTextureStore";
 import type {
@@ -32,6 +33,10 @@ const WARDROBE_PICKER_LIMIT = 50;
 
 export function useMinecraftProfilesPageController() {
 	const { t } = useTranslation();
+	const accountQuotas = useAuthStore((state) => state.user?.quotas ?? null);
+	const refreshQuotas = useAuthStore((state) => state.refreshQuotas);
+	const profileQuotaReached = accountQuotas?.remaining_profiles === 0;
+	const textureQuotaReached = accountQuotas?.remaining_textures === 0;
 	const [state, dispatch] = useMinecraftProfilesPageState();
 	const {
 		deletingProfile,
@@ -232,6 +237,10 @@ export function useMinecraftProfilesPageController() {
 
 	async function createProfile(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
+		if (profileQuotaReached) {
+			toast.error(t("profiles.quotaReachedToast"));
+			return;
+		}
 		dispatch({ type: "loading", value: true });
 		try {
 			const created = await yggdrasilService.createProfile({
@@ -243,6 +252,7 @@ export function useMinecraftProfilesPageController() {
 			if (page?.items.some((profile) => profile.id === created.id)) {
 				dispatch({ type: "selectedUuid", value: created.id });
 			}
+			void refreshQuotas().catch(() => undefined);
 		} catch (nextError) {
 			toast.error(formatUnknownError(nextError));
 		} finally {
@@ -289,6 +299,7 @@ export function useMinecraftProfilesPageController() {
 			dispatch({ type: "selectedUuid", value: "" });
 			await list.reloadFirstPage();
 			toast.success(t("profiles.deleteProfileToast"));
+			void refreshQuotas().catch(() => undefined);
 		} catch (nextError) {
 			toast.error(formatUnknownError(nextError));
 		} finally {
@@ -299,6 +310,10 @@ export function useMinecraftProfilesPageController() {
 	async function uploadTexture(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (!file) return;
+		if (textureQuotaReached) {
+			toast.error(t("wardrobe.quotaReachedToast"));
+			return;
+		}
 		if (!(await validateTextureFile(file))) return;
 		dispatch({ type: "loading", value: true });
 		try {
@@ -316,6 +331,7 @@ export function useMinecraftProfilesPageController() {
 			dispatch({ type: "uploadName", value: "" });
 			dispatch({ type: "textureType", value: uploaded.texture_type });
 			toast.success(t("profiles.uploadToWardrobeToast"));
+			void refreshQuotas().catch(() => undefined);
 			await loadWardrobeTextures(uploaded.texture_type);
 		} catch (nextError) {
 			toast.error(formatUnknownError(nextError));
@@ -463,6 +479,7 @@ export function useMinecraftProfilesPageController() {
 		state,
 		texturesLoading,
 		bindingTextureId,
+		accountQuotas,
 		onBindWardrobeTexture: (
 			nextTextureType: MinecraftTextureType,
 			textureId: number,
@@ -470,6 +487,7 @@ export function useMinecraftProfilesPageController() {
 			void runBind(textureId, () =>
 				bindWardrobeTexture(nextTextureType, textureId),
 			),
+		profileQuotaReached,
 		wardrobeLoading,
 		wardrobeTextures,
 		onChangePageSize: changeProfilePageSize,

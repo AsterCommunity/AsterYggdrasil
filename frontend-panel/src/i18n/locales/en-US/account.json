@@ -233,19 +233,20 @@
 		"uploadToWardrobeToast": "Texture added to your wardrobe",
 		"modelDetectedDefault": "Detected classic model",
 		"modelDetectedSlim": "Detected slim model",
-		"selectedFilePreview": "Selected texture preview"
+		"selectedFilePreview": "Selected texture preview",
+		"quotaRemaining": "{{used}} of {{max}} used, {{remaining}} left",
+		"quotaReached": "Identity limit reached ({{used}} of {{max}}). Delete an identity to make room.",
+		"quotaReachedToast": "Identity limit reached"
 	},
 	"wardrobe": {
 		"title": "Wardrobe",
 		"description": "Manage uploaded skins and capes, then bind textures to Minecraft identities as needed.",
-		"heroAside": "Personal texture library",
 		"totalTextures": "{{count}} textures",
 		"uploadTab": "Upload texture",
 		"uploadTitle": "Upload to wardrobe",
 		"uploadDescription": "Upload a skin or cape to the wardrobe, then bind it to any identity.",
 		"uploading": "Uploading",
 		"textureName": "Texture name",
-		"textureNamePlaceholder": "Leave blank to show {{name}}",
 		"textureNamePlaceholderFallback": "Leave blank to use the default name",
 		"libraryTitle": "Uploaded textures",
 		"libraryDescription": "Review reusable personal skin and cape assets.",
@@ -330,7 +331,11 @@
 		"type": {
 			"skin": "Skin",
 			"cape": "Cape"
-		}
+		},
+		"quotaRemaining": "{{used}} of {{max}} used, {{remaining}} left",
+		"quotaReached": "Texture limit reached ({{used}} of {{max}}). Delete a texture to upload another.",
+		"quotaReachedToast": "Texture upload limit reached",
+		"textureNamePlaceholder": "Leave blank to show {{name}}"
 	},
 	"library": {
 		"title": "Public texture library",

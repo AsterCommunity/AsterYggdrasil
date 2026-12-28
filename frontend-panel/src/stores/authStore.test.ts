@@ -80,6 +80,25 @@ describe("authStore persistence", () => {
 		});
 	});
 
+	it("refreshQuotas forces /auth/me and stores the quota info", async () => {
+		const { useAuthStore } = await loadStore();
+		await useAuthStore.getState().login("steve", "password");
+		const quotas = {
+			max_profiles: 2,
+			max_textures: 1,
+			used_profiles: 1,
+			used_textures: 0,
+			remaining_profiles: 1,
+			remaining_textures: 1,
+		};
+		authServiceMock.me.mockResolvedValueOnce({ ...fullUser, quotas });
+
+		await useAuthStore.getState().refreshQuotas();
+
+		expect(authServiceMock.me).toHaveBeenLastCalledWith({ force: true });
+		expect(useAuthStore.getState().user?.quotas).toEqual(quotas);
+	});
+
 	it("drops the previous identity when /auth/me is rate limited after a refresh", async () => {
 		vi.useFakeTimers();
 		try {

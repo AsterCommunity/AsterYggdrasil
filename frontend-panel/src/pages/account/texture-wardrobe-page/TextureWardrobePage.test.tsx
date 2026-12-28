@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TextureWardrobePage from "@/pages/account/texture-wardrobe-page/TextureWardrobePage";
+import { useAuthStore } from "@/stores/authStore";
 import { textureTagStore } from "@/stores/textureTagStore";
 import type {
 	MinecraftWardrobeTextureMetadata,
@@ -256,6 +257,7 @@ describe("TextureWardrobePage", () => {
 
 	afterEach(() => {
 		vi.useRealTimers();
+		useAuthStore.setState({ user: null });
 	});
 
 	it("loads skin wardrobe textures through the backend filter and previews them with MinecraftPreview", async () => {
@@ -1059,5 +1061,32 @@ describe("TextureWardrobePage", () => {
 			expect(within(dialog).getByText("ProfileOne")).toBeInTheDocument();
 		});
 		expect(within(dialog).queryByText("profile-one")).not.toBeInTheDocument();
+	});
+
+	it("shows remaining texture quota inside the upload dialog and blocks upload at the limit", async () => {
+		useAuthStore.setState({
+			user: {
+				quotas: {
+					max_profiles: 0,
+					max_textures: 2,
+					used_profiles: 0,
+					used_textures: 2,
+					remaining_profiles: null,
+					remaining_textures: 0,
+				},
+			} as never,
+		});
+		await renderPage();
+
+		fireEvent.click(
+			screen.getAllByRole("button", { name: "wardrobe.uploadTab" })[0],
+		);
+		const dialog = topDialog();
+		expect(
+			within(dialog).getByText('wardrobe.quotaReached {"used":2,"max":2}'),
+		).toBeInTheDocument();
+		expect(
+			within(dialog).getByRole("button", { name: "common.upload" }),
+		).toBeDisabled();
 	});
 });

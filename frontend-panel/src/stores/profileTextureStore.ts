@@ -35,10 +35,15 @@ export const profileTextureStore = {
 		options: { force?: boolean } = {},
 	) {
 		const textures = await this.getProfileTextures(uuid, loader, options);
-		const skin = textures.find(
-			(texture) =>
-				texture.texture_type === "skin" && texture.source === "bound",
-		);
+		const skin =
+			textures.find(
+				(texture) =>
+					texture.texture_type === "skin" && texture.source === "bound",
+			) ??
+			textures.find(
+				(texture) =>
+					texture.texture_type === "skin" && texture.source === "default",
+			);
 		return skin?.url ?? null;
 	},
 

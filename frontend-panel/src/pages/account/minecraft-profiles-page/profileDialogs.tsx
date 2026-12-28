@@ -291,7 +291,6 @@ export function ProfileTextureDialogs({
 				file={state.file}
 				model={model}
 				open={state.textureDialogOpen}
-				previewTexture={null}
 				textureType={state.uploadTextureType}
 				uploadName={state.uploadName}
 				submitting={loading}

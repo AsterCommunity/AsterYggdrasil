@@ -140,6 +140,8 @@ type AuthState = {
 		token: string,
 	) => Promise<ExternalAuthMailStepConfirmResponse>;
 	refreshUser: () => Promise<void>;
+	/** Re-reads `/auth/me` so quota usage stays in sync after profile or texture changes. */
+	refreshQuotas: () => Promise<void>;
 	updateProfile: (data: UpdateProfileRequest) => Promise<UserProfileInfo>;
 	setAvatarSource: (
 		data: UpdateAvatarSourceRequest,
@@ -752,6 +754,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		// after a refresh).
 		const generation = sessionGeneration;
 		const user = await authService.me();
+		if (generation !== sessionGeneration) return;
+		setAuthenticatedState(set, user, get().expiresAt ?? readStoredExpiresAt());
+	},
+	async refreshQuotas() {
+		if (!get().user) return;
+		const generation = sessionGeneration;
+		const user = await authService.me({ force: true });
 		if (generation !== sessionGeneration) return;
 		setAuthenticatedState(set, user, get().expiresAt ?? readStoredExpiresAt());
 	},

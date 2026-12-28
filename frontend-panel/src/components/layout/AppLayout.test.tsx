@@ -388,8 +388,18 @@ describe("AppLayout", () => {
 		const sidebar = document.querySelector(
 			'[data-slot="shell-desktop-sidebar"]',
 		) as HTMLElement;
+		expect(
+			within(sidebar).queryByRole("button", { name: "Admin" }),
+		).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Expand navigation" }));
 		fireEvent.click(within(sidebar).getByRole("button", { name: "Admin" }));
 		expect(screen.getByText("account-route")).toBeInTheDocument();
+		fireEvent.click(
+			screen.getByRole("button", { name: "Collapse navigation" }),
+		);
+		expect(
+			within(sidebar).queryByRole("button", { name: "Admin" }),
+		).not.toBeInTheDocument();
 		fireEvent.click(within(sidebar).getByRole("link", { name: "Users" }));
 
 		expect(await screen.findByText("admin-users-route")).toBeInTheDocument();

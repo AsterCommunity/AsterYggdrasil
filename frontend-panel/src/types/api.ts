@@ -114,7 +114,11 @@ export type EmailChangeRequested =
 export type EmailChangeConfirmed =
 	components["schemas"]["EmailChangeConfirmed"];
 export type UserEmailStanding = components["schemas"]["UserEmailStanding"];
-export type AuthUserInfo = components["schemas"]["AuthUserInfo"];
+export type UserQuotaInfo = components["schemas"]["UserQuotaInfo"];
+export type AuthUserInfo = components["schemas"]["AuthUserInfo"] & {
+	/** Server-reported group quotas; present on `/auth/me` answers. */
+	quotas?: UserQuotaInfo;
+};
 export type CurrentUserInfo = components["schemas"]["CurrentUserInfo"];
 export type AdminUserInfo = components["schemas"]["AdminUserInfo"];
 export type AdminUserListQuery = OperationQuery<"admin_list_users">;

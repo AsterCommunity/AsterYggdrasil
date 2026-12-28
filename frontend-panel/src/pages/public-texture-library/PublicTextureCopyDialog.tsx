@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { ApiError, formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
+import { useAuthStore } from "@/stores/authStore";
 import type { PublicTextureLibraryTextureMetadata } from "@/types/api";
 
 export function PublicTextureCopyDialog({
@@ -30,6 +31,9 @@ export function PublicTextureCopyDialog({
 	texture: PublicTextureLibraryTextureMetadata | null;
 }) {
 	const { t } = useTranslation();
+	const textureQuota = useAuthStore((state) => state.user?.quotas ?? null);
+	const refreshQuotas = useAuthStore((state) => state.refreshQuotas);
+	const textureQuotaReached = textureQuota?.remaining_textures === 0;
 	const [copying, setCopying] = useState(false);
 	const [copyName, setCopyName] = useState("");
 	const [copyError, setCopyError] = useState<string | null>(null);
@@ -50,6 +54,10 @@ export function PublicTextureCopyDialog({
 	async function copyTexture(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (!texture) return;
+		if (textureQuotaReached) {
+			toast.error(t("wardrobe.quotaReachedToast"));
+			return;
+		}
 		setCopying(true);
 		setCopyError(null);
 		try {
@@ -60,6 +68,7 @@ export function PublicTextureCopyDialog({
 				},
 			);
 			toast.success(t("library.copySuccess", { name: copied.name }));
+			void refreshQuotas().catch(() => undefined);
 			onOpenChange(false);
 			onCopied?.();
 		} catch (error) {
@@ -100,6 +109,28 @@ export function PublicTextureCopyDialog({
 						className="min-h-0 space-y-3 overflow-y-auto pr-1"
 						onSubmit={(event) => void copyTexture(event)}
 					>
+						{textureQuota && textureQuota.max_textures > 0 ? (
+							<p
+								role="status"
+								className={cn(
+									"text-xs",
+									textureQuotaReached
+										? "font-medium text-destructive"
+										: "text-muted-foreground",
+								)}
+							>
+								{textureQuotaReached
+									? t("wardrobe.quotaReached", {
+											used: textureQuota.used_textures,
+											max: textureQuota.max_textures,
+										})
+									: t("wardrobe.quotaRemaining", {
+											used: textureQuota.used_textures,
+											max: textureQuota.max_textures,
+											remaining: textureQuota.remaining_textures ?? 0,
+										})}
+							</p>
+						) : null}
 						<div className="grid gap-2">
 							<Label htmlFor="public-texture-copy-name">
 								{t("library.copyNameLabel")}
@@ -150,7 +181,7 @@ export function PublicTextureCopyDialog({
 					<Button
 						type="submit"
 						form="public-texture-copy-form"
-						disabled={!texture || copying}
+						disabled={!texture || copying || textureQuotaReached}
 					>
 						<Icon
 							name={copying ? "Spinner" : "Copy"}
