@@ -7,16 +7,17 @@ This page is for people editing the AsterYggdrasil docs. We want every page to h
 
 ## Decide Where It Belongs
 
-The docs site is split into six sections by reader role; the URL prefix matches the sidebar group:
+The docs site is split into seven sections by reader role; the URL prefix matches the sidebar group:
 
 | Section | Prefix | Readers | What goes here |
 | --- | --- | --- | --- |
-| Start | `/start/` | New deployers | Quick Start, deployment-shape chooser |
+| Start | `/start/` | New deployers | Quick Start, the deployment chooser, common workflows |
 | Players | `/players/` | Regular users | Player profiles, textures and wardrobe |
 | Integration | `/integration/` | Server owners, launcher authors | Launcher setup and login, Yggdrasil API, session forwarding, troubleshooting |
 | Admin | `/admin/` | Instance admins | Task map, external login, texture library, bans, audit, object storage |
-| Deploy | `/deploy/` | Deployers | Docker, operations CLI, upgrade paths |
-| Reference | `/reference/` | All roles | Configuration field pages, texture mechanics, FAQ, About, this guide |
+| Deploy | `/deploy/` | Deployers | Docker, systemd, reverse proxy, multi-instance and load balancing, API / worker separation |
+| Operations | `/ops/` | Operators | First-start checks, launch checklist, monitoring, backup and restore, upgrades and version migration, troubleshooting, operations CLI |
+| Reference and Project | `/reference/` | All roles | Configuration field pages, texture mechanics, FAQ, About, this guide |
 
 When unsure, ask: **what task is the reader trying to complete?**
 
@@ -24,6 +25,7 @@ When unsure, ask: **what task is the reader trying to complete?**
 - "I want to use this feature" → `/players/`
 - "I need launcher or server integration" → `/integration/`
 - "I need production configuration" → `/deploy/` or `/reference/config/`
+- "I have deployed it and need to run it" → `/ops/`
 - "I do not understand the project boundary" → `/reference/about/`
 
 Rules: scenario guides carry task steps and link to reference pages; configuration reference pages carry fields, defaults and value ranges, not deployment flows; every concept has one authoritative page, and other pages summarize and link to it.
@@ -37,7 +39,8 @@ The sidebar is fixed for the whole docs site and is not sorted by filename. Defa
 3. Integration
 4. Admin
 5. Deploy
-6. Reference (with the configuration tree inside)
+6. Operations
+7. Reference and Project (with the configuration tree inside)
 
 Insert new pages where readers first need them.
 

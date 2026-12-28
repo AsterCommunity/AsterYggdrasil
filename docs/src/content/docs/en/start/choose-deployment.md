@@ -15,7 +15,7 @@ Full deployment steps live in the [Deployment Overview](/en/deploy/). This page 
 | You want hosted one-click deployment | Railway template | [Deploy on Railway](https://railway.com/deploy/asteryggdrasil) (PostgreSQL + persistent volume provisioned; you still own the pre-launch checks) |
 | Development or evaluation on your machine | Local single instance | [Quick Start](/en/start/quick-start/) (`cargo run`, SQLite + in-memory cache) |
 | Production on one server | Single-instance Docker | [Docker Deployment](/en/deploy/docker/) |
-| Multiple instances sharing state, high availability | Cluster | Read [cluster prerequisites](#cluster-prerequisites) first, then [Docker Deployment](/en/deploy/docker/) |
+| Multiple instances sharing state, high availability | Cluster | Read [cluster prerequisites](#cluster-prerequisites) first, then [Multi-Instance and Load Balancing](/en/deploy/multi-instance/) |
 
 For a first production deployment, prefer single-instance Docker. For development or evaluation, just run locally; the default SQLite + in-memory cache needs nothing extra installed. If SQLite plus local files is acceptable, stay single-instance; go cluster only when you need horizontal scaling or multi-instance resilience — cluster requires all four shared dependencies at once and refuses to start if any is missing, so there is no reason to take on those four dependencies without a real multi-instance need. If you would rather not manage a server, take the Railway template and still work through the pre-launch checks in the [Deployment Overview](/en/deploy/).
 
@@ -54,5 +54,6 @@ Why: AsterForge relies on `CHECK` constraints that MySQL only enforces from 8.0.
 ## After deployment
 
 - What to confirm item by item before launch → "Confirm before launch" in the [Deployment Overview](/en/deploy/)
-- Command-line entry points for migrations and password hashing → [Operations CLI](/en/deploy/cli/)
-- Version upgrades → [Upgrading to beta.3](/en/deploy/upgrade/)
+- Command-line entry points for migrations and password hashing → [Operations CLI](/en/ops/cli/)
+- Day-to-day operations after going live → [Operations Overview](/en/ops/)
+- Version upgrades → [Upgrading to beta.3](/en/ops/upgrade/)

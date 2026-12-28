@@ -10,10 +10,10 @@ hero:
       link: /start/quick-start/
       icon: right-arrow
       variant: primary
-    - text: 部署形态选择
+    - text: 部署方式选择
       link: /start/choose-deployment/
       variant: secondary
-    - text: 部署总览
+    - text: 部署概览
       link: /deploy/
       variant: secondary
 ---
@@ -30,7 +30,7 @@ AsterYggdrasil 是自托管的 Minecraft 皮肤站和 Yggdrasil/authlib-injector
 
 ### 我只是想先跑起来
 
-从 [快速开始](/start/quick-start/) 走一遍：启动后端、创建第一个管理员、验证 metadata、创建 profile、上传一张皮肤。本地跑通之后再看 [部署形态选择](/start/choose-deployment/)——在线 Demo、Railway 一键托管、本机源码、单实例 Docker、多实例 cluster，按你的规模选，不必一步到位。
+从 [快速开始](/start/quick-start/) 走一遍：启动后端、创建第一个管理员、验证 metadata、创建 profile、上传一张皮肤。本地跑通之后再看 [部署方式选择](/start/choose-deployment/)——在线 Demo、Railway 一键托管、本机源码、单实例 Docker、多实例 cluster，按你的规模选，不必一步到位。
 
 ### 我是玩家，想知道怎么用
 
@@ -46,7 +46,7 @@ AsterYggdrasil 是自托管的 Minecraft 皮肤站和 Yggdrasil/authlib-injector
 
 ### 我要上线、升级或排障
 
-上线前按[部署总览](/deploy/)逐项检查公开 URL、反向代理和备份。从 beta.2 及更早版本升级的，[升级到 beta.3](/deploy/upgrade/)的检查清单要整个读完再动手——那次升级会就地迁移数据库，并让所有人重新登录。已经出问题就去[故障排查](/integration/troubleshooting/)，短问题看[常见问题速查](/reference/faq/)。
+上线前按[生产上线检查](/ops/launch-checklist/)逐项过一遍，怎么部署在[部署概览](/deploy/)。从 beta.2 及更早版本升级的，[升级与版本迁移](/ops/upgrade/)的检查清单要整个读完再动手——那次升级会就地迁移数据库，并让所有人重新登录。服务出了问题去[故障排查](/ops/troubleshooting/)，启动器、进服、皮肤问题在[接入故障排查](/integration/troubleshooting/)，短问题看[常见问题速查](/reference/faq/)。
 
 ### 我准备改文档
 
@@ -65,5 +65,6 @@ AsterYggdrasil 是自托管的 Minecraft 皮肤站和 Yggdrasil/authlib-injector
   <LinkCard title="玩家使用" href="/players/" description="站点账号与 Minecraft profile 的关系、两条材质路线、衣柜和公共材质库，按真实使用顺序组织。" />
   <LinkCard title="接入协议" href="/integration/" description="启动器填写、登录协议、Yggdrasil API、session 转发和故障排查，面向服主与启动器作者。" />
   <LinkCard title="管理员配置" href="/reference/config/" description="静态 config.toml 与运行时系统设置按节拆分：字段、默认值、取值范围，查键名不用翻长页。" />
-  <LinkCard title="部署与升级" href="/deploy/" description="Docker、运维 CLI、Railway 模板和 beta.3 升级清单放在同一条部署路径上。" />
+  <LinkCard title="部署" href="/deploy/" description="Docker、systemd、反向代理、多实例与负载均衡，按部署形态组织的场景页。" />
+  <LinkCard title="运维" href="/ops/" description="首次启动检查、生产上线检查、监控、备份与恢复、升级与故障排查，按上线生命周期组织。" />
 </CardGrid>

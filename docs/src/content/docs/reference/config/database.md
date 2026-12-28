@@ -27,4 +27,4 @@ retry_count = 3
 url = { base_url = "postgres://db:5432/asteryggdrasil", username = "RAW_USERNAME", password = "RAW_PASSWORD" }
 ```
 
-数据库版本要求（MySQL 最低 8.0.19、MariaDB/TiDB 不支持）与选型建议见[部署形态选择](/start/choose-deployment/#数据库选择)。
+数据库版本要求（MySQL 最低 8.0.19、MariaDB/TiDB 不支持）与选型建议见[部署方式选择](/start/choose-deployment/#数据库选择)。

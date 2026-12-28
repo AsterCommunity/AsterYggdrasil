@@ -161,7 +161,7 @@ Report and results:
 - Rerunning with the same URLs after an interruption resumes from the target's checkpoint; `--verify-only` re-checks an apply whose final commit may have succeeded while its response was lost.
 - The command migrates the database only; texture objects are not moved and their `storage_key` values remain unchanged. The MySQL version requirement, PgBouncer limits, SQLite lock files, and other boundaries are covered in the [Deployment Overview](/en/deploy/#offline-database-migration).
 
-Most pitfalls beyond the captcha fonts are covered in the [Deployment Overview](/en/deploy/); before upgrading from an older release, also work through the keys and setting ranges in [Upgrading to beta.3](/en/deploy/upgrade/).
+Most pitfalls beyond the captcha fonts are covered in the [Deployment Overview](/en/deploy/); before upgrading from an older release, also work through the keys and setting ranges in [Upgrading to beta.3](/en/ops/upgrade/).
 
 ## When This Page Is the Right Place
 

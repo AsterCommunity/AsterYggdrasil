@@ -15,7 +15,7 @@ description: "在本机跑通 AsterYggdrasil：启动后端、创建第一个管
 
 这一页把服务在本机跑起来，一路走到**在启动器里亲眼看到皮肤挂上你的角色**。你需要的就是一台能跑 Docker 的机器和一条 `docker run`——我们试过让这件事不需要你先配好数据库、Redis 或任何别的服务。
 
-只想先看看产品的话，什么都不用装，直接去[在线 Demo](https://demo.yggdrasil.astercosm.com/)。已经熟悉 Docker 和反向代理的，可以直接跳到[部署总览](/deploy/)。
+只想先看看产品的话，什么都不用装，直接去[在线 Demo](https://demo.yggdrasil.astercosm.com/)。已经熟悉 Docker 和反向代理的，可以直接跳到[部署概览](/deploy/)。
 
 准备正式上线的话，也先把这一页跑完，再去看 [Docker 部署](/deploy/docker/)。先在本地把链路走通，省的是后面公开 URL、反向代理和启动器接入的问题搅在一起排查的返工。
 
@@ -56,7 +56,7 @@ GET /health/ready
 
 服务起来后先请求一次 `GET /health`，确认正常再往下走；后面每一步都默认这个服务在跑。更完整的写法和 Compose 示例见 [Docker 部署](/deploy/docker/)。
 
-**为什么默认是 SQLite，不是 PostgreSQL？** 因为试用门槛低到几乎为零：不需要额外部署任何数据库服务，整个站点就是一个容器加一个 `data/` 目录。我们的判断是，**让你先看到皮肤挂在自己服务器上**，比**强迫你先装一个数据库**更重要。正式上线后数据规模涨了，随时可以切 PostgreSQL——AsterYggdrasil 自带[跨数据库迁移工具](/deploy/cli/)，初始选择不锁死你。
+**为什么默认是 SQLite，不是 PostgreSQL？** 因为试用门槛低到几乎为零：不需要额外部署任何数据库服务，整个站点就是一个容器加一个 `data/` 目录。我们的判断是，**让你先看到皮肤挂在自己服务器上**，比**强迫你先装一个数据库**更重要。正式上线后数据规模涨了，随时可以切 PostgreSQL——AsterYggdrasil 自带[跨数据库迁移工具](/ops/cli/)，初始选择不锁死你。
 
 ## 2. 创建第一个管理员
 
@@ -120,7 +120,7 @@ X-Authlib-Injector-API-Location: /api/yggdrasil/
 http://127.0.0.1:3000/api/yggdrasil
 ```
 
-用你的管理员账号登录，选择刚才创建的角色，进一个本地世界（或按 F5 看第二人称视角）。皮肤挂上了，说明浏览器、数据库、材质存储和 Yggdrasil 协议这条完整链路已经可用——真实部署时暴露的只会是公开 URL 和反向代理这一层，而那一层有[部署总览](/deploy/)的清单兜着。
+用你的管理员账号登录，选择刚才创建的角色，进一个本地世界（或按 F5 看第二人称视角）。皮肤挂上了，说明浏览器、数据库、材质存储和 Yggdrasil 协议这条完整链路已经可用——真实部署时暴露的只会是公开 URL 和反向代理这一层，而那一层有[部署概览](/deploy/)的清单兜着。
 
 登不上的情况大多出在填写的地址或 profile 还没创建，按现象查[故障排查](/integration/troubleshooting/)。
 
@@ -155,7 +155,7 @@ bun run docs:build
 
 跑通之后，下面这些可能是你接下来想做的：
 
-- 想真上线、挂 HTTPS → [部署形态选择](/start/choose-deployment/) / [Docker 部署](/deploy/docker/)
+- 想真上线、挂 HTTPS → [部署方式选择](/start/choose-deployment/) / [Docker 部署](/deploy/docker/)
 - 想给玩家开注册和公共材质库 → [认证与会话配置](/reference/config/runtime/auth/) / [公共材质库管理](/admin/texture-library/)
 - 想接外部登录（GitHub、Microsoft 这些） → [外部登录提供方](/admin/external-auth/)
 - 玩家来问"皮肤怎么传" → [玩家使用](/players/)

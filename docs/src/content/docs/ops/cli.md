@@ -25,7 +25,7 @@ description: "AsterYggdrasil 运维 CLI 参考：serve 启动角色、hash-passw
 - 运行多少个各角色进程由部署拓扑决定，没有配置字段替你选；单实例保持默认 `all` 即可。
 - `api` 进程不领取任务，`worker` 进程只回答健康探针（`GET /health` 存活、`GET /health/ready` 就绪）。
 - 就绪探针在进程完成启动装配前返回 503；优雅关闭开始后，存活探活仍返回 200，就绪探针转为 503，让编排器把 draining 进程摘出轮转。
-- 多实例与 cluster profile 的边界见[部署总览](/deploy/)的"多实例边界"一节。
+- 多实例与 cluster profile 的边界见[部署概览](/deploy/)的"多实例边界"一节。
 
 ## 脚本中的输出与退出码
 
@@ -121,7 +121,7 @@ printf '%s' "$PW" | aster_yggdrasil hash-password
 ## 跨数据库迁移：`database-migrate`
 
 这个命令是给"换数据库后端"用的。
-它不是日常启动时的自动 schema 迁移，而是把现有实例的数据库数据整体复制到另一个 SQLite / PostgreSQL / MySQL 实例，并自动把目标 schema 补到当前版本。升级旧实例时，先用当前版本启动一次完成 schema 迁移，再执行复制，完整操作规范见[部署总览](/deploy/#离线数据库迁移)。
+它不是日常启动时的自动 schema 迁移，而是把现有实例的数据库数据整体复制到另一个 SQLite / PostgreSQL / MySQL 实例，并自动把目标 schema 补到当前版本。升级旧实例时，先用当前版本启动一次完成 schema 迁移，再执行复制，完整操作规范见[部署概览](/deploy/#离线数据库迁移)。
 
 最常见的场景：
 
@@ -159,9 +159,9 @@ printf '%s' "$PW" | aster_yggdrasil hash-password
 
 - JSON 报告的核心字段：`mode`、`ready_to_cutover`、`source` / `target`（含 backend 与待执行迁移）、`stages`、`tables`、`verification`、`totals`、`resume`。只有 `ready_to_cutover = true` 才达到可切换状态。
 - 中断后用相同连接地址重跑会从目标库 checkpoint 恢复；`--verify-only` 用于复核一个"可能已提交但确认响应丢失"的 apply。
-- 该命令只迁移数据库；材质对象不移动，`storage_key` 原样保留。MySQL 版本要求、PgBouncer 限制、SQLite 锁文件等边界条件见[部署总览](/deploy/#离线数据库迁移)。
+- 该命令只迁移数据库；材质对象不移动，`storage_key` 原样保留。MySQL 版本要求、PgBouncer 限制、SQLite 锁文件等边界条件见[部署概览](/deploy/#离线数据库迁移)。
 
-验证码字体以外的常见坑都在部署总览里；从旧版升级前还要按[升级到 beta.3](/deploy/upgrade/) 检查密钥与设置范围。
+验证码字体以外的常见坑都在部署概览里；从旧版升级前还要按[升级到 beta.3](/ops/upgrade/) 检查密钥与设置范围。
 
 ## 什么时候优先看这页
 

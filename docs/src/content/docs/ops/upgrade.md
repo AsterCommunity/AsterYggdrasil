@@ -1,13 +1,69 @@
 ---
-title: "升级到 beta.3"
-description: "从 beta.2 及更早版本升级到 AsterYggdrasil beta.3：升级前检查清单、用户和管理员可见的变化、设置取值范围与升级后步骤。"
+title: "升级与版本迁移"
+description: "AsterYggdrasil 升级与版本迁移：升级前备份、Docker 与 systemd 升级步骤、beta.3 账号内核迁移清单、升级后验证和回滚方法。"
 ---
 
-beta.3 是第一个运行在 Forge 账号内核上的版本：账号、会话、邮件、审计、配置和后台任务迁到 AsterForge 的共享表，首次启动就地迁移数据库。这不是一次换个镜像重启就完事的升级：迁移不可回滚，出问题只能恢复备份；升级后所有人要在面板和每个启动器里重新登录，升级前寄出的激活、密码重置、邮箱更换链接都不再可用。请把这一页从头读完，逐条确认"升级前"清单，再动手。
+这一篇覆盖 AsterYggdrasil 的版本升级流程：升级前要备份什么、Docker 和 systemd 各自怎么升、从 beta.2 及更早升级的迁移清单、升级后怎么验证、出问题怎么回滚。按你的部署方式和版本往下找对应章节即可。
+
+:::caution[升级前先备份]
+升级可能包含数据库 migration 和配置项迁移；beta.3 的账号内核迁移不可回滚，出问题只能恢复备份。升级前请把数据库、`config.toml` 和对象存储作为一组完整备份，步骤见[备份与恢复](/ops/backup/)。
+:::
+
+## 升级前先做这几件事
+
+不管用哪种部署方式，升级前都该做：
+
+1. **看 [更新日志](https://github.com/AsterCommunity/AsterYggdrasil/blob/master/CHANGELOG.md) 对应版本段**——重点看 Changed / Removed / Deprecated 三节。
+2. **完整备份一次**——数据库、`config.toml`（含 `secrets.master_key`）、对象存储要作为一组备份，见[备份与恢复](/ops/backup/)。
+3. **安排停机窗口**——停掉所有实例再升级，不支持滚动升级；cluster 多实例要在同一个窗口统一升级，避免新旧版本混跑。旧版本停止时正在发送的邮件会被丢弃，不会重试。
+4. **先在测试环境完整跑一遍升级流程**，再动生产实例。
+
+## Docker 升级
+
+最常见也最简单的场景。固定版本 tag 或 digest 的实例，升级就是有意识地修改 digest：
+
+```bash
+docker pull ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+# 把 compose 里的 image 改成新 tag 或 digest，然后：
+docker compose up -d
+docker compose logs -f asteryggdrasil
+```
+
+跟随 `edge` 的实例 `docker compose pull && docker compose up -d` 即可。tag 分类、digest 钉扎和 cosign 验签见 [Docker 部署](/deploy/docker/#选择镜像-tag)。启动日志里会看到 migration 阶段的输出；确认没有 migration 错误、服务正常监听之后再把流量放回来。
+
+## systemd / 二进制升级
+
+```bash
+# 1. 停服务
+sudo systemctl stop asteryggdrasil
+
+# 2. 备份当前二进制（万一要回滚）
+sudo cp /usr/local/bin/aster_yggdrasil /usr/local/bin/aster_yggdrasil.bak
+
+# 3. 替换二进制
+sudo install -m 0755 ./aster_yggdrasil /usr/local/bin/aster_yggdrasil
+
+# 4. 启动
+sudo systemctl start asteryggdrasil
+
+# 5. 看日志，确认 migration 跑完
+sudo journalctl -u asteryggdrasil -f
+```
+
+启动时 schema migration 自动执行，migration 报错会让启动失败，按[故障排查](/ops/troubleshooting/)对照。unit 写法与 `TimeoutStopSec` 见[单实例 systemd](/deploy/systemd/)。
+
+## 页面和服务端来自同一个程序
+
+站点前端、管理后台和服务端编译在同一个二进制里。正常升级就是升级同一个镜像或二进制，页面和服务端一起更新，不需要单独部署静态资源。用[自定义前端](/admin/custom-frontend/)替换过内置页面的，升级时让页面资源和服务端来自同一个版本——混用会出现"页面还是旧的、服务已经是新的"半更新状态。升级后页面看起来不对时，先确认服务到了预期版本，再强制刷新浏览器缓存。
+
+## 从 beta.2 及更早升级到 beta.3
+
+beta.3 是第一个运行在 Forge 账号内核上的版本：账号、会话、邮件、审计、配置和后台任务迁到 AsterForge 的共享表，首次启动就地迁移数据库。这不是一次换个镜像重启就完事的升级：迁移不可回滚，出问题只能恢复备份；升级后所有人要在面板和每个启动器里重新登录，升级前寄出的激活、密码重置、邮箱更换链接都不再可用。请把这一节从头读完，逐条确认"升级前"清单，再动手。
 
 > **AsterForge 依赖。** 这个版本通过 git 提交依赖 AsterForge，等 AsterForge 0.1.0-beta.1 发布后切回 crates.io。这不影响下面的升级步骤。生产实例请只升级到已发布的版本；开发分支的构建只用于测试。
 
-## 升级前先做这几件事
+### 升级前清单
 
 1. **停掉所有实例。** 不支持滚动升级。请安排维护窗口：旧版本停止时正在发送的邮件会被丢弃，不会重试。
 2. **备份数据库和对象存储。** 迁移不可回滚；回滚只能恢复备份。
@@ -23,7 +79,7 @@ beta.3 是第一个运行在 Forge 账号内核上的版本：账号、会话、
 
 拿不准就先用一份备份在测试环境把整个升级流程跑一遍，再动生产实例。
 
-## 用户可见的变化
+### 用户可见的变化
 
 - **所有人需要重新登录**，包括面板和每个启动器。旧的面板会话和启动器令牌都不再有效。
 - **面板移到 `/app`，旧面板地址失效。** 面板页面现在在 `/app/*` 下（如 `/app/account`、`/app/admin/users`），其余路径属于首页一侧；指向 `/account`、`/admin/*`、`/login` 等旧地址的书签和链接不再有效，也不会自动重定向。公开材质库仍在 `/textures`。
@@ -48,7 +104,7 @@ beta.3 是第一个运行在 Forge 账号内核上的版本：账号、会话、
 - **未配置邮件发送时，不再提供只能靠邮件完成的操作。** 在 SMTP 主机和发件地址都配置好、并且设置了邮件链接要指向的 `public_site_url` 之前，登录页没有"忘记密码"链接，重置密码页会说明无法通过邮件重置（请联系管理员设置临时密码），账号设置中也不提供更换邮箱（取消之前发起的更换仍然可用）。
 - **验证码图片外观会变化。** 验证码改用重写后的 captcha-rs 1.x 引擎渲染（多字体池、新的干扰与波浪效果）；作答方式和校验规则不变。
 
-## 管理员可见的变化
+### 管理员可见的变化
 
 - **只能靠邮件工作的设置需要先配置邮件发送。** 在配置好邮件发送（`mail_smtp_host` 和 `mail_from_address`）之前，开启注册激活（`auth_register_activation_enabled`）或邮箱登录验证码（`auth_email_code_login_enabled`）会被拒绝；其中任一开关开启时，清空这两项邮件设置也会被拒绝。错误信息会指出需要先修改哪一项。
 - **升级时，若这类开关已开启但未配置邮件发送，会被自动关闭**，并在服务器日志中输出一条警告，写明是哪项设置。这种状态在升级前就从未生效：激活邮件根本发不出去，新注册的账号一直停在等待激活。已经在等待激活的账号，可以在管理后台的用户页面点击**激活账号**恢复：其邮箱不经邮件确认直接被接受，随后即可登录。
@@ -74,7 +130,7 @@ beta.3 是第一个运行在 Forge 账号内核上的版本：账号、会话、
 - **API 客户端：** 新增错误码 `auth.access_review_required`、`auth.access_review_not_due`、`auth.recent_sign_in_required`、`auth.sign_in_again`、`auth.link_not_valid`、`auth.email_change_limited`；没有待确认的更换时重发邮箱更换返回 `404 auth.email_change_not_pending`；管理员传 `must_change_password: false` 会取消已要求的改密；`POST /api/v1/auth/logout` 不再读取请求体；激活改为 `POST /api/v1/auth/register/activate`（附带密码），邮箱更换用 `POST /api/v1/auth/email/change/confirm` 确认、用 `DELETE /api/v1/auth/email/change` 取消，重置链接可用 `GET /api/v1/auth/password/reset/preview` 预检，重置后的访问检查用 `POST /api/v1/auth/access-review/finish` 完成（没有待完成的检查时返回 HTTP 409 `auth.access_review_not_due`，不改任何 cookie，客户端直接继续）；`GET /api/v1/auth/contact-verification/confirm` 已移除。
 - **首次启动会把 `config.toml` 重写为新格式**，原文件保留为 `config.toml.bak-*`。`[rate_limit.write]` 一节会被删除：管理 API 现在走 `[rate_limit.api]` 档。仍写着旧节名 `[texture_storage]` 的配置会被拒绝（改名在 v0.1.0-alpha.6 公告过，兼容别名已移除）：请把该节改名为 `[object_storage]`。
 
-## 设置取值范围
+### 设置取值范围
 
 | 设置 | 范围 |
 |---|---|
@@ -92,7 +148,7 @@ beta.3 是第一个运行在 Forge 账号内核上的版本：账号、会话、
 
 无效的 `network_trust.trusted_proxies` 条目和无法表示的限流档位会拒绝启动。使用 Redis 作为缓存时，启动时会检查其淘汰策略。
 
-## 升级后验证
+### 升级后验证
 
 升级完成后按这个清单走一遍：
 
@@ -103,4 +159,43 @@ beta.3 是第一个运行在 Forge 账号内核上的版本：账号、会话、
 5. 用真实启动器重新登录一次：旧令牌已全部失效，这次登录同时确认了 metadata 获取和材质加载两条链路。
 6. 通知用户在启动器中重新登录。
 
-这些验证不是流程要求，是给自己的安心检查——确认这次迁移没有把哪个边角功能弄坏。
+## 升级后验证
+
+任何版本升级完，按这个清单走一遍：
+
+1. `/health` 返回 200。
+2. `/health/ready` 返回 200。
+3. 管理后台能正常打开。
+4. 用真实启动器登录一次，进一次测试服务器，皮肤能加载。
+5. 到`管理 -> 任务`确认没有持续失败的任务。
+
+这些验证不是流程，是**给自己的安心检查**——确认升级没把哪个边角功能弄坏。行为异常但没报错的，按[故障排查](/ops/troubleshooting/)处理。
+
+## 升级失败怎么办
+
+按失败阶段分：
+
+### 启动被拒绝
+
+看日志里的具体报错和它指出的键名。数据库版本不支持、cluster 共享依赖缺失、密钥问题、已存设置超范围、大小写冲突这些拒绝各有对应处理，按[故障排查](/ops/troubleshooting/)的"服务起不来"一节对照；beta.3 升级的大小写冲突处理见上文[升级前清单](#升级前清单)。
+
+### 升级后某些功能"消失"了
+
+通常不是消失，是位置或名字改了。先看[更新日志](https://github.com/AsterCommunity/AsterYggdrasil/blob/master/CHANGELOG.md)对应版本段；changelog 里没有提到的，开 issue。
+
+### 启动后行为异常但没报错
+
+按[故障排查](/ops/troubleshooting/)处理。
+
+## 回滚
+
+:::danger[回滚的安全做法是从备份恢复]
+新版本已经跑过 schema migration 之后，直接换回旧二进制通常会启动失败（旧版本不认新 schema），或者更糟——能启动但数据被静默截断。beta.3 的账号内核迁移不可回滚。
+:::
+
+回滚步骤：
+
+1. 停服务
+2. 从备份把 `config.toml`、数据库和对象存储恢复到升级前的时间点
+3. 换回旧版本的镜像或二进制
+4. 启动，按[备份与恢复](/ops/backup/#恢复顺序)的验证确认状态

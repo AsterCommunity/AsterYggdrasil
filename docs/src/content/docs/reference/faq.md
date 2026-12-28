@@ -66,5 +66,5 @@ authlib-injector 的材质域名白名单。它会检查材质 URL 的 host 是�
 - 第一次运行：[快速开始](/start/quick-start/)
 - 玩家日常操作：[用户手册](/players/)
 - 启动器填服务器地址：[启动器填写](/integration/launcher-setup/)
-- 准备上生产：[部署总览](/deploy/)
+- 准备上生产：[部署概览](/deploy/)
 - 出问题了：[故障排查](/integration/troubleshooting/)
