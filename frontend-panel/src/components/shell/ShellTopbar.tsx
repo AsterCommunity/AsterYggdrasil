@@ -1,15 +1,12 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { AuthUserMenu } from "@/components/common/AuthUserMenu";
-import { BrandMark } from "@/components/layout/BrandMark";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import type { AppliedBranding } from "@/lib/branding";
 import { cn } from "@/lib/utils";
 import type { AuthUserInfo } from "@/types/api";
 
 export function ShellTopbar({
-	branding,
 	desktopSidebarExpanded,
 	fixedShell = false,
 	isAdminScope,
@@ -19,7 +16,6 @@ export function ShellTopbar({
 	onLogout,
 	user,
 }: {
-	branding: AppliedBranding;
 	desktopSidebarExpanded: boolean;
 	/** Rendered inside a fixed-height app shell: the topbar stays in flow. */
 	fixedShell?: boolean;
@@ -97,18 +93,9 @@ export function ShellTopbar({
 					<Link
 						reloadDocument
 						to="/"
-						className="group flex min-w-0 items-center gap-2.5"
+						className="min-w-0 rounded-sm text-sm font-semibold text-foreground hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none sm:text-base"
 					>
-						<BrandMark
-							branding={branding}
-							className="size-9 shrink-0 object-contain transition-transform group-hover:-translate-y-0.5"
-							wordmarkClassName="h-8 max-w-36"
-						/>
-						<span className="min-w-0">
-							<span className="block truncate text-sm font-semibold text-foreground sm:text-base">
-								{t("shell.sections.admin")}
-							</span>
-						</span>
+						<span className="block truncate">{t("shell.sections.admin")}</span>
 					</Link>
 				) : null}
 				<div className="ml-auto flex items-center gap-2">

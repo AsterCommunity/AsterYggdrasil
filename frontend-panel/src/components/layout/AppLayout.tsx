@@ -178,7 +178,6 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 					)}
 				>
 					<ShellTopbar
-						branding={branding}
 						desktopSidebarExpanded={desktopSidebarExpanded}
 						fixedShell={isAdminScope}
 						isAdminScope={isAdminScope}

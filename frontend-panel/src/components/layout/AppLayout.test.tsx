@@ -646,11 +646,12 @@ describe("AppLayout", () => {
 
 		expect(await screen.findByText("admin-settings-route")).toBeInTheDocument();
 		const topbar = screen.getByRole("banner");
-		const brandLink = within(topbar).getByRole("link", {
-			name: /AsterYggdrasil/,
+		const adminLink = within(topbar).getByRole("link", {
+			name: "Administration",
 		});
-		expect(brandLink).toHaveAttribute("href", "/");
-		expect(brandLink.querySelector("img")).toHaveClass("size-9");
+		expect(adminLink).toHaveAttribute("href", "/");
+		expect(adminLink).toHaveTextContent("Administration");
+		expect(adminLink.querySelector("img")).toBeNull();
 		expect(
 			within(topbar).queryByPlaceholderText(
 				"Search players, UUIDs, sessions, or settings...",
