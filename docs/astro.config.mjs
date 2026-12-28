@@ -42,81 +42,200 @@ function assertUniqueSidebarLinks(sidebar) {
 const sidebar = assertUniqueSidebarLinks([
 	{
 		label: "开始",
-		translations: { "en-US": "Start" },
+		translations: { en: "Start" },
 		collapsed: false,
 		items: [
-			{ label: "首页", translations: { "en-US": "Overview" }, link: "/" },
-			{ label: "使用指南总览", translations: { "en-US": "Guides Overview" }, link: "/guide/" },
-			{ label: "快速开始", translations: { "en-US": "Getting Started" }, link: "/guide/getting-started/" },
-		],
-	},
-	{
-		label: "玩家使用",
-		translations: { "en-US": "Player Usage" },
-		collapsed: true,
-		items: [
-			{ label: "用户手册", translations: { "en-US": "User Guide" }, link: "/guide/user-guide/" },
-			{ label: "玩家档案", translations: { "en-US": "Player Profiles" }, link: "/guide/profiles/" },
-			{ label: "材质处理", translations: { "en-US": "Texture Handling" }, link: "/guide/yggdrasil-textures/" },
-			{ label: "常见问题速查", translations: { "en-US": "FAQ" }, link: "/guide/faq/" },
-		],
-	},
-	{
-		label: "接入协议",
-		translations: { "en-US": "Protocol Integration" },
-		collapsed: true,
-		items: [
-			{ label: "启动器填写", translations: { "en-US": "Launcher Setup" }, link: "/guide/launcher-setup/" },
-			{ label: "启动器登录", translations: { "en-US": "Launcher Login" }, link: "/guide/launcher-login/" },
-			{ label: "Yggdrasil 转发", translations: { "en-US": "Yggdrasil Forwarding" }, link: "/guide/yggdrasil-forwarding/" },
-			{ label: "Yggdrasil API", link: "/guide/yggdrasil-api/" },
-			{ label: "故障排查", translations: { "en-US": "Troubleshooting" }, link: "/guide/troubleshooting/" },
-		],
-	},
-	{
-		label: "管理维护",
-		translations: { "en-US": "Admin Maintenance" },
-		collapsed: true,
-		items: [
-			{ label: "管理员指南", translations: { "en-US": "Admin Guide" }, link: "/guide/admin-guide/" },
-			{ label: "能力封禁", translations: { "en-US": "Capability Bans" }, link: "/guide/user-bans/" },
-			{ label: "配置和密钥", translations: { "en-US": "Config and Keys" }, link: "/guide/configuration/" },
-			{ label: "可观测性", translations: { "en-US": "Observability" }, link: "/guide/observability/" },
-			{ label: "对象存储", translations: { "en-US": "Object Storage" }, link: "/guide/storage/" },
-			{ label: "自定义前端", translations: { "en-US": "Custom Frontend" }, link: "/guide/custom-frontend/" },
-			{ label: "审计与后台任务", translations: { "en-US": "Audit and Tasks" }, link: "/guide/audit-tasks/" },
-		],
-	},
-	{
-		label: "部署",
-		translations: { "en-US": "Deployment" },
-		collapsed: true,
-		items: [
-			{ label: "部署总览", translations: { "en-US": "Deployment Overview" }, link: "/deployment/" },
-			{ label: "Docker", link: "/deployment/docker/" },
-			{ label: "运维 CLI", translations: { "en-US": "Operations CLI" }, link: "/deployment/cli/" },
+			{ label: "开始总览", translations: { en: "Start Here" }, link: "/start/" },
+			{ label: "快速开始", translations: { en: "Quick Start" }, link: "/start/quick-start/" },
 			{
-				label: "升级到 Forge beta.1",
-				translations: { "en-US": "Upgrading to Forge beta.1" },
-				link: "/deployment/upgrade-forge-beta1/",
+				label: "部署形态选择",
+				translations: { en: "Choose a Deployment" },
+				link: "/start/choose-deployment/",
 			},
 		],
 	},
 	{
-		label: "项目参考",
-		translations: { "en-US": "Project Reference" },
+		label: "玩家",
+		translations: { en: "Players" },
 		collapsed: true,
 		items: [
-			{ label: "关于", translations: { "en-US": "About" }, link: "/guide/about/" },
-			{ label: "文档贡献说明", translations: { "en-US": "Contributing to the Docs" }, link: "/guide/docs-contributing/" },
+			{ label: "玩家使用", translations: { en: "Player Usage" }, link: "/players/" },
+			{ label: "玩家档案", translations: { en: "Player Profiles" }, link: "/players/profiles/" },
+			{
+				label: "材质与衣柜",
+				translations: { en: "Textures and Wardrobe" },
+				link: "/players/textures/",
+			},
+		],
+	},
+	{
+		label: "接入",
+		translations: { en: "Integration" },
+		collapsed: true,
+		items: [
+			{
+				label: "接入总览",
+				translations: { en: "Integration Overview" },
+				link: "/integration/",
+			},
+			{
+				label: "启动器填写",
+				translations: { en: "Launcher Setup" },
+				link: "/integration/launcher-setup/",
+			},
+			{
+				label: "启动器登录",
+				translations: { en: "Launcher Login" },
+				link: "/integration/launcher-login/",
+			},
+			{ label: "Yggdrasil API", link: "/integration/yggdrasil-api/" },
+			{
+				label: "Yggdrasil 转发",
+				translations: { en: "Yggdrasil Forwarding" },
+				link: "/integration/yggdrasil-forwarding/",
+			},
+			{
+				label: "故障排查",
+				translations: { en: "Troubleshooting" },
+				link: "/integration/troubleshooting/",
+			},
+		],
+	},
+	{
+		label: "管理",
+		translations: { en: "Administration" },
+		collapsed: true,
+		items: [
+			{
+				label: "管理后台",
+				translations: { en: "Admin Console" },
+				link: "/admin/",
+			},
+			{
+				label: "外部登录提供方",
+				translations: { en: "External Auth Providers" },
+				link: "/admin/external-auth/",
+			},
+			{
+				label: "公共材质库管理",
+				translations: { en: "Texture Library Administration" },
+				link: "/admin/texture-library/",
+			},
+			{ label: "能力封禁", translations: { en: "Capability Bans" }, link: "/admin/user-bans/" },
+			{
+				label: "审计与后台任务",
+				translations: { en: "Audit and Tasks" },
+				link: "/admin/audit-tasks/",
+			},
+			{
+				label: "对象存储",
+				translations: { en: "Object Storage" },
+				link: "/admin/object-storage/",
+			},
+			{
+				label: "自定义前端",
+				translations: { en: "Custom Frontend" },
+				link: "/admin/custom-frontend/",
+			},
+		],
+	},
+	{
+		label: "部署",
+		translations: { en: "Deployment" },
+		collapsed: true,
+		items: [
+			{
+				label: "部署总览",
+				translations: { en: "Deployment Overview" },
+				link: "/deploy/",
+			},
+			{ label: "Docker", link: "/deploy/docker/" },
+			{ label: "运维 CLI", translations: { en: "Operations CLI" }, link: "/deploy/cli/" },
+			{
+				label: "升级到 beta.3",
+				translations: { en: "Upgrading to beta.3" },
+				link: "/deploy/upgrade/",
+			},
+		],
+	},
+	{
+		label: "参考",
+		translations: { en: "Reference" },
+		collapsed: true,
+		items: [
+			{
+				label: "参考总览",
+				translations: { en: "Reference Overview" },
+				link: "/reference/",
+			},
+			{
+				label: "配置和密钥",
+				translations: { en: "Configuration and Keys" },
+				link: "/reference/configuration/",
+			},
+			{
+				label: "可观测性",
+				translations: { en: "Observability" },
+				link: "/reference/config/observability/",
+			},
+			{
+				label: "材质处理机制",
+				translations: { en: "Texture Processing" },
+				link: "/reference/textures/",
+			},
+			{ label: "常见问题速查", translations: { en: "FAQ" }, link: "/reference/faq/" },
+			{
+				label: "关于",
+				translations: { en: "About" },
+				link: "/reference/about/",
+			},
+			{
+				label: "文档贡献说明",
+				translations: { en: "Contributing to the Docs" },
+				link: "/reference/docs-contributing/",
+			},
 		],
 	},
 ]);
+
+const movedRoutes = {
+	"/guide": "/",
+	"/guide/about": "/reference/about",
+	"/guide/audit-tasks": "/admin/audit-tasks",
+	"/guide/configuration": "/reference/configuration",
+	"/guide/custom-frontend": "/admin/custom-frontend",
+	"/guide/docs-contributing": "/reference/docs-contributing",
+	"/guide/faq": "/reference/faq",
+	"/guide/getting-started": "/start/quick-start",
+	"/guide/launcher-login": "/integration/launcher-login",
+	"/guide/launcher-setup": "/integration/launcher-setup",
+	"/guide/observability": "/reference/config/observability",
+	"/guide/profiles": "/players/profiles",
+	"/guide/storage": "/admin/object-storage",
+	"/guide/troubleshooting": "/integration/troubleshooting",
+	"/guide/user-bans": "/admin/user-bans",
+	"/guide/user-guide": "/players",
+	"/guide/yggdrasil-api": "/integration/yggdrasil-api",
+	"/guide/yggdrasil-forwarding": "/integration/yggdrasil-forwarding",
+	"/guide/yggdrasil-textures": "/players/textures",
+	"/deployment": "/deploy",
+	"/deployment/docker": "/deploy/docker",
+	"/deployment/cli": "/deploy/cli",
+	"/deployment/upgrade-forge-beta1": "/deploy/upgrade",
+};
+
+const redirects = Object.fromEntries(
+	Object.entries(movedRoutes).flatMap(([from, to]) => [
+		[from, to],
+		[`/en${from}`, `/en${to}`],
+	]),
+);
 
 export default defineConfig({
 	site: "https://yggdrasil.docs.astercosm.com",
 	trailingSlash: "always",
 	build: { format: "directory" },
+	redirects,
 	markdown: {
 		processor: unified({
 			rehypePlugins: [

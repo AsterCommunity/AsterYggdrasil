@@ -1,0 +1,74 @@
+---
+title: "公共材质库管理"
+description: AsterYggdrasil 管理员的公共材质库管理：审核轮次、举报队列、标签管理和下架行为。
+---
+
+公共材质库是 wardrobe 之上的发布层。用户先把材质上传到自己的 wardrobe，再把材质提交到公共库；提交即发布意图，没有单独的"公开"开关，是否公开由审核结果决定。
+
+## 后台页面
+
+管理员后台目前分成几类页面：
+
+- 全部材质：查看用户上传到系统的材质，按公开库状态、是否发布、类型和标签等条件筛选。
+- 审核队列：处理用户提交的待审核材质。
+- 举报队列：处理登录用户对已发布公共材质的举报。
+- 标签管理：维护公共材质库标签。
+
+## 审核轮次
+
+材质的公共库状态由 `library_status` 表示。当前取值包括：
+
+- `private`: 不在公共材质库中（从未提交过，或提交后被用户撤回、管理员下架）。
+- `pending_review`: 已提交，等待管理员审核。
+- `published`: 已发布到公共材质库。
+- `rejected`: 管理员打回。
+
+每次提交公共材质库都会创建一条审核轮次（round）记录。审核决定落在轮次上，而不是材质本身：同一材质多次提交时，每一次提交都有自己独立的审核结果。
+
+管理员可以在材质库后台按审核轮次处理提交：
+
+```text
+GET  /api/v1/admin/texture-library/textures
+GET  /api/v1/admin/texture-library/textures/{texture_id}
+POST /api/v1/admin/texture-library/rounds/{round_id}/approve
+POST /api/v1/admin/texture-library/rounds/{round_id}/reject
+POST /api/v1/admin/texture-library/rounds/{round_id}/unpublish
+```
+
+审核通过会把材质设为 `published`。审核打回会把材质设为 `rejected`，并把审核意见展示给材质所有者。下架会把已发布材质移出公共库，释放该材质的所有 profile 绑定（违规内容不应继续被穿戴）；用户 wardrobe 中仍保留该材质，并能看到下架说明。被下架的材质需要重新提交审核，通过后才能再次绑定。
+
+## 举报队列
+
+用户可以举报已经发布的公共材质。举报必须登录，不能举报自己的材质，不能举报私有、待审核、打回或已下架材质。同一用户对同一材质只能保留一条 pending 举报。
+
+举报有独立状态，不和材质的 `library_status` 混用：
+
+- `pending`: 等待管理员处理。
+- `accepted`: 举报成立。
+- `rejected`: 举报被驳回。
+
+管理员可以在举报队列中成立或驳回举报：
+
+```text
+GET  /api/v1/admin/texture-library/reports
+GET  /api/v1/admin/texture-library/reports/{report_id}
+POST /api/v1/admin/texture-library/reports/{report_id}/accept
+POST /api/v1/admin/texture-library/reports/{report_id}/reject
+```
+
+举报成立会把对应材质从公共材质库下架，释放该材质的所有 profile 绑定（违规内容不应继续被穿戴），并把处理备注写入材质的审核意见。材质所有者在 wardrobe 里可以看到下架状态和处理说明。
+
+如果管理员没有从举报队列处理，而是直接从材质管理页下架一个已发布材质，系统也会把该材质现有 pending 举报标记为 `accepted`，并复用下架备注作为举报处理备注。这样举报队列不会残留已经被直接处理的 pending 记录。
+
+## 标签管理
+
+```text
+GET    /api/v1/admin/texture-library/tags
+POST   /api/v1/admin/texture-library/tags
+PATCH  /api/v1/admin/texture-library/tags/{tag_id}
+DELETE /api/v1/admin/texture-library/tags/{tag_id}
+```
+
+## 用户侧流程
+
+玩家视角的提交流程和复制行为见[材质与衣柜](/players/textures/)。

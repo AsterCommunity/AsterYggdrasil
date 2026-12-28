@@ -1,0 +1,49 @@
+---
+title: "部署形态选择"
+description: 按规模和目的选择 AsterYggdrasil 的运行形态：在线 Demo、本机开发、单实例 Docker 或 cluster。
+---
+
+AsterYggdrasil 有四种典型运行形态。先选形态，再走对应路径。
+
+## 形态分流
+
+| 你的情况 | 形态 | 路径 |
+| --- | --- | --- |
+| 只想看看界面和流程 | 在线 Demo | 直接访问 [Demo 实例](https://demo.yggdrasil.astercosm.com/)（Railway 托管，PostgreSQL + 持久卷） |
+| 开发或评估，跑在本机 | 本机单实例 | [快速开始](/start/quick-start/)（`cargo run`，SQLite + 内存缓存） |
+| 正式上线，单台服务器 | 单实例 Docker | [Docker 部署](/deploy/docker/) |
+| 多实例共享状态、高可用 | cluster | 先读本页 [cluster 前置条件](#cluster-前置条件)，再看 [Docker 部署](/deploy/docker/) |
+
+判断规则：能接受 SQLite + 本机文件就选单实例；要横向扩容或多实例容灾才上 cluster——cluster 要求四个共享依赖同时就位，缺任何一个拒绝启动。
+
+## 单实例与 cluster
+
+在 `[deployment]` 静态配置中选择运行策略：
+
+- `profile = "single"`（默认）：单进程，允许实例本地依赖（SQLite、内存缓存、本地文件），cache 失败后可回退到 memory。
+- `profile = "cluster"`：多实例共享状态，Redis degraded/unhealthy 时 readiness 返回 503。Forge runtime lease/claim 会协调周期任务、邮件 outbox、审计清理和材质一致性任务，不需要产品级 primary/follower 分支。
+
+## cluster 前置条件
+
+`cluster` 要求四个共享依赖同时就位，缺任何一个拒绝启动并逐条列出：
+
+- PostgreSQL/MySQL 数据库（版本要求见[部署总览](/deploy/#支持的数据库)）
+- `cache.backend = "redis"`（含 `endpoint`）
+- `config_sync.backend = "redis"`（含 `endpoint`）
+- `object_storage.backend = "s3"` 或 `"minio"`
+
+字段定义见[配置参考](/reference/configuration/)的静态配置部分。
+
+## 数据库选择
+
+| 数据库 | 支持情况 |
+|---|---|
+| SQLite | 支持（默认，适合单实例） |
+| PostgreSQL | 支持 |
+| MySQL | 支持，最低 **8.0.19** |
+| MariaDB | 不支持 |
+| TiDB | 不支持 |
+
+服务连上数据库后、执行任何迁移之前，会先检查服务器版本：低于 8.0.19 的 MySQL、MariaDB（即使用 `mysql://` 连接）、TiDB，以及读不出版本的服务器，都会被直接拒绝启动，并在错误里写明原因，不会改动数据库。
+
+原因：AsterForge 依赖 MySQL 8.0.16 起才真正执行的 `CHECK` 约束，以及 8.0.19 起支持的派生表行构造器；MariaDB 和 TiDB 的版本号体系与 MySQL 不同，表达式索引和这些 SQL 特性的行为也不兼容。
