@@ -4,6 +4,7 @@ import starlight from "@astrojs/starlight";
 import rehypeMermaid from "@beoe/rehype-mermaid";
 import starlightCopyButton from "starlight-copy-button";
 import starlightLinksValidator from "starlight-links-validator";
+import starlightLlmsTxt from "starlight-llms-txt";
 import starlightScrollToTop from "starlight-scroll-to-top";
 
 const chineseDescription =
@@ -152,10 +153,10 @@ export default defineConfig({
 		starlight({
 			title: "AsterYggdrasil",
 			logo: {
-				src: "./src/assets/asteryggdrasil-banner.svg",
+				light: "./src/assets/asteryggdrasil-banner-light.svg",
+				dark: "./src/assets/asteryggdrasil-banner.svg",
 				alt: "AsterYggdrasil",
 				replacesTitle: true,
-				fetchPriority: "high",
 			},
 			disable404Route: true,
 			description: chineseDescription,
@@ -168,6 +169,7 @@ export default defineConfig({
 					iconOnly: true,
 				}),
 				starlightLinksValidator({ errorOnRelativeLinks: true }),
+				starlightLlmsTxt(),
 				starlightScrollToTop({
 					position: "right",
 					tooltipText: { "zh-CN": "返回顶部", en: "Scroll to top" },
@@ -200,6 +202,9 @@ export default defineConfig({
 					href: "https://github.com/AsterCommunity/AsterYggdrasil",
 				},
 			],
+			editLink: {
+				baseUrl: "https://github.com/AsterCommunity/AsterYggdrasil/edit/master/docs/",
+			},
 			sidebar,
 			customCss: ["/src/styles/site.css"],
 			components: {
