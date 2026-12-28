@@ -12,10 +12,6 @@
 </p>
 
 <p align="center">
-  <a href="https://railway.com/deploy/asteryggdrasil"><img src="https://railway.com/button.svg" alt="Deploy on Railway" height="42"></a>
-</p>
-
-<p align="center">
   <a href="https://yggdrasil.docs.astercosm.com/"><img alt="Documentation Site" src="https://img.shields.io/badge/docs-Astro-0F766E?style=for-the-badge&logo=astro&logoColor=white"></a>
   <a href="https://demo.yggdrasil.astercosm.com/"><img alt="Demo" src="https://img.shields.io/badge/demo-live-15803D?style=for-the-badge"></a>
   <a href="README.md"><img alt="English README" src="https://img.shields.io/badge/README-English-2563EB?style=for-the-badge"></a>
