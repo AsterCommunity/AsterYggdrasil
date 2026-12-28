@@ -7,13 +7,7 @@ description: "The AsterYggdrasil admin console menu map: what Overview, Users, G
 This page is the **menu map** of the admin console: what each menu does, when to use it, and which scene page goes deeper. Jump to the entry for what you are trying to do; no need to read it through. Field definitions, defaults and value ranges live in the [configuration reference](/en/reference/config/).
 :::
 
-The first account created automatically becomes an administrator. On first run you create it through the setup flow:
-
-```text
-POST /api/v1/auth/setup
-```
-
-The full first-run walkthrough is in the [Quick Start](/en/start/quick-start/). After signing in, admins reach the console through the "Admin Console" area in the workspace sidebar.
+The first account created automatically becomes an administrator. On first run, opening the app entry goes straight into the initialization page, where you create the first account. The full first-run walkthrough is in the [Quick Start](/en/start/quick-start/). After signing in, admins reach the console through the "Admin Console" area in the workspace sidebar.
 
 ## Entry quick reference
 
@@ -77,21 +71,9 @@ Users are the site's login identities; Minecraft profiles are the in-game identi
 
 `Admin Console -> Groups` sets per-member profile and texture limits by group. 0 means unlimited; duplicate content does not consume quota twice, and deleting frees it again.
 
-Common admin APIs:
+Day-to-day account work — creating or inviting users, adjusting roles, status and operator permissions, revoking a user's sessions, revoking pending invitations — happens under `Admin Console -> Users`; the Minecraft profiles and textures owned by an account are maintained in the user detail page, with renames and deletions handled on the profile page. The complete admin API endpoint list lives in the developer docs' [Admin API quick reference](https://yggdrasil.docs.astercosm.com/developer/en/api/) (Chinese version: /developer/api/).
 
-```text
-GET    /api/v1/admin/users
-GET    /api/v1/admin/users/{id}
-PATCH  /api/v1/admin/users/{id}
-POST   /api/v1/admin/users/{id}/sessions/revoke
-GET    /api/v1/admin/users/{user_id}/minecraft-profiles
-GET    /api/v1/admin/minecraft-profiles
-GET    /api/v1/admin/minecraft-profiles/{uuid}
-PUT    /api/v1/admin/minecraft-profiles/{uuid}/name
-DELETE /api/v1/admin/minecraft-profiles/{uuid}
-```
-
-Profile renames must go through the API. Editing the database directly desynchronizes tokens, launcher caches, allowlists, texture properties and the audit trail.
+Profile renames use the rename action on the profile page or the rename API; never edit the database directly, or tokens, launcher caches, allowlists, texture properties and the audit trail desynchronize.
 
 ## Textures
 
@@ -100,13 +82,7 @@ Textures have two layers:
 - wardrobe: the user's own texture library.
 - profile texture: the skin/cape slots bound to a Minecraft profile.
 
-Admins can view the textures bound to a profile and remove bindings or delete texture references by hash:
-
-```text
-GET    /api/v1/admin/minecraft-profiles/{uuid}/textures
-DELETE /api/v1/admin/minecraft-profiles/{uuid}/textures/{skin|cape}
-DELETE /api/v1/admin/minecraft-textures/{hash}
-```
+To view the textures bound to a profile or remove a skin/cape slot binding: `Admin Console -> Users -> User detail`, open the profile from its profile list. Viewing, unpublishing and deleting library-side textures happen under `Admin Console -> Texture Library`. Deleting texture references by hash currently exists only as an admin API with no console page; the endpoint is in the developer docs' [Admin API quick reference](https://yggdrasil.docs.astercosm.com/developer/en/api/).
 
 Deletions run through the service layer's reference counting. Never delete storage files directly, or the consistency check will report missing objects.
 
@@ -122,15 +98,7 @@ Review, reports and tags for the public library are handled under `Admin Console
 
 `Admin Console -> System Settings` is grouped by domain: Yggdrasil, textures, account auth, users, site, network, mail, runtime and audit. Changes are saved in one pass; entries marked "restart required" only take effect after a restart.
 
-Runtime settings can also be changed through the Admin Config API:
-
-```text
-GET    /api/v1/admin/config
-GET    /api/v1/admin/config/schema
-PUT    /api/v1/admin/config/{key}
-DELETE /api/v1/admin/config/{key}
-POST   /api/v1/admin/config/{key}/action
-```
+Day-to-day runtime settings changes happen under `Admin Console -> System Settings`; scripted operations can use the Admin Config API, whose complete endpoint list lives in the developer docs' [Admin API quick reference](https://yggdrasil.docs.astercosm.com/developer/en/api/).
 
 The signing private key should never be edited by hand. Rotation uses the action:
 

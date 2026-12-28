@@ -66,6 +66,11 @@ const sidebar = assertUniqueSidebarLinks([
 		translations: { "en-US": "Implementation Guides" },
 		collapsed: true,
 		items: [
+			{
+				label: "管理 API 速查",
+				translations: { "en-US": "Admin API Quick Reference" },
+				link: "/api/",
+			},
 			{ label: "Yggdrasil API", translations: { "en-US": "Yggdrasil API" }, link: "/yggdrasil-api/" },
 			{ label: "用户能力封禁", translations: { "en-US": "User Capability Bans" }, link: "/user-bans/" },
 			{ label: "邮件运行时扩展", translations: { "en-US": "Mail Runtime Extension" }, link: "/mail-runtime/" },

@@ -127,20 +127,24 @@ Astro `redirects` 配置；zh+en 由 flatMap 自动展开 `/en` 前缀版本。
 
 修正后清单（组件对齐已移除：diff 大头是代码风格与 Drive 特有但未使用的 announcement 支持；无语义修复可同步。markdown API 迁移已撤销：Ygg 现行 `unified()` 写法是 Astro 7.4 推荐形态，见 §1）：
 
-1. ~~markdown API 迁移~~ 撤销，现行写法保留
-2. ~~package.json 删除 `@astrojs/markdown-remark`~~ 撤销，该依赖是 `unified()` 的 import 来源
-3. 用户站加 editLink（baseUrl = GitHub edit master docs/）
-4. 加 `starlight-llms-txt`
-5. redirect 基建：movedRoutes + flatMap 自动展开 `/en` 版本（随批 2 落地）
-6. logo 主题切换：`logo.src` 单一深色图标改为 `light`/`dark` 双变体（`assets/asteryggdrasil-banner-light.svg` 深色字给浅色主题，`assets/asteryggdrasil-banner.svg` 浅色字给深色主题；两文件已存在，仅 config 未接）
-7. developer 站 sidebar 补页（Phase 4）：records 分组 + texture-lifecycle、texture-search、caching、logging、contributing/github-automation
+1. ~~markdown API 迁移~~ 撤销，现行写法保留 ✅
+2. ~~package.json 删除 `@astrojs/markdown-remark`~~ 撤销，该依赖是 `unified()` 的 import 来源 ✅
+3. 用户站加 editLink ✅ 批 1
+4. 加 `starlight-llms-txt` ✅ 批 1（llms.txt/llms-full.txt/llms-small.txt 已进构建）
+5. redirect 基建：movedRoutes + flatMap 自动展开 `/en` 版本 ✅ 批 2（23 旧路由 ×2 语言）
+6. logo 主题切换 ✅ 批 1（`logo.light`/`logo.dark` 双变体；首页 hero 同样用双变体 SVG wordmark，`hero-logo` + `dark:sl-hidden`/`light:sl-hidden`）
+7. developer 站 sidebar 补页 ✅ 批 4（架构 4 页补齐 texture-lifecycle/texture-search/caching/logging，contributing/github-automation 挂入实现说明，records 分组挂迁移地图）
+8. 顶栏导航重写 ✅ 批 4（`nav-menu.ts` 两组导航数据按六分区重写——这文件不在 links-validator 覆盖范围，改页面时是第二个要同步的事实源）
+9. 依赖升级 ✅ 批 4（astro 7.5.3、starlight 0.43.4、links-validator 0.27.2、playwright 1.66.1）
+10. Railway 部署入口 ✅ 批 3 补充（README 双语 deploy button + template 链接；`/start/choose-deployment/` 形态表与 `/deploy/` 入口表加行）
 
 ## 6. 批次划分
 
-- **批 1（工程件批）**：§5 第 3、4、6 项（editLink、llms-txt、logo 双变体）+ 迁移地图入库。验收：build 绿，llms.txt 生成，logo 双变体进构建产物。已完成。
-- **批 2（IA 移动批）**：§3 全部页面移动、收缩改造与新增页，sidebar 重写，redirect 表填入，站内链接全量更新，en 同步。验收：build 绿 + redirect 全通 + sidebar 唯一性断言过 + 中英行数比 0.85-1.15。
-- **批 3（拆页批）**：configuration.md 拆为 `/reference/config/` 分节页 ×2 语言（含 observability.md 并入），redirect 落位。验收：原页每节内容可追溯到新页，不丢内容。
-- **批 4（收尾批）**：developer sidebar 补页 + docs-contributing 按 §2 规则重写 + 中英行数对齐全量检查 + 地图勾选完成 + issue 收官评论。
+- **批 1（工程件批）✅** c136bbb4：editLink、llms-txt、logo 双变体 + 迁移地图入库。build 绿，llms.txt 生成，双变体进构建产物。
+- **批 2（IA 移动批）✅** f3f3118e：§3 全部页面移动、收缩改造与新增页，sidebar 重写，23 条 redirect ×2 语言，站内链接全量更新，en 同步。build 绿（64 内容页 + 46 redirect 页），行数比 0.85-1.15。
+- **批 3（拆页批）✅** a32aeb57：configuration.md 626 行拆为 `/reference/config/` 19 页 ×2 语言（observability 并入静态组），`/reference/configuration` → `/reference/config` redirect，sidebar 挂配置子树，Railway 入口进 README 与部署页。build 绿（100 内容页），原页逐节可追溯。
+- **批 4（收尾批）进行中** 185d063b：首页按 Drive 模型重写（SVG wordmark + 能力列举 tagline + 按目的走 + tip + 尾部 CardGrid），顶栏重写，docs-contributing 分区节重写，developer sidebar 补页，依赖升级，cli 笔误修正。剩余：全部页面按 `agent-guidelines/docs-writing.md` 规范重写叙述层，issue 收官评论。
+- **批 5（文风重写批）**：按 docs-writing.md 规范重写全部叙述文字（开头定位段、免读许可、判断句、立场声明），字段表/命令/API 路径零改动，en 同步。
 
 ## 7. 中英同步策略
 

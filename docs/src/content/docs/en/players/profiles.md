@@ -1,6 +1,6 @@
 ---
 title: "Minecraft Profiles"
-description: "The player view of Minecraft profiles: creating, renaming and deleting them, how they divide work with the wardrobe, and the matching admin APIs."
+description: "The player view of Minecraft profiles: creating, renaming and deleting them, and how they divide work with the wardrobe."
 ---
 
 :::tip[What this page covers]
@@ -11,53 +11,24 @@ AsterYggdrasil models profiles separately instead of mixing them into the user t
 
 ## Create and List
 
-To manage the profiles under your own account, use the current-user APIs:
+Manage the profiles under your own account from the account center: sign in, open the `Profiles` page, click `Create profile`, and enter a name; once it passes validation the profile exists, and its UUID stays fixed from that moment. The list is searchable across all profiles under your account.
 
-```text
-GET    /api/v1/me/minecraft-profiles
-POST   /api/v1/me/minecraft-profiles
-PUT    /api/v1/me/minecraft-profiles/{uuid}/name
-GET    /api/v1/me/minecraft-profiles/{uuid}/textures
-PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
-DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
-DELETE /api/v1/me/minecraft-profiles/{uuid}
-```
+Select a profile in the list and the workbench on the right offers `Rename`, `Delete`, and the skin and cape slots.
 
-For the admin side (server-wide listing, per-user lookup, renaming, texture and profile deletion), use the admin APIs:
-
-```text
-GET    /api/v1/admin/minecraft-profiles
-GET    /api/v1/admin/minecraft-profiles/{uuid}
-PUT    /api/v1/admin/minecraft-profiles/{uuid}/name
-GET    /api/v1/admin/users/{user_id}/minecraft-profiles
-GET    /api/v1/admin/minecraft-profiles/{uuid}/textures
-DELETE /api/v1/admin/minecraft-profiles/{uuid}/textures/{skin|cape}
-DELETE /api/v1/admin/minecraft-textures/{hash}
-DELETE /api/v1/admin/minecraft-profiles/{uuid}
-```
-
-The admin list supports filtering by name, uuid, and user-related conditions.
+The admin side (server-wide listing, per-user lookup, renaming, texture and profile deletion) lives in the matching Admin Console pages, see [Admin Console](/en/admin/).
 
 ## Relation to Wardrobe
 
-To upload and reuse textures from the web, put skin/cape files into your wardrobe first:
-
-```text
-GET    /api/v1/me/wardrobe/textures
-POST   /api/v1/me/wardrobe/textures/{skin|cape}
-DELETE /api/v1/me/wardrobe/textures/{texture_id}
-```
-
-Then bind one of them to a profile's skin or cape slot.
+To upload and reuse textures from the web, go to the `Texture Wardrobe` page in the account center first: click `Upload texture`, pick a skin or cape file, and it lands in your wardrobe; from there, bind it to a profile's skin or cape slot.
 
 This does not conflict with direct Yggdrasil upload: direct upload writes the processed texture onto the target profile, which is the route launchers take; the wardrobe is your personal texture library, better suited to reuse and management. For upload requirements, the public library, and the full picture of both routes, see [Textures and Wardrobe](/en/players/textures/).
 
 ## Name Rules
 
-Profile names support controlled renames through the API. To change a name, use the user or administrator rename API. The server keeps the original profile UUID, texture bindings, and audit trail; Yggdrasil tokens bound to that profile are marked temporarily invalid, and the launcher refreshes to receive a new token with the new name.
+Renaming happens on the same `Profiles` page: select a profile, click `Rename`, and enter the new name. The server keeps the original profile UUID, texture bindings, and audit trail; Yggdrasil tokens bound to that profile are marked temporarily invalid, and the launcher refreshes to receive a new token with the new name.
 
 :::caution[Never edit the database directly]
-Launcher caches, tokens, audit logs, server allowlists, and texture properties all carry the name. Editing the database directly bypasses the API and leaves all of them stale.
+Launcher caches, tokens, audit logs, server allowlists, and texture properties all carry the name. Editing the database directly bypasses the site and leaves all of them stale.
 :::
 
 There is no name history table in the current model.

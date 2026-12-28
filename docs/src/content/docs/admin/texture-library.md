@@ -33,15 +33,7 @@ description: "AsterYggdrasil 管理员的公共材质库管理：后台入口、
 
 每次提交公共材质库都会创建一条审核轮次（round）记录。审核决定落在轮次上，而不是材质本身：同一材质多次提交时，每一次提交都有自己独立的审核结果。
 
-按审核轮次处理提交：
-
-```text
-GET  /api/v1/admin/texture-library/textures
-GET  /api/v1/admin/texture-library/textures/{texture_id}
-POST /api/v1/admin/texture-library/rounds/{round_id}/approve
-POST /api/v1/admin/texture-library/rounds/{round_id}/reject
-POST /api/v1/admin/texture-library/rounds/{round_id}/unpublish
-```
+审核操作都在`管理后台 -> 材质库`完成：待审核提交在审核队列里「通过」或「打回」，打回时必须填写审核备注；下架已发布材质在全部材质页操作。完整的管理 API 端点清单见开发者文档的 [管理 API 速查](https://yggdrasil.docs.astercosm.com/developer/api/)（英文版 /developer/en/api/）。
 
 审核通过会把材质设为 `published`。审核打回会把材质设为 `rejected`，并把审核意见展示给材质所有者。下架会把已发布材质移出公共库，释放该材质的所有 profile 绑定（违规内容不应继续被穿戴）；用户 wardrobe 中仍保留该材质，并能看到下架说明。被下架的材质需要重新提交审核，通过后才能再次绑定。
 
@@ -55,14 +47,7 @@ POST /api/v1/admin/texture-library/rounds/{round_id}/unpublish
 - `accepted`: 举报成立。
 - `rejected`: 举报被驳回。
 
-在举报队列中成立或驳回举报：
-
-```text
-GET  /api/v1/admin/texture-library/reports
-GET  /api/v1/admin/texture-library/reports/{report_id}
-POST /api/v1/admin/texture-library/reports/{report_id}/accept
-POST /api/v1/admin/texture-library/reports/{report_id}/reject
-```
+举报的成立和驳回在`管理后台 -> 材质库 -> 举报队列`处理：「成立并下架」会同时把材质移出公共库，「驳回」则保留材质的发布状态。
 
 举报成立会把对应材质从公共材质库下架，释放该材质的所有 profile 绑定（违规内容不应继续被穿戴），并把处理备注写入材质的审核意见。材质所有者在 wardrobe 里可以看到下架状态和处理说明。
 
@@ -70,14 +55,7 @@ POST /api/v1/admin/texture-library/reports/{report_id}/reject
 
 ## 标签管理
 
-公共材质库标签的管理 API：
-
-```text
-GET    /api/v1/admin/texture-library/tags
-POST   /api/v1/admin/texture-library/tags
-PATCH  /api/v1/admin/texture-library/tags/{tag_id}
-DELETE /api/v1/admin/texture-library/tags/{tag_id}
-```
+标签的新增、编辑（名称、颜色和排序）和删除在`管理后台 -> 材质库 -> 标签管理`完成。
 
 ## 常见问题
 

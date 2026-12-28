@@ -100,46 +100,7 @@ When a user says "I cannot upload textures" but the ban list is empty, first con
 
 ## API Reference
 
-Admin APIs use the project response envelope.
-
-```text
-GET    /api/v1/admin/user-bans
-GET    /api/v1/admin/user-bans/{ban_id}
-POST   /api/v1/admin/users/{user_id}/bans
-PATCH  /api/v1/admin/user-bans/{ban_id}
-POST   /api/v1/admin/user-bans/{ban_id}/revoke
-GET    /api/v1/admin/user-bans/{ban_id}/events
-```
-
-Create request example:
-
-```json
-{
-  "scopes": [
-    "com.astercosm.yggdrasil.capability.texture.upload",
-    "com.astercosm.yggdrasil.capability.profile.manage"
-  ],
-  "reason": "repeated invalid uploads",
-  "public_reason": "Texture upload is temporarily restricted.",
-  "admin_note": "review again after appeal",
-  "starts_at": null,
-  "expires_at": "2026-07-01T00:00:00Z"
-}
-```
-
-`scopes` must be a non-empty array of full capability IDs. The API does not accept the old single `scope` request field.
-
-List endpoints can use one `scope` query parameter to find records that contain that scope:
-
-```text
-GET /api/v1/admin/user-bans?user_id=123&scope=com.astercosm.yggdrasil.capability.texture.upload&effective_only=true
-```
-
-Current user lookup:
-
-```text
-GET /api/v1/me/bans?effective_only=true
-```
+Creating, editing, revoking and reading the history of bans happens under `Admin Console -> Users -> User detail -> Capability bans`; the steps are in [Admin Entry Point](#admin-entry-point). The complete admin API endpoint list lives in the developer docs' [Admin API quick reference](https://yggdrasil.docs.astercosm.com/developer/en/api/) (Chinese version: /developer/api/).
 
 ## Error Codes
 

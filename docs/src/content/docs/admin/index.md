@@ -7,13 +7,7 @@ description: "AsterYggdrasil 管理后台菜单地图：概况、用户、用户
 这一篇是管理后台的**菜单地图**：每个菜单能做什么、什么时候用、深入配置看哪篇场景页。按你要做的事翻到对应入口即可，不必通读。配置字段的定义、默认值和取值范围看[配置参考](/reference/config/)。
 :::
 
-第一个创建成功的账号会自动成为管理员。第一次运行时，你通过 setup 流程创建它：
-
-```text
-POST /api/v1/auth/setup
-```
-
-完整首次跑通流程见[快速开始](/start/quick-start/)。管理员登录后，在工作台侧栏进入`管理后台`。
+第一个创建成功的账号会自动成为管理员。第一次运行时，打开应用入口会直接进入初始化页面，在页面上创建第一个账号。完整首次跑通流程见[快速开始](/start/quick-start/)。管理员登录后，在工作台侧栏进入`管理后台`。
 
 ## 后台入口速查
 
@@ -77,21 +71,9 @@ POST /api/v1/auth/setup
 
 `管理后台 -> 用户组` 按组设置每位成员可拥有的 profile 和材质数量上限。0 表示不限制；重复内容复用不占额度，删除后释放额度。
 
-常用管理员 API：
+账号层面的日常操作——新增或邀请用户、调整角色、状态和 operator 权限、吊销该用户的会话、撤销还在待接受状态的邀请——都在`管理后台 -> 用户`完成；账号名下的 Minecraft profile 和材质在用户详情里维护，改名和删除在对应档案页操作。完整的管理 API 端点清单见开发者文档的 [管理 API 速查](https://yggdrasil.docs.astercosm.com/developer/api/)（英文版 /developer/en/api/）。
 
-```text
-GET    /api/v1/admin/users
-GET    /api/v1/admin/users/{id}
-PATCH  /api/v1/admin/users/{id}
-POST   /api/v1/admin/users/{id}/sessions/revoke
-GET    /api/v1/admin/users/{user_id}/minecraft-profiles
-GET    /api/v1/admin/minecraft-profiles
-GET    /api/v1/admin/minecraft-profiles/{uuid}
-PUT    /api/v1/admin/minecraft-profiles/{uuid}/name
-DELETE /api/v1/admin/minecraft-profiles/{uuid}
-```
-
-改 profile name 必须走 API。直接改数据库会让 token、启动器缓存、白名单、材质属性和审计互相不一致。
+改 profile name 用档案页里的重命名操作，或走 API；无论哪条路，都不要直接改数据库——否则 token、启动器缓存、白名单、材质属性和审计会互相不一致。
 
 ## 材质
 
@@ -100,13 +82,7 @@ DELETE /api/v1/admin/minecraft-profiles/{uuid}
 - wardrobe：用户自己的材质库。
 - profile texture：绑定到某个 Minecraft profile 的 skin/cape 槽位。
 
-管理员可以查看 profile 绑定的材质，也可以删除绑定或按 hash 删除材质引用：
-
-```text
-GET    /api/v1/admin/minecraft-profiles/{uuid}/textures
-DELETE /api/v1/admin/minecraft-profiles/{uuid}/textures/{skin|cape}
-DELETE /api/v1/admin/minecraft-textures/{hash}
-```
+查看 profile 绑定的材质、删除 skin/cape 槽位绑定：`管理后台 -> 用户 -> 用户详情`，在角色档案列表打开对应档案操作。公共库一侧的材质查看、下架和删除在`管理后台 -> 材质库`。按 hash 删除材质引用目前只有管理 API，没有后台页面，端点见开发者文档的[管理 API 速查](https://yggdrasil.docs.astercosm.com/developer/api/)。
 
 删除会走服务层引用计数。不要直接删 storage 文件，否则一致性检查会报告 missing object。
 
@@ -122,15 +98,7 @@ DELETE /api/v1/admin/minecraft-textures/{hash}
 
 `管理后台 -> 系统设置` 按业务域分组：Yggdrasil、材质、账号认证、用户、站点、网络、邮件、运行时、审计。改动确认后一次性保存；标了"需要重启"的配置要重启服务才生效。
 
-运行时配置也可以通过 Admin Config API 修改：
-
-```text
-GET    /api/v1/admin/config
-GET    /api/v1/admin/config/schema
-PUT    /api/v1/admin/config/{key}
-DELETE /api/v1/admin/config/{key}
-POST   /api/v1/admin/config/{key}/action
-```
+运行时配置的日常修改都在`管理后台 -> 系统设置`完成；脚本化运维可以走 Admin Config API，完整端点清单见开发者文档的[管理 API 速查](https://yggdrasil.docs.astercosm.com/developer/api/)。
 
 签名私钥不应手动修改。轮换应使用 action：
 

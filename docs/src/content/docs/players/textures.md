@@ -12,9 +12,9 @@ description: 玩家视角的材质使用：两条上传入口、衣柜与公共�
 材质有两条入口，按你用的工具选：
 
 - **启动器和 authlib-injector 兼容工具**走 Yggdrasil 上传接口，材质直接写到目标 profile。
-- **网页端管理**走 wardrobe 和绑定接口，先上传到 wardrobe，再绑定到 profile。
+- **网页端管理**在账号中心的 `材质衣柜` 页完成：先上传到衣柜，再绑定到 profile。
 
-启动器和 authlib-injector 兼容工具用的 Yggdrasil 上传接口：
+启动器和 authlib-injector 兼容工具走的是 Yggdrasil 协议的材质上传端点：
 
 ```text
 PUT    /api/yggdrasil/api/user/profile/{uuid}/{skin|cape}
@@ -22,50 +22,26 @@ DELETE /api/yggdrasil/api/user/profile/{uuid}/{skin|cape}
 GET    /api/yggdrasil/textures/{hash}
 ```
 
-网页端用的 wardrobe 和 profile 绑定接口：
-
-```text
-GET    /api/v1/me/wardrobe/textures
-POST   /api/v1/me/wardrobe/textures/{skin|cape}
-PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
-DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
-```
-
-Yggdrasil 协议接口返回协议格式，不使用项目 API envelope。`/api/v1/...` 站点和管理接口继续返回统一 envelope。
-
 ## 衣柜路线
 
-Wardrobe 是用户自己的材质库。上传到 wardrobe 的材质默认只属于当前用户，用户可以把其中一张绑定到自己的 Minecraft profile，也可以把材质提交到公共材质库——提交本身就是要公开发布的意图，没有单独的“公开”开关。
+衣柜是你自己的材质库。上传到衣柜的材质默认只属于你自己；你可以把其中一张绑定到自己的 Minecraft profile，也可以把材质提交到公共材质库——提交本身就是要公开发布的意图，没有单独的“公开”开关。
 
-用户侧常用流程：
+常用流程：
 
-1. 上传 skin/cape 到 wardrobe。
+1. 在 `材质衣柜` 页点 `上传材质`，选择皮肤或披风文件。
 2. 提交公共材质库。提交即发布意图，不存在“先把材质可见性改为公开”的步骤。
-3. 如果需要审核，等待管理员通过审核轮次；如果不需要审核，提交后直接成为 `published`。
-4. 其他登录用户可以从公共材质库复制该材质到自己的 wardrobe。
+3. 如果站点开启审核，等管理员通过审核；如果没开，提交后直接成为 `published`。
+4. 其他登录用户可以从公共材质库把该材质复制到自己的衣柜。
 
-公共材质库由运行时配置控制：
+公共材质库是否开放、发布要不要审核，由站点管理员决定；看不到公共库或提交被限制时，先找管理员确认。配置细节见 [材质库配置](/reference/config/runtime/texture-library/)。
 
-- `texture_library_enabled`: 是否启用公共材质库。
-- `texture_library_review_required`: 用户发布材质到公共材质库时是否必须经过管理员审核。
+在公共材质库页面，可以按名称、标签或上传者搜索，打开一个材质后点 `复制到衣柜`，把它加进自己的衣柜；发现违规材质，点 `举报` 提交给管理员（举报需要先登录）。把自己衣柜里的材质发布出去，则回到 `材质衣柜` 页，对选中的材质点 `提交审核` 或 `发布到公开库`——哪个动作可用，取决于站点是否开启审核。
 
-公共材质库相关站点 API：
-
-```text
-GET    /api/v1/pub/texture-library/tags
-GET    /api/v1/pub/texture-library/textures
-GET    /api/v1/pub/texture-library/textures/{texture_id}
-POST   /api/v1/me/wardrobe/textures/{texture_id}/copy
-POST   /api/v1/me/texture-reports
-POST   /api/v1/me/wardrobe/textures/{texture_id}/library-submission
-DELETE /api/v1/me/wardrobe/textures/{texture_id}/library-submission
-```
-
-复制公共材质需要登录。复制后会在当前用户 wardrobe 中创建或复用一条材质记录，默认保持私有，不会自动再次发布。
+复制公共材质需要登录。复制后会在你的衣柜中创建或复用一条材质记录，默认保持私有，不会自动再次发布。
 
 公共材质库只展示已经发布的材质。未提交过的材质、待审核材质、被打回材质和已下架材质不会出现在公共列表或公共详情里。
 
-如果你的材质被打回或下架，wardrobe 中会显示公共库状态和审核/处理意见。材质文件本身仍留在你的 wardrobe，除非你自己删掉。被下架的材质需要重新提交审核，通过后才能再次绑定到 profile。审核轮次、举报和下架操作的管理员侧说明见 [公共材质库管理](/admin/texture-library/)。
+如果你的材质被打回或下架，衣柜中会显示公共库状态和审核/处理意见。材质文件本身仍留在你的衣柜，除非你自己删掉。被下架的材质需要重新提交审核，通过后才能再次绑定到 profile。审核轮次、举报和下架操作的管理员侧说明见 [公共材质库管理](/admin/texture-library/)。
 
 ## 上传要求
 

@@ -12,9 +12,9 @@ Skins and capes from the player's point of view: where to upload them, how to bi
 Textures have two entry points; pick by the tool you use:
 
 - **Launchers and authlib-injector-compatible tools** go through the Yggdrasil upload interface, which writes the texture straight onto the target profile.
-- **Web management** goes through the wardrobe and binding interfaces: upload to your wardrobe first, then bind it to a profile.
+- **Web management** happens on the `Texture Wardrobe` page in the account center: upload to your wardrobe first, then bind it to a profile.
 
-The Yggdrasil upload interface, used by launchers and authlib-injector-compatible tools:
+Launchers and authlib-injector-compatible tools use the Yggdrasil protocol texture upload endpoints:
 
 ```text
 PUT    /api/yggdrasil/api/user/profile/{uuid}/{skin|cape}
@@ -22,46 +22,22 @@ DELETE /api/yggdrasil/api/user/profile/{uuid}/{skin|cape}
 GET    /api/yggdrasil/textures/{hash}
 ```
 
-The wardrobe and profile-binding interfaces, used on the web:
-
-```text
-GET    /api/v1/me/wardrobe/textures
-POST   /api/v1/me/wardrobe/textures/{skin|cape}
-PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
-DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
-```
-
-The Yggdrasil protocol interfaces answer in protocol format and do not use the project API envelope. `/api/v1/...` site and admin interfaces keep the unified envelope.
-
 ## The wardrobe route
 
-The wardrobe is the user's own texture library. Textures uploaded to the wardrobe belong to the current user only by default; the user can bind one of them to a Minecraft profile, or submit a texture to the public library — submitting is itself the intent to publish, with no separate "public" switch.
+The wardrobe is your own texture library. Textures uploaded to it belong to you only by default; you can bind one of them to a Minecraft profile, or submit a texture to the public library — submitting is itself the intent to publish, with no separate "public" switch.
 
-The usual player flow:
+The usual flow:
 
-1. Upload the skin/cape to the wardrobe.
+1. On the `Texture Wardrobe` page, click `Upload texture` and pick a skin or cape file.
 2. Submit it to the public library. Submission is the intent to publish; there is no "make it public first" step.
-3. If review is required, wait for the admin to approve the review round; if not, the submission becomes `published` immediately.
+3. If the site requires review, wait for the admin to approve the review round; if not, the submission becomes `published` immediately.
 4. Other signed-in users can copy the texture from the public library into their own wardrobe.
 
-The public library is controlled by runtime settings:
+Whether the public library is open at all, and whether publishing requires review, is decided by the site administrator; if you cannot see the library or cannot submit, ask the administrator first. The configuration details live in [Texture Library Configuration](/en/reference/config/runtime/texture-library/).
 
-- `texture_library_enabled`: whether the public texture library is enabled.
-- `texture_library_review_required`: whether publishing to the library requires admin review.
+On the public library pages you can search by name, tag, or uploader, open a texture and click `Copy to wardrobe` to add it to your own, and report problematic textures to the administrator with `Report` (sign-in required). To publish one of your own wardrobe textures, go back to the `Texture Wardrobe` page and click `Submit for review` or `Publish to library` on the selected texture — which action is available depends on whether the site requires review.
 
-Library-related site APIs:
-
-```text
-GET    /api/v1/pub/texture-library/tags
-GET    /api/v1/pub/texture-library/textures
-GET    /api/v1/pub/texture-library/textures/{texture_id}
-POST   /api/v1/me/wardrobe/textures/{texture_id}/copy
-POST   /api/v1/me/texture-reports
-POST   /api/v1/me/wardrobe/textures/{texture_id}/library-submission
-DELETE /api/v1/me/wardrobe/textures/{texture_id}/library-submission
-```
-
-Copying a library texture requires sign-in. The copy creates or reuses a texture record in the current user's wardrobe and stays private by default; it is not republished automatically.
+Copying a library texture requires sign-in. The copy creates or reuses a texture record in your wardrobe and stays private by default; it is not republished automatically.
 
 The public library only shows published textures. Never-submitted, pending, rejected and unpublished textures do not appear in the public list or public detail views.
 

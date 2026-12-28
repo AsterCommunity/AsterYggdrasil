@@ -38,16 +38,7 @@ description: "AsterYggdrasil 的审计范围、哪些信息不会进审计、管
 
 ## 管理 API
 
-审计查询、CSV 导出和任务管理的 API：
-
-```text
-GET /api/v1/admin/audit-logs
-GET /api/v1/admin/audit-logs/export
-GET /api/v1/admin/tasks
-POST /api/v1/admin/tasks/cleanup
-POST /api/v1/admin/tasks/{id}/retry
-POST /api/v1/admin/tasks/{id}/cancel
-```
+审计筛选、导出 CSV 和任务的重试、取消、清理都在`管理后台 -> 审计`和`管理后台 -> 任务`完成（入口见[管理入口](#管理入口)）。完整的管理 API 端点清单见开发者文档的 [管理 API 速查](https://yggdrasil.docs.astercosm.com/developer/api/)（英文版 /developer/en/api/）。
 
 `/audit-logs/export` 接受和列表相同的过滤参数(不分页),以 CSV 流式下载全部匹配记录，新的在前;权限与列表相同。文本单元格由 AsterForge 统一转义，以 `=`、`+`、`-`、`@` 等开头的值前面会加 `'`,在表格软件里不会被当成公式执行。
 

@@ -100,46 +100,7 @@ description: "AsterYggdrasil 能力封禁指南：管理入口、什么时候用
 
 ## API 速查
 
-管理员 API 使用项目统一响应 envelope。
-
-```text
-GET    /api/v1/admin/user-bans
-GET    /api/v1/admin/user-bans/{ban_id}
-POST   /api/v1/admin/users/{user_id}/bans
-PATCH  /api/v1/admin/user-bans/{ban_id}
-POST   /api/v1/admin/user-bans/{ban_id}/revoke
-GET    /api/v1/admin/user-bans/{ban_id}/events
-```
-
-创建请求示例：
-
-```json
-{
-  "scopes": [
-    "com.astercosm.yggdrasil.capability.texture.upload",
-    "com.astercosm.yggdrasil.capability.profile.manage"
-  ],
-  "reason": "repeated invalid uploads",
-  "public_reason": "Texture upload is temporarily restricted.",
-  "admin_note": "review again after appeal",
-  "starts_at": null,
-  "expires_at": "2026-07-01T00:00:00Z"
-}
-```
-
-`scopes` 必须是非空数组，每项是完整 capability ID。接口不接受旧的单个 `scope` 字段。
-
-列表接口可以用单个 `scope` 查询包含该 scope 的记录：
-
-```text
-GET /api/v1/admin/user-bans?user_id=123&scope=com.astercosm.yggdrasil.capability.texture.upload&effective_only=true
-```
-
-用户自查 API：
-
-```text
-GET /api/v1/me/bans?effective_only=true
-```
+封禁的新建、编辑、撤销和回溯查看都在`管理后台 -> 用户 -> 用户详情 -> 能力封禁`完成，操作步骤见[管理入口](#管理入口)。完整的管理 API 端点清单见开发者文档的 [管理 API 速查](https://yggdrasil.docs.astercosm.com/developer/api/)（英文版 /developer/en/api/）。
 
 ## 错误码
 

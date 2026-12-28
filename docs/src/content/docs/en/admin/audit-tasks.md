@@ -38,16 +38,7 @@ Audit details are generated from structured types, and sensitive values are not 
 
 ## Admin API
 
-APIs for audit queries, CSV export and task management:
-
-```text
-GET /api/v1/admin/audit-logs
-GET /api/v1/admin/audit-logs/export
-GET /api/v1/admin/tasks
-POST /api/v1/admin/tasks/cleanup
-POST /api/v1/admin/tasks/{id}/retry
-POST /api/v1/admin/tasks/{id}/cancel
-```
+Audit filtering, CSV export and task retry, cancel and cleanup happen under `Admin Console -> Audit` and `Admin Console -> Tasks` (entry points in [Where to look](#where-to-look)). The complete admin API endpoint list lives in the developer docs' [Admin API quick reference](https://yggdrasil.docs.astercosm.com/developer/en/api/) (Chinese version: /developer/api/).
 
 `/audit-logs/export` takes the listing's filters (no pages) and streams every matching entry as CSV, newest first; it needs the same permission as the listing. AsterForge encodes every text cell: a value starting with `=`, `+`, `-`, `@` and the like gets a leading `'`, so a spreadsheet never evaluates it as a formula.
 

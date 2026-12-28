@@ -1,63 +1,34 @@
 ---
 title: "玩家档案"
-description: "玩家视角的 Minecraft profile 管理：创建、改名、删除，与 wardrobe 的分工，以及对应的管理员 API。"
+description: "玩家视角的 Minecraft profile 管理：创建、改名、删除，与衣柜的分工，以及管理员视角的入口。"
 ---
 
 :::tip[这一篇讲什么]
-你账号下 Minecraft profile 的创建、改名和删除，以及 profile 和 wardrobe 怎么分工。profile 是你进服时的身份：玩家名、UUID 和材质属性都挂在它上面；登录用的仍然是站点账号，两者不是一回事。
+你账号下 Minecraft profile 的创建、改名和删除，以及 profile 和衣柜怎么分工。profile 是你进服时的身份：玩家名、UUID 和材质属性都挂在它上面；登录用的仍然是站点账号，两者不是一回事。
 :::
 
 AsterYggdrasil 把 profile 单独建模，不混在用户表里，所以一个站点账号可以有多个 Minecraft profile，管理员也能清楚地看到“账号”和“角色身份”之间的关系。
 
 ## 创建和列表
 
-管理自己账号下的 profile，走当前用户 API：
+管理自己账号下的 profile，在账号中心完成：登录后进入账号中心的 `角色档案` 页，点 `创建角色档案`，填一个角色名；通过校验后 profile 就建好了，UUID 从这一刻起保持不变。列表支持搜索，覆盖你账号下的全部 profile。
 
-```text
-GET    /api/v1/me/minecraft-profiles
-POST   /api/v1/me/minecraft-profiles
-PUT    /api/v1/me/minecraft-profiles/{uuid}/name
-GET    /api/v1/me/minecraft-profiles/{uuid}/textures
-PUT    /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
-DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
-DELETE /api/v1/me/minecraft-profiles/{uuid}
-```
+在列表里选中一个 profile，右侧工作区提供 `重命名`、`删除`，以及皮肤、披风槽位的管理。
 
-管理员侧：查全站、按用户查、改名、删材质、删 profile，走管理 API：
-
-```text
-GET    /api/v1/admin/minecraft-profiles
-GET    /api/v1/admin/minecraft-profiles/{uuid}
-PUT    /api/v1/admin/minecraft-profiles/{uuid}/name
-GET    /api/v1/admin/users/{user_id}/minecraft-profiles
-GET    /api/v1/admin/minecraft-profiles/{uuid}/textures
-DELETE /api/v1/admin/minecraft-profiles/{uuid}/textures/{skin|cape}
-DELETE /api/v1/admin/minecraft-textures/{hash}
-DELETE /api/v1/admin/minecraft-profiles/{uuid}
-```
-
-管理员列表支持按 name、uuid、user 相关条件筛选。
+管理员侧的查询和管理（查全站、按用户查、改名、删材质、删 profile）在管理后台的对应页面完成，见 [管理后台](/admin/)。
 
 ## 和 wardrobe 的关系
 
-想在网页端上传并复用材质，先把 skin/cape 传进 wardrobe：
+想在网页端上传并复用材质，先到账号中心的 `材质衣柜` 页：点 `上传材质`，选择皮肤或披风文件，材质就进入你的衣柜；再从衣柜把它绑定到某个 profile 的皮肤或披风槽位。
 
-```text
-GET    /api/v1/me/wardrobe/textures
-POST   /api/v1/me/wardrobe/textures/{skin|cape}
-DELETE /api/v1/me/wardrobe/textures/{texture_id}
-```
-
-再把其中一张绑定到 profile 的 skin 或 cape 槽位。
-
-这和 Yggdrasil 直接上传不冲突：直接上传把处理后的材质写到指定 profile，是启动器走的路线；wardrobe 是你的个人材质库，适合复用和管理。上传要求、公共材质库和两条路线的完整说明见 [材质与衣柜](/players/textures/)。
+这和 Yggdrasil 直接上传不冲突：直接上传把处理后的材质写到指定 profile，是启动器走的路线；衣柜是你的个人材质库，适合复用和管理。上传要求、公共材质库和两条路线的完整说明见 [材质与衣柜](/players/textures/)。
 
 ## 名称规则
 
-profile name 支持通过 API 受控改名。要换名，走用户或管理员的 rename API。改名后服务端保留原 profile UUID、材质绑定和审计链路；已绑定该 profile 的 Yggdrasil token 会被标记为暂时失效，启动器通过 refresh 获取带有新名称的新 token。
+改名在账号中心的 `角色档案` 页完成：选中 profile 点 `重命名`，输入新名字。改名后服务端保留原 profile UUID、材质绑定和审计链路；已绑定该 profile 的 Yggdrasil token 会被标记为暂时失效，启动器通过 refresh 获取带有新名称的新 token。
 
 :::caution[不要直接改数据库]
-启动器缓存、token、审计、服务端白名单和材质属性都挂着这个名字。绕过 API 直接改数据库，这些地方不会跟着更新。
+启动器缓存、token、审计、服务端白名单和材质属性都挂着这个名字。绕过站点直接改数据库，这些地方不会跟着更新。
 :::
 
 当前没有名称历史表。
