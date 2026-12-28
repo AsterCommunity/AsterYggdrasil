@@ -118,9 +118,9 @@ export function TextureUploadForm({
 					htmlFor={fileInputId}
 					className={cn(
 						"grid cursor-pointer place-items-center rounded-lg border border-dashed px-4 py-6 text-center transition-colors",
-						"border-emerald-500/50 bg-emerald-500/5 hover:border-emerald-500 hover:bg-emerald-500/10 dark:border-emerald-400/40 dark:bg-emerald-400/5 dark:hover:border-emerald-300 dark:hover:bg-emerald-400/10",
+						"border-primary/45 bg-primary-soft/60 hover:border-primary hover:bg-primary-soft",
 						dragActive &&
-							"border-emerald-500 bg-emerald-500/15 ring-3 ring-emerald-500/20 dark:border-emerald-300 dark:bg-emerald-400/15 dark:ring-emerald-300/20",
+							"border-primary bg-primary-soft ring-3 ring-primary/20",
 					)}
 					onDragEnter={onDragEnter}
 					onDragOver={onDragEnter}

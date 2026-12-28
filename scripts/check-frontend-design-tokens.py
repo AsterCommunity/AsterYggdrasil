@@ -80,7 +80,6 @@ BASELINE = {
     "frontend-panel/src/components/layout/PublicEntryShell.tsx": 11,
     "frontend-panel/src/components/settings/LoginDevicesSection.tsx": 5,
     "frontend-panel/src/components/yggdrasil/PublicTextureHeaderActions.tsx": 3,
-    "frontend-panel/src/components/yggdrasil/TextureUploadForm.tsx": 2,
     "frontend-panel/src/lib/audit.ts": 1,
     "frontend-panel/src/lib/tasks.ts": 1,
     "frontend-panel/src/pages/ErrorPage.tsx": 13,
