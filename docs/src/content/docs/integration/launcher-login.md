@@ -47,14 +47,14 @@ refresh 会保留/更新 selected profile 信息，并返回新的 access token�
 
 ## Token 生命周期
 
-Yggdrasil token 有有效期和最大活跃数量限制：
+Yggdrasil token 受两个运行时配置约束：
 
-- `yggdrasil_token_ttl_days`
-- `yggdrasil_max_active_tokens`
+- `yggdrasil_token_ttl_days`：有效期。
+- `yggdrasil_max_active_tokens`：最大活跃数量。
 
-服务端会在颁发 token 时清理旧 token，AsterForge 的维护任务 `com.astercosm.forge.auth.upkeep` 也会删除过期或已吊销的 token。
+清理发生在两个地方：服务端会在颁发 token 时清理旧 token；AsterForge 的维护任务 `com.astercosm.forge.auth.upkeep` 也会删除过期或已吊销的 token。
 
-`invalidate` 吊销单个 token。`signout` 使用账号密码吊销该用户的所有 Yggdrasil token。
+吊销入口有两个：`invalidate` 吊销单个 token；`signout` 使用账号密码吊销该用户的所有 Yggdrasil token。
 
 ## 进服验证
 

@@ -1,13 +1,28 @@
 ---
 title: "Docker 部署"
-description: "这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证服务器的生产部署关注点。"
+description: "AsterYggdrasil 单实例 Docker 部署场景页，覆盖镜像 tag 选择、Compose 最小可用部署、/data 持久化、固定 digest、反向代理与 trusted proxies、上线验收和日常维护入口。"
 ---
 
-这一页带你把 AsterYggdrasil 用 Docker 部署到生产：选镜像 tag、写 compose 文件、挂 `/data` 持久化、确认健康检查。第一次自托管也能跟下来，因为仓库自带的 `docker-compose.yml` 就是最小可用部署的直接参照，照着写就能跑起来。
+:::tip[适用场景]
+一台服务器、一个 HTTPS 域名的皮肤站部署；第一次自托管也能跟下来——仓库自带的 `docker-compose.yml` 就是最小可用部署的直接参照。
+**正式上线时**前面要接反向代理处理 HTTPS：启动器发现和材质 URL 都走这个入口，不要把 `3000` 端口直接对公网开。
+:::
 
-还没梳理上线检查顺序的，先看 [部署总览](/deploy/)；这页只管 Docker 场景下的镜像、挂载和配置。
+:::note[不适用场景]
 
-## 镜像 tag 体系
+- 还没在本地跑通账号、profile 和材质 → [快速开始](/start/quick-start/)
+- 多实例共享状态、高可用 → 先看[部署形态](/reference/config/deployment/)，再看本页[多实例](#多实例)一节
+- 不想管服务器 → [Railway 模板](https://railway.com/deploy/asteryggdrasil)（PostgreSQL + 持久卷预配好）
+
+:::
+
+## 前置条件
+
+- Docker 或兼容容器运行时。
+- 一块可以长期保留的数据目录（bind mount 推荐，备份和迁移更直观）。
+- 正式上线时：一个已解析的域名和反向代理。
+
+### 选择镜像 tag
 
 `ghcr.io/astercommunity/asteryggdrasil` 上的 tag 分三类：
 
@@ -21,9 +36,9 @@ description: "这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证
 
 默认的 `edge` / `stable` / `latest` 镜像**不带** `metrics` / `otlp-metrics` feature：在配置里启用 Prometheus 或 OTLP 只会得到一条启动 `warn`，指标不会暴露。`-metrics` 变体 tag 只补 `metrics`（Prometheus）；OTLP 需要含 `otlp-metrics` 的自行构建。详见 [Observability 的 feature 门控](/reference/config/observability/#feature-门控)。
 
-## 容器镜像与 Compose
+## 1. 用仓库的 compose 起最小可用部署
 
-官方镜像发布在 `ghcr.io/astercommunity/asteryggdrasil`。仓库根目录的 `docker-compose.yml` 是最小可用部署的直接参照：
+仓库根目录的 `docker-compose.yml` 是最小可用部署的直接参照：
 
 ```yaml
 services:
@@ -52,22 +67,11 @@ services:
 - `ASTER__SERVER__HOST`、`ASTER__DATABASE__URL` 这类 `ASTER__<节>__<键>` 环境变量覆盖 `config.toml` 里的同名静态配置，这里把监听地址开放到容器网络、把 SQLite 文件放进 `/data` 持久化卷。环境变量适合容器场景的单点覆盖，成规模配置仍以 `config.toml` 为准。
 - `stop_grace_period: 45s` 给优雅关闭留出排空时间；`docker compose down` / `stop` 时不要把它调得比应用排空所需时间更短。
 
-## 固定 digest 部署
+compose 里的健康检查打 `GET /health/ready`：数据库不可用或进程未完成启动装配时返回 503。启动后用 `docker ps` 看容器状态，正常情况下会在短时间内变成 `healthy`。
 
-生产环境把 compose 的 `image` 换成固定版本 tag 或 digest：
+跑通之后先别急着对外；下一步把 `/data` 的持久化边界确认好。
 
-```bash
-docker pull ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
-docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
-```
-
-`docker inspect` 输出形如 `ghcr.io/astercommunity/asteryggdrasil@sha256:...`。`image` 用 digest 形式后，`docker compose pull` 只会拉取这一个构建，升级就是有意识地修改 digest。发布流水线还会用 cosign 给镜像签名，可用 `cosign verify` 校验。
-
-## 健康检查
-
-compose 里的健康检查打 `GET /health/ready`：数据库不可用或进程未完成启动装配时返回 503。
-
-## 持久化目录
+## 2. 持久化：把运行状态挂到 `/data`
 
 容器内运行状态应挂载到 `/data`。至少需要持久化：
 
@@ -115,7 +119,20 @@ force_path_style = false
 
 材质和上传头像都会走同一个 object storage backend。S3/MinIO 上传由服务端 streaming 完成，不需要给浏览器开放 presigned 上传。
 
-## 反向代理
+对象存储后端的完整行为见 [对象存储](/admin/object-storage/)。
+
+## 3. 长期部署：固定版本 tag 或 digest
+
+生产环境把 compose 的 `image` 换成固定版本 tag 或 digest：
+
+```bash
+docker pull ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+```
+
+`docker inspect` 输出形如 `ghcr.io/astercommunity/asteryggdrasil@sha256:...`。`image` 用 digest 形式后，`docker compose pull` 只会拉取这一个构建，升级就是有意识地修改 digest。发布流水线还会用 cosign 给镜像签名，可用 `cosign verify` 校验。
+
+## 4. 对外暴露：反向代理与启动器发现
 
 生产环境通常通过 Nginx、Caddy 或 Traefik 暴露 HTTPS。必须保证外部访问路径和运行时配置一致：
 
@@ -134,7 +151,7 @@ authlib-injector 会检查材质 URL host 是否在 `skinDomains` 中。public b
 
 如果 S3 bucket 或前置 CDN 允许公开读，可以额外配置运行时 `yggdrasil_texture_public_base_url`，让已上传材质的 URL 直接指向对象存储/CDN。此时 bucket/CDN 需要允许站点来源匿名 `GET`/`HEAD` 读取；默认皮肤仍走 Yggdrasil API。直链绕过服务器：撤回/可见性/审核决定对桶上的内容不再生效，需要源站级撤回能力的部署不应配置此项。
 
-## ALI
+### 启动器自动发现：ALI 响应头
 
 站点首页会返回：
 
@@ -143,6 +160,8 @@ X-Authlib-Injector-API-Location: /api/yggdrasil/
 ```
 
 反向代理不要删除这个响应头。这样用户可以在启动器里填站点根地址，由启动器自动发现 Yggdrasil API。
+
+服务放在反向代理或 CDN 后面时，还要让服务看到真实的玩家地址，这由 `trusted_proxies` 决定，见下一节。
 
 ## trusted proxies
 
@@ -251,6 +270,18 @@ location / {
 
 配好以后，用不同网络的两台设备分别登录站点，再到管理端审计日志里看这两次登录记录的 IP。两条都是代理或 Cloudflare 的地址，说明链上还有一跳没有列进去；两条是各自的公网地址，说明配置正确。
 
+## 5. 上线验收
+
+第一次部署最值得先确认的项：
+
+- compose 的健康检查通过，`docker ps` 里容器显示 `healthy`。
+- 首页 `/` 的响应头里保留 `X-Authlib-Injector-API-Location`。
+- 用真实启动器填站点根地址或 `/api/yggdrasil`，能完成一次登录。
+- 用真实账号进一次测试服务器，皮肤能加载。
+- local backend 下，数据库、`config.toml` 和 `storage/` 都落在挂载的 `./data` 目录里，没有遗漏写到容器内层。
+
+完整清单见 [部署总览](/deploy/#上线前先确认)。
+
 ## 多实例
 
 周期维护任务、邮件 outbox、审计清理和材质一致性检查都带有全局副作用。当前 Docker 文档只覆盖单实例部署。
@@ -276,3 +307,16 @@ POST /api/v1/admin/config/yggdrasil/action
 - `data/config.toml` 或对应 secret/config 管理记录。
 
 数据库和 object storage 必须作为一组备份。只恢复其中一个会导致 storage consistency check 报 missing object 或 orphan object。
+
+## 日常维护入口
+
+查看运行状态：
+
+```bash
+docker logs -f asteryggdrasil
+```
+
+- 升级：固定 digest 的实例，升级就是有意识地修改 digest；从 beta.2 及更早升级，先读[升级到 beta.3](/deploy/upgrade/)
+- 备份：见上面"备份"一节，完整备份对象清单见[部署总览](/deploy/#上线前先确认)
+- 多实例：见[多实例](#多实例)一节与[部署形态](/reference/config/deployment/)
+- 排障：启动器、皮肤、进服问题按 [故障排查](/integration/troubleshooting/) 定位

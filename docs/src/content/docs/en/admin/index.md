@@ -1,40 +1,37 @@
 ---
 title: "Admin Console"
-description: "The AsterYggdrasil administrator task map: where users, profiles, textures, the public library, bans, configuration, audit and background tasks are covered."
+description: "The AsterYggdrasil admin console menu map: what Overview, Users, Groups, Texture Library, Audit, Tasks, External Auth, Yggdrasil Forwarding and System Settings each do, plus the scene page for each."
 ---
 
 :::tip[What this page covers]
-You run an AsterYggdrasil site and want to know where a given admin task lives. This page is the task map: each object gets its entry point, boundary notes and common APIs, not the full walkthrough. Configuration field details live in the [configuration reference](/en/reference/config/).
+This page is the **menu map** of the admin console: what each menu does, when to use it, and which scene page goes deeper. Jump to the entry for what you are trying to do; no need to read it through. Field definitions, defaults and value ranges live in the [configuration reference](/en/reference/config/).
 :::
 
-## What admins maintain
-
-These are the objects you maintain day to day. Find the object in the table, then follow its authoritative page; entries marked "on this page" are right below, everything else has its own page:
-
-| Object | What you care about | Authoritative page |
-| --- | --- | --- |
-| Users | Who can sign in, who is an admin, whether sessions need revoking | [Users and profiles](#users-and-profiles) on this page |
-| Minecraft profiles | Player names, UUIDs, owning users, renames and deletion | [Users and profiles](#users-and-profiles) on this page |
-| Textures | skin/cape uploads, bindings, public reads, orphan cleanup | [Textures](#textures) on this page |
-| Public texture library | Review rounds, report queue, tags, unpublishing | [Texture Library Administration](/en/admin/texture-library/) |
-| External login | OIDC/OAuth2 providers, callback URLs, account creation modes | [External Auth Providers](/en/admin/external-auth/) |
-| Capability bans | Scoping which abilities a user may use | [Capability Bans](/en/admin/user-bans/) |
-| Yggdrasil configuration | Public URLs, profile-name login, upload switches, token policy | [Configuration reference](/en/reference/config/) |
-| Signing keys | Metadata public key, textures property signatures, key rotation | [Configuration reference](/en/reference/config/) |
-| Audit and tasks | Admin actions, login protocol behavior, cleanup tasks and retries | [Audit and Tasks](/en/admin/audit-tasks/) |
-| Object storage | Where textures and avatars actually live, CORS, consistency | [Object Storage](/en/admin/object-storage/) |
-
-If the site does not have its first admin account yet, start with the setup in the next section.
-
-## The first admin account
-
-On first run, you create the first account through the setup flow:
+The first account created automatically becomes an administrator. On first run you create it through the setup flow:
 
 ```text
 POST /api/v1/auth/setup
 ```
 
-The first account becomes an administrator. The full first-run walkthrough is in the [Quick Start](/en/start/quick-start/).
+The full first-run walkthrough is in the [Quick Start](/en/start/quick-start/). After signing in, admins reach the console through the "Admin Console" area in the workspace sidebar.
+
+## Entry quick reference
+
+| What you want to do | Where to go | Read deeper |
+| --- | --- | --- |
+| Site-wide status, 7-day trends and service health | `Admin Console -> Overview` | [Overview](#overview) on this page |
+| Create users, change roles, revoke sessions, maintain profiles | `Admin Console -> Users` | [Users and profiles](#users-and-profiles) on this page |
+| Per-group profile and texture limits | `Admin Console -> Groups` | [Users and profiles](#users-and-profiles) on this page |
+| Restrict a user by business capability | `Admin Console -> Users -> User detail -> Capability bans` | [Capability Bans](/en/admin/user-bans/) |
+| Review, handle reports, maintain public library tags | `Admin Console -> Texture Library` | [Texture Library Administration](/en/admin/texture-library/) |
+| Inspect or delete profile-bound textures, clean up by hash | `Admin Console -> Texture Library` | [Textures](#textures) on this page |
+| Add OIDC / OAuth2 / GitHub / Google / Microsoft / QQ sign-in | `Admin Console -> External Auth` | [External Auth Providers](/en/admin/external-auth/) |
+| Manage launcher session forwarding servers | `Admin Console -> Yggdrasil Forwarding` | [External auth and session forwarding](#external-auth-and-session-forwarding) on this page |
+| Change public URLs, registration, token policy, retention | `Admin Console -> System Settings` | [System settings](#system-settings) on this page |
+| See who did what, export audit CSV | `Admin Console -> Audit` | [Audit and Tasks](/en/admin/audit-tasks/) |
+| Investigate background task failures, retry or cancel | `Admin Console -> Tasks` | [Audit and Tasks](/en/admin/audit-tasks/) |
+| Switch the storage backend, configure read CORS | `[object_storage]` in `config.toml` | [Object Storage](/en/admin/object-storage/) |
+| Replace the built-in app or landing page | `[frontend]` in `config.toml` | [Custom Frontend](/en/admin/custom-frontend/) |
 
 ## Admins and operators
 
@@ -51,9 +48,34 @@ Runtime configuration, external auth providers and the Yggdrasil session forward
 
 Creating or updating a user sets the role and operator scopes. An operator without a scope cannot reach the related admin APIs and does not see the corresponding entries in the frontend.
 
+Our division of labour for the console is deliberate: **common actions are a few clicks in the panel**; bulk changes, database migrations and disaster recovery go through APIs and the operations CLI instead of everyday pages; dangerous things are not hidden behind forms — the signing private key has no manual edit field and rotates only through the `rotate_yggdrasil_signature_key` action. If a common action feels roundabout, [open an issue](https://github.com/AsterCommunity/AsterYggdrasil/issues).
+
+## Overview
+
+To see the site's current state first, open `Admin Console -> Overview`.
+
+You will find:
+
+- Total players, profiles, textures and active tokens
+- 7-day trends for active users, active players, new textures and Yggdrasil API calls
+- Recent authentication, account and admin events
+- Service status for the database, Yggdrasil auth, site sessions, object storage and texture storage
+
+To check which build is actually running, start with the server version on the Overview page, then confirm under `Admin Console -> About`.
+
 ## Users and profiles
 
 Users are the site's login identities; Minecraft profiles are the in-game identities. One user can own several profiles.
+
+`Admin Console -> Users` handles day-to-day account management. You can:
+
+- Create a user, or invite one by email (invitation links are sent only by mail)
+- Search and filter users, adjust roles, status and operator permissions
+- Open a user's detail page and revoke their sessions
+- Maintain the Minecraft profiles and textures owned by that account in the detail page
+- Revoke invitations that are still pending
+
+`Admin Console -> Groups` sets per-member profile and texture limits by group. 0 means unlimited; duplicate content does not consume quota twice, and deleting frees it again.
 
 Common admin APIs:
 
@@ -88,11 +110,19 @@ DELETE /api/v1/admin/minecraft-textures/{hash}
 
 Deletions run through the service layer's reference counting. Never delete storage files directly, or the consistency check will report missing objects.
 
-For review, reports and tags in the public library, see [Texture Library Administration](/en/admin/texture-library/).
+Review, reports and tags for the public library are handled under `Admin Console -> Texture Library`; see [Texture Library Administration](/en/admin/texture-library/).
 
-## Configuration
+## External auth and session forwarding
 
-Runtime settings are changed through the Admin Config API:
+`Admin Console -> External Auth` manages OIDC/OAuth2/GitHub/Google/Microsoft/QQ providers: callback URLs, account creation modes and trust boundaries are in [External Auth Providers](/en/admin/external-auth/).
+
+`Admin Console -> Yggdrasil Forwarding` manages the launcher session forwarding servers. Both areas are admin-only; there is no operator scope for them.
+
+## System settings
+
+`Admin Console -> System Settings` is grouped by domain: Yggdrasil, textures, account auth, users, site, network, mail, runtime and audit. Changes are saved in one pass; entries marked "restart required" only take effect after a restart.
+
+Runtime settings can also be changed through the Admin Config API:
 
 ```text
 GET    /api/v1/admin/config
@@ -100,6 +130,12 @@ GET    /api/v1/admin/config/schema
 PUT    /api/v1/admin/config/{key}
 DELETE /api/v1/admin/config/{key}
 POST   /api/v1/admin/config/{key}/action
+```
+
+The signing private key should never be edited by hand. Rotation uses the action:
+
+```text
+rotate_yggdrasil_signature_key
 ```
 
 Before launch, confirm at least:
@@ -115,14 +151,23 @@ Before launch, confirm at least:
 - `yggdrasil_token_ttl_days`
 - `yggdrasil_max_active_tokens`
 
-The signing private key should never be edited by hand. Rotation uses the action:
-
-```text
-rotate_yggdrasil_signature_key
-```
-
 Field definitions, defaults and value ranges live in the [configuration reference](/en/reference/config/).
 
 ## Audit and background tasks
 
-Admin actions, Yggdrasil login behavior, texture uploads/deletions and profile creation/deletion/renames all land in the audit log; periodic maintenance is recorded as runtime tasks. Entry points and operational guidance are in [Audit and Tasks](/en/admin/audit-tasks/).
+`Admin Console -> Audit` shows audit records for admin actions and protocol behavior, with filters and CSV export. `Admin Console -> Tasks` shows how periodic maintenance tasks are doing; failed tasks can be retried or cancelled.
+
+What gets recorded and how to operate the tasks is in [Audit and Tasks](/en/admin/audit-tasks/).
+
+## Admin routine checklist
+
+Check these regularly:
+
+1. `public_site_url` and `yggdrasil_public_base_url` still point at the real addresses; launchers can read `X-Authlib-Injector-API-Location` from the site root
+2. `yggdrasil_skin_domains` still covers every skin domain you need
+3. `yggdrasil_allow_skin_upload` and `yggdrasil_allow_cape_upload` match your current policy
+4. `yggdrasil-texture-cleanup` and `yggdrasil-storage-consistency-check` ran cleanly last time
+5. Mail still goes out (invitations, activation and external-login email confirmation all depend on it)
+6. Audit and task retention days still fit your needs
+7. No background task has been failing or stuck for a long time
+8. Operator scopes still match your delegation plan

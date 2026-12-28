@@ -1,18 +1,25 @@
 ---
 title: "Start"
-description: "AsterYggdrasil start section: try the demo, run it locally, or go straight to production."
+description: "AsterYggdrasil start section home: try the online demo, run a first instance locally, and pick a deployment shape by scale and purpose."
 ---
 
-This section is for first-time deployers: the goal is to get from zero to your first real sign-in. If you already know what you need, jump straight to that row in the table; if not, work down from the top.
+:::tip[How to use this section]
+Just want to see what AsterYggdrasil looks like → the [online demo](https://demo.yggdrasil.astercosm.com/).
+Already decided to run it yourself → local development goes straight to [Quick Start](/en/start/quick-start/); for production, start with [Choose a Deployment](/en/start/choose-deployment/).
+:::
 
-## Section guide
+## Three main paths
 
-| What you want to do | Where to go |
+| Who you are | Where to go |
 | --- | --- |
-| Try it online first | [Online demo](https://demo.yggdrasil.astercosm.com/) |
-| Pick a deployment shape (demo / local / Docker / cluster) | [Choose a Deployment](/en/start/choose-deployment/) |
-| Run a first instance locally from scratch | [Quick Start](/en/start/quick-start/) |
-| Prepare for production | [Deployment Overview](/en/deploy/) |
-| Learn what this project is and who it is for | [About AsterYggdrasil](/en/reference/about/) |
+| First contact, want to see the UI and flows without installing anything | [Online demo](https://demo.yggdrasil.astercosm.com/) |
+| First contact, want to run a first instance locally from scratch | [Quick Start](/en/start/quick-start/) |
+| Preparing for production, deployment shape not decided yet | [Choose a Deployment](/en/start/choose-deployment/) |
 
-Once it runs: player workflows are in [Player Usage](/en/players/), launcher and server integration in [Integration](/en/integration/), instance maintenance in [Admin Console](/en/admin/).
+## What this section does not cover
+
+- Full deployment steps (Docker, operations CLI, upgrades) → [Deployment Overview](/en/deploy/)
+- Day-to-day player usage: accounts, profiles, skins and capes → [Player Usage](/en/players/)
+- Launcher and server integration → [Integration Overview](/en/integration/)
+- Instance maintenance and configuration → [Admin Console](/en/admin/) and the [Reference](/en/reference/)
+- What this project is and who it is for → [About AsterYggdrasil](/en/reference/about/)

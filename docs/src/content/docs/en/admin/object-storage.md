@@ -1,13 +1,32 @@
 ---
 title: "Object Storage"
-description: "AsterYggdrasil stores processed PNG textures and uploaded avatars through an object storage backend. Raw uploads are temporary inputs and are not retained after…"
+description: "Choosing between the local and S3/minio object storage backends for AsterYggdrasil textures and avatars, configuring [object_storage], public URLs and CORS, and the verification order before switching backends."
 ---
 
 :::tip[What this page covers]
-Read this when you are choosing or switching the storage backend for textures and avatars, configuring CORS for public reads, or tracking down missing objects.
+This page is organized by backend: how to choose between local and S3/minio, how to configure `[object_storage]`, how public URLs and CORS fit in, and how to verify before launch. The maintenance tasks for tracking down missing objects live here too.
 :::
 
 AsterYggdrasil stores processed PNG textures and uploaded avatars through an object storage backend. Raw uploads are temporary inputs and are not retained after processing. Avatars no longer have a separate local-directory setting; they follow the same `object_storage` backend.
+
+## Choosing a backend
+
+| Backend | Configuration | Suited for |
+| --- | --- | --- |
+| Local | `backend = "local"` | Single machine, NAS, fewest dependencies |
+| S3 / MinIO | `backend = "s3"` / `backend = "minio"` | S3-compatible object storage; multi-instance (cluster) deployments must use S3/MinIO |
+
+A cluster profile also requires shared PostgreSQL/MySQL and Redis; see [Audit and Tasks](/en/admin/audit-tasks/) for the multi-instance boundary.
+
+## Common setup flow
+
+```mermaid
+flowchart TD
+  Choose["Pick the backend"] --> Config["Configure object_storage"]
+  Config --> Restart["Restart the service"]
+  Restart --> PublicUrl["Check the public URL settings"]
+  PublicUrl --> Verify["Upload a real texture and open the 3D preview"]
+```
 
 ## Local Storage
 
@@ -98,6 +117,20 @@ Browser texture previews load these CDN/bucket URLs in anonymous CORS mode. Afte
 - Exposed headers: `Content-Type`, `Content-Length`, `ETag`.
 - Do not enable browser upload CORS for this feature. AsterYggdrasil only performs server-side streaming uploads and does not expose presigned uploads.
 
+## Don't switch production traffic over right away
+
+When changing the backend or the bucket, verify in a low-risk order instead of editing the production configuration in place:
+
+1. Prepare a separate bucket or `base_path` on the new backend, away from the old landing spot still in use
+2. Change `[object_storage]` and restart
+3. Upload one real texture and confirm public reads and the 3D preview work
+4. Confirm `yggdrasil-storage-consistency-check` reports no missing objects
+5. Keep the new configuration only once everything checks out
+
+:::caution[Never delete objects outside the service layer]
+When deleting a profile or texture, or when switching away from an uploaded avatar, the service updates database state first and then deletes objects according to reference counts or avatar version keys. Do not delete object storage files directly; consistency checks or avatar reads will report missing objects.
+:::
+
 ## Cleanup and Consistency
 
 Runtime tasks:
@@ -105,4 +138,4 @@ Runtime tasks:
 - `yggdrasil-texture-cleanup`: deletes texture objects that have no database reference.
 - `yggdrasil-storage-consistency-check`: checks for missing texture objects and mismatches between database hashes and object storage keys without reading object bytes.
 
-When deleting a profile or texture, or when switching away from an uploaded avatar, the service updates database state first and then deletes objects according to reference counts or avatar version keys. Do not delete object storage files directly outside the service layer; consistency checks or avatar reads will report missing objects.
+How these tasks run, and how to operate them, is in [Audit and Tasks](/en/admin/audit-tasks/).

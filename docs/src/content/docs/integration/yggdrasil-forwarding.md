@@ -7,7 +7,11 @@ description: 面向站点主和服主的 Yggdrasil session 转发指南，说明
 这页写给站点主和 Minecraft 服务器管理员：让服务端只配 AY 一条地址，同时让 AY、Yggdrasil 兼容站点或 Mojang 的玩家都通过 session 验证。它管进服验证和材质显示，不改变玩家在哪里登录。
 :::
 
-Yggdrasil 转发只处理 **sessionserver 的进服验证**：它不会把外部皮肤站账号导入 AY，也不会代理外部 authserver 登录，玩家仍然在自己登录的皮肤站完成登录。核心判断是：Minecraft 服务端只需要配 AY 一条 Yggdrasil API 地址；哪些玩家真的能进服，由 AY 的转发配置决定。
+Yggdrasil 转发的本质，是让 **Minecraft 服务端只需要配 AY 一条 Yggdrasil API 地址**；哪些玩家真的能进服，由 AY 的转发配置决定，而不是由服务端逐个对接每一家的 sessionserver。
+
+:::caution[转发不是登录导入]
+session 转发只处理 sessionserver 的进服验证。它不会把外部皮肤站账号导入 AY，也不会代理外部 authserver 登录，玩家仍然在自己登录的皮肤站完成登录。AY 做的只是在服务端询问时，替它把 `hasJoined` 查询转发给配置好的上游。
+:::
 
 典型用途：
 

@@ -3,11 +3,21 @@ title: "启动器填写"
 description: 面向玩家和服主的启动器填写指南，说明 API 地址、ALI、javaagent、登录信息和常见验证点。
 ---
 
-:::tip[这一篇覆盖什么]
-这页只讲启动器和服务端该填什么地址、填完怎么确认登录可用。不管启动器界面把这一栏叫什么，本质上都是填同一个协议根路径。协议字段细节看 [启动器登录](/integration/launcher-login/) 和 [Yggdrasil API](/integration/yggdrasil-api/)。
+:::tip[先说结论]
+不管启动器界面把这一栏叫什么，填的都是同一个协议根路径：支持 API Location Indication（ALI）的启动器填站点根地址，其余填完整 `/api/yggdrasil` 地址。协议字段细节看 [启动器登录](/integration/launcher-login/) 和 [Yggdrasil API](/integration/yggdrasil-api/)。
 :::
 
-## 先拿到正确地址
+## 连接前先准备账号
+
+玩家至少需要：
+
+- 一个站点账号。
+- 站点账号密码。
+- 账号下已经创建好的 Minecraft profile。
+
+账号和 Minecraft profile 是两个东西：账号管登录，profile 才是进服身份。如果账号下没有 Minecraft profile，启动器可能能登录账号，但没有能进服的 `selectedProfile`。先回站点创建 profile。
+
+## 先拿到公开站点地址
 
 管理员先给玩家一个公开站点地址，例如：
 
@@ -28,16 +38,6 @@ X-Authlib-Injector-API-Location: /api/yggdrasil/
 ```
 
 不支持 ALI 的启动器就填写完整 `/api/yggdrasil` 地址。两种填法的前提相同：地址必须是玩家设备能直接访问的公开地址。启动器报“找不到认证服务器”时，按 [故障排查](/integration/troubleshooting/#启动器找不到认证服务器) 的顺序检查。
-
-## 玩家登录前要做什么
-
-玩家至少需要：
-
-- 一个站点账号。
-- 站点账号密码。
-- 账号下已经创建好的 Minecraft profile。
-
-账号和 Minecraft profile 是两个东西：账号管登录，profile 才是进服身份。如果账号下没有 Minecraft profile，启动器可能能登录账号，但没有能进服的 `selectedProfile`。先回站点创建 profile。
 
 ## 启动器填写速查
 
@@ -67,15 +67,13 @@ enforce-secure-profile=true
 
 如果临时关闭了安全档案验证，请先确认影响范围。排障用的临时配置不应长期保留在生产环境中。
 
-## 登录后检查
+## 上线前用一次真实登录验收
 
-登录成功后，启动器应拿到：
+上线前建议用你实际采用的启动器验证：
 
-- `accessToken`
-- `clientToken`
-- `availableProfiles`
-- `selectedProfile`
+1. 填入地址后，启动器能完成认证服务器添加；
+2. 用站点账号登录成功，启动器拿到 `accessToken`、`clientToken`、`availableProfiles` 和 `selectedProfile`；
+3. 选一个 profile 启动游戏，能进服；
+4. 进服后皮肤和披风正常显示。
 
-如果能登录但不能进服，看 [故障排查](/integration/troubleshooting/#启动器登录成功但不能进服)。
-
-如果能进服但皮肤不显示，看 [故障排查](/integration/troubleshooting/#皮肤或披风不显示)。
+第 2 步失败看 [启动器登录失败](/integration/troubleshooting/#启动器登录失败)；第 3 步失败看 [启动器登录成功但不能进服](/integration/troubleshooting/#启动器登录成功但不能进服)；第 4 步失败看 [皮肤或披风不显示](/integration/troubleshooting/#皮肤或披风不显示)。

@@ -3,11 +3,21 @@ title: "Launcher Setup"
 description: Launcher setup guide for players and server owners covering API addresses, ALI, javaagent usage, login information, and validation checks.
 ---
 
-:::tip[What this covers]
-This page only covers what address to put into launchers and servers, and how to confirm sign-in works afterwards. Whatever the launcher UI calls this field, it all comes down to the same protocol root. For protocol field details, read [Launcher Login](/en/integration/launcher-login/) and [Yggdrasil API](/en/integration/yggdrasil-api/).
+:::tip[The short version]
+Whatever the launcher UI calls this field, it always takes the same protocol root: launchers with API Location Indication (ALI) support take the bare site URL, everyone else enters the full `/api/yggdrasil` address. For protocol field details, read [Launcher Login](/en/integration/launcher-login/) and [Yggdrasil API](/en/integration/yggdrasil-api/).
 :::
 
-## Get the Correct Address
+## Prepare an Account Before Connecting
+
+Players need at least:
+
+- A site account.
+- The site account password.
+- A Minecraft profile under that account.
+
+A site account and a Minecraft profile are two different things: the account signs you in, and the profile is your identity on servers. If the account has no Minecraft profile, launcher login may succeed but there is no usable `selectedProfile` for joining servers. Create a profile on the site first.
+
+## Get the Public Site URL
 
 Administrators first give players a public site URL, for example:
 
@@ -21,23 +31,13 @@ The matching Yggdrasil API root usually appends `/api/yggdrasil` to the site URL
 https://skin.example.com/api/yggdrasil
 ```
 
-There are only two ways to fill the field in, and one rule decides: if the launcher supports API Location Indication, enter the site root. AsterYggdrasil serves this header from the homepage:
+There are only two ways to fill the field in, and one rule decides: if the launcher supports API Location Indication (ALI), enter the site root. AsterYggdrasil serves this header from the homepage:
 
 ```text
 X-Authlib-Injector-API-Location: /api/yggdrasil/
 ```
 
 If the launcher does not support ALI, enter the full `/api/yggdrasil` address. Both forms share the same precondition: the address must be publicly reachable from the player's device. When a launcher reports it cannot find the auth server, work through [Troubleshooting](/en/integration/troubleshooting/#launcher-cannot-find-the-auth-server).
-
-## Before Players Log In
-
-Players need at least:
-
-- A site account.
-- The site account password.
-- A Minecraft profile under that account.
-
-A site account and a Minecraft profile are two different things: the account signs you in, and the profile is your identity on servers. If the account has no Minecraft profile, launcher login may succeed but there is no usable `selectedProfile` for joining servers. Create a profile on the site first.
 
 ## Quick Launcher Reference
 
@@ -67,15 +67,13 @@ enforce-secure-profile=true
 
 If you temporarily disable secure profile checks, review the impact first. Troubleshooting-only settings should not remain in production configuration.
 
-## Check After Login
+## Verify With a Real Login Before Launch
 
-After successful login, the launcher should receive:
+Before going live, verify with the launcher you actually ship:
 
-- `accessToken`
-- `clientToken`
-- `availableProfiles`
-- `selectedProfile`
+1. After entering the address, the launcher completes adding the auth server.
+2. Signing in with the site account succeeds, and the launcher receives `accessToken`, `clientToken`, `availableProfiles`, and `selectedProfile`.
+3. Picking a profile and starting the game, joining a server works.
+4. Skins and capes render correctly in game.
 
-If login succeeds but joining fails, read [Troubleshooting](/en/integration/troubleshooting/#login-succeeds-but-joining-fails).
-
-If joining works but skins do not show, read [Troubleshooting](/en/integration/troubleshooting/#skins-or-capes-do-not-show).
+If step 2 fails, read [Launcher Login Fails](/en/integration/troubleshooting/#launcher-login-fails); if step 3 fails, read [Login Succeeds but Joining Fails](/en/integration/troubleshooting/#login-succeeds-but-joining-fails); if step 4 fails, read [Skins or Capes Do Not Show](/en/integration/troubleshooting/#skins-or-capes-do-not-show).

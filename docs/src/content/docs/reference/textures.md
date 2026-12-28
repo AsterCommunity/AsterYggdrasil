@@ -3,7 +3,9 @@ title: "材质处理机制"
 description: AsterYggdrasil 材质处理机制参考：上传校验、Cape 22x17 兼容、重编码与 hash、Public URL 和 skinDomains、存储与维护。
 ---
 
-这一页是材质处理机制的行为参考：上传校验、重编码、公开 URL 和存储维护在服务端是怎么发生的。你要做的是传皮肤、管衣柜，去[材质与衣柜](/players/textures/)；要判断的是服务端行为（为什么 404、hash 怎么算出来的、CDN 直链有什么代价），留在这页。
+:::tip[这一页是材质机制的权威参考]
+你要做的是传皮肤、管衣柜，去 [材质与衣柜](/players/textures/)；要判断的是服务端行为（为什么 404、hash 怎么算出来的、CDN 直链有什么代价），留在这页。
+:::
 
 ## 上传校验
 
@@ -60,3 +62,12 @@ authlib-injector 会校验材质 URL 的域名是否在 metadata 的 `skinDomain
 - `com.astercosm.forge.auth.upkeep`（AsterForge）：清理过期或已吊销的 Yggdrasil token。
 
 删除材质会先删除数据库引用，再按引用计数清理对象。多个 profile 引用同一 hash 时，不会误删仍被引用的对象。
+
+## 边界速查
+
+| 场景 | 当前行为 |
+| --- | --- |
+| 非 PNG 上传或尺寸不符 | 拒绝；尺寸不符返回 `IllegalArgumentException` |
+| 旧式 `22x17` cape | 上传时自动补透明到标准画布，不需要手动改图 |
+| 配置 `yggdrasil_texture_public_base_url` 直链 | 撤回、可见性、审核对桶上的内容不再生效 |
+| 直接删 object storage 文件 | 公开读取 404，一致性检查失败 |

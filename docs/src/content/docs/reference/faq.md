@@ -3,6 +3,8 @@ title: "常见问题速查"
 description: AsterYggdrasil 常见问题速查，覆盖账号、profile、启动器、材质、部署和当前功能边界。
 ---
 
+这页不是完整排障手册，只负责把常见问题一次讲清。正在排查具体故障时，先按现象查 [故障排查](/integration/troubleshooting/)，会比从头翻这页更快。
+
 ## AsterYggdrasil 是正版在线模式替代品吗？
 
 不是。它只做自建 Yggdrasil/authlib-injector 接入：托管你自己的站点账号、Minecraft profile 和材质。Mojang 官方在线模式服务器不在这个项目的目标里。

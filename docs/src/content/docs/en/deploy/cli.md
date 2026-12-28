@@ -8,9 +8,7 @@ This is the reference page for the `aster_yggdrasil` operations subcommands: `se
 **For day-to-day settings, prefer the admin panel**; come here when you want an operation in a script, need to switch database backends, or need to identify the deployed binary.
 :::
 
-## One Executable, Two Uses
-
-Running `aster_yggdrasil` without a subcommand starts the service (all roles); with a subcommand it performs an operations task. With `cargo run`, pass subcommands after `--`, for example `cargo run -- serve api`.
+Every operations subcommand lives in the same `aster_yggdrasil` executable: running it without a subcommand starts the service (all roles); with a subcommand it performs an operations task. With `cargo run`, pass subcommands after `--`, for example `cargo run -- serve api`.
 
 When the working directory is not the instance directory, always pass `--config-file /srv/asteryggdrasil/data/config.toml` or `--data-dir /srv/asteryggdrasil/data`.
 
@@ -28,6 +26,14 @@ When the working directory is not the instance directory, always pass `--config-
 - An `api` process claims no tasks; a `worker` process answers only the health probes (`GET /health` for liveness, `GET /health/ready` for readiness).
 - The readiness probe returns 503 until startup assembly completes. Once graceful shutdown begins, liveness keeps returning 200 while readiness turns 503, so orchestrators drain the process out of rotation.
 - The multi-instance and cluster-profile boundary is covered in the "Multiple Instance Boundary" section of the [Deployment Overview](/en/deploy/).
+
+## Output Channels and Exit Codes in Scripts
+
+- Command results go to stdout; errors, interactive prompts, and migration progress go to stderr. Redirecting stdout does not silence stderr prompts, so automated writes still need explicit confirmation.
+- `database-migrate` supports `--output-format auto|json|pretty-json|human`: `auto` (the default) is `human` on a terminal and `json` when redirected.
+- A JSON success is `{"ok":true,"data":{…}}`; a failure is `{"ok":false,"error":{"code":"…","message":"…"}}`.
+- Exit codes: `0` success; `1` failure (including a non-interactive terminal refused for missing `--yes`); `130` user cancellation (Ctrl+C / Esc at the confirmation prompt).
+- Terminal colors honor `NO_COLOR`, `CLICOLOR_FORCE`, and `TERM=dumb`.
 
 ## Command Quick Reference
 
@@ -64,14 +70,6 @@ The default Cargo features are `server` + `operations-cli`:
 - `database-migrate`: needs `operations-cli` (included by default).
 
 Build a service-only binary with `cargo build --no-default-features --features server`; in that form `database-migrate` is unavailable and `hash-password` only accepts piped input.
-
-## Output Channels and Exit Codes in Scripts
-
-- Command results go to stdout; errors, interactive prompts, and migration progress go to stderr. Redirecting stdout does not silence stderr prompts, so automated writes still need explicit confirmation.
-- `database-migrate` supports `--output-format auto|json|pretty-json|human`: `auto` (the default) is `human` on a terminal and `json` when redirected.
-- A JSON success is `{"ok":true,"data":{…}}`; a failure is `{"ok":false,"error":{"code":"…","message":"…"}}`.
-- Exit codes: `0` success; `1` failure (including a non-interactive terminal refused for missing `--yes`); `130` user cancellation (Ctrl+C / Esc at the confirmation prompt).
-- Terminal colors honor `NO_COLOR`, `CLICOLOR_FORCE`, and `TERM=dumb`.
 
 ## Replacing Common Options with Environment Variables
 
@@ -122,7 +120,21 @@ The output format is compatible with the `password_hash` of `[observability.prom
 
 ## Cross-Database Migration: `database-migrate`
 
-This command copies a live instance's database data wholesale to another SQLite / PostgreSQL / MySQL instance and brings the target schema up to the current version. It is not the automatic schema migration of a normal start; when upgrading an old instance, start it once with the current build to apply schema migrations first, then copy — see the [Deployment Overview](/en/deploy/#offline-database-migration).
+This command exists for switching the database backend.
+It is not the automatic schema migration of a normal start; it copies a live instance's database data wholesale to another SQLite / PostgreSQL / MySQL instance and brings the target schema up to the current version. When upgrading an old instance, start it once with the current build to apply schema migrations first, then copy — the full operating procedure is in [Deployment Overview](/en/deploy/#offline-database-migration).
+
+The most common scenarios:
+
+- SQLite to PostgreSQL or MySQL
+- Switching between PostgreSQL and MySQL
+- Rehearsing a migration
+
+Recommended order:
+
+1. Run a `--dry-run` preview first.
+2. Apply for real with `--yes`.
+3. Re-check read-only with `--verify-only`.
+4. Switch the deployment configuration only after the report shows `ready_to_cutover = true` and you have reviewed the results.
 
 Options:
 
@@ -150,3 +162,10 @@ Report and results:
 - The command migrates the database only; texture objects are not moved and their `storage_key` values remain unchanged. The MySQL version requirement, PgBouncer limits, SQLite lock files, and other boundaries are covered in the [Deployment Overview](/en/deploy/#offline-database-migration).
 
 Most pitfalls beyond the captcha fonts are covered in the [Deployment Overview](/en/deploy/); before upgrading from an older release, also work through the keys and setting ranges in [Upgrading to beta.3](/en/deploy/upgrade/).
+
+## When This Page Is the Right Place
+
+- You want a startup, password-hash, or migration step in a script.
+- You are about to move from SQLite to PostgreSQL / MySQL, or rehearsing the move first.
+- You want to identify the binary actually serving after an upgrade or rollback.
+- You are configuring metrics Basic auth and need an offline Argon2id hash.

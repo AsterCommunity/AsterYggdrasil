@@ -1,10 +1,11 @@
 ---
 title: 自定义前端
-description: 替换内置 app 或首页、关闭首页、指向外部首页时的配置、路径规则、缓存与 CSP 行为，以及自定义前端可依赖的公开接口。
+description: 替换内置 app 或首页、关闭首页、指向外部首页时的配置、路径规则、缓存与 CSP 行为、自定义前端可依赖的公开接口，以及从旧 frontend-override 目录迁移。
 ---
 
-:::tip[这一篇覆盖什么]
-你要替换内置 app 或首页、把首页换成自己的静态站或外部地址、给自定义首页找可依赖的公开接口，或从旧的 `./frontend-override` 迁移时，读这页。
+:::tip[这一篇讲什么]
+AsterYggdrasil 的前端是可替换的：内置 app 和首页都可以在不重新编译二进制的情况下换成你自己的产物。本篇讲路径归属、`[frontend]` 配置、缓存与 CSP 行为，以及自定义首页可以依赖的公开接口。
+面向的是**想替换或魔改前端**的开发者，不是日常用户或管理员。
 :::
 
 AsterYggdrasil 的站点按**第一个路径段**分成两半：
@@ -71,10 +72,21 @@ landing_csp = ""            # dir/redirect 模式首页的 Content-Security-Poli
 | `/static/**`、`/favicon.svg` | `public, max-age=86400`，带 ETag |
 | `sw.js`、`manifest.webmanifest` 等 PWA 文件 | `no-cache` |
 
-- app 的 HTML（包括 `builtin` 模式下 `/` 返回的页面）永远使用内置 CSP，不能放宽。`dir` 模式的首页和 `redirect` 模式的跳转页可以用 `landing_csp` 单独设置（例如需要外部字体或统计脚本时）；其他模式下配置它会导致启动失败。
+- app 的 HTML（包括 `builtin` 模式下 `/` 返回的页面）永远使用内置 CSP，不能放宽。`dir` 模式的首页和 `redirect` 模式的跳转页可以用 `landing_csp` 单独设置（例如需要外部字体或统计脚本时）；其他模式下配置它会导致启动失败。`landing_csp` 是你唯一能放宽 CSP 的口子。
 - `/static/**`、`/favicon.svg`、`/sw.js`、`/registerSW.js` 始终由 app 一侧提供，`landing_dir` 中的同名文件不会生效。
 - 所有前端 HTML 响应以及首页的重定向都带 `X-Authlib-Injector-API-Location: /api/yggdrasil/`，玩家可以直接把站点根地址填进启动器。`/` 同时响应 `GET` 和 `HEAD`（部分启动器用 `HEAD` 探测）。
-- HTML 中的 `%ASTERYGGDRASIL_TITLE%`、`%ASTERYGGDRASIL_DESCRIPTION%`、`%ASTERYGGDRASIL_FAVICON_URL%`、`%ASTERYGGDRASIL_WORDMARK_DARK_URL%`、`%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%`、`%ASTERYGGDRASIL_VERSION%`、`%ASTERYGGDRASIL_CSP%` 会在返回时替换为站点配置。
+
+返回 HTML 时会替换这些占位符：
+
+| 占位符 | 来源 | 说明 |
+| --- | --- | --- |
+| `%ASTERYGGDRASIL_TITLE%` | 站点配置 | 站点标题 |
+| `%ASTERYGGDRASIL_DESCRIPTION%` | 站点配置 | 站点描述 |
+| `%ASTERYGGDRASIL_FAVICON_URL%` | 站点配置 | favicon 地址 |
+| `%ASTERYGGDRASIL_WORDMARK_DARK_URL%` | 站点配置 | 字标资源地址 |
+| `%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%` | 站点配置 | 字标资源地址 |
+| `%ASTERYGGDRASIL_VERSION%` | 服务端版本 | 当前部署版本 |
+| `%ASTERYGGDRASIL_CSP%` | 内置策略 | 页面基线 `Content-Security-Policy` |
 
 ## 路径安全
 
@@ -102,3 +114,10 @@ landing_csp = ""            # dir/redirect 模式首页的 Content-Security-Poli
 
 - 本版本中，如果没有配置 `app_dir`，且 `./frontend-override/index.html` 是目录内的普通文件、其模块入口 `<script src>` 指向 `/app/assets/`（即按 `/app/` 构建），它会被当作 `app_dir` 使用并在日志里警告。不满足这些条件时（例如仍以 `/` 为公共路径的旧构建），服务会记录警告并改用内置 app；请按 `/app/` 重新构建。
 - 迁移方式：把产物放到任意目录，在 `[frontend]` 中设置 `app_dir`（或 `landing_dir`）。Docker 可以挂载只读卷并用 `ASTER__FRONTEND__APP_DIR` 指向它。
+
+## 开发建议
+
+- **本地开发** —— 自定义首页直接基于上面的公开接口开发；其余 `/api/v1/**` 能调，但没有兼容承诺，别把关键流程压在它们上面。
+- **上线替换** —— 只改 `[frontend]` 的 `app_dir` / `landing_dir`，不改二进制；目录里必须有 `index.html`。
+- **不要假设材质库存在** —— `builtin` 之外的首页模式不自带材质库页面；想提供就基于公开接口自己实现，或让链接落回内置页。
+- **版本对齐** —— 二进制升级可能带新接口或行为变更；你的自定义前端跟着每个版本测一轮，OpenAPI 描述见 release 附件。

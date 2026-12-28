@@ -1,11 +1,11 @@
 ---
 title: "玩家档案"
-description: "Minecraft profile 是玩家在 Yggdrasil 协议里的角色身份。站点账号负责登录，profile 负责进服时的玩家名、UUID 和材质属性。"
+description: "玩家视角的 Minecraft profile 管理：创建、改名、删除，与 wardrobe 的分工，以及对应的管理员 API。"
 ---
 
-这一页讲怎么管理你账号下的 Minecraft profile：创建、改名、删除，以及 profile 和 wardrobe 怎么分工；管理员对应的管理 API 也在这一页。
-
-profile 是你进服时的身份：玩家名、UUID 和材质属性都挂在它上面，登录用的仍然是站点账号，两者不是一回事。
+:::tip[这一篇讲什么]
+你账号下 Minecraft profile 的创建、改名和删除，以及 profile 和 wardrobe 怎么分工。profile 是你进服时的身份：玩家名、UUID 和材质属性都挂在它上面；登录用的仍然是站点账号，两者不是一回事。
+:::
 
 AsterYggdrasil 把 profile 单独建模，不混在用户表里，所以一个站点账号可以有多个 Minecraft profile，管理员也能清楚地看到“账号”和“角色身份”之间的关系。
 
@@ -50,15 +50,15 @@ DELETE /api/v1/me/wardrobe/textures/{texture_id}
 
 再把其中一张绑定到 profile 的 skin 或 cape 槽位。
 
-这和 Yggdrasil 直接上传不冲突：直接上传把处理后的材质写到指定 profile，是启动器走的路线；wardrobe 是你的个人材质库，适合复用和管理。
+这和 Yggdrasil 直接上传不冲突：直接上传把处理后的材质写到指定 profile，是启动器走的路线；wardrobe 是你的个人材质库，适合复用和管理。上传要求、公共材质库和两条路线的完整说明见 [材质与衣柜](/players/textures/)。
 
 ## 名称规则
 
-profile name 支持通过 API 受控改名。要换名，走用户或管理员的 rename API，**不要直接改数据库**——启动器缓存、token、审计、服务端白名单和材质属性都挂着这个名字，绕过 API 改，这些地方不会跟着更新。
+profile name 支持通过 API 受控改名。要换名，走用户或管理员的 rename API。改名后服务端保留原 profile UUID、材质绑定和审计链路；已绑定该 profile 的 Yggdrasil token 会被标记为暂时失效，启动器通过 refresh 获取带有新名称的新 token。
 
-1. 服务端保留原 profile UUID、材质绑定和审计链路。
-2. 已绑定该 profile 的 Yggdrasil token 会被标记为暂时失效。
-3. 启动器通过 refresh 获取带有新名称的新 token。
+:::caution[不要直接改数据库]
+启动器缓存、token、审计、服务端白名单和材质属性都挂着这个名字。绕过 API 直接改数据库，这些地方不会跟着更新。
+:::
 
 当前没有名称历史表。
 

@@ -3,8 +3,8 @@ title: "Yggdrasil API"
 description: "AsterYggdrasil 的 Yggdrasil/authlib-injector 协议端点参考：metadata、authserver、sessionserver、profile 查询、材质 API 和协议错误格式。"
 ---
 
-:::tip[这一篇讲什么]
-这页是协议参考，不是接入教程：逐个列出 Yggdrasil/authlib-injector 端点的路径和行为，供启动器作者和服务端集成者查用。要填地址登录，去 [启动器填写](/integration/launcher-setup/)；要理解登录流程，去 [启动器登录](/integration/launcher-login/)。
+:::tip[这一页是协议层的权威清单]
+怎么填地址、怎么登录、出了问题怎么查，见 [启动器填写](/integration/launcher-setup/)、[启动器登录](/integration/launcher-login/) 和 [故障排查](/integration/troubleshooting/)。这页只列协议端点的路径和行为，供启动器作者和服务端集成者查用。
 :::
 
 AsterYggdrasil 的协议 API 根路径是：
@@ -14,6 +14,19 @@ AsterYggdrasil 的协议 API 根路径是：
 ```
 
 这个根路径专门服务 Minecraft 启动器、authlib-injector 和 Minecraft 服务端，不返回项目管理 API 的统一 envelope。协议错误也按 Yggdrasil/authlib-injector 兼容格式返回。
+
+## 已实现的协议能力
+
+| 类别 | 端点或能力 | 当前行为 |
+| --- | --- | --- |
+| 能力发现 | `GET /api/yggdrasil`（metadata） | 返回服务名、feature 开关、`skinDomains` 和 `signaturePublickey`，响应带防缓存头 |
+| 登录 | `POST /api/yggdrasil/authserver/authenticate` | 账号标识换 `accessToken`、`availableProfiles` 和 `selectedProfile` |
+| token 维护 | `authserver/refresh`、`validate`、`invalidate`、`signout` | 刷新、校验、吊销单个 token、按密码吊销全部 token |
+| 进服验证 | `sessionserver/.../join`、`.../hasJoined` | 客户端 join 后由服务端验证，返回带签名的 profile properties |
+| profile 查询 | `GET .../profile/{uuid}`、`POST /api/profiles/minecraft` | 单个查询和按名批量查询 |
+| 材质 | `PUT` / `DELETE .../{skin\|cape}`、`GET /textures/{hash}` | access token 校验的上传删除；按 hash 公开读取 |
+
+下面按协议域展开路径、字段和边界。
 
 ## API Location Indication
 
@@ -118,3 +131,12 @@ Yggdrasil 协议端点不会返回：
 ```
 
 管理端 `/api/v1` 才使用项目统一 envelope。
+
+## 边界速查
+
+| 场景 | 当前行为 |
+| --- | --- |
+| 协议端点出错 | 返回 `error` + `errorMessage` 协议错误体，不返回项目 envelope |
+| `profile/{uuid}` 未指定 `unsigned=false` | properties 不签名，保持协议兼容 |
+| metadata 响应 | 带防缓存头，签名 key 轮换后需要重新获取 |
+| 签名 key 轮换后 | 旧公钥不能验证新 textures property，客户端重新拉取 metadata |

@@ -3,17 +3,17 @@ title: "About AsterYggdrasil"
 description: What problem AsterYggdrasil solves, who it fits, who it does not, the licence and beta reality, and the boundaries to know before deploying.
 ---
 
-:::tip[This is not the integration guide]
-If you only want to run the service first, go straight to [Getting Started](/en/start/quick-start/) — this page won't help with that.
+:::tip[This page teaches no operations]
+This one reads more like the author's own account.
 
-If you want to judge whether this project can be handed your server today, and where it is still rough, keep reading.
+If you only want to run the service first, go straight to [Getting Started](/en/start/quick-start/) — this page won't help with that. If you want to judge whether this project can be handed your server today, and where it is still rough, keep reading.
 :::
 
 ## What It Solves
 
 To give players accounts, skins, and capes, a server owner usually faces two options: hand player identity to a third-party skin site, or assemble a PHP skin site plus a pile of temporary scripts. The first puts player data and texture files in someone else's hands; the second burns you out on maintenance sooner or later.
 
-AsterYggdrasil is the third option: a self-hosted Minecraft skin site and Yggdrasil/authlib-injector authentication server. Account login, Minecraft profiles, skin/cape textures, launcher authentication, and server join verification all live inside your own service: the database, the texture files, and the signing keys are yours.
+I wrote AsterYggdrasil to offer a third option: a self-hosted Minecraft skin site and Yggdrasil/authlib-injector authentication server. Account login, Minecraft profiles, skin/cape textures, launcher authentication, and server join verification all live inside your own service — the database, the texture files, and the signing keys are yours.
 
 It is not an empty shell. The current code actually ships:
 
@@ -27,17 +27,17 @@ It is not an empty shell. The current code actually ships:
 
 These are implemented backend capabilities, not roadmap promises. The docs hold to that boundary too: unfinished work is never presented as available functionality.
 
-The licence, stated up front: dual-licensed under MIT / Apache-2.0. There is no paid tier and no feature wall — every capability ships with the open-source repository. To evaluate it, fork it and run it; to change it, change it.
-
 ## Who It Fits
 
-If you run a Minecraft server in the authlib-injector or offline-login ecosystem and want players to manage their own accounts, profile names, skins, and capes, AsterYggdrasil is worth a try.
+If you run a Minecraft server in the authlib-injector or offline-login ecosystem and want players to manage their own accounts, profile names, skins, and capes, AsterYggdrasil may fit you.
 
-If you refuse to host player identity and textures on a platform you do not control, and want the database, texture files, signing keys, and backups in your own hands, this is built for you too.
+If you refuse to host player identity and textures on a platform you do not control, and want the database, texture files, signing keys, and backups in your own hands, AsterYggdrasil may fit you.
 
-If you are building a custom launcher, skin site, or server panel and want a Rust backend base for Yggdrasil protocol work, start from it directly.
+If you are building a custom launcher, skin site, or server panel and want a Rust backend base for Yggdrasil protocol work, AsterYggdrasil may fit you.
 
-If you want a single-binary deployment instead of maintaining a PHP runtime, web server modules, and a stack of extensions, the direction matches too.
+If you want a single-binary deployment instead of maintaining a PHP runtime, web server modules, and a stack of extensions, AsterYggdrasil may fit you.
+
+Those "may"s are deliberate. Skin sites sit close to each server's own operating habits; deploying it once and trying it is more honest than reading ten pages of introduction.
 
 ## Who Should Wait
 
@@ -46,6 +46,14 @@ If you need a polished commercial-grade operations panel and do not plan to vali
 If you need multi-instance high availability, a mature ban system, or a full commercial operations panel, the current version cannot carry those scenarios. Object storage supports local, S3, and MinIO; textures and uploaded avatars use the same backend. S3/MinIO uses server-side streaming uploads and does not support client presigned uploads.
 
 If your target is Mojang official online mode, this project is not built for that scenario: it only does self-hosted Yggdrasil/authlib-injector integration.
+
+Owning these boundaries matters. A skin site that promises too much ends up hurting players' data.
+
+## Dual Licence, No Paid Tier
+
+The licence, stated up front: dual-licensed under MIT / Apache-2.0. There is no paid tier and no feature wall — every capability ships with the open-source repository. To evaluate it, fork it and run it; to change it, change it.
+
+I do not want a skin-site project that only lives while it lives in my hands. It was born because assembling skin sites by hand wears people down; if another server owner hits the same wall someday, I want them to start from something, not from zero.
 
 ## Current Boundaries
 

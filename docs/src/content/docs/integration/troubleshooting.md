@@ -3,9 +3,17 @@ title: "故障排查"
 description: AsterYggdrasil 故障排查，按启动、登录、进服、材质、签名、公开 URL 和存储一致性问题分流。
 ---
 
-:::tip[先按症状找]
-这页按用户看到的现象排查，不按源码模块排查，覆盖启动器找不到认证服务器、登录失败、进服失败、材质不显示、验签失败、上传失败和存储一致性这些现象。按你看到的现象往下找对应章节即可，不必通读。动手检查前先确认公开 URL、profile、token 和材质路径这几处常见配置；无论多着急，都不要直接修改数据库。速查表对不上的现象，把报错原文、发生时间和刚做过的操作发给站点管理员。
-:::
+这一篇覆盖接入后最常见的几类异常：启动器找不到认证服务器、登录失败、进服失败、皮肤不显示、验签失败、材质上传失败、材质 404 和一致性检查失败。  
+按你看到的现象往下找对应章节即可，不必通读。
+
+如果你的现象不在本篇范围内，把报错原文、发生时间和刚做过的操作收集好，再看 [还没解决](#还没解决)。
+
+排查前先确认两件事：
+
+1. 现象发生在哪一段：启动器添加服务器、账号登录、进服验证、材质显示，对不上环节的检查都是白费
+2. 四处常见配置是否就位：公开 URL、账号下的 profile、token、材质路径
+
+无论多着急，都不要直接修改数据库。
 
 ## 速查表
 
@@ -45,7 +53,7 @@ X-Authlib-Injector-API-Location: /api/yggdrasil/
 
 ## 启动器登录失败
 
-按顺序检查：
+按这个顺序检查：
 
 1. 用站点账号用户名或邮箱登录，不要把 Minecraft profile name 当成账号，除非管理员启用了 `yggdrasil_allow_profile_name_login`。
 2. 确认账号密码能在站点登录。
@@ -62,7 +70,7 @@ POST /api/yggdrasil/authserver/authenticate
 
 ## 启动器登录成功但不能进服
 
-最常见原因是账号下没有 Minecraft profile。登录账号和进服身份不是一回事。
+最常见原因是账号下没有 Minecraft profile——登录账号和进服身份不是一回事。
 
 先让用户在站点创建 profile，再重新登录启动器。
 
@@ -82,7 +90,7 @@ POST /api/yggdrasil/authserver/authenticate
 https://skin.example.com/api/yggdrasil/textures/{hash}
 ```
 
-继续检查：
+按这个顺序继续检查：
 
 - URL 是否是绝对 URL。
 - 浏览器或客户端机器是否能访问这个 URL。
@@ -132,7 +140,7 @@ metadata 里有 `signaturePublickey`。签名 key 轮换后，旧 metadata 里�
 GET /api/yggdrasil/textures/{hash}
 ```
 
-如果返回 404：
+如果返回 404，按这个顺序看：
 
 - 确认 hash 来自当前 profile textures property。
 - 确认 object storage backend 可访问：local 目录已挂载，或 S3/MinIO bucket、凭据和 `base_path` 配置正确。
@@ -140,3 +148,12 @@ GET /api/yggdrasil/textures/{hash}
 - 确认数据库和 object storage 是同一时间点的备份。
 
 如果 `yggdrasil-storage-consistency-check` 报错，先不要跑清理。先确认是不是恢复备份漏了对象存储，或者有人绕过服务层手工删文件。
+
+## 还没解决
+
+按这个顺序把信息收集齐，再开 issue 或发给站点管理员：
+
+1. 报错原文，原样保留；协议错误体里的 `error` 和 `errorMessage` 不要翻译或省略
+2. 现象发生的时间和你刚做过的操作
+
+这些是定位问题最快的线索。

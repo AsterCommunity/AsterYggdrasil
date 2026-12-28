@@ -1,10 +1,11 @@
 ---
 title: Custom Frontend
-description: Configuration, path rules, cache and CSP behaviour for replacing the built-in app or landing page, disabling the landing page or pointing it at an external site, plus the public API a custom frontend can rely on.
+description: Configuration, path rules, cache and CSP behaviour for replacing the built-in app or landing page, disabling the landing page or pointing it at an external site, the public API a custom frontend can rely on, and migrating from the old frontend-override directory.
 ---
 
 :::tip[What this page covers]
-Read this when you want to replace the built-in app or the landing page, point the landing at your own static site or an external address, find the public endpoints a custom landing can rely on, or migrate from `./frontend-override`.
+The AsterYggdrasil frontend is replaceable: both the built-in app and the landing page can be swapped for your own build without recompiling the binary. This page covers path ownership, the `[frontend]` configuration, caching and CSP behaviour, and the public endpoints a custom landing can rely on.
+It is written for **developers who want to replace or hack on the frontend**, not for everyday users or administrators.
 :::
 
 AsterYggdrasil splits the site by the **first path segment**:
@@ -71,10 +72,21 @@ In `redirect` mode `/` deliberately does not answer with a 3xx: launchers such a
 | `/static/**`, `/favicon.svg` | `public, max-age=86400`, with ETag |
 | PWA files (`sw.js`, `manifest.webmanifest`, ...) | `no-cache` |
 
-- App HTML (including what `/` returns in `builtin` mode) always uses the built-in CSP and cannot be relaxed. A `dir` landing page and the `redirect` bridge page can set their own with `landing_csp` (for example for external fonts or analytics); setting it in any other mode fails startup.
+- App HTML (including what `/` returns in `builtin` mode) always uses the built-in CSP and cannot be relaxed. A `dir` landing page and the `redirect` bridge page can set their own with `landing_csp` (for example for external fonts or analytics); setting it in any other mode fails startup. `landing_csp` is the only place where the CSP can be relaxed.
 - `/static/**`, `/favicon.svg`, `/sw.js` and `/registerSW.js` always come from the app side; same-named files in `landing_dir` are not served.
 - Every frontend HTML response and every landing redirect carries `X-Authlib-Injector-API-Location: /api/yggdrasil/`, so players can paste the bare site URL into a launcher. `/` answers both `GET` and `HEAD` (some launchers probe with `HEAD`).
-- `%ASTERYGGDRASIL_TITLE%`, `%ASTERYGGDRASIL_DESCRIPTION%`, `%ASTERYGGDRASIL_FAVICON_URL%`, `%ASTERYGGDRASIL_WORDMARK_DARK_URL%`, `%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%`, `%ASTERYGGDRASIL_VERSION%` and `%ASTERYGGDRASIL_CSP%` in HTML are replaced with site settings when served.
+
+These placeholders are replaced when HTML is served:
+
+| Placeholder | Source | Meaning |
+| --- | --- | --- |
+| `%ASTERYGGDRASIL_TITLE%` | Site settings | Site title |
+| `%ASTERYGGDRASIL_DESCRIPTION%` | Site settings | Site description |
+| `%ASTERYGGDRASIL_FAVICON_URL%` | Site settings | Favicon URL |
+| `%ASTERYGGDRASIL_WORDMARK_DARK_URL%` | Site settings | Wordmark resource URL |
+| `%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%` | Site settings | Wordmark resource URL |
+| `%ASTERYGGDRASIL_VERSION%` | Server build | Deployed version |
+| `%ASTERYGGDRASIL_CSP%` | Built-in policy | The page's baseline `Content-Security-Policy` |
 
 ## Path safety
 
@@ -102,3 +114,10 @@ Older releases read the whole frontend from `./frontend-override` in the process
 
 - In this release, when `app_dir` is unset and `./frontend-override/index.html` is a regular file inside the directory whose module entry `<script src>` points at `/app/assets/` (that is, it was built for `/app/`), it is used as `app_dir` with a warning in the log. Otherwise, for example for an old build that still uses `/` as its base, the server logs a warning and uses the embedded app; rebuild for `/app/`.
 - To migrate, put the build anywhere and set `app_dir` (or `landing_dir`) under `[frontend]`. In Docker, mount a read-only volume and point `ASTER__FRONTEND__APP_DIR` at it.
+
+## Practical advice
+
+- **Local development** — build the custom landing directly on the public endpoints above; the rest of `/api/v1/**` can be called but carries no compatibility promise, so keep critical flows off it.
+- **Go-live replacement** — change only `app_dir` / `landing_dir` under `[frontend]`, not the binary; the directory must contain `index.html`.
+- **Never assume the texture library exists** — landing modes other than `builtin` ship no library page; build one on the public endpoints if you want it, or let the links fall back to the built-in pages.
+- **Version alignment** — binary upgrades can bring new endpoints or behaviour changes; re-test your custom frontend with every release, using the OpenAPI description attached to it.

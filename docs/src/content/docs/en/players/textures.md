@@ -1,9 +1,18 @@
 ---
 title: "Textures and Wardrobe"
-description: "The player view of textures: uploading to the wardrobe, binding to a profile, direct launcher uploads, and using the public texture library."
+description: "The player view of textures: the two upload routes, the wardrobe and public library, upload requirements, and the public read address."
 ---
 
-Textures have two entry points; pick by the tool you use. **Launchers and authlib-injector-compatible tools go through the Yggdrasil upload interface**, which writes the texture straight onto the target profile. **Web management goes through the wardrobe and binding interfaces**: upload to your wardrobe first, then bind it to a profile.
+:::tip[What this page covers]
+Skins and capes from the player's point of view: where to upload them, how to bind them to a profile, and how the public texture library works. Pick a route by the tool you use; there is no need to sort out protocol details first. For the admin side of review and takedowns, see [Public Texture Library Management](/en/admin/texture-library/).
+:::
+
+## Two upload routes
+
+Textures have two entry points; pick by the tool you use:
+
+- **Launchers and authlib-injector-compatible tools** go through the Yggdrasil upload interface, which writes the texture straight onto the target profile.
+- **Web management** goes through the wardrobe and binding interfaces: upload to your wardrobe first, then bind it to a profile.
 
 The Yggdrasil upload interface, used by launchers and authlib-injector-compatible tools:
 
@@ -31,7 +40,7 @@ The wardrobe is the user's own texture library. Textures uploaded to the wardrob
 The usual player flow:
 
 1. Upload the skin/cape to the wardrobe.
-2. Submit it to the public library — submission is the intent to publish; there is no "make it public first" step.
+2. Submit it to the public library. Submission is the intent to publish; there is no "make it public first" step.
 3. If review is required, wait for the admin to approve the review round; if not, the submission becomes `published` immediately.
 4. Other signed-in users can copy the texture from the public library into their own wardrobe.
 
@@ -52,11 +61,11 @@ POST   /api/v1/me/wardrobe/textures/{texture_id}/library-submission
 DELETE /api/v1/me/wardrobe/textures/{texture_id}/library-submission
 ```
 
-Copying a library texture requires sign-in. The copy creates or reuses a texture record in the current user's wardrobe and stays private by default — it is not republished automatically.
+Copying a library texture requires sign-in. The copy creates or reuses a texture record in the current user's wardrobe and stays private by default; it is not republished automatically.
 
 The public library only shows published textures. Never-submitted, pending, rejected and unpublished textures do not appear in the public list or public detail views.
 
-If your texture is rejected or unpublished, the wardrobe shows the library status and the review/handling note. The texture file itself stays in your wardrobe unless you delete it. An unpublished texture must be resubmitted and pass review before it can bind to a profile again.
+If your texture is rejected or unpublished, the wardrobe shows the library status and the review/handling note. The texture file itself stays in your wardrobe unless you delete it. An unpublished texture must be resubmitted and pass review before it can bind to a profile again. Review rounds, reports and takedowns are covered from the admin side in [Public Texture Library Management](/en/admin/texture-library/).
 
 ## Upload requirements
 
@@ -65,7 +74,7 @@ Uploads must be `image/png`. Allowed sizes:
 - skin: multiples of `64x32`, or multiples of `64x64`.
 - cape: multiples of `64x32`, or multiples of `22x17`.
 
-Legacy `22x17` capes are padded with transparency onto the standard canvas before storage; the server keeps only the re-encoded PNG and does not retain the original upload — this is by design, not a failed upload. For the mechanics of validation, re-encoding and hashing, see [Texture Processing](/en/reference/textures/).
+Legacy `22x17` capes are padded with transparency onto the standard canvas before storage; the server keeps only the re-encoded PNG and does not retain the original upload — this is by design, not a failed upload. For the mechanics of validation, re-encoding and hashing, see [Texture Processing](/en/reference/textures/). If an upload is refused, check the format and sizes in this section first; if everything matches and it still fails, move on to [Troubleshooting](/en/integration/troubleshooting/).
 
 ## Public read address
 

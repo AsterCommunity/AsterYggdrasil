@@ -1,11 +1,11 @@
 ---
 title: "Minecraft Profiles"
-description: "A Minecraft profile is the player's identity in the Yggdrasil protocol. Site accounts handle login; profiles handle the player name, UUID, and texture propertie…"
+description: "The player view of Minecraft profiles: creating, renaming and deleting them, how they divide work with the wardrobe, and the matching admin APIs."
 ---
 
-This page covers managing the Minecraft profiles under your account: creating, renaming, deleting, and how profiles divide work with the wardrobe. The matching admin APIs are on this page too.
-
-A profile is your identity on the server: the player name, UUID, and texture properties all belong to it, while signing in stays with your site account. The two are not interchangeable.
+:::tip[What this page covers]
+The Minecraft profiles under your account: creating, renaming, and deleting them, plus how profiles divide work with the wardrobe. A profile is your identity on the server: the player name, UUID, and texture properties all belong to it, while signing in stays with your site account. The two are not interchangeable.
+:::
 
 AsterYggdrasil models profiles separately instead of mixing them into the user table, so one site account can own multiple Minecraft profiles and administrators can inspect the account-to-profile relationship clearly.
 
@@ -50,15 +50,15 @@ DELETE /api/v1/me/wardrobe/textures/{texture_id}
 
 Then bind one of them to a profile's skin or cape slot.
 
-This does not conflict with direct Yggdrasil upload: direct upload writes the processed texture onto the target profile, which is the route launchers take; the wardrobe is your personal texture library, better suited to reuse and management.
+This does not conflict with direct Yggdrasil upload: direct upload writes the processed texture onto the target profile, which is the route launchers take; the wardrobe is your personal texture library, better suited to reuse and management. For upload requirements, the public library, and the full picture of both routes, see [Textures and Wardrobe](/en/players/textures/).
 
 ## Name Rules
 
-Profile names support controlled renames through the API. To change a name, use the user or administrator rename API — **not a direct database edit**: launcher caches, tokens, audit logs, server allowlists, and texture properties all carry the name, and a database edit leaves them stale.
+Profile names support controlled renames through the API. To change a name, use the user or administrator rename API. The server keeps the original profile UUID, texture bindings, and audit trail; Yggdrasil tokens bound to that profile are marked temporarily invalid, and the launcher refreshes to receive a new token with the new name.
 
-1. The server keeps the original profile UUID, texture bindings, and audit trail.
-2. Yggdrasil tokens bound to that profile are marked temporarily invalid.
-3. The launcher refreshes to receive a new token with the new name.
+:::caution[Never edit the database directly]
+Launcher caches, tokens, audit logs, server allowlists, and texture properties all carry the name. Editing the database directly bypasses the API and leaves all of them stale.
+:::
 
 There is no name history table in the current model.
 

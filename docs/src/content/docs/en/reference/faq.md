@@ -3,6 +3,8 @@ title: "FAQ"
 description: AsterYggdrasil FAQ covering accounts, profiles, launchers, textures, deployment, and current feature boundaries.
 ---
 
+This page is not a full troubleshooting manual; it only answers the common questions in one place. If you are chasing a live failure, find your symptom in [Troubleshooting](/en/integration/troubleshooting/) first — faster than reading this page end to end.
+
 ## Is AsterYggdrasil a replacement for Mojang online mode?
 
 No. It only does self-hosted Yggdrasil/authlib-injector integration: hosting your own site accounts, Minecraft profiles, and textures. Mojang official online-mode servers are not the goal of this project.

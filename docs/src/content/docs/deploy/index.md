@@ -1,40 +1,62 @@
 ---
 title: "部署总览"
-description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反向代理、持久化、备份和验收组织。
+description: AsterYggdrasil 部署总览，按场景主路径选路、上线前确认、支持的数据库、多实例边界和离线数据库迁移组织。
 ---
 
-:::tip[这一篇覆盖什么]
-这是部署分区的入口页：按你的处境从下面的速查表选路径，上线前对着"上线前先确认"逐项过一遍。具体操作步骤在各自的页里：[Docker 部署](/deploy/docker/)、[运维 CLI](/deploy/cli/)、[升级到 beta.3](/deploy/upgrade/)；这页只负责选路和验收。
-想先看实际运行效果，可以直接访问 [在线 Demo](https://demo.yggdrasil.astercosm.com/)（Railway 托管的演示实例，PostgreSQL + 持久卷）。
+:::tip[这一页干什么]
+先按你的处境选一条主路径，再跟着对应场景页走：
+
+| 处境 | 适合谁 | 主路径 |
+| --- | --- | --- |
+| 第一次接触，先跑通链路 | 想先在本机看到皮肤挂上去 | [快速开始](/start/quick-start/) |
+| 单实例 Docker | 一台服务器、小规模皮肤站 | [Docker 部署](/deploy/docker/) |
+| 不想管服务器 | 交给托管平台 | [Railway 模板](https://railway.com/deploy/asteryggdrasil)（PostgreSQL + 持久卷预配好） |
+| 已经部署完，准备上线 | 逐项过上线检查 | 本页的[上线前先确认](#上线前先确认) |
+| 要在 shell 里做运维操作 | 换数据库后端、把操作纳入脚本 | [运维 CLI](/deploy/cli/) |
+| 从 beta.2 及更早升级 | 老实例 | [升级到 beta.3](/deploy/upgrade/) |
+
+想先看实际运行效果，直接访问 [在线 Demo](https://demo.yggdrasil.astercosm.com/)（Railway 托管的演示实例，PostgreSQL + 持久卷）。
+还没决定选哪条？先看 [部署形态选择](/start/choose-deployment/)。
 :::
 
-## 入口速查
+AsterYggdrasil 是单服务交付：管理面板、公共材质库和 Yggdrasil API 都由同一个进程提供。
+部署时最重要的事只有三件：
 
-从你想做的事进，每行直达对应页。
-
-| 你想做什么 | 去哪里 |
-| --- | --- |
-| 先在线体验一下 | [在线 Demo](https://demo.yggdrasil.astercosm.com/) |
-| 用 Railway 模板一键托管上线 | [Railway 模板](https://railway.com/deploy/asteryggdrasil)（PostgreSQL + 持久卷预配好） |
-| 先在本机跑通 | [快速开始](/start/quick-start/) |
-| 用 Docker 上线 | [Docker 部署](/deploy/docker/) |
-| 查运维命令的参数和用法 | [运维 CLI](/deploy/cli/) |
-| 配公开访问地址 | [配置和密钥](/reference/config/) |
-| 排查启动器、皮肤、进服问题 | [故障排查](/integration/troubleshooting/) |
-| 理解材质和上传头像保存在哪里 | [对象存储](/admin/object-storage/) |
+- 让服务稳定运行
+- 让材质 URL 和启动器发现入口在客户端真的可达
+- 把数据库和材质对象一起保存好
 
 ## 上线前先确认
 
 容器启动成功不等于上线完成。AsterYggdrasil 是启动器、Minecraft 客户端和服务端都要访问的认证服务器，下面每一项确认的都是真实承诺：站点公网可达、材质 URL 正确、数据可恢复。清单没过就上线，问题会在玩家登录或加载皮肤时才暴露。
 
-上线前至少确认：
+### 公开 URL 与启动器发现
 
 - 站点可以通过 HTTPS 域名访问。
 - `/api/yggdrasil` 返回 metadata。
 - 首页 `/` 保留 `X-Authlib-Injector-API-Location` 响应头。
 - `public_site_url` 或 `yggdrasil_public_base_url` 能生成客户端可访问的材质 URL。
 - `skinDomains` 覆盖材质 URL 的 host。
+
+材质 URL 会写进 Yggdrasil `textures` property，客户端拿到什么地址就用什么地址加载皮肤，所以它必须是客户端可达的绝对 URL，例如：
+
+```text
+https://skin.example.com/api/yggdrasil/textures/{hash}
+```
+
+这个地址如果只能在服务器本机访问，启动器和 Minecraft 客户端就无法加载皮肤。皮肤加载失败时，优先检查公开 URL 和反向代理配置。
+
+### 数据可恢复
+
 - 数据库、`config.toml` 和 object storage backend 已经持久化或可恢复。
+
+至少备份三类数据：
+
+- 数据库。
+- `config.toml` 或等价的 secret/config 管理记录。
+- object storage backend。local backend 默认类似 `data/storage`；S3/MinIO backend 需要备份桶内对象和对应配置。
+
+数据库和 object storage 要作为一组恢复。只恢复数据库会出现 missing object；只恢复对象存储会出现 orphan object。
 
 ## 支持的数据库
 
@@ -58,16 +80,6 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 4. 配置 `public_site_url`，需要高级路径时再配 `yggdrasil_public_base_url`。
 5. 用真实启动器登录一次，并进一次测试服务器。
 6. 备份数据库、`config.toml` 和 object storage backend。
-
-## 公开 URL 是核心
-
-材质 URL 会写进 Yggdrasil `textures` property，客户端拿到什么地址就用什么地址加载皮肤，所以它必须是客户端可达的绝对 URL，例如：
-
-```text
-https://skin.example.com/api/yggdrasil/textures/{hash}
-```
-
-这个地址如果只能在服务器本机访问，启动器和 Minecraft 客户端就无法加载皮肤。皮肤加载失败时，优先检查公开 URL 和反向代理配置。
 
 ## 多实例边界
 
@@ -123,12 +135,12 @@ PostgreSQL 目标必须直连数据库或使用 session pooling；不支持 PgBo
 
 同一目标库同时只允许一个 apply。SQLite 在数据库文件旁保留 `.migration.lock` 锁文件，由操作系统在进程退出时释放锁；不要在迁移期间删除它。Unix 下拒绝具有多个硬链接的 SQLite 目标，避免不同路径绕过该锁。复制表必须具有主键，保证分批及续跑顺序稳定。
 
-## 备份对象
+## 部署之后：运维生命周期
 
-至少备份三类数据：
+上线只是开始。这些主题属于日常运维，不在部署场景页里展开：
 
-- 数据库。
-- `config.toml` 或等价的 secret/config 管理记录。
-- object storage backend。local backend 默认类似 `data/storage`；S3/MinIO backend 需要备份桶内对象和对应配置。
-
-数据库和 object storage 要作为一组恢复。只恢复数据库会出现 missing object；只恢复对象存储会出现 orphan object。
+- [升级到 beta.3](/deploy/upgrade/)：Forge 账号内核迁移，不可回滚，升级前清单要整个读完再动手
+- [运维 CLI](/deploy/cli/)：serve 角色、密码哈希、跨数据库迁移的参数和用法
+- [故障排查](/integration/troubleshooting/)：启动器、皮肤、进服问题按症状定位
+- [对象存储](/admin/object-storage/)：材质和上传头像保存在哪里
+- [配置和密钥](/reference/config/)：公开 URL 等配置项的完整参考

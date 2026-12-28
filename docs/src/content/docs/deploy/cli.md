@@ -8,9 +8,7 @@ description: "AsterYggdrasil 运维 CLI 参考：serve 启动角色、hash-passw
 **日常改配置优先走管理后台**；把操作纳入脚本、要换数据库后端、要确认部署的二进制身份，才需要这一篇。
 :::
 
-## 一个可执行文件，两种用法
-
-不带子命令直接运行 `aster_yggdrasil` 是启动服务（所有角色）；带子命令时执行运维操作。用 `cargo run` 时传子命令要加 `--`，例如 `cargo run -- serve api`。
+所有运维子命令都在同一个 `aster_yggdrasil` 可执行文件里：不带子命令直接运行是启动服务（所有角色）；带子命令时执行运维操作。用 `cargo run` 时传子命令要加 `--`，例如 `cargo run -- serve api`。
 
 运行目录不是实例目录时，统一指定 `--config-file /srv/asteryggdrasil/data/config.toml` 或 `--data-dir /srv/asteryggdrasil/data`。
 
@@ -28,6 +26,14 @@ description: "AsterYggdrasil 运维 CLI 参考：serve 启动角色、hash-passw
 - `api` 进程不领取任务，`worker` 进程只回答健康探针（`GET /health` 存活、`GET /health/ready` 就绪）。
 - 就绪探针在进程完成启动装配前返回 503；优雅关闭开始后，存活探活仍返回 200，就绪探针转为 503，让编排器把 draining 进程摘出轮转。
 - 多实例与 cluster profile 的边界见[部署总览](/deploy/)的"多实例边界"一节。
+
+## 脚本中的输出与退出码
+
+- 命令结果写 stdout；错误、交互提示和迁移进度写 stderr。重定向 stdout 不会关闭 stderr 上的提示，自动化写入仍须显式确认。
+- `database-migrate` 支持 `--output-format auto|json|pretty-json|human`：`auto`（默认）在交互终端上是 `human`，重定向时是 `json`。
+- JSON 成功输出是 `{"ok":true,"data":{…}}`，失败是 `{"ok":false,"error":{"code":"…","message":"…"}}`。
+- 退出码：`0` 成功；`1` 失败（包括非交互终端缺少 `--yes` 被拒绝）；`130` 用户取消（确认提示上 Ctrl+C / Esc）。
+- 终端配色遵循 `NO_COLOR`、`CLICOLOR_FORCE` 和 `TERM=dumb`。
 
 ## 命令速查
 
@@ -64,14 +70,6 @@ Cargo 默认 feature 是 `server` + `operations-cli`：
 - `database-migrate`：需要 `operations-cli`（默认构建包含）。
 
 仅服务构建用 `cargo build --no-default-features --features server`；该形态下 `database-migrate` 不可用，`hash-password` 只能通过管道输入。
-
-## 脚本中的输出与退出码
-
-- 命令结果写 stdout；错误、交互提示和迁移进度写 stderr。重定向 stdout 不会关闭 stderr 上的提示，自动化写入仍须显式确认。
-- `database-migrate` 支持 `--output-format auto|json|pretty-json|human`：`auto`（默认）在交互终端上是 `human`，重定向时是 `json`。
-- JSON 成功输出是 `{"ok":true,"data":{…}}`，失败是 `{"ok":false,"error":{"code":"…","message":"…"}}`。
-- 退出码：`0` 成功；`1` 失败（包括非交互终端缺少 `--yes` 被拒绝）；`130` 用户取消（确认提示上 Ctrl+C / Esc）。
-- 终端配色遵循 `NO_COLOR`、`CLICOLOR_FORCE` 和 `TERM=dumb`。
 
 ## 用环境变量代替常用参数
 
@@ -122,7 +120,21 @@ printf '%s' "$PW" | aster_yggdrasil hash-password
 
 ## 跨数据库迁移：`database-migrate`
 
-这个命令把现有实例的数据库数据整体复制到另一个 SQLite / PostgreSQL / MySQL 实例，并自动把目标 schema 补到当前版本。它不是日常启动时的自动 schema 迁移；升级旧实例时先用当前版本启动一次完成 schema 迁移，再执行复制，详见[部署总览](/deploy/#离线数据库迁移)。
+这个命令是给"换数据库后端"用的。
+它不是日常启动时的自动 schema 迁移，而是把现有实例的数据库数据整体复制到另一个 SQLite / PostgreSQL / MySQL 实例，并自动把目标 schema 补到当前版本。升级旧实例时，先用当前版本启动一次完成 schema 迁移，再执行复制，完整操作规范见[部署总览](/deploy/#离线数据库迁移)。
+
+最常见的场景：
+
+- SQLite 迁到 PostgreSQL 或 MySQL
+- PostgreSQL 和 MySQL 之间做后端切换
+- 迁移演练
+
+推荐顺序：
+
+1. 先跑一次 `--dry-run` 预览
+2. 用 `--yes` 正式执行写入
+3. 用 `--verify-only` 做只读复核
+4. 报告里 `ready_to_cutover = true` 且核对结果后，再切换部署配置
 
 参数一览：
 
@@ -150,3 +162,10 @@ printf '%s' "$PW" | aster_yggdrasil hash-password
 - 该命令只迁移数据库；材质对象不移动，`storage_key` 原样保留。MySQL 版本要求、PgBouncer 限制、SQLite 锁文件等边界条件见[部署总览](/deploy/#离线数据库迁移)。
 
 验证码字体以外的常见坑都在部署总览里；从旧版升级前还要按[升级到 beta.3](/deploy/upgrade/) 检查密钥与设置范围。
+
+## 什么时候优先看这页
+
+- 要把启动、密码哈希或迁移动作纳入脚本
+- 准备从 SQLite 切到 PostgreSQL / MySQL，或先做迁移演练
+- 升级或回滚后，确认实际运行的二进制身份
+- 配置 metrics Basic 认证，需要离线生成 Argon2id 哈希

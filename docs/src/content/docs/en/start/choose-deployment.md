@@ -1,17 +1,15 @@
 ---
 title: "Choose a Deployment"
-description: "Pick how AsterYggdrasil should run based on scale and purpose: online demo, local development, single-instance Docker, or cluster."
+description: "Pick how AsterYggdrasil should run based on scale and purpose: online demo, local development, single-instance Docker, or cluster, plus where to go once deployed."
 ---
 
 :::tip[This page only routes]
-This page contains no deployment steps. Rule out the simplest cases first: if this is a development or evaluation run on your own machine, there is nothing to choose — go straight to [Quick Start](/en/start/quick-start/). If you only want to see the UI and flows, the [online demo](https://demo.yggdrasil.astercosm.com/) needs nothing installed.
+Full deployment steps live in the [Deployment Overview](/en/deploy/). This page helps you pick one main path by scale and environment, then sends you straight there. Rule out the simplest cases first: if this is a development or evaluation run on your own machine, there is nothing to choose, so go straight to [Quick Start](/en/start/quick-start/). If you only want to see the UI and flows, the [online demo](https://demo.yggdrasil.astercosm.com/) needs nothing installed.
 :::
-
-AsterYggdrasil has four typical operating shapes:
 
 ## Which shape fits
 
-| Your situation | Shape | Path |
+| Your situation | Recommended shape | Scenario page |
 | --- | --- | --- |
 | You only want to see the UI and flows | Online demo | Visit the [demo instance](https://demo.yggdrasil.astercosm.com/) (Railway-hosted, PostgreSQL + persistent volume) |
 | You want hosted one-click deployment | Railway template | [Deploy on Railway](https://railway.com/deploy/asteryggdrasil) (PostgreSQL + persistent volume provisioned; you still own the pre-launch checks) |
@@ -19,7 +17,7 @@ AsterYggdrasil has four typical operating shapes:
 | Production on one server | Single-instance Docker | [Docker Deployment](/en/deploy/docker/) |
 | Multiple instances sharing state, high availability | Cluster | Read [cluster prerequisites](#cluster-prerequisites) first, then [Docker Deployment](/en/deploy/docker/) |
 
-Rule of thumb: for a first production deployment, prefer single-instance Docker. If SQLite plus local files is acceptable, stay single-instance; go cluster only when you need horizontal scaling or multi-instance resilience — cluster requires all four shared dependencies at once and refuses to start if any is missing, so there is no reason to take on those four dependencies without a real multi-instance need. If you would rather not manage a server, take the Railway template and still work through the pre-launch checks in the [Deployment Overview](/en/deploy/). For development or evaluation, just run locally; the default SQLite + in-memory cache needs nothing extra installed.
+For a first production deployment, prefer single-instance Docker. For development or evaluation, just run locally; the default SQLite + in-memory cache needs nothing extra installed. If SQLite plus local files is acceptable, stay single-instance; go cluster only when you need horizontal scaling or multi-instance resilience — cluster requires all four shared dependencies at once and refuses to start if any is missing, so there is no reason to take on those four dependencies without a real multi-instance need. If you would rather not manage a server, take the Railway template and still work through the pre-launch checks in the [Deployment Overview](/en/deploy/).
 
 ## Single instance vs cluster
 
@@ -52,3 +50,9 @@ Field definitions live in the [configuration reference](/en/reference/config/).
 After connecting and before running any migration, the service checks the server version: MySQL below 8.0.19, MariaDB (even over a `mysql://` URL), TiDB, and servers whose version cannot be read are all refused at startup with the reason stated, and the database is left untouched.
 
 Why: AsterForge relies on `CHECK` constraints that MySQL only enforces from 8.0.16, and on derived-table row constructors from 8.0.19; MariaDB and TiDB use different version schemes, and expression indexes plus those SQL features behave incompatibly.
+
+## After deployment
+
+- What to confirm item by item before launch → "Confirm before launch" in the [Deployment Overview](/en/deploy/)
+- Command-line entry points for migrations and password hashing → [Operations CLI](/en/deploy/cli/)
+- Version upgrades → [Upgrading to beta.3](/en/deploy/upgrade/)

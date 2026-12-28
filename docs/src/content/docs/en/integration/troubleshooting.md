@@ -3,9 +3,17 @@ title: "Troubleshooting"
 description: AsterYggdrasil troubleshooting organized by startup, login, server join, textures, signatures, public URLs, and storage consistency.
 ---
 
-:::tip[Start from the symptom]
-This page follows what users see, not source-code modules, covering launchers that cannot find the auth server, login failures, join failures, missing textures, signature verification failures, upload failures, and storage consistency. Find your symptom below and jump to that section; there is no need to read the page through. Before checking anything, confirm the usual configuration suspects: public URLs, profiles, tokens, and texture paths. No matter how urgent, never edit the database directly. If nothing in the quick table matches, send the site admin the exact error text, when it happened, and what you did just before.
-:::
+This page covers the most common failure classes after integration: launchers that cannot find the auth server, login failures, join failures, missing skins, signature verification failures, upload failures, texture 404s, and consistency check failures.  
+Find your symptom below and jump to that section; there is no need to read the page through.
+
+If your symptom is not covered here, collect the exact error text, when it happened, and what you did just before, then read [Still Stuck](#still-stuck).
+
+Before diagnosing, confirm two things:
+
+1. Which stage the symptom is in: adding the server in the launcher, account login, join verification, or texture display — checking the wrong stage wastes the whole round
+2. Whether the four usual configuration suspects are in place: public URLs, the profile under the account, tokens, and texture paths
+
+No matter how urgent, never edit the database directly.
 
 ## Quick Table
 
@@ -62,7 +70,7 @@ This endpoint returns Yggdrasil protocol errors, not the project API envelope.
 
 ## Login Succeeds but Joining Fails
 
-The most common cause is that the account has no Minecraft profile. Account login and in-game identity are separate.
+The most common cause is that the account has no Minecraft profile — account login and in-game identity are separate.
 
 Ask the user to create a profile on the site, then log in from the launcher again.
 
@@ -82,7 +90,7 @@ Inspect the `textures` property from `profile/{uuid}` or `hasJoined`. After deco
 https://skin.example.com/api/yggdrasil/textures/{hash}
 ```
 
-Then check:
+Then check in this order:
 
 - The URL is absolute.
 - The browser or client machine can reach the URL.
@@ -132,7 +140,7 @@ Public reads use:
 GET /api/yggdrasil/textures/{hash}
 ```
 
-If it returns 404:
+If it returns 404, check in this order:
 
 - Confirm the hash comes from the current profile textures property.
 - Confirm the object storage backend is reachable: the local directory is mounted, or S3/MinIO bucket, credentials, and `base_path` are configured correctly.
@@ -140,3 +148,12 @@ If it returns 404:
 - Confirm the database and object storage are from the same backup point.
 
 If `yggdrasil-storage-consistency-check` reports failures, do not run cleanup first. Confirm whether a backup restore missed object storage or someone manually deleted storage files.
+
+## Still Stuck
+
+Collect this information in this order, then open an issue or send it to the site admin:
+
+1. The exact error text; keep protocol error bodies' `error` and `errorMessage` verbatim, untranslated and unabridged
+2. When the symptom happened and what you did just before
+
+These are the fastest clues to locate the problem.

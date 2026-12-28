@@ -72,13 +72,6 @@
 	line-height: 1.72;
 }
 
-.hero .tagline::first-line {
-	color: var(--sl-color-accent-high);
-	font-size: var(--sl-text-2xl);
-	font-weight: 700;
-	line-height: 1.4;
-}
-
 .hero .actions {
 	gap: 12px;
 	padding-top: 24px;

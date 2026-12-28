@@ -21,6 +21,8 @@ beta.3 is the first release running on the Forge account kernel: accounts, sessi
 10. **`auth.mfa_secret_key` is removed automatically; nothing to do.** No feature ever read this key. The next start removes it from `config.toml` (the previous file is kept as `config.toml.bak-*`). An environment variable that still sets it (`ASTER__AUTH__MFA_SECRET_KEY`) refuses the startup; unset it.
 11. **Register the new external sign-in callback URL.** Every provider now comes back to one callback, `https://<public origin>/api/v1/auth/external-auth/callback`, instead of `/api/v1/auth/external-auth/{kind}/{provider}/callback`. Before upgrading, add it to the redirect URIs of every OIDC/OAuth2 client registered at the identity providers (once per public site URL origin users sign in on); remove the old per-provider URIs after the upgrade. The old callback path answers 404.
 
+If anything here feels uncertain, run the whole upgrade once against a backup copy in a test environment before touching production.
+
 ## What changes for users
 
 - **Everyone signs in again**, in the panel and in every launcher. Earlier panel sessions and launcher tokens no longer work.
@@ -69,7 +71,7 @@ beta.3 is the first release running on the Forge account kernel: accounts, sessi
 - **Permanent mail failures are not retried.** A mail the SMTP server refuses permanently (a 5xx reply other than an authentication failure), or one with an unparsable recipient, fails on its first attempt.
 - **The admin overview counts temporarily invalid launcher tokens as active.** A launcher token that is temporarily invalid after a profile rename is still a live session, so the active launcher token count includes it.
 - **Database errors no longer show driver text** in responses.
-- **API clients:** new error codes `auth.access_review_required`, `auth.access_review_not_due`, `auth.recent_sign_in_required`, `auth.sign_in_again`, `auth.link_not_valid`, and `auth.email_change_limited`; resending an email change with none pending answers `404 auth.email_change_not_pending`; an administrator's `must_change_password: false` clears a required password change; `POST /api/v1/auth/logout` no longer reads a request body; the activation link is `POST /api/v1/auth/register/activate` (with the password), the email change is confirmed with `POST /api/v1/auth/email/change/confirm` and cancelled with `DELETE /api/v1/auth/email/change`, a reset link is checked with `GET /api/v1/auth/password/reset/preview`, and the access review after a reset is finished with `POST /api/v1/auth/access-review/finish` (when no review is due it answers HTTP 409 `auth.access_review_not_due` and changes no cookie: clients just continue); `GET /api/v1/auth/contact-verification/confirm` is removed.
+- **API clients:** new error codes `auth.access_review_required`, `auth.access_review_not_due`, `auth.recent_sign_in_required`, `auth.sign_in_again`, `auth.link_not_valid`, `auth.email_change_limited`; resending an email change with none pending answers `404 auth.email_change_not_pending`; an administrator's `must_change_password: false` clears a required password change; `POST /api/v1/auth/logout` no longer reads a request body; the activation link is `POST /api/v1/auth/register/activate` (with the password), the email change is confirmed with `POST /api/v1/auth/email/change/confirm` and cancelled with `DELETE /api/v1/auth/email/change`, a reset link is checked with `GET /api/v1/auth/password/reset/preview`, and the access review after a reset is finished with `POST /api/v1/auth/access-review/finish` (when no review is due it answers HTTP 409 `auth.access_review_not_due` and changes no cookie: clients just continue); `GET /api/v1/auth/contact-verification/confirm` is removed.
 - **`config.toml` is rewritten** on the first start into the new layout; the previous file is kept as `config.toml.bak-*`. The `[rate_limit.write]` section is removed: the admin API now takes the `[rate_limit.api]` tier. A configuration that still names the old `[texture_storage]` section is refused (the rename announced in v0.1.0-alpha.6; the compatibility alias is gone): rename the section to `[object_storage]`.
 
 ## Setting bounds
@@ -90,10 +92,15 @@ An out-of-range stored value refuses the startup, naming the key, except where t
 
 Invalid `network_trust.trusted_proxies` entries and rate-limit tiers that cannot be represented refuse the startup. With Redis as the cache, the eviction policy is checked at startup.
 
-## After you upgrade
+## After the upgrade, verify
 
-- Sign in again as an administrator and check the settings page.
-- Back up `config.toml` (it now holds `[secrets] master_key`) together with the database.
-- **Set the public site URL** (`public_site_url`) if it is empty. Until then, registration activation, password reset and the like return a config error (`config.public_site_url_required`), and the server log shows an ERROR at startup naming the setting that needs it. The settings page refuses to turn on activation, or to clear the URL while activation is on.
-- Re-send the invitations that were not accepted yet (they were voided).
-- Tell users to sign in again in their launchers.
+Work through this checklist once the upgrade is done:
+
+1. Sign in again as an administrator and check the settings page.
+2. Back up `config.toml` (it now holds `[secrets] master_key`) together with the database.
+3. **Set the public site URL** (`public_site_url`) if it is empty. Until then, registration activation, password reset and the like return a config error (`config.public_site_url_required`), and the server log shows an ERROR at startup naming the setting that needs it. The settings page refuses to turn on activation, or to clear the URL while activation is on.
+4. Re-send the invitations that were not accepted yet (they were voided).
+5. Sign in again with a real launcher: the old tokens are all void, so this one sign-in confirms both the metadata fetch and texture loading.
+6. Tell users to sign in again in their launchers.
+
+These checks are not ceremony — they are how you reassure yourself that the migration did not break some corner of the product.

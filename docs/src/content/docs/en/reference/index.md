@@ -3,13 +3,11 @@ title: "Reference"
 description: "AsterYggdrasil reference section: configuration fields, texture processing mechanics, FAQ, about, and the docs contributing guide."
 ---
 
-The reference section is not meant to be read cover to cover — it is meant to be looked up: field tables, mechanism boundaries, and quick-reference entries, each solving one specific problem. Scenario guides live in their own sections. Jump straight to the question at hand:
+This group is not an operations manual — it is for looking things up and learning about the project: configuration fields, mechanism boundaries, and quick-reference entries, each solving one specific problem. When you have a concrete task, go back to the scenario sections first, for example [Getting Started](/en/start/quick-start/) or [Deployment](/en/deploy/).
 
-## Section guide
-
-| What you want to look up | Where to go |
+| What I want to look up | Where to go |
 | --- | --- |
-| Every static and runtime configuration field | [Configuration and Keys](/en/reference/config/) |
+| Every static and runtime configuration field | [Configuration Reference](/en/reference/config/) |
 | Observability config (Prometheus/OTLP) | [Observability](/en/reference/config/observability/) |
 | Texture upload validation, re-encoding, hashing, skinDomains mechanics | [Texture Processing](/en/reference/textures/) |
 | Find an answer by question | [FAQ](/en/reference/faq/) |

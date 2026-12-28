@@ -3,7 +3,9 @@ title: "Texture Processing"
 description: "AsterYggdrasil texture mechanics reference: upload validation, cape 22x17 compatibility, re-encoding and hashing, public URLs and skinDomains, storage and maintenance."
 ---
 
-This page is the behavioral reference for texture processing: how upload validation, re-encoding, public URLs, and storage maintenance happen on the server. If what you want is uploading skins or managing your wardrobe, go to [Textures and Wardrobe](/en/players/textures/); if you are judging server behavior (why a 404, how the hash is derived, what a CDN direct link costs you), stay here.
+:::tip[This page is the authority on texture mechanics]
+If what you want is uploading skins or managing your wardrobe, go to [Textures and Wardrobe](/en/players/textures/); if you are judging server behavior (why a 404, how the hash is derived, what a CDN direct link costs you), stay here.
+:::
 
 ## Upload validation
 
@@ -60,3 +62,12 @@ Runtime maintenance tasks:
 - `com.astercosm.forge.auth.upkeep` (AsterForge): cleans up expired or revoked Yggdrasil tokens.
 
 Deleting a texture removes the database reference first, then cleans up objects by reference count. When several profiles reference the same hash, objects still in use are not deleted.
+
+## Boundary quick reference
+
+| Scenario | Current behavior |
+| --- | --- |
+| Non-PNG upload or out-of-range dimensions | Rejected; dimension violations return `IllegalArgumentException` |
+| Legacy `22x17` cape | Padded onto the standard canvas automatically at upload; no manual editing needed |
+| Configuring the `yggdrasil_texture_public_base_url` direct link | Withdrawal, visibility, and moderation no longer apply to the bucket's content |
+| Deleting object storage files directly | Public reads 404; consistency check fails |

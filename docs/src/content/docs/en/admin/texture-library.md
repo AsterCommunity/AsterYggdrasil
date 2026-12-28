@@ -1,6 +1,6 @@
 ---
 title: "Texture Library Administration"
-description: "Administering the public texture library in AsterYggdrasil: review rounds, the report queue, tag management, and unpublishing behavior."
+description: "Administering the public texture library in AsterYggdrasil: where the admin pages live, review rounds, library_status values, the report queue, tag management, and common questions."
 ---
 
 :::tip[What this page covers]
@@ -9,9 +9,13 @@ Read this when you are administering the public texture library (review, reports
 
 The public texture library is the publishing layer on top of the wardrobe: users upload textures to their own wardrobe first, then submit them to the library. Submission itself is the intent to publish — there is no separate "public" switch, and publication is decided by the review outcome.
 
-## Admin pages
+## Where to look
 
-The admin backend currently has these library pages:
+```text
+Admin Console -> Texture Library
+```
+
+The admin backend currently has these pages:
 
 - All textures: inspect textures users uploaded to the system, filtered by library status, publication, type and tags.
 - Review queue: process submitted textures awaiting review.
@@ -29,7 +33,7 @@ A texture's library state is the `library_status` field. Current values:
 
 Every library submission creates a review round record. Review decisions attach to rounds, not to the texture: when a texture is submitted multiple times, each submission carries its own independent review outcome.
 
-Process submissions by review round in the library backend:
+Process submissions by review round:
 
 ```text
 GET  /api/v1/admin/texture-library/textures
@@ -74,6 +78,20 @@ POST   /api/v1/admin/texture-library/tags
 PATCH  /api/v1/admin/texture-library/tags/{tag_id}
 DELETE /api/v1/admin/texture-library/tags/{tag_id}
 ```
+
+## Common questions
+
+### Can players still wear a texture after it is unpublished
+
+No. Unpublishing releases all of the texture's profile bindings; content that breaks the rules should not stay wearable. The texture itself stays in the owner's wardrobe with the removal note visible; it must be resubmitted and pass review before it can bind again.
+
+### How is rejection different from unpublishing
+
+Rejection (`rejected`) targets a submission that was never published; the review note goes to the owner. Unpublishing targets a `published` texture: it leaves the library, releases its profile bindings, and leaves a removal note. The path forward is the same for both — resubmit and pass review before publishing or binding again.
+
+### How is upholding a report different from unpublishing directly
+
+The effect on the texture is identical: it is unpublished and its bindings are released. The difference is the report queue: unpublishing directly marks that texture's pending reports as `accepted` and reuses the unpublish note; upholding from the report queue writes the handling note directly. Neither path leaves already-handled pending records behind in the queue.
 
 ## The player-side flow
 

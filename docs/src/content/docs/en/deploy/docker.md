@@ -1,13 +1,28 @@
 ---
 title: "Docker Deployment"
-description: "This page covers production deployment concerns for AsterYggdrasil as a Minecraft skin site and Yggdrasil authentication server."
+description: "AsterYggdrasil single-instance Docker deployment scenario: choosing an image tag, the minimal compose deployment, /data persistence, digest pinning, reverse proxy and trusted proxies, acceptance checks, and the daily maintenance entry."
 ---
 
-This page walks you through putting AsterYggdrasil into production with Docker: choosing an image tag, writing the compose file, mounting `/data` for persistence, and confirming the health check. It is followable on a first self-hosting run; the `docker-compose.yml` in the repository root is the direct reference for a minimal working deployment.
+:::tip[Applies if]
+You are deploying a skin site on one server with one HTTPS domain; the `docker-compose.yml` in the repository root is the direct reference for a minimal working deployment, and it is followable on a first self-hosting run.
+**For production**, put a reverse proxy handling HTTPS in front: launcher discovery and texture URLs both go through that entry, and port `3000` must not face the public internet directly.
+:::
 
-If you have not mapped the launch checklist yet, start with [Deployment Overview](/en/deploy/); this page covers only images, mounts, and configuration for the Docker scenario.
+:::note[Not a fit if]
 
-## Image tag system
+- You have not run accounts, profiles, and textures locally yet → [Getting Started](/en/start/quick-start/)
+- Multiple instances sharing state, high availability → read [Deployment Shape](/en/reference/config/deployment/) first, then the [Multiple Instances](#multiple-instances) section below
+- You would rather not manage a server → the [Railway template](https://railway.com/deploy/asteryggdrasil) (PostgreSQL + persistent volume provisioned)
+
+:::
+
+## Prerequisites
+
+- Docker or a compatible container runtime.
+- A data directory that will be kept long-term (bind mount recommended; backups and migrations stay straightforward).
+- For production: a resolved domain name and a reverse proxy.
+
+### Choosing an image tag
 
 The tags on `ghcr.io/astercommunity/asteryggdrasil` come in three kinds:
 
@@ -21,9 +36,9 @@ The bundled `docker-compose.yml` references `edge` by default, which follows the
 
 The default `edge` / `stable` / `latest` images ship **without** the `metrics` / `otlp-metrics` features: enabling Prometheus or OTLP in the config only produces a startup `warning`, and no metrics are exposed. The `-metrics` variant tags only add `metrics` (Prometheus); OTLP needs a self-built image with `otlp-metrics`. See [the observability guide's feature gating](/en/reference/config/observability/#feature-gating).
 
-## Container Image and Compose
+## 1. Minimal deployment with the repository compose
 
-The official image is published at `ghcr.io/astercommunity/asteryggdrasil`. The `docker-compose.yml` in the repository root is the direct reference for a minimal working deployment:
+The `docker-compose.yml` in the repository root is the direct reference for a minimal working deployment:
 
 ```yaml
 services:
@@ -52,22 +67,11 @@ Notes:
 - Environment variables shaped `ASTER__<SECTION>__<KEY>` (here `ASTER__SERVER__HOST` and `ASTER__DATABASE__URL`) override the same-named static settings in `config.toml`; this exposes the listener on the container network and keeps the SQLite file on the persisted `/data` volume. Environment variables suit single-value overrides in containers; larger configurations still belong in `config.toml`.
 - `stop_grace_period: 45s` leaves room for graceful shutdown; do not set it shorter than the drain the application needs when running `docker compose down` / `stop`.
 
-## Digest-pinned deployment
+The compose healthcheck hits `GET /health/ready`, which returns 503 while the database is unavailable or startup assembly has not finished. After startup, check the container with `docker ps`; it should turn `healthy` shortly.
 
-Production deployments should point the compose `image` at a fixed version tag or a digest:
+Once it runs, do not expose it yet — confirm the `/data` persistence boundary first.
 
-```bash
-docker pull ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
-docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
-```
-
-The `docker inspect` output looks like `ghcr.io/astercommunity/asteryggdrasil@sha256:...`. With the `image` at that digest, `docker compose pull` will only ever fetch that one build; upgrading becomes a deliberate digest change. The release pipeline also signs images with cosign, which you can check with `cosign verify`.
-
-## Health check
-
-The compose healthcheck hits `GET /health/ready`, which returns 503 while the database is unavailable or startup assembly has not finished.
-
-## Persistent Data
+## 2. Persistence: mount runtime state at `/data`
 
 Runtime state inside the container should be mounted at `/data`. Persist at least:
 
@@ -115,7 +119,20 @@ force_path_style = false
 
 Textures and uploaded avatars use the same object storage backend. S3/MinIO uploads are performed by server-side streaming and do not require browser presigned uploads.
 
-## Reverse Proxy
+The full behaviour of the object storage backends is covered in [Object Storage](/en/admin/object-storage/).
+
+## 3. Long-term deployment: pin a version tag or digest
+
+Production deployments should point the compose `image` at a fixed version tag or a digest:
+
+```bash
+docker pull ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+```
+
+The `docker inspect` output looks like `ghcr.io/astercommunity/asteryggdrasil@sha256:...`. With the `image` at that digest, `docker compose pull` will only ever fetch that one build; upgrading becomes a deliberate digest change. The release pipeline also signs images with cosign, which you can check with `cosign verify`.
+
+## 4. Exposing to the outside: reverse proxy and launcher discovery
 
 Production deployments usually expose HTTPS through Nginx, Caddy, or Traefik. Make sure the external path matches runtime config:
 
@@ -134,7 +151,7 @@ authlib-injector verifies that texture URL hosts are covered by `skinDomains`. I
 
 If the S3 bucket or a frontend CDN is publicly readable, you can additionally configure runtime `yggdrasil_texture_public_base_url` so uploaded texture URLs point directly at object storage/CDN. In that mode, the bucket/CDN must allow anonymous `GET`/`HEAD` reads from the site origin; default skins still use the Yggdrasil API. Direct links bypass the server: withdrawal/visibility/moderation decisions no longer apply to the bucket's content, so deployments needing origin-level revocation must not configure it.
 
-## ALI
+### Launcher auto-discovery: the ALI header
 
 The site homepage returns:
 
@@ -144,9 +161,17 @@ X-Authlib-Injector-API-Location: /api/yggdrasil/
 
 Do not strip this response header in the reverse proxy. It lets users enter the site root in launchers and have the launcher discover the Yggdrasil API automatically.
 
+When the service sits behind a reverse proxy or CDN, it also needs to see the player's real address; that is what `trusted_proxies` decides, in the next section.
+
 ## trusted proxies
 
-AsterYggdrasil rate-limits sign-ins, applies the login failure backoff and records audit entries by client IP. When the service faces the internet directly, the client IP is the peer of the TCP connection, and `trusted_proxies` stays empty. Behind a reverse proxy or a CDN the peer is the proxy, so every proxy hop in the chain must be listed in `trusted_proxies` for the service to read the player's address from the forwarding headers.
+AsterYggdrasil rate-limits sign-ins, applies the login failure backoff, and records audit entries by client IP. The default `trusted_proxies` is `["private"]`, and omitting the whole `[network_trust]` section has the same effect: it trusts loopback, the RFC 1918 private ranges (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), the RFC 6598 shared range (`100.64.0.0/10`, carrier NAT and the forwarding planes of platforms like Railway/Fly/Render), and the IPv6 unique-local range (`fc00::/7`). That covers loopback reverse proxies, Docker bridges, platform forwarding planes, and private-LAN proxies; when the service faces the internet directly, the public peer is not in the preset, so behaviour stays the same as the old "trust no proxy by default".
+
+Behind a reverse proxy or CDN the peer is the proxy, so every proxy hop in the chain must be listed as trusted for the service to read the player's address from the forwarding headers. Proxies outside the preset (public Cloudflare nodes, for example) must be listed explicitly by address or range.
+
+::: tip Shared networks: write `[]`
+The `private` preset trusts every private peer, so other machines on the same network can also write `X-Forwarded-For`. On a shared network, in a VPC, or in a cluster, write `trusted_proxies = []` or list only your own proxies, so headers from other peers are not taken at face value (the consequences are correctness problems — shared rate-limit buckets, inaccurate audit IPs; if someone can actually reach your internal network, this service is no longer what you should worry about first).
+:::
 
 ::: warning If it is not configured correctly
 Every player is seen as the proxy's exit address (one or a few of them) and shares one rate-limit bucket. Launcher sign-ins (`authenticate`) get frequent `429 TooManyRequestsException` responses, and the audit log records the proxy's address for everyone.
@@ -162,7 +187,8 @@ Every player is seen as the proxy's exit address (one or a few of them) and shar
 
 - Only `X-Forwarded-For` is read. `CF-Connecting-IP`, `X-Real-IP` and `Forwarded` are not.
 - `X-Forwarded-Proto` and `X-Forwarded-Host` are likewise honored only from a trusted peer, using their last value; they decide which site a request comes from.
-- An entry is a single address (`192.0.2.10`) or a network (`10.0.0.0/8`, `2001:db8::/32`). Any entry that is not a valid address refuses the startup.
+- An entry is a single address (`192.0.2.10`), a network (`10.0.0.0/8`, `2001:db8::/32`), or the keyword `private` (the preset above). Any entry that is not a valid address or the keyword refuses the startup.
+- Writing `private` together with a range it already covers (for example `["private", "10.0.0.0/8"]`) refuses the startup — naming the same network twice means nothing; pick one spelling.
 - An IPv4-mapped address that a dual-stack listener reports, such as `::ffff:172.17.0.1`, is compared as IPv4, so an IPv4 entry matches it.
 
 Each proxy hop appends the peer address it saw to the end of `X-Forwarded-For`. Every hop in the chain therefore has to be trusted for the client address to make it through.
@@ -171,14 +197,15 @@ Each proxy hop appends the peer address it saw to the end of `X-Forwarded-For`. 
 
 | Deployment | Peer the service sees | `trusted_proxies` |
 | --- | --- | --- |
-| Directly on the internet, no proxy | The player | `[]` |
-| Reverse proxy and service both on the host, talking over loopback | `127.0.0.1` or `::1` | `["127.0.0.1", "::1"]` |
-| Service in a Docker container, reverse proxy on the host | The Docker network's gateway, such as `172.17.0.1` | The gateway address |
-| Reverse proxy also in a container, on the same Docker network as the service | The proxy container's address (changes when it is recreated) | The network's subnet |
-| Cloudflare forwards to a reverse proxy, which forwards to the service | The reverse proxy | The reverse proxy's address plus all Cloudflare ranges |
-| Cloudflare forwards to the service directly | A Cloudflare node | All Cloudflare ranges |
+| Directly on the internet, no proxy | The player | The default `["private"]` is fine (a public peer is not in the preset); write `[]` if you prefer to be explicit |
+| Reverse proxy and service both on the host, talking over loopback | `127.0.0.1` or `::1` | The default `["private"]` excludes loopback; write `["private", "127.0.0.1", "::1"]` or just `["127.0.0.1", "::1"]` |
+| Service in a Docker container, reverse proxy on the host | The Docker network's gateway, such as `172.17.0.1` | The default `["private"]` already covers RFC 1918 gateways |
+| Reverse proxy also in a container, on the same Docker network | The proxy container's address (changes when it is recreated) | The default `["private"]` already covers the network's private range |
+| Platform-hosted (Railway/Fly/Render forwarding planes) | The platform forwarding plane, usually `100.64.0.0/10` or a private range | The default `["private"]` already covers it |
+| Reverse proxy outside the preset (public proxy, CDN) | The reverse proxy / CDN nodes | List addresses and ranges explicitly (see the Cloudflare section below) |
+| Shared network / VPC / cluster with other machines on it | Any internal peer | Prefer `trusted_proxies = []` or list only your own proxies |
 
-`127.0.0.1` fits only the loopback case. When the service runs on a Docker bridge network, a proxy on the host connects through the gateway, and the container sees the gateway address, not `127.0.0.1`.
+The `private` preset does not cover loopback (`127.0.0.0/8`, `::1`). When a proxy on the host connects over loopback, add `127.0.0.1`/`::1` to the list.
 
 ### Docker gateway and subnet
 
@@ -239,15 +266,27 @@ location / {
 - Set `X-Forwarded-For` with `$proxy_add_x_forwarded_for`, which appends to the existing chain. Do not use `$remote_addr`: it overwrites the player address Cloudflare wrote, and every player becomes a Cloudflare node.
 - `X-Forwarded-Proto` carries the protocol of the Cloudflare-to-Nginx leg. Use Cloudflare's Full (strict) SSL mode so that leg is HTTPS too and the service sees an `https` origin.
 
-### Check
+### Verify
 
 After configuring, sign in to the site from two devices on different networks, then look up the IPs of both sign-ins in the admin audit log. If both show the proxy's or Cloudflare's address, a hop in the chain is still missing from the list; if each shows its own public address, the configuration is correct.
+
+## 5. Acceptance
+
+The items most worth confirming on a first deployment:
+
+- The compose healthcheck passes and the container shows `healthy` in `docker ps`.
+- The `X-Authlib-Injector-API-Location` header is still on the homepage `/` response.
+- A real launcher pointed at the site root or `/api/yggdrasil` can complete a sign-in.
+- A real account joins a test server once, and the skin loads.
+- With the local backend, the database, `config.toml`, and `storage/` all live in the mounted `./data` directory — nothing was left on the container's writable layer.
+
+The full checklist is in [Deployment Overview](/en/deploy/#check-before-launch).
 
 ## Multiple Instances
 
 Periodic maintenance, mail outbox dispatch, audit cleanup, and texture consistency checks have global side effects. The current Docker guide covers single-instance deployments.
 
-For multi-instance production deployments, set `deployment.profile = "cluster"` and provide shared PostgreSQL/MySQL, Redis cache, Redis config-sync, and S3/MinIO object storage. Cache fallback is disabled in cluster mode, readiness returns 503 for cache degradation, and Forge runtime lease/claim coordinates the global background tasks.
+For multi-instance production deployments, set `[deployment].profile = "cluster"` and provide shared PostgreSQL/MySQL, Redis cache, Redis config-sync, and S3/MinIO object storage. Cache fallback is disabled in cluster mode, readiness returns 503 for cache degradation, and Forge runtime lease/claim coordinates the global background tasks.
 
 ## Signing Key
 
@@ -268,3 +307,16 @@ Back up at least:
 - `data/config.toml` or equivalent secret/config records.
 
 Database and object storage must be backed up as a set. Restoring only one side can produce missing-object or orphan-object reports from the storage consistency check.
+
+## Daily maintenance
+
+To watch the running service:
+
+```bash
+docker logs -f asteryggdrasil
+```
+
+- Upgrades: for digest-pinned instances an upgrade is a deliberate digest change; when upgrading from beta.2 or earlier, read [Upgrading to beta.3](/en/deploy/upgrade/) first
+- Backup: the section above, plus the full backup list in [Deployment Overview](/en/deploy/#check-before-launch)
+- Multiple instances: the [Multiple Instances](#multiple-instances) section and [Deployment Shape](/en/reference/config/deployment/)
+- Troubleshooting: launcher, skin, and join issues by symptom in [Troubleshooting](/en/integration/troubleshooting/)

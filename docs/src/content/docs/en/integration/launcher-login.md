@@ -1,6 +1,6 @@
 ---
 title: "Launcher Login"
-description: "Launcher login uses the Yggdrasil authserver protocol. AsterYggdrasil reuses site accounts as identities and exposes Minecraft profiles under each account for l…"
+description: "Launcher login uses the Yggdrasil authserver protocol. AsterYggdrasil reuses site accounts as identities and exposes Minecraft profiles under each account for launchers to pick."
 ---
 
 :::tip[What this page covers]
@@ -47,14 +47,14 @@ Refresh keeps or updates selected profile data and returns a new access token. T
 
 ## Token Lifecycle
 
-Yggdrasil tokens have TTL and active-token limits:
+Yggdrasil tokens are governed by two runtime settings:
 
-- `yggdrasil_token_ttl_days`
-- `yggdrasil_max_active_tokens`
+- `yggdrasil_token_ttl_days`: time to live.
+- `yggdrasil_max_active_tokens`: maximum number of active tokens.
 
-The server prunes old tokens when issuing new ones, and AsterForge's `com.astercosm.forge.auth.upkeep` maintenance task removes expired or revoked tokens.
+Cleanup happens in two places: the server prunes old tokens when issuing new ones, and AsterForge's `com.astercosm.forge.auth.upkeep` maintenance task removes expired or revoked tokens.
 
-`invalidate` revokes one token. `signout` uses account credentials to revoke all Yggdrasil tokens for that user.
+There are two revocation entries: `invalidate` revokes one token; `signout` uses account credentials to revoke all Yggdrasil tokens for that user.
 
 ## Join Verification
 

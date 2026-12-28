@@ -1,13 +1,32 @@
 ---
 title: "对象存储"
-description: "AsterYggdrasil 通过 object storage backend 保存处理后的 PNG 材质和上传头像。上传原文件只作为临时输入，处理完成后不会持久保存。头像不再有单独的本地目录配置，会跟随同一个 objectstorage backend。"
+description: "AsterYggdrasil 的材质与头像对象存储选择指南：local 与 S3/minio 后端怎么选、怎么配置、公开 URL 与 CORS 怎么配，以及切换后端前的验证顺序。"
 ---
 
-:::tip[这一篇覆盖什么]
-你要选择或更换材质与头像的存储后端、给公开读取配 CORS，或排查 missing object 时，读这页。
+:::tip[这一篇讲什么]
+这一篇按"后端"写：怎么在 local 和 S3/minio 之间选、怎么配置 `[object_storage]`、公开 URL 和 CORS 怎么配、上线前怎么验收。排查 missing object 的运维任务也在这一篇。
 :::
 
 AsterYggdrasil 通过 object storage backend 保存处理后的 PNG 材质和上传头像。上传原文件只作为临时输入，处理完成后不会持久保存。头像不再有单独的本地目录配置，跟随同一个 `object_storage` backend。
+
+## 后端怎么选
+
+| 后端 | 配置 | 适合场景 |
+| --- | --- | --- |
+| 本地 | `backend = "local"` | 单机、NAS、最少依赖 |
+| S3 / MinIO | `backend = "s3"` / `backend = "minio"` | S3 兼容对象存储；多实例（cluster）部署必须用 S3/MinIO |
+
+cluster profile 还要求共享 PostgreSQL/MySQL 和 Redis，多实例边界见[审计与后台任务](/admin/audit-tasks/)。
+
+## 通用配置流程
+
+```mermaid
+flowchart TD
+  Choose["选定后端"] --> Config["配置 object_storage"]
+  Config --> Restart["重启服务"]
+  Restart --> PublicUrl["确认公开 URL 配置"]
+  PublicUrl --> Verify["用真实材质上传并打开 3D 预览"]
+```
 
 ## 本地存储
 
@@ -98,6 +117,20 @@ https://cdn.example.com/env/production/textures/ab/abcdef...png
 - Exposed headers: `Content-Type`, `Content-Length`, `ETag`。
 - 不需要为上传开放浏览器 CORS；AsterYggdrasil 只做服务端 streaming 上传，不提供 presigned 上传。
 
+## 先别急着切生产流量
+
+换后端或换桶时，建议先按低风险顺序验证，不要直接在生产配置上改：
+
+1. 在新后端准备一个独立的 bucket 或 `base_path`，避开正在使用的旧落点
+2. 改 `[object_storage]` 并重启
+3. 上传一个真实材质，确认公开读取和 3D 预览正常
+4. 确认 `yggdrasil-storage-consistency-check` 没有报 missing object
+5. 没有问题后再保留新配置
+
+:::caution[不要绕过服务层删对象]
+删除 profile、texture 或切换上传头像来源时，服务端会先更新数据库状态，再按引用计数或头像版本删除对象。不要直接删 object storage 文件，否则一致性检查或头像读取会报告 missing object。
+:::
+
 ## 清理和一致性
 
 运行时任务：
@@ -105,4 +138,4 @@ https://cdn.example.com/env/production/textures/ab/abcdef...png
 - `yggdrasil-texture-cleanup`: 删除 object storage 中没有数据库引用的材质对象。
 - `yggdrasil-storage-consistency-check`: 检查数据库 texture 记录是否指向缺失对象，以及 object storage key 是否和数据库 hash 一致，不读取对象内容。
 
-删除 profile、texture 或切换上传头像来源时，服务端会先更新数据库状态，再按引用计数或头像版本删除对象。不要绕过服务层直接删 object storage 文件，否则一致性检查或头像读取会报告 missing object。
+这两个任务的运行情况和运维建议见[审计与后台任务](/admin/audit-tasks/)。

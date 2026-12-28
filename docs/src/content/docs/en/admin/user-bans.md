@@ -1,6 +1,6 @@
 ---
 title: "User Capability Bans"
-description: AsterYggdrasil user capability ban guide covering scoped restrictions for Yggdrasil, profiles, texture upload, and public texture library interactions.
+description: "AsterYggdrasil capability ban guide: admin entry point, when to use them, the scope table, creating a ban, updating and revoking, troubleshooting order, API reference and error codes."
 ---
 
 :::tip[What this page covers]
@@ -20,6 +20,10 @@ Common cases:
 
 To block the entire site account, use user status or session revocation. Capability bans are for specific business capabilities.
 
+:::tip[A capability ban is not account disabling]
+Account disabling blocks sign-in and sessions; a capability ban blocks one specific ability while the account, its sessions and site access all stay untouched. Do not use capability bans as a replacement for account disabling — the two mean different things.
+:::
+
 ## Scopes
 
 | Scope | Blocks | Does not block |
@@ -36,13 +40,23 @@ The table above uses short names. API request bodies and query parameters take t
 
 ## Admin Entry Point
 
-Open a user detail page in the admin panel and use the capability ban section:
+```text
+Admin Console -> Users -> User detail -> Capability bans
+```
 
-1. Create a ban.
-2. Select one or more scopes.
-3. Fill the internal reason.
-4. Optionally set a user-visible reason, start time, expiration time, and internal note.
-5. Save.
+From this section you can:
+
+- Create and edit bans
+- Revoke currently effective bans
+- Read the ban history (create, update and revoke records)
+
+To create a ban:
+
+1. Open the user's detail page and go to the capability ban section
+2. Create a ban and select one or more scopes
+3. Fill the internal reason
+4. Optionally set a user-visible reason, start time, expiration time, and internal note
+5. Save
 
 An empty start time means the ban starts immediately. An empty expiration time means no scheduled expiration. Expiration must be later than the start time.
 
@@ -66,6 +80,23 @@ Users can see:
 - User-visible reason; if it is empty, the ban reason is shown.
 
 Users cannot see internal admin notes, operator ids, revoke notes, or other internal fields.
+
+## Troubleshooting Ban Issues
+
+Look at, in this order:
+
+- `Admin Console -> Users -> User detail -> Capability bans`
+- The ban history records
+- `Admin Console -> Audit`
+
+Common troubleshooting order:
+
+1. Whether the ban's current status is effective, revoked, or expired
+2. The previous and next scopes, status, and expiration values in the ban history
+3. Whether a user-visible reason was filled in — without one, users see the internal ban reason
+4. Where the failure is reported: site APIs blocked by a ban answer `403`, while Yggdrasil endpoints answer with the protocol error body only
+
+When a user says "I cannot upload textures" but the ban list is empty, first confirm they are signed into the same account, then check whether the failing action falls under a restricted scope — wardrobe uploads and direct Yggdrasil uploads are both governed by `texture_upload`.
 
 ## API Reference
 

@@ -1,40 +1,62 @@
 ---
 title: "Deployment Overview"
-description: AsterYggdrasil deployment overview covering launch checks, public URLs, reverse proxy, persistence, backups, and validation.
+description: AsterYggdrasil deployment overview organized as scenario routing, pre-launch checks, supported databases, the multi-instance boundary, and offline database migration.
 ---
 
-:::tip[What this covers]
-This page is the entry to the deployment section: pick your path from the routing table below, and work through "Check Before Launch" item by item before going live. The step-by-step pages are [Docker Deployment](/en/deploy/docker/), the [Operations CLI](/en/deploy/cli/), and [Upgrading to beta.3](/en/deploy/upgrade/); this page carries the routing and the launch checklist.
+:::tip[What this page does]
+Pick a main path for your situation first, then follow its page:
+
+| Situation | Fits | Main path |
+| --- | --- | --- |
+| First contact, get the chain working | Want to see a skin on your own server locally | [Getting Started](/en/start/quick-start/) |
+| Single-instance Docker | One server, a small skin site | [Docker Deployment](/en/deploy/docker/) |
+| Rather not manage a server | Hand it to a hosting platform | The [Railway template](https://railway.com/deploy/asteryggdrasil) (PostgreSQL + persistent volume provisioned) |
+| Deployed already, going live | Work through the launch checks | [Check Before Launch](#check-before-launch) on this page |
+| Operations from the shell | Switching database backends, scripting operations | The [Operations CLI](/en/deploy/cli/) |
+| Upgrading from beta.2 or earlier | Existing instances | [Upgrading to beta.3](/en/deploy/upgrade/) |
+
 Want to see it running first? Try the [live demo](https://demo.yggdrasil.astercosm.com/) (Railway-hosted demo instance, PostgreSQL + persistent volume).
+Undecided? Read [Choosing a Deployment Shape](/en/start/choose-deployment/) first.
 :::
 
-## Quick Routing
+AsterYggdrasil ships as a single service: the admin panel, the public texture library, and the Yggdrasil API are all provided by one process.
+Three things matter most in a deployment:
 
-Start from what you want to do; every row leads to its page.
-
-| What you want to do | Where to go |
-| --- | --- |
-| Try the live demo first | [Live Demo](https://demo.yggdrasil.astercosm.com/) |
-| Hosted one-click deployment | [Railway template](https://railway.com/deploy/asteryggdrasil) (PostgreSQL + persistent volume provisioned) |
-| Run it locally first | [Getting Started](/en/start/quick-start/) |
-| Deploy with Docker | [Docker Deployment](/en/deploy/docker/) |
-| Look up operations commands and options | [Operations CLI](/en/deploy/cli/) |
-| Configure public URLs | [Config and Keys](/en/reference/config/) |
-| Diagnose launcher, skin, or join issues | [Troubleshooting](/en/integration/troubleshooting/) |
-| Understand texture and uploaded-avatar persistence | [Object Storage](/en/admin/object-storage/) |
+- Keep the service running steadily.
+- Make texture URLs and the launcher discovery entry genuinely reachable from clients.
+- Keep the database and the texture objects safe, together.
 
 ## Check Before Launch
 
 A container that starts is not a site that is live. Launchers, Minecraft clients, and servers all reach AsterYggdrasil over the network, and every item below is a real promise: the site answers on its HTTPS domain, texture URLs resolve for clients, and data can be restored. Going live with an unchecked item means the gap surfaces when a player signs in or loads a skin.
 
-Before launch, verify:
+### Public URLs and launcher discovery
 
 - The site is reachable through an HTTPS domain.
 - `/api/yggdrasil` returns metadata.
 - The homepage `/` keeps the `X-Authlib-Injector-API-Location` response header.
 - `public_site_url` or `yggdrasil_public_base_url` can produce client-reachable texture URLs.
 - `skinDomains` covers the host used by texture URLs.
-- The database, `config.toml`, and object storage backend are persisted or recoverable.
+
+Texture URLs are written into the Yggdrasil `textures` property, and clients load skins from whatever address they receive, so the address must be an absolute URL the client can reach, for example:
+
+```text
+https://skin.example.com/api/yggdrasil/textures/{hash}
+```
+
+If that address resolves only on the server host itself, launchers and Minecraft clients cannot load skins. When skins fail to load, check the public URL and reverse proxy configuration first.
+
+### Restorable data
+
+- The database, `config.toml`, and the object storage backend are persisted or recoverable.
+
+Back up at least:
+
+- Database.
+- `config.toml` or equivalent secret/config records.
+- Object storage backend. The local backend usually uses a path similar to `data/storage`; S3/MinIO deployments must back up bucket objects and matching config.
+
+Restore the database and object storage as a set. Restoring only the database can produce missing objects; restoring only objects can produce orphan objects.
 
 ## Supported Databases
 
@@ -58,16 +80,6 @@ Why: AsterForge relies on `CHECK` constraints, which MySQL enforces only from 8.
 4. Configure `public_site_url`; use `yggdrasil_public_base_url` only when you need an advanced path or host override.
 5. Log in with a real launcher and join a test server once.
 6. Back up the database, `config.toml`, and object storage backend.
-
-## Public URLs Matter Most
-
-Texture URLs are written into the Yggdrasil `textures` property, and clients load skins from whatever address they receive, so it must be an absolute URL the client can reach, for example:
-
-```text
-https://skin.example.com/api/yggdrasil/textures/{hash}
-```
-
-If that address resolves only on the server host itself, launchers and Minecraft clients cannot load skins. When skins fail to load, check the public URL and reverse proxy configuration first.
 
 ## Multiple Instance Boundary
 
@@ -123,12 +135,12 @@ If schema initialization fails before creating a checkpoint, first confirm that 
 
 Only one apply can hold a target at a time. SQLite retains a `.migration.lock` file beside the database; the OS releases the lock when the process exits. Do not delete that file during migration. On Unix, SQLite targets with multiple hard links are rejected so alternate paths cannot bypass this lock. Copy tables require primary keys for deterministic batch/resume ordering.
 
-## What to Back Up
+## After Deployment: the Operations Life Cycle
 
-Back up at least:
+Going live is the beginning. These topics belong to day-to-day operations and are not expanded in the deployment scenario pages:
 
-- Database.
-- `config.toml` or equivalent secret/config records.
-- Object storage backend. The local backend usually uses a path similar to `data/storage`; S3/MinIO deployments must back up bucket objects and matching config.
-
-Restore the database and object storage as a set. Restoring only the database can produce missing objects; restoring only objects can produce orphan objects.
+- [Upgrading to beta.3](/en/deploy/upgrade/): the Forge account kernel migration cannot be rolled back; read the whole pre-upgrade checklist before touching anything
+- The [Operations CLI](/en/deploy/cli/): serve roles, password hashing, and the database-migrate reference
+- [Troubleshooting](/en/integration/troubleshooting/): launcher, skin, and join issues by symptom
+- [Object Storage](/en/admin/object-storage/): where textures and uploaded avatars live
+- [Config and Keys](/en/reference/config/): the full reference for public URLs and other settings

@@ -7,7 +7,11 @@ description: Session forwarding guide for site owners and Minecraft server owner
 This page is for site owners and Minecraft server administrators: point the server at a single AY address while players from AY, Yggdrasil-compatible sites, or Mojang all pass session checks. It covers join verification and texture display; it does not change where players sign in.
 :::
 
-Yggdrasil forwarding only handles **sessionserver join verification**: it does not import external skin-site accounts into AY and does not proxy external authserver login; players keep signing in with the skin site they already use. One rule carries the whole page: the Minecraft server points at a single AY address, and the forwarding configuration decides which players can actually join.
+The essence of Yggdrasil forwarding is that **the Minecraft server only ever needs one AY Yggdrasil API address**; which players can actually join is decided by AY's forwarding configuration, not by wiring the server to every sessionserver individually.
+
+:::caution[Forwarding is not login import]
+Session forwarding only handles sessionserver join verification. It does not import external skin-site accounts into AY and does not proxy external authserver login; players keep signing in with the skin site they already use. All AY does is forward the `hasJoined` query to the configured upstreams when the server asks.
+:::
 
 Common use cases:
 

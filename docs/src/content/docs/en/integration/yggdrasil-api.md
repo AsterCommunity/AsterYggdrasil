@@ -3,8 +3,8 @@ title: "Yggdrasil API"
 description: "Reference for the Yggdrasil/authlib-injector protocol endpoints: metadata, authserver, sessionserver, profile lookup, texture API, and protocol error bodies."
 ---
 
-:::tip[What this page covers]
-This is a protocol reference, not a setup guide: it lists each Yggdrasil/authlib-injector endpoint's path and behavior, for launcher authors and server integrators to look up. To fill in an address and sign in, go to [Launcher Setup](/en/integration/launcher-setup/); to understand the login flow, go to [Launcher Login](/en/integration/launcher-login/).
+:::tip[This page is the protocol-level authority]
+For filling in addresses, signing in, and diagnosing failures, see [Launcher Setup](/en/integration/launcher-setup/), [Launcher Login](/en/integration/launcher-login/), and [Troubleshooting](/en/integration/troubleshooting/). This page only lists protocol endpoint paths and behavior, for launcher authors and server integrators to look up.
 :::
 
 AsterYggdrasil's protocol API root is:
@@ -14,6 +14,19 @@ AsterYggdrasil's protocol API root is:
 ```
 
 This root serves Minecraft launchers, authlib-injector, and Minecraft servers. It does not return the project admin API envelope, and protocol errors follow the Yggdrasil/authlib-injector shape.
+
+## Implemented Protocol Capabilities
+
+| Category | Endpoint or capability | Current behavior |
+| --- | --- | --- |
+| Capability discovery | `GET /api/yggdrasil` (metadata) | Returns server name, feature flags, `skinDomains`, and `signaturePublickey`, with no-cache headers |
+| Login | `POST /api/yggdrasil/authserver/authenticate` | Exchanges an account identifier for `accessToken`, `availableProfiles`, and `selectedProfile` |
+| Token maintenance | `authserver/refresh`, `validate`, `invalidate`, `signout` | Refresh, validate, revoke one token, revoke all tokens with credentials |
+| Join verification | `sessionserver/.../join`, `.../hasJoined` | The client joins, the server verifies, signed profile properties are returned |
+| Profile lookup | `GET .../profile/{uuid}`, `POST /api/profiles/minecraft` | Single lookup and batch lookup by name |
+| Textures | `PUT` / `DELETE .../{skin\|cape}`, `GET /textures/{hash}` | Upload and delete require an access token; public reads serve by hash |
+
+The sections below expand each protocol area's paths, fields, and boundaries.
 
 ## API Location Indication
 
@@ -118,3 +131,12 @@ They return protocol-compatible error bodies, for example:
 ```
 
 Only `/api/v1` admin and site APIs use the project envelope.
+
+## Boundary Quick Reference
+
+| Scenario | Current behavior |
+| --- | --- |
+| A protocol endpoint fails | Returns a protocol error body with `error` + `errorMessage`, not the project envelope |
+| `profile/{uuid}` without `unsigned=false` | Properties are unsigned, staying protocol compatible |
+| Metadata responses | Sent with no-cache headers; refetch after signing key rotation |
+| After a signing key rotation | The old public key cannot verify new textures properties; clients fetch metadata again |

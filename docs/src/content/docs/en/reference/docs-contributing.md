@@ -3,7 +3,7 @@ title: "Docs Contributing"
 description: AsterYggdrasil docs contributing guide covering placement, reader tasks, terminology, links, and validation.
 ---
 
-This page is for people editing the AsterYggdrasil docs. Every page should help the reader complete a clear task: run the service, create a profile, connect a launcher, configure public URLs, diagnose textures, back up data, or understand project boundaries.
+This page is for people editing the AsterYggdrasil docs. We want every page to help the reader complete a clear task — run the service, create a profile, connect a launcher, configure public URLs, diagnose textures, back up data, or understand project boundaries — so before adding anything, confirm which reading path it belongs to.
 
 ## Decide Where It Belongs
 
@@ -20,11 +20,11 @@ The docs site is split into six sections by reader role; the URL prefix matches 
 
 When unsure, ask: **what task is the reader trying to complete?**
 
-- "I need to run it first" -> `/start/`
-- "I want to use this feature" -> `/players/`
-- "I need launcher or server integration" -> `/integration/`
-- "I need production configuration" -> `/deploy/` or `/reference/config/`
-- "I do not understand the project boundary" -> `/reference/about/`
+- "I need to run it first" → `/start/`
+- "I want to use this feature" → `/players/`
+- "I need launcher or server integration" → `/integration/`
+- "I need production configuration" → `/deploy/` or `/reference/config/`
+- "I do not understand the project boundary" → `/reference/about/`
 
 Rules: scenario guides carry task steps and link to reference pages; configuration reference pages carry fields, defaults and value ranges, not deployment flows; every concept has one authoritative page, and other pages summarize and link to it.
 
@@ -70,6 +70,8 @@ Recommended terms:
 - `signing key`
 - `audit log`
 
+Do not mix several names for one concept on the same page — for example "Minecraft profile", then "player character", then "game profile". Explain it once, and keep the same name for the rest of the page.
+
 Do not bring in old template or unrelated file-drive concepts such as file sharing, teams, trash, or cloud drive. When documenting stored skin/cape files, explain them as Minecraft textures, not as generic file-manager objects.
 
 ## Orient the Reader First
@@ -85,7 +87,7 @@ Suggested structure:
 ```md
 ---
 title: Page Title
-description: One sentence describing the page’s purpose and boundaries.
+description: One sentence describing the page's purpose and boundaries.
 ---
 
 :::tip[What this covers]
