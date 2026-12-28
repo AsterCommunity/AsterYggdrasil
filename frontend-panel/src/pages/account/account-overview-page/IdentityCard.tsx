@@ -101,7 +101,7 @@ export function IdentityCard({ data }: { data: AccountOverviewData }) {
 										<MinecraftSkinAvatar
 											name={profile.name}
 											skinUrl={data.profileSkinUrls[profile.id] ?? null}
-											className="size-5 rounded-full"
+											className="size-5"
 										/>
 										<span className="max-w-24 truncate">{profile.name}</span>
 									</Link>

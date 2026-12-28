@@ -314,7 +314,7 @@ function ProfileCard({
 					testId={`profile-skin-avatar-${profile.id}`}
 					imageTestId={`profile-skin-avatar-image-${profile.id}`}
 					skinUrl={skinUrl}
-					className="size-12 rounded-xl bg-secondary"
+					className="size-12 bg-secondary"
 				/>
 				<span className="min-w-0 flex-1">
 					<span className="flex min-w-0 items-center gap-2">

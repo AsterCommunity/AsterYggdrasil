@@ -24,7 +24,7 @@ export function MinecraftSkinAvatar({
 		<span
 			aria-hidden="true"
 			className={cn(
-				"relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-md bg-muted/45 text-muted-foreground shadow-xs dark:bg-white/7",
+				"relative grid size-8 shrink-0 place-items-center overflow-hidden bg-muted/45 text-muted-foreground shadow-xs dark:bg-white/7",
 				className,
 			)}
 			data-testid={testId}
@@ -47,7 +47,12 @@ export function MinecraftSkinAvatar({
 					/>
 				</>
 			) : (
-				<Icon name="User" className="size-4" />
+				<span
+					data-slot="minecraft-skin-avatar-fallback"
+					className="grid size-full place-items-center"
+				>
+					<Icon name="User" className="size-1/2" />
+				</span>
 			)}
 		</span>
 	);
