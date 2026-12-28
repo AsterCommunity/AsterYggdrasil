@@ -17,6 +17,7 @@ use crate::runtime::{
     SharedRuntimeState,
 };
 use crate::services::user::account::{AccountUser, UserEmailStanding};
+use crate::services::user::group::{self, UserQuotaInfo};
 use crate::services::user::profile::{self, AvatarAudience, AvatarInfo, UserProfileInfo};
 
 use aster_yggdrasil_model::types::{
@@ -141,6 +142,8 @@ pub struct CurrentUserInfo {
     /// The server's time when it answered: compare `recent_until` with it, not with the browser's
     /// clock, which may differ.
     pub now: DateTime<Utc>,
+    /// Current group quotas and remaining slots for Minecraft profiles and textures.
+    pub quotas: UserQuotaInfo,
 }
 
 /// `/auth/me`'s answer for `signed_in`.
@@ -164,12 +167,19 @@ pub async fn current_user_info<S: SharedRuntimeState>(
     // Unlocked, after the reads: only shown to the client, which compares `recent_until` with
     // it; nothing here decides on it.
     let now = state.clock().now_unlocked(WaitBound::NoLock)?;
+    let quotas = group::account_quotas(
+        state,
+        signed_in.user().id(),
+        signed_in.user().user_group_id(),
+    )
+    .await?;
     Ok(CurrentUserInfo {
         user,
         session_status: AuthTokenStatus::of(signed_in.live().restriction()),
         recent_until: signed_in.live().recent_until(),
         reverify: reverify.into(),
         now,
+        quotas,
     })
 }
 

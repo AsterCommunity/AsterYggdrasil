@@ -82,6 +82,24 @@ pub struct UserGroupLimits {
     pub max_textures: u64,
 }
 
+/// Current quota limits and remaining slots for one account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct UserQuotaInfo {
+    /// Maximum Minecraft profiles allowed by the account's group; `0` means unlimited.
+    pub max_profiles: u64,
+    /// Maximum textures allowed by the account's group; `0` means unlimited.
+    pub max_textures: u64,
+    /// Minecraft profiles the account currently owns.
+    pub used_profiles: u64,
+    /// Texture assets currently counted against the account's limit.
+    pub used_textures: u64,
+    /// Profiles the account can still create; `null` when unlimited.
+    pub remaining_profiles: Option<u64>,
+    /// Textures the account can still upload; `null` when unlimited.
+    pub remaining_textures: Option<u64>,
+}
+
 fn group_not_found(id: i64) -> AsterError {
     AsterError::record_not_found_code(
         AsterErrorCode::UserGroupNotFound,
@@ -356,6 +374,35 @@ pub async fn limits_for_group<C: sea_orm::ConnectionTrait>(
         );
     }
     default_limits(db).await
+}
+
+fn remaining_quota(max: u64, used: u64) -> Option<u64> {
+    if max == 0 {
+        None
+    } else {
+        Some(max.saturating_sub(used))
+    }
+}
+
+/// Reads the account's effective group limits and its current usage, using the same counts the
+/// profile and texture gates enforce.
+pub async fn account_quotas<S: DatabaseRuntimeState>(
+    state: &S,
+    user_id: i64,
+    group_id: Option<i64>,
+) -> Result<UserQuotaInfo> {
+    let db = state.reader_db();
+    let limits = limits_for_group(db, group_id).await?;
+    let used_profiles = minecraft_profile_repo::count_by_user_id(db, user_id).await?;
+    let used_textures = minecraft_texture_repo::count_by_user_id(db, user_id).await?;
+    Ok(UserQuotaInfo {
+        max_profiles: limits.max_profiles,
+        max_textures: limits.max_textures,
+        used_profiles,
+        used_textures,
+        remaining_profiles: remaining_quota(limits.max_profiles, used_profiles),
+        remaining_textures: remaining_quota(limits.max_textures, used_textures),
+    })
 }
 
 /// Fails when the account already owns as many Minecraft profiles as its group allows.

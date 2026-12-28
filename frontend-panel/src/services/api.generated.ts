@@ -4348,6 +4348,8 @@ export interface components {
              *     clock, which may differ.
              */
             now: string;
+            /** @description Current group quotas and remaining slots for Minecraft profiles and textures. */
+            quotas: components["schemas"]["UserQuotaInfo"];
             /**
              * Format: date-time
              * @description Until when the session counts as recently signed in; `null` once it no longer does. An
@@ -7835,6 +7837,39 @@ export interface components {
             avatar: components["schemas"]["AvatarInfo"];
             /** @description Optional user-chosen display name. */
             display_name?: string | null;
+        };
+        /** @description Current quota limits and remaining slots for one account. */
+        UserQuotaInfo: {
+            /**
+             * Format: int64
+             * @description Maximum Minecraft profiles allowed by the account's group; `0` means unlimited.
+             */
+            max_profiles: number;
+            /**
+             * Format: int64
+             * @description Maximum textures allowed by the account's group; `0` means unlimited.
+             */
+            max_textures: number;
+            /**
+             * Format: int64
+             * @description Profiles the account can still create; `null` when unlimited.
+             */
+            remaining_profiles?: number | null;
+            /**
+             * Format: int64
+             * @description Textures the account can still upload; `null` when unlimited.
+             */
+            remaining_textures?: number | null;
+            /**
+             * Format: int64
+             * @description Minecraft profiles the account currently owns.
+             */
+            used_profiles: number;
+            /**
+             * Format: int64
+             * @description Texture assets currently counted against the account's limit.
+             */
+            used_textures: number;
         };
         /**
          * @description Platform role of an account, stored on the user record.
@@ -15451,6 +15486,8 @@ export interface operations {
                              *     clock, which may differ.
                              */
                             now: string;
+                            /** @description Current group quotas and remaining slots for Minecraft profiles and textures. */
+                            quotas: components["schemas"]["UserQuotaInfo"];
                             /**
                              * Format: date-time
                              * @description Until when the session counts as recently signed in; `null` once it no longer does. An

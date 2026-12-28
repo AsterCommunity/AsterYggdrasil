@@ -308,6 +308,7 @@ use utoipa::{Modify, OpenApi};
             crate::services::user::ban::UserBanEventInfo,
             crate::services::user::admin::AdminUserInfo,
             crate::services::user::group::UserGroupInfo,
+            crate::services::user::group::UserQuotaInfo,
             crate::services::user::admin::CreateAdminUserOutput,
             crate::services::user::admin::DeleteAdminUserOutput,
             crate::services::auth::local::AuthSessionInfo,
