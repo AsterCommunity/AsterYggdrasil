@@ -88,7 +88,15 @@ export function ProfileTextureDialogs({
 					</DialogHeader>
 
 					<div className="grid min-h-0 gap-4">
-						<div className="grid grid-cols-2 gap-1 rounded-xl bg-secondary p-1">
+						<div className="relative grid grid-cols-2 rounded-xl bg-secondary p-1">
+							<span
+								aria-hidden="true"
+								data-slot="texture-slot-indicator"
+								className={cn(
+									"pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-card transition-transform duration-200 ease-out motion-reduce:transition-none dark:bg-primary-soft",
+									activeType === "cape" ? "translate-x-full" : "translate-x-0",
+								)}
+							/>
 							{(["skin", "cape"] as const).map((slot) => {
 								const active = activeType === slot;
 								return (
@@ -100,9 +108,9 @@ export function ProfileTextureDialogs({
 											dispatch({ type: "textureType", value: slot })
 										}
 										className={cn(
-											"flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-sm transition-colors focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none",
+											"relative z-10 flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-sm transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none motion-reduce:transition-none",
 											active
-												? "bg-card font-semibold text-foreground"
+												? "font-semibold text-foreground dark:text-sidebar-accent-foreground"
 												: "font-medium text-muted-foreground hover:text-foreground",
 										)}
 									>
