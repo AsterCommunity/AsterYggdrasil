@@ -391,6 +391,7 @@ export function useMinecraftProfilesPageController() {
 		profilePageSize,
 		profilePrevDisabled: list.prevPageDisabled,
 		profileSkinUrls,
+		profilesLoading,
 		profileTotal,
 		profileTotalPages: list.totalPages,
 		profiles,

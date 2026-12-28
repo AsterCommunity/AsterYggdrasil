@@ -476,7 +476,7 @@ describe("AccountSettingsPage", () => {
 		expect(
 			screen.getByRole("heading", {
 				level: 1,
-				name: "Personal settings",
+				name: "Account & security",
 			}),
 		).toBeInTheDocument();
 		expect(screen.getAllByText("alex").length).toBeGreaterThan(0);

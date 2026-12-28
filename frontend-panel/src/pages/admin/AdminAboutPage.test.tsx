@@ -30,13 +30,15 @@ describe("AdminAboutPage", () => {
 
 		render(<AdminAboutPage />);
 
-		expect(await screen.findByText("v0.0.0-alpha.1")).toBeInTheDocument();
+		await waitFor(() => {
+			expect(screen.getAllByText("v0.0.0-alpha.1").length).toBeGreaterThan(0);
+		});
 		expect(
 			screen.queryByText("/api/v1/admin/system-info"),
 		).not.toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /打开文档/ })).toHaveAttribute(
 			"href",
-			"https://yggdrasil.astercosm.com/",
+			"https://yggdrasil.docs.astercosm.com/",
 		);
 		expect(screen.getByText("MIT OR Apache-2.0")).toBeInTheDocument();
 		expect(

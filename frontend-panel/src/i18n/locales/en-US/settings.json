@@ -398,7 +398,7 @@
 	"settings_item_maintenance_cleanup_interval_secs_desc": "Seconds between maintenance cleanup runs, from 60 seconds to one day; the built-in cleanups of audit logs and the mail outbox run on it too.",
 	"personalSettings": {
 		"badge": "Account profile",
-		"title": "Personal settings",
+		"title": "Account & security",
 		"description": "Manage your display profile, avatar, and sign-in security options.",
 		"sectionNav": "Settings sections",
 		"sections": {

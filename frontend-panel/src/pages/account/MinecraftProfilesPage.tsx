@@ -11,17 +11,17 @@ import {
 import { ProfilePreviewPanel } from "@/pages/account/minecraft-profiles-page/profilePreviewPanel";
 
 /**
- * Minecraft profiles page shell. The state machine lives in
- * `components/account/profiles-page/useMinecraftProfilesPageController.ts`;
- * this file only assembles the colocated section components.
+ * Player identities page shell: the collection on the left, the selected
+ * identity's stage, details and danger zone on the right. State lives in
+ * `useMinecraftProfilesPageController`; this file only assembles sections.
  */
 export default function MinecraftProfilesPage() {
 	const controller = useMinecraftProfilesPageController();
 
 	return (
-		<div className="mx-auto w-full max-w-[96rem] px-4 py-5 sm:px-6 lg:px-7">
+		<div className="mx-auto w-full max-w-[85rem] px-4 py-6 sm:px-6 lg:px-8 xl:py-8">
 			<ProfilesPageHeader />
-			<div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+			<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
 				<ProfileListSection controller={controller} />
 				<ProfilePreviewPanel controller={controller} />
 			</div>

@@ -471,7 +471,9 @@
 				"beta": "beta",
 				"rc": "rc",
 				"unknown": "unknown"
-			}
+			},
+			"versionLabel": "Version",
+			"channelLabel": "Release channel"
 		}
 	}
 }

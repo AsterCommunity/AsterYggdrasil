@@ -397,7 +397,7 @@
 	"settings_item_maintenance_cleanup_interval_secs_desc": "两次维护清理之间的秒数，范围 60 秒到一天;审计日志和邮件 outbox 的内置清理也按这个间隔运行。",
 	"personalSettings": {
 		"badge": "账号资料",
-		"title": "个人设置",
+		"title": "账户与安全",
 		"description": "管理当前账号的显示资料、头像和登录安全选项。",
 		"sectionNav": "设置分区",
 		"sections": {

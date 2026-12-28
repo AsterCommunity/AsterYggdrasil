@@ -46,8 +46,10 @@ bun run test:e2e
 ## Shell 约定
 
 - `components/shell/AppShell.tsx`: 唯一 shell，按 `scope`（`account` / `admin`）参数化，由 `ShellSidebar.tsx`、`ShellTopbar.tsx` 和 `shellNavigation.ts` 提供分区导航。
-- 用户面导航分两组：`workspace`（总览、玩家身份、外观衣柜、材质库）和 `personal`（账户设置、帮助与指南）；管理区 `admin` 分组只在有权限时出现。活动记录不作为一级导航，从账户设置或用户菜单进入。
-- 侧栏与其他表面一样使用主题 token（`--sidebar` 系列），不再使用固定深绿底色。
+- 用户面导航分两组：`workspace`（总览、玩家身份、外观衣柜、材质库）和 `personal`（账户设置、帮助与指南）；管理区 `admin` 分组只在有权限时出现。活动记录不作为一级导航，从账户设置进入。
+- 侧栏品牌下方是“我的 / 管理”两区分段切换（仅管理员或持 operator scope 时显示）；**切换只改侧栏显示的分区，不改变当前页面**，当前页面只在点击导航链接时变化。
+- 侧栏与其他表面一样使用主题 token（`--sidebar` 系列），不再使用固定深绿底色；遵循 AsterDrive 的 D9 borderless：默认不画边框不加阴影，靠 `background → card → secondary` 色阶分区。
+- `ShellTopbar` 只保留侧栏切换图标（`SidebarSimple`）和用户头像菜单；主题（Light/Dark/System）、语言偏好和“账户与安全”入口收在 `AuthUserMenu` 里，不单独铺顶部栏按钮。
 - `router/`: 路由守卫都在这里：`AuthenticatedGate`（登录）、`GuestOnlyGate`（未登录限定）、`AdminOnlyGate`（管理权限）、`InitGate`（初始化状态）、`RouteAccessState`（拒绝态提示）。不要新建别名或转发文件。
 - `components/layout/AdminPageShell.tsx`: 管理页页面级容器（配合 `AdminPageHeader.tsx`、`AdminSurface.tsx`）。
 - `components/layout/PublicEntryShell.tsx`: 公开入口和认证入口的共享壳。
@@ -71,6 +73,8 @@ bun run test:e2e
 - 材质库是社区发现页：大预览、标签/关键词、作者和详情页（正/背/侧预览）、复制到衣柜、举报。
 - 帮助与指南承载启动器接入（API Root、拖拽接入、服务端 JVM 参数）和常见问题。
 - 双主题：默认 Light，支持 Dark 和 System（跟随系统，可被用户手动覆盖并记住）；token 和主题策略见 `frontend-uiux-guidelines.md` §5。
+- 视觉沿用 AsterDrive 的 D9 borderless：卡片、侧栏、顶部栏默认无边框无阴影，用表面色阶分区；状态提示用语义色浅底而不是描边。
+- 帮助与指南页提供“玩家文档”外链（`https://yggdrasil.docs.astercosm.com/players/`）；`/admin/about` 按 AsterDrive 关于页形态改造，文档链接指向 `https://yggdrasil.docs.astercosm.com/`。
 - 管理区围绕用户、玩家档案、材质、认证源、系统设置、任务和审计；保持应用模式，不引入玩家空间的氛围背景。
 - 公开入口说明这个站点如何接入 Yggdrasil/authlib-injector，但首屏不要做营销页堆砌；其换肤在后续阶段按同一套品牌色收敛。
 - 管理界面要可扫描、可重复操作、信息密度适中，不要装饰性卡片堆满屏。
@@ -102,6 +106,7 @@ bun run test:e2e
 - 用户侧页面优先复用 `AppLayout` / `.app-shell` 的背景体系，不要每个页面再铺一套独立大背景。
 - 品牌强调色是 Aster Blue `#557CE8` / Night Blue `#7094F5`；绿色只做成功语义色，不再用 `emerald-*` 做品牌强调、按钮或标题。
 - 页面要有明确主次：一个主 hero 或主任务区，少量入口区，安静的辅助信息区。不要为了“丰富”把所有内容都包成 card，同一区块内不卡片套卡片。
+- D9 borderless：不要给卡片/侧栏/面板加边框或阴影；对象操作收进“更多（⋯）”菜单或详情面板，不要横铺一排 icon 按钮。
 - 禁止在组件里写 `bg-[#hex]` / `text-[#hex]` / `shadow-[...rgba(...)]` 等字面量颜色或 `emerald-*` 原始色阶：跟随主题的表面/文字用 `index.css` 的语义 token（含 `primary-soft`、`warm-accent`），公开区用 `public-*` token；守卫脚本会拦截新增违规，清理时同步收缩 BASELINE。
 - 不要在同一元素上用 `dark:bg-[linear-gradient(...)]` / `dark:bg-[url(...)]` 切 `background-image`；需要亮暗不同的背景图/渐变时，用亮/暗两层元素做 opacity 交叉淡入，并挂 `data-theme-surface="public-backdrop"`。
 - 加载状态：列表/区域用 Skeleton，按钮/动作用 spinner；不用居中 spinner 占满区域。
@@ -110,7 +115,7 @@ bun run test:e2e
 - 动效用于减少突兀感，不用于装饰。普通主题和状态过渡约 160-220ms，必须尊重 `prefers-reduced-motion`。
 - 新增或修改中文文案时同步更新英文 i18n；英文不要机器直译，要保持同样的信息密度和语气。用户侧文案面向玩家工作流，不写成内部模块清单。
 - 主题模式为 Light（默认）/ Dark / System，策略见 guidelines §5.6；不要再新增一套 theme hook 或重复的 localStorage key。
-- 3D/角色预览（`MinecraftPreview`、`StaticSkinPreview`）必须懒加载，不能进入口 chunk。
+- 角色预览（`MinecraftPreview`）必须通过 `MinecraftPreviewPanel` 懒加载，不能进入口 chunk；`skinview3d` 依赖已临时移除，自有渲染器实现前预览为中性底 2D 贴图，不要重新引入 `three`/`skinview3d`。
 
 ## API 和服务层
 

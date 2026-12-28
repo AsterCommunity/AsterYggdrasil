@@ -49,6 +49,7 @@ export const accountPaths = {
 	wardrobe: "/app/account/wardrobe",
 	audit: "/app/account/audit",
 	settings: "/app/account/settings",
+	help: "/app/account/help",
 	settingsSecurityCompat: "/app/settings/security",
 } as const;
 

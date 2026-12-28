@@ -114,34 +114,26 @@ export const baseProfiles = [
 
 export async function renderPage() {
 	render(<MinecraftProfilesPage />);
-	await screen.findByTestId("profile-textures-action-profile-one");
+	await screen.findByTestId("profile-card-profile-one");
 }
+
+const PROFILE_CARD_SELECTOR = '[data-testid^="profile-card-"]';
 
 export function rowFor(name: string) {
 	const nameCell = screen
 		.getAllByText(name)
-		.find((element) => element.closest("button"));
+		.find((element) => element.closest(PROFILE_CARD_SELECTOR));
 	expect(nameCell).toBeDefined();
-	const row = (nameCell as HTMLElement).closest("button")?.closest(".grid");
-	expect(row).not.toBeNull();
-	return row as HTMLElement;
+	const card = (nameCell as HTMLElement).closest(PROFILE_CARD_SELECTOR);
+	expect(card).not.toBeNull();
+	return card as HTMLElement;
 }
 
 export function queryTableRowFor(name: string) {
 	const nameCell = screen
 		.queryAllByText(name)
-		.find((element) => element.closest("button"));
-	return nameCell?.closest("button")?.closest(".grid") ?? null;
-}
-
-export function tableHeader() {
-	const nameHeader = screen
-		.getAllByText("profiles.profileName")
-		.find((element) => element.tagName.toLowerCase() === "span");
-	expect(nameHeader).toBeDefined();
-	const header = (nameHeader as HTMLElement).closest(".grid");
-	expect(header).not.toBeNull();
-	return header as HTMLElement;
+		.find((element) => element.closest(PROFILE_CARD_SELECTOR));
+	return nameCell?.closest(PROFILE_CARD_SELECTOR) ?? null;
 }
 
 export function dialogs() {
@@ -170,14 +162,21 @@ export function buttonByText(container: HTMLElement, text: string) {
 	return button as HTMLButtonElement;
 }
 
+async function openProfileMenu(profileId: string) {
+	fireEvent.click(screen.getByTestId(`profile-actions-${profileId}`));
+	return screen.findByTestId(`profile-textures-action-${profileId}`);
+}
+
 export async function openTextureManager(profileId = "profile-one") {
+	await openProfileMenu(profileId);
 	fireEvent.click(screen.getByTestId(`profile-textures-action-${profileId}`));
 	const dialog = topDialog();
 	await within(dialog).findAllByText(/profiles\.textureSlot/);
 	return dialog;
 }
 
-export function openRenameDialog(profileId = "profile-one") {
+export async function openRenameDialog(profileId = "profile-one") {
+	await openProfileMenu(profileId);
 	fireEvent.click(screen.getByTestId(`profile-rename-action-${profileId}`));
 	return topDialog();
 }

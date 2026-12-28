@@ -5,15 +5,15 @@
 	},
 	"nav": {
 		"home": "首页",
-		"account": "工作台",
+		"account": "总览",
 		"backToAccount": "返回工作台",
-		"profiles": "角色档案",
+		"profiles": "玩家身份",
 		"textureLibrary": "材质库",
-		"wardrobe": "衣柜",
+		"wardrobe": "外观衣柜",
 		"accountAudit": "活动记录",
 		"launcher": "启动器",
 		"sessions": "会话",
-		"personalSettings": "个人设置",
+		"personalSettings": "账户与安全",
 		"admin": "管理",
 		"config": "配置",
 		"audit": "审计",
@@ -21,7 +21,8 @@
 		"login": "登录",
 		"logout": "退出",
 		"tos": "服务条款",
-		"privacy": "隐私政策"
+		"privacy": "隐私政策",
+		"help": "帮助与指南"
 	},
 	"common": {
 		"loading": "加载中",
@@ -62,7 +63,8 @@
 		"logoutSuccess": "已退出登录",
 		"navigationTitle": "应用导航",
 		"sections": {
-			"account": "我的空间",
+			"workspace": "工作区",
+			"personal": "个人",
 			"admin": "管理后台"
 		},
 		"routeState": {
@@ -94,6 +96,22 @@
 			"localeLoadFailedTitle": "内容加载失败",
 			"localeLoadFailedDescription": "该区域的语言资源加载失败，可重试或稍后再来。",
 			"localeLoadFailedRetryAction": "重试"
+		},
+		"theme": {
+			"light": "亮色",
+			"dark": "暗色",
+			"system": "跟随系统"
+		},
+		"views": {
+			"mine": "我的",
+			"admin": "管理"
+		},
+		"switchView": "切换导航分区",
+		"preferences": {
+			"theme": "主题",
+			"language": "语言",
+			"en": "EN",
+			"zh": "中文"
 		}
 	},
 	"footer": {

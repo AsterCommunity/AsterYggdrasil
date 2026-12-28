@@ -133,6 +133,11 @@ export const userRouteWarmupLoaders = [
 		load: () => import("@/pages/account/AccountSettingsPage"),
 	},
 	{
+		key: "route:account-help",
+		label: "HelpPage",
+		load: () => import("@/pages/account/HelpPage"),
+	},
+	{
 		key: "route:force-password-change",
 		label: "ForcePasswordChangePage",
 		load: () => import("@/pages/ForcePasswordChangePage"),

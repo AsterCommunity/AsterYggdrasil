@@ -68,6 +68,9 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 	const pathname = location.pathname;
 	const hash = location.hash;
 	const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+	const [sidebarView, setSidebarView] = useState<"account" | "admin">(() =>
+		pathname.startsWith(adminPaths.home) ? "admin" : "account",
+	);
 	const [desktopSidebarExpanded, setDesktopSidebarExpanded] = useState(
 		() =>
 			readStoredDesktopSidebarExpanded() ?? getDefaultDesktopSidebarExpanded(),
@@ -119,6 +122,7 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 
 		previousPathnameRef.current = pathname;
 		setMobileSidebarOpen(false);
+		setSidebarView(pathname.startsWith(adminPaths.home) ? "admin" : "account");
 		if (!hash) {
 			scrollToPageTop();
 		}
@@ -158,6 +162,9 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 					textureLibraryEnabled={textureLibraryEnabled}
 					mobileOpen={mobileSidebarOpen}
 					onMobileClose={handleMobileSidebarClose}
+					user={user}
+					activeView={sidebarView}
+					onViewChange={setSidebarView}
 				/>
 				<div className="min-w-0 lg:flex-1">
 					<ShellTopbar

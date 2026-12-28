@@ -1,7 +1,7 @@
 {
 	"account": {
 		"title": "{{username}}'s workbench",
-		"welcome": "Welcome back, {{username}}",
+		"welcome": "Welcome back, {{username}}.",
 		"description": "Manage Minecraft profiles, texture bindings, and launcher connection status in one place.",
 		"role": "Role",
 		"profiles": "Profiles",
@@ -95,11 +95,46 @@
 			},
 			"loadErrorTitle": "Failed to load activity records",
 			"noDetail": "No additional detail"
+		},
+		"overview": {
+			"subtitle": "Want a fresh look for your Minecraft identity today?",
+			"identitiesEyebrow": "My identities",
+			"manageAll": "Manage all",
+			"manageIdentity": "Manage identity",
+			"identityType": "Minecraft identity",
+			"uuidCopy": "Copy UUID",
+			"moreIdentities": "Plus {{count}} more identities",
+			"identitiesLoading": "Loading identities",
+			"identityEmptyTitle": "No Minecraft identity yet",
+			"identityEmptyDescription": "Create your first identity so your launcher can sign in with it.",
+			"createFirstIdentity": "Create identity",
+			"identityNoSkinTitle": "No skin bound yet",
+			"identityNoSkinDescription": "Upload and bind a skin to see your character here.",
+			"quickEyebrow": "Quick actions",
+			"quickTitle": "Quick start",
+			"actionCreateTitle": "Create identity",
+			"actionCreateDescription": "Have more characters",
+			"actionUploadTitle": "Upload skin",
+			"actionUploadDescription": "Dress up your world",
+			"actionLibraryTitle": "Explore library",
+			"actionLibraryDescription": "Find something new",
+			"recentTitle": "Recent looks",
+			"recentViewAll": "View wardrobe",
+			"recentAdd": "Add look",
+			"recentLoading": "Loading looks",
+			"recentEmptyTitle": "No looks in the wardrobe yet",
+			"recentEmptyDescription": "Upload your first skin or cape and it will show up here.",
+			"helpTitle": "Need a hand?",
+			"helpDescription": "New to AsterYggdrasil? Learn how to connect a launcher, create identities and use skins.",
+			"helpAction": "Read the quick start",
+			"capabilityRestrictedTitle": "Some account capabilities are restricted",
+			"capabilityRestrictedSummary": "{{count}} capability is currently restricted.",
+			"capabilityRestrictedEmpty": "No account capabilities are restricted."
 		}
 	},
 	"profiles": {
-		"title": "Minecraft Profiles",
-		"description": "Choose a profile, preview its appearance, and manage its skin and cape.",
+		"title": "Player identities",
+		"description": "Create and manage your Minecraft identities, preview how they look, and bind a skin and cape to each one.",
 		"directoryTitle": "Profile directory",
 		"directoryDescription": "Create, search, and select Minecraft profiles. The workbench only edits the selected profile.",
 		"workbenchTitle": "Selected profile workbench",
@@ -109,8 +144,8 @@
 		"listTitle": "Profile list",
 		"listDescription": "Choose a profile to review or edit.",
 		"totalProfiles": "{{count}} profiles",
-		"createTitle": "Create profile",
-		"createDescription": "Profile names are validated against Minecraft profile rules. The UUID remains stable after creation.",
+		"createTitle": "Create identity",
+		"createDescription": "Names follow the Minecraft profile rules. The UUID stays stable after creation, and the name can still be changed later.",
 		"createPlaceholder": "Player name",
 		"profileName": "Profile name",
 		"renameAction": "Rename {{name}}",
@@ -145,8 +180,6 @@
 		"defaultModel": "default",
 		"slimModel": "slim",
 		"previewControls": "Preview controls",
-		"motionIdle": "Idle",
-		"motionWalk": "Walk",
 		"previewEmptyTitle": "Upload a skin to preview",
 		"previewEmptyDescription": "Bind a skin to display the profile preview.",
 		"previewFailedTitle": "Preview failed",
@@ -186,7 +219,10 @@
 		"stepChoose": "Choose a profile",
 		"stepUpload": "Upload PNG skin or cape",
 		"stepValidate": "Validate PNG",
-		"stepSigned": "Sign textures property"
+		"stepSigned": "Sign textures property",
+		"dangerZoneTitle": "Danger zone",
+		"dangerZoneDescription": "Deleting an identity removes all of its texture bindings and signs out launchers that use it. This cannot be undone.",
+		"moreActionsFor": "More actions for {{name}}"
 	},
 	"wardrobe": {
 		"title": "Texture Wardrobe",
@@ -394,5 +430,39 @@
 			"expired": "Expired",
 			"revoked": "Revoked"
 		}
+	},
+	"help": {
+		"title": "Help & guide",
+		"description": "New to AsterYggdrasil? Everything from connecting a launcher to managing identities, skins and account security lives here.",
+		"faqTitle": "Common questions",
+		"faqDescription": "The details players trip over most, answered quickly.",
+		"faq": {
+			"identities": {
+				"title": "How do I create or rename a Minecraft identity?",
+				"description": "Enter a player name on the Player identities page to create one. Renaming keeps the UUID and bound textures, but launchers that are already signed in need a refresh or a fresh sign-in.",
+				"action": "Open Player identities"
+			},
+			"binding": {
+				"title": "How is a wardrobe texture different from what an identity wears?",
+				"description": "The wardrobe stores every skin and cape you have uploaded. A texture only becomes your in-game look after it is bound to an identity. Deleting a wardrobe texture removes those bindings.",
+				"action": "Open the wardrobe"
+			},
+			"upload": {
+				"title": "What are the skin upload requirements?",
+				"description": "PNG only. Skins may be 64×64 or 64×32; capes may be 64×32 or 22×17. Format, dimensions and file size are checked before upload.",
+				"action": "Upload a skin or cape"
+			},
+			"library": {
+				"title": "How do I share a texture to the public library?",
+				"description": "Submit the texture for review from your wardrobe. Once approved it appears in the public library, where other players can browse it and copy it into their own wardrobe.",
+				"action": "Browse the library"
+			},
+			"security": {
+				"title": "How do I keep my account secure?",
+				"description": "Change your password, manage passkeys, link external sign-in and review signed-in devices from Account settings, and revoke sessions you no longer use.",
+				"action": "Open account settings"
+			}
+		},
+		"playerDocs": "Player docs"
 	}
 }

@@ -47,9 +47,10 @@ The frontend currently includes:
 - `/login` and `/register` account entry with external auth and passkey login.
 - `/reset-password` and `/invite/:token` password-reset and invitation registration entry points.
 - `/force-password-change` forced password-change entry.
-- `/account` account workbench.
-- `/account/profiles` Minecraft profile and launcher/texture workflow.
+- `/account` personal space home (greeting, primary identity, quick starts, recent looks).
+- `/account/profiles` player identities: create, rename, delete, and bind skins/capes per identity.
 - `/account/wardrobe` current-user texture library, public library submission state, and review/unpublish notes.
+- `/account/help` help and guide: launcher setup (API root, drag-to-launcher, server JVM args) and common questions.
 - `/account/audit` current-user audit log.
 - `/account/settings` personal settings, sessions, and passkeys; `/settings/security` remains as a compatibility route for the old security settings entry.
 - `/admin/*` config, users, user invitations, Minecraft profiles, public texture library, external auth, audit, task, and about pages.

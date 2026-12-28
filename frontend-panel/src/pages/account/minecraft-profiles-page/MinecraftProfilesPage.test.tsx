@@ -17,7 +17,6 @@ import {
 	queryTableRowFor,
 	renderPage,
 	rowFor,
-	tableHeader,
 	texture,
 	uploadedTexture,
 } from "@/pages/account/minecraft-profiles-page/testSupport";
@@ -165,7 +164,7 @@ describe("MinecraftProfilesPage", () => {
 		).toBeInTheDocument();
 	});
 
-	it("keeps the left table scoped to profile names and row actions", async () => {
+	it("renders identity cards with avatars, short UUID and row actions", async () => {
 		yggdrasilServiceMock.listProfileTextures.mockImplementation(
 			async (uuid: string) =>
 				uuid === "profile-one"
@@ -181,16 +180,12 @@ describe("MinecraftProfilesPage", () => {
 
 		await renderPage();
 
-		const header = tableHeader();
-		expect(within(header).getByText("common.actions")).toBeVisible();
-		expect(screen.queryByText("profiles.uuid")).not.toBeInTheDocument();
-		expect(screen.queryByText("profiles.textures")).not.toBeInTheDocument();
-		expect(screen.queryByText("profile-one")).not.toBeInTheDocument();
 		expect(
 			screen.queryByText("profiles.totalProfiles"),
 		).not.toBeInTheDocument();
 
 		const firstRow = rowFor("OldName");
+		expect(within(firstRow).getByText("profile-one")).toBeInTheDocument();
 		await waitFor(() => {
 			const avatarImage = within(firstRow).getByTestId(
 				"profile-skin-avatar-image-profile-one",
@@ -201,24 +196,20 @@ describe("MinecraftProfilesPage", () => {
 			);
 			expect(avatarImage).toHaveAttribute("draggable", "false");
 		});
+		fireEvent.click(
+			within(firstRow).getByTestId("profile-actions-profile-one"),
+		);
 		expect(
-			within(firstRow).getByTestId("profile-textures-action-profile-one"),
+			await screen.findByTestId("profile-textures-action-profile-one"),
 		).toBeVisible();
 		expect(
-			within(firstRow).getByTestId("profile-rename-action-profile-one"),
+			screen.getByTestId("profile-rename-action-profile-one"),
 		).toBeVisible();
 		expect(
-			within(firstRow).getByTestId("profile-delete-action-profile-one"),
+			screen.getByTestId("profile-delete-action-profile-one"),
 		).toBeVisible();
-		expect(
-			screen.getAllByText("profiles.manageTexturesAction")[0],
-		).toHaveAttribute("role", "tooltip");
-		expect(
-			screen.getAllByText("profiles.renameShortAction")[0],
-		).toHaveAttribute("role", "tooltip");
-		expect(
-			screen.getAllByText("profiles.deleteProfileAction")[0],
-		).toHaveAttribute("role", "tooltip");
+		expect(screen.getByText("profiles.uuid")).toBeInTheDocument();
+		expect(screen.getByText("profiles.dangerZoneTitle")).toBeInTheDocument();
 
 		const secondRow = rowFor("SecondName");
 		expect(
@@ -462,7 +453,7 @@ describe("MinecraftProfilesPage", () => {
 				profile("profile-two", "SecondName"),
 			]),
 		);
-		const dialog = openRenameDialog("profile-one");
+		const dialog = await openRenameDialog("profile-one");
 
 		const input = within(dialog).getByLabelText("profiles.profileName");
 		expect(input).toHaveValue("OldName");
@@ -488,7 +479,7 @@ describe("MinecraftProfilesPage", () => {
 			new Error("invalid profile name"),
 		);
 		await renderPage();
-		let dialog = openRenameDialog("profile-one");
+		let dialog = await openRenameDialog("profile-one");
 
 		fireEvent.change(within(dialog).getByLabelText("profiles.profileName"), {
 			target: { value: "   " },

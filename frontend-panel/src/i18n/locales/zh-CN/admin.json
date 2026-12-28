@@ -471,7 +471,9 @@
 				"beta": "beta",
 				"rc": "rc",
 				"unknown": "unknown"
-			}
+			},
+			"versionLabel": "版本",
+			"channelLabel": "发布通道"
 		}
 	}
 }

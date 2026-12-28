@@ -43,12 +43,7 @@ function MinecraftPreviewPanelSkeleton({
 	frameClassName?: string;
 }) {
 	return (
-		<div
-			className={cn(
-				"overflow-hidden rounded-lg border border-border/70 bg-card shadow-xs",
-				className,
-			)}
-		>
+		<div className={cn("overflow-hidden rounded-xl bg-card", className)}>
 			<div className="flex min-h-12 items-center justify-between border-b border-border/70 px-4">
 				<div className="space-y-2">
 					<Skeleton className="h-4 w-32" />

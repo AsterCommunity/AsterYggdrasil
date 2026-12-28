@@ -33,7 +33,7 @@ test.describe("account workspace", () => {
 
 		await expect(page).toHaveURL(/\/app\/account\/profiles$/);
 		await expect(
-			page.getByRole("heading", { name: "Minecraft Profiles" }),
+			page.getByRole("heading", { name: "Player identities" }),
 		).toBeVisible();
 	});
 
@@ -63,15 +63,23 @@ test.describe("account workspace", () => {
 		await expect(page.getByText(displayName).first()).toBeVisible();
 
 		// Equip it on the profile slot, then confirm the profile page reflects
-		// the binding as the user-visible outcome: the profile now offers its
-		// texture management entry and no "no texture uploaded" placeholder.
+		// the binding as the user-visible outcome: selecting the identity card
+		// shows the bound skin slot in the detail panel, and the card exposes
+		// its object actions through the more menu.
 		await bindProfileTextureViaApi(request, profile.id, "skin", texture.id);
 		await page.goto("/app/account/profiles");
-		await expect(page.getByText(profile.name).first()).toBeVisible();
+		const card = page.getByTestId(`profile-card-${profile.id}`);
+		await expect(card).toBeVisible();
 		await expect(
-			page.getByRole("button", {
-				name: `Manage textures for ${profile.name}`,
-			}),
+			page.getByRole("button", { name: `More actions for ${profile.name}` }),
+		).toBeVisible();
+		await card.getByRole("button").first().click();
+		await expect(page.getByText("Skin bound")).toBeVisible();
+		await page
+			.getByRole("button", { name: `More actions for ${profile.name}` })
+			.click();
+		await expect(
+			page.getByTestId(`profile-textures-action-${profile.id}`),
 		).toBeVisible();
 	});
 
@@ -97,14 +105,24 @@ test.describe("account workspace", () => {
 		await expect(page.getByText("Texture added to wardrobe")).toBeVisible();
 	});
 
-	test("keeps the launcher setup card on the workbench with the API root", async ({
+	test("greets the player on the overview and keeps launcher setup in the help guide", async ({
 		page,
 	}) => {
 		await page.goto("/app/account");
 		await expect(
 			page.getByRole("heading", { name: /Welcome back/ }),
 		).toBeVisible();
-		await expect(page.getByText("Connect a launcher")).toBeVisible();
+		await expect(
+			page.getByRole("link", { name: "Manage identity" }),
+		).toBeVisible();
+
+		await page.goto("/app/account/help");
+		await expect(
+			page.getByRole("heading", { name: "Help & guide" }),
+		).toBeVisible();
+		await expect(
+			page.getByText("Add this site to your launcher"),
+		).toBeVisible();
 		await expect(
 			page.getByRole("button", { name: "Copy API Root" }),
 		).toBeVisible();
@@ -165,7 +183,7 @@ test.describe("account workspace", () => {
 		try {
 			await page.goto("/app/account/settings");
 			await expect(
-				page.getByRole("heading", { name: "Personal settings" }),
+				page.getByRole("heading", { name: "Account & security" }),
 			).toBeVisible();
 			await page.reload();
 			await expect(page.getByText("E2E Display").first()).toBeVisible();

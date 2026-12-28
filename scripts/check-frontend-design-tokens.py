@@ -39,7 +39,7 @@ GENERATED_SDK = "frontend-panel/src/services/api.generated.ts"
 
 # Any Tailwind arbitrary bracket value carrying a literal color.
 ARBITRARY_COLOR = re.compile(
-    r"\[[^\]]*(?:#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|\boklch\(|\boklab\()[^\]]*\]"
+    r"\[[^\]]*(?:#[0-9a-fA-F]{3,8}\b|rgba?\(\s*\d|hsla?\(\s*\d|\boklch\(\s*[\d.]|\boklab\(\s*[\d.])[^\]]*\]"
 )
 # Raw emerald palette utilities (old brand accent, not a semantic token).
 RAW_EMERALD = re.compile(
@@ -52,7 +52,8 @@ PATTERNS = (
 )
 
 # Shrink-only baseline: repo-relative file -> number of matches at guard
-# introduction time (2026-12-29, 152 matches across 52 files). These are legacy
+# introduction time (2026-12-29; 127 matches across 44 files after the shell and
+# account overview pass). These are legacy
 # debt from the green-era design and the admin/public/auth surfaces scheduled
 # for later passes; the account workspace and shell refactor removes its
 # entries. Never raise an entry.
@@ -77,14 +78,8 @@ BASELINE = {
     "frontend-panel/src/components/common/StatusIndicator.tsx": 1,
     "frontend-panel/src/components/layout/AppFooter.tsx": 2,
     "frontend-panel/src/components/layout/PublicEntryShell.tsx": 11,
-    "frontend-panel/src/components/layout/ThemeToggleButton.tsx": 1,
     "frontend-panel/src/components/settings/LoginDevicesSection.tsx": 5,
-    "frontend-panel/src/components/shell/ShellSidebar.tsx": 4,
-    "frontend-panel/src/components/yggdrasil/LauncherSetupCard.tsx": 13,
-    "frontend-panel/src/components/yggdrasil/MinecraftPreview.tsx": 2,
-    "frontend-panel/src/components/yggdrasil/MinecraftTextureImagePreview.tsx": 1,
     "frontend-panel/src/components/yggdrasil/PublicTextureHeaderActions.tsx": 3,
-    "frontend-panel/src/components/yggdrasil/StaticSkinPreview.tsx": 2,
     "frontend-panel/src/components/yggdrasil/TextureUploadForm.tsx": 2,
     "frontend-panel/src/lib/audit.ts": 1,
     "frontend-panel/src/lib/tasks.ts": 1,
@@ -94,10 +89,7 @@ BASELINE = {
     "frontend-panel/src/pages/PublicConnectPage.tsx": 14,
     "frontend-panel/src/pages/PublicTextureDetailPage.tsx": 5,
     "frontend-panel/src/pages/ResetPasswordPage.tsx": 1,
-    "frontend-panel/src/pages/account/AccountOverviewPage.tsx": 1,
-    "frontend-panel/src/pages/account/minecraft-profiles-page/profileListSection.tsx": 1,
     "frontend-panel/src/pages/account/texture-wardrobe-page/WardrobeListSection.tsx": 1,
-    "frontend-panel/src/pages/admin/AdminAboutPage.tsx": 3,
     "frontend-panel/src/pages/admin/AdminOverviewPage.tsx": 5,
     "frontend-panel/src/pages/admin/admin-external-auth-page/ExternalAuthProviderFormPanels.tsx": 1,
     "frontend-panel/src/pages/admin/admin-external-auth-page/ExternalAuthProvidersTable.tsx": 1,

@@ -9,6 +9,42 @@ function adminLinks(isAdmin: boolean, operatorScopes: string[]) {
 	return admin?.items.map((item) => item.to) ?? [];
 }
 
+describe("account navigation", () => {
+	it("splits the player space into workspace and personal sections", () => {
+		const sections = getShellNavSections({
+			isAdmin: false,
+			operatorScopes: [],
+		});
+
+		expect(sections.map((section) => section.id)).toEqual([
+			"workspace",
+			"personal",
+		]);
+		expect(sections[0]?.items.map((item) => item.to)).toEqual([
+			"/app/account",
+			"/app/account/profiles",
+			"/app/account/wardrobe",
+			"/textures",
+		]);
+		expect(sections[1]?.items.map((item) => item.to)).toEqual([
+			"/app/account/settings",
+			"/app/account/help",
+		]);
+	});
+
+	it("hides the texture library entry when the library is disabled", () => {
+		const sections = getShellNavSections({
+			isAdmin: false,
+			operatorScopes: [],
+			textureLibraryEnabled: false,
+		});
+
+		expect(sections[0]?.items.map((item) => item.to)).not.toContain(
+			"/textures",
+		);
+	});
+});
+
 describe("admin navigation", () => {
 	it("shows operators neither the settings nor the session forward servers", () => {
 		const links = adminLinks(false, [

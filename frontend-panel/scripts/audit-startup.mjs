@@ -14,8 +14,6 @@ const BUDGETS = {
 	entryGzipBytes: 12 * 1024,
 	loginRawBytes: 24 * 1024,
 	loginGzipBytes: 8 * 1024,
-	skinviewRawBytes: 560 * 1024,
-	skinviewGzipBytes: 160 * 1024,
 	precacheEntries: 450,
 	precacheRawBytes: 5 * 1024 * 1024,
 };
@@ -28,11 +26,7 @@ const STARTUP_FORBIDDEN = [
 	/admin/i,
 	/MinecraftPreview/,
 	/RechartsTrendPlot/,
-	/StaticSkinPreview/,
 	/TextureWardrobe/,
-	/vendor-3d/,
-	/vendor-skinview3d/,
-	/vendor-three/,
 	/preview-data/,
 	/pwaWarmup/,
 ];
@@ -257,22 +251,6 @@ function auditStartupGraphs() {
 	return { entry, entryGraph, login, loginGraph };
 }
 
-function auditLazySkinviewBudgets() {
-	const skinview = findAsset("vendor-skinview3d-");
-	assertBudget(
-		"skinview3d vendor chunk raw size",
-		fileSize(skinview),
-		BUDGETS.skinviewRawBytes,
-	);
-	assertBudget(
-		"skinview3d vendor chunk gzip size",
-		gzipSize(skinview),
-		BUDGETS.skinviewGzipBytes,
-	);
-
-	return { skinview };
-}
-
 function collectRouteLazyPageImports() {
 	const routeFiles = [];
 	const visit = (dir) => {
@@ -322,7 +300,6 @@ function main() {
 
 	const precache = auditPrecache();
 	const startup = auditStartupGraphs();
-	const lazySkinview = auditLazySkinviewBudgets();
 	const warmup = auditWarmupCoverage();
 
 	console.log("[startup-audit] ok");
@@ -344,11 +321,6 @@ function main() {
 		)} raw, ${formatBytes(gzipSize(startup.login))} gzip), graph ${
 			startup.loginGraph.size
 		} files`,
-	);
-	console.log(
-		`[startup-audit] skinview3d: ${lazySkinview.skinview} (${formatBytes(
-			fileSize(lazySkinview.skinview),
-		)} raw, ${formatBytes(gzipSize(lazySkinview.skinview))} gzip)`,
 	);
 	console.log(
 		`[startup-audit] warmup coverage: ${warmup.routeCount}/${warmup.warmupRouteCount} route pages covered`,

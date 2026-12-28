@@ -1,9 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { AuthUserMenu } from "@/components/common/AuthUserMenu";
-import { LanguageMenu } from "@/components/common/LanguageMenu";
 import { BrandMark } from "@/components/layout/BrandMark";
-import { ThemeToggleButton } from "@/components/layout/ThemeToggleButton";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import type { AppliedBranding } from "@/lib/branding";
@@ -40,19 +38,14 @@ export function ShellTopbar({
 	return (
 		<header
 			data-theme-surface="chrome"
-			className={cn(
-				"sticky top-0 z-30 border-b backdrop-blur-xl",
-				isAdminScope
-					? "border-border/70 bg-background/88"
-					: "border-border/60 bg-background/88",
-			)}
+			className="sticky top-0 z-30 bg-background/55 backdrop-blur-xl"
 		>
-			<div className="flex min-h-16 items-center gap-3 px-4 sm:px-6 lg:px-7">
+			<div className="flex min-h-14 items-center gap-2 px-4 sm:px-6 lg:px-7">
 				<Button
 					type="button"
-					variant="outline"
+					variant="ghost"
 					size="icon"
-					className="relative size-10 shrink-0 overflow-hidden rounded-lg border-border/70 bg-card/70 shadow-xs lg:hidden"
+					className="relative size-9 shrink-0 overflow-hidden rounded-xl lg:hidden"
 					aria-label={mobileSidebarLabel}
 					aria-expanded={mobileSidebarOpen}
 					aria-controls="shell-mobile-sidebar"
@@ -83,35 +76,14 @@ export function ShellTopbar({
 				</Button>
 				<Button
 					type="button"
-					variant="outline"
+					variant="ghost"
 					size="icon"
-					className="relative hidden size-10 shrink-0 overflow-hidden rounded-lg border-border/70 bg-card/70 shadow-xs lg:inline-flex"
+					className="relative hidden size-9 shrink-0 overflow-hidden rounded-xl lg:inline-flex"
 					aria-label={desktopSidebarLabel}
 					aria-pressed={desktopSidebarExpanded}
 					onClick={onDesktopSidebarToggle}
 				>
-					<span className="relative inline-flex size-5 items-center justify-center">
-						<span
-							className={cn(
-								"absolute inset-0 flex items-center justify-center transition-all duration-200 ease-out motion-reduce:transition-none",
-								desktopSidebarExpanded
-									? "-rotate-90 scale-75 opacity-0"
-									: "rotate-0 scale-100 opacity-100",
-							)}
-						>
-							<Icon name="List" className="size-5" />
-						</span>
-						<span
-							className={cn(
-								"absolute inset-0 flex items-center justify-center transition-all duration-200 ease-out motion-reduce:transition-none",
-								desktopSidebarExpanded
-									? "rotate-0 scale-100 opacity-100"
-									: "rotate-90 scale-75 opacity-0",
-							)}
-						>
-							<Icon name="CaretLeft" className="size-5" />
-						</span>
-					</span>
+					<Icon name="SidebarSimple" className="size-5" />
 				</Button>
 				{isAdminScope ? (
 					<Link
@@ -132,11 +104,6 @@ export function ShellTopbar({
 					</Link>
 				) : null}
 				<div className="ml-auto flex items-center gap-2">
-					<ThemeToggleButton className="inline-flex" />
-					<LanguageMenu
-						className={cn("h-9", isAdminScope && "bg-card/65")}
-						compactOnMobile
-					/>
 					{user ? (
 						<AuthUserMenu
 							user={user}

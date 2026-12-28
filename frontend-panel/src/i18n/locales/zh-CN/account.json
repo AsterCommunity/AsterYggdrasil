@@ -1,7 +1,7 @@
 {
 	"account": {
 		"title": "{{username}} 的工作台",
-		"welcome": "欢迎回来，{{username}}",
+		"welcome": "欢迎回来，{{username}}。",
 		"description": "集中管理 Minecraft 角色档案、材质绑定和启动器接入状态。",
 		"role": "角色",
 		"profiles": "角色档案",
@@ -92,11 +92,46 @@
 			},
 			"loadErrorTitle": "活动记录加载失败",
 			"noDetail": "无补充详情"
+		},
+		"overview": {
+			"subtitle": "今天想为你的 Minecraft 身份换一个新造型吗？",
+			"identitiesEyebrow": "我的身份",
+			"manageAll": "管理全部",
+			"manageIdentity": "管理身份",
+			"identityType": "Minecraft 身份",
+			"uuidCopy": "复制 UUID",
+			"moreIdentities": "还有 {{count}} 个身份",
+			"identitiesLoading": "正在加载身份",
+			"identityEmptyTitle": "还没有 Minecraft 身份",
+			"identityEmptyDescription": "创建第一个身份后，启动器登录时就能选择你的角色。",
+			"createFirstIdentity": "创建身份",
+			"identityNoSkinTitle": "还没有绑定皮肤",
+			"identityNoSkinDescription": "上传并绑定皮肤后，这里会显示你的角色。",
+			"quickEyebrow": "快捷入口",
+			"quickTitle": "快速开始",
+			"actionCreateTitle": "创建身份",
+			"actionCreateDescription": "拥有更多角色",
+			"actionUploadTitle": "上传皮肤",
+			"actionUploadDescription": "装扮你的世界",
+			"actionLibraryTitle": "探索材质库",
+			"actionLibraryDescription": "发现更多精彩",
+			"recentTitle": "最近的外观",
+			"recentViewAll": "查看衣柜",
+			"recentAdd": "添加外观",
+			"recentLoading": "正在加载外观",
+			"recentEmptyTitle": "衣柜里还没有外观",
+			"recentEmptyDescription": "上传第一张皮肤或披风，它会出现在这里。",
+			"helpTitle": "需要一些帮助？",
+			"helpDescription": "第一次使用 AsterYggdrasil？看看如何配置启动器、创建身份和使用皮肤。",
+			"helpAction": "阅读入门指南",
+			"capabilityRestrictedTitle": "部分账号能力受限",
+			"capabilityRestrictedSummary": "当前有 {{count}} 项能力受限。",
+			"capabilityRestrictedEmpty": "账号能力未被限制。"
 		}
 	},
 	"profiles": {
-		"title": "Minecraft 角色档案",
-		"description": "选择角色档案，预览外观，并管理对应的皮肤与披风。",
+		"title": "玩家身份",
+		"description": "创建和管理你的 Minecraft 身份，预览角色外观，并为每个身份绑定皮肤与披风。",
 		"directoryTitle": "角色目录",
 		"directoryDescription": "创建、搜索并选择 Minecraft 角色档案；右侧工作区仅作用于当前选中档案。",
 		"workbenchTitle": "当前角色工作台",
@@ -106,8 +141,8 @@
 		"listTitle": "角色档案列表",
 		"listDescription": "选择要查看或编辑的角色档案。",
 		"totalProfiles": "{{count}} 个档案",
-		"createTitle": "创建角色档案",
-		"createDescription": "角色名会按 Minecraft Profile 规则校验，创建后 UUID 保持不变。",
+		"createTitle": "创建身份",
+		"createDescription": "角色名会按 Minecraft Profile 规则校验，创建后 UUID 保持不变，名称之后也能修改。",
 		"createPlaceholder": "玩家名",
 		"profileName": "角色名",
 		"renameAction": "重命名 {{name}}",
@@ -142,8 +177,6 @@
 		"defaultModel": "默认",
 		"slimModel": "细胳膊",
 		"previewControls": "预览控制",
-		"motionIdle": "待机",
-		"motionWalk": "行走",
 		"previewEmptyTitle": "上传皮肤后预览",
 		"previewEmptyDescription": "绑定皮肤后将在这里显示角色预览。",
 		"previewFailedTitle": "预览加载失败",
@@ -183,7 +216,10 @@
 		"stepChoose": "选择角色档案",
 		"stepUpload": "上传 PNG 皮肤或披风",
 		"stepValidate": "校验 PNG",
-		"stepSigned": "签名 textures property"
+		"stepSigned": "签名 textures property",
+		"dangerZoneTitle": "危险操作",
+		"dangerZoneDescription": "删除身份会解除它的全部材质绑定，并让已登录该角色的启动器失效；此操作无法撤销。",
+		"moreActionsFor": "{{name}} 的更多操作"
 	},
 	"wardrobe": {
 		"title": "材质衣柜",
@@ -391,5 +427,39 @@
 			"expired": "已过期",
 			"revoked": "已撤销"
 		}
+	},
+	"help": {
+		"title": "帮助与指南",
+		"description": "第一次使用 AsterYggdrasil？从配置启动器到管理身份、皮肤和账户安全，这里都有答案。",
+		"faqTitle": "常见问题",
+		"faqDescription": "快速了解最容易卡住的几个细节。",
+		"faq": {
+			"identities": {
+				"title": "如何创建或改名 Minecraft 身份？",
+				"description": "在“玩家身份”页输入玩家名即可创建身份。改名不会改变 UUID 和已绑定的材质，但已登录的启动器需要刷新或重新登录。",
+				"action": "前往玩家身份"
+			},
+			"binding": {
+				"title": "衣柜材质和身份当前绑定的材质有什么区别？",
+				"description": "外观衣柜保存你上传过的所有皮肤和披风；只有绑定到某个身份后，它才会成为游戏里使用的皮肤。删除衣柜材质会解除对应绑定。",
+				"action": "打开外观衣柜"
+			},
+			"upload": {
+				"title": "上传皮肤有什么要求？",
+				"description": "只接受 PNG 文件。皮肤支持 64×64 或 64×32，披风支持 64×32 或 22×17，上传前会自动校验格式、尺寸和文件大小。",
+				"action": "上传皮肤或披风"
+			},
+			"library": {
+				"title": "如何把材质分享到公共材质库？",
+				"description": "在衣柜里把材质提交审核，审核通过后会出现在公共材质库，其他玩家可以浏览并复制到自己的衣柜。",
+				"action": "浏览材质库"
+			},
+			"security": {
+				"title": "如何保护我的账户？",
+				"description": "在账户设置里修改密码、管理 Passkey、绑定第三方登录并查看登录设备，及时注销不再使用的会话。",
+				"action": "打开账户设置"
+			}
+		},
+		"playerDocs": "玩家文档"
 	}
 }

@@ -281,8 +281,6 @@ export default function AdminMinecraftProfilePage() {
 		}
 	};
 
-	const previewModel =
-		skinTexture?.texture_model ?? profile?.texture_model ?? "default";
 	const headerActions = useMemo(
 		() => (
 			<>
@@ -358,7 +356,6 @@ export default function AdminMinecraftProfilePage() {
 				<ProfilePreviewSidebar
 					capeTexture={capeTexture}
 					deletingProfile={deletingProfile}
-					model={previewModel}
 					profile={profile}
 					skinTexture={skinTexture}
 					onDelete={() => dispatch({ type: "deleteDialogOpen", value: true })}
@@ -461,19 +458,19 @@ export default function AdminMinecraftProfilePage() {
 function ProfilePreviewSidebar({
 	capeTexture,
 	deletingProfile,
-	model,
 	onDelete,
 	profile,
 	skinTexture,
 }: {
 	capeTexture: MinecraftTextureMetadata | null;
 	deletingProfile: boolean;
-	model: "default" | "slim";
 	onDelete: () => void;
 	profile: AdminMinecraftProfileInfo | null;
 	skinTexture: MinecraftTextureMetadata | null;
 }) {
 	const { t } = useTranslation();
+	const model =
+		skinTexture?.texture_model ?? profile?.texture_model ?? "default";
 
 	return (
 		<aside className="grid min-w-0 max-w-full gap-3 xl:sticky xl:top-20 xl:self-start">
@@ -482,14 +479,11 @@ function ProfilePreviewSidebar({
 				playerName={profile?.name}
 				skinUrl={skinTexture?.url ?? null}
 				capeUrl={capeTexture?.url ?? null}
-				model={model}
 				emptyTitle={t("profiles.previewEmptyTitle")}
 				emptyDescription={t("profiles.previewEmptyDescription")}
 				failedTitle={t("profiles.previewFailedTitle")}
 				failedDescription={t("profiles.previewFailedDescription")}
 				noSkinLabel={t("profiles.noSkinTexture")}
-				idleLabel={t("profiles.motionIdle")}
-				walkLabel={t("profiles.motionWalk")}
 				frameClassName="h-[34rem]"
 				skeletonClassName="h-[38rem]"
 			/>

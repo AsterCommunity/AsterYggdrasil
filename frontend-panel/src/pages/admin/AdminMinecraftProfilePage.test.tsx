@@ -51,20 +51,17 @@ vi.mock("@/components/yggdrasil/MinecraftPreview", () => ({
 	MinecraftPreview: ({
 		capeUrl,
 		label,
-		model,
 		playerName,
 		skinUrl,
 	}: {
 		capeUrl?: string | null;
 		label: string;
-		model?: "default" | "slim";
 		playerName?: string | null;
 		skinUrl?: string | null;
 	}) => (
 		<div
 			data-testid="minecraft-preview"
 			data-cape-url={capeUrl ?? ""}
-			data-model={model ?? ""}
 			data-player-name={playerName ?? ""}
 			data-skin-url={skinUrl ?? ""}
 		>
@@ -220,7 +217,6 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		expect(preview).toHaveAttribute("data-player-name", "AdminOld");
 		expect(preview).toHaveAttribute("data-skin-url", "/textures/skin.png");
 		expect(preview).toHaveAttribute("data-cape-url", "/textures/cape.png");
-		expect(preview).toHaveAttribute("data-model", "default");
 		expect(screen.getByText("Profile record")).toBeInTheDocument();
 		expect(screen.getByText("Bound textures")).toBeInTheDocument();
 		expect(screen.getByText("Bound Skin")).toBeInTheDocument();
@@ -259,7 +255,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		}
 	});
 
-	it("uses the bound skin model for slim profile previews", async () => {
+	it("passes the bound slim skin texture to the profile preview", async () => {
 		adminMinecraftProfileServiceMock.listTextures.mockResolvedValueOnce([
 			texture({
 				texture_model: "slim",
@@ -271,8 +267,8 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		renderPage();
 
 		expect(await screen.findByTestId("minecraft-preview")).toHaveAttribute(
-			"data-model",
-			"slim",
+			"data-skin-url",
+			"/textures/slim-skin.png",
 		);
 	});
 

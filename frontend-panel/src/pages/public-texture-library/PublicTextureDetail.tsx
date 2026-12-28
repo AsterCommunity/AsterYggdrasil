@@ -29,15 +29,11 @@ export function PublicTextureDetail({
 					playerName={texture.name}
 					skinUrl={skinUrl}
 					capeUrl={capeUrl}
-					compactHeader
-					model={texture.texture_model}
 					emptyTitle={t("wardrobe.previewEmptyTitle")}
 					emptyDescription={t("wardrobe.previewEmptyDescription")}
 					failedTitle={t("profiles.previewFailedTitle")}
 					failedDescription={t("profiles.previewFailedDescription")}
 					noSkinLabel={t("profiles.noSkinTexture")}
-					idleLabel={t("profiles.motionIdle")}
-					walkLabel={t("profiles.motionWalk")}
 					frameClassName="h-72 sm:h-80"
 					skeletonClassName="h-[23rem]"
 					containerClassName="min-w-0"

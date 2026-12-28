@@ -84,11 +84,7 @@ const STARTUP_FORBIDDEN_PRECACHE_GLOBS = [
 	"assets/**/*admin*",
 	"assets/**/*MinecraftPreview*",
 	"assets/**/*RechartsTrendPlot*",
-	"assets/**/*StaticSkinPreview*",
 	"assets/**/*TextureWardrobe*",
-	"assets/**/*vendor-3d*",
-	"assets/**/*vendor-skinview3d*",
-	"assets/**/*vendor-three*",
 	"assets/**/*preview-data*",
 	"assets/**/*pwaWarmup*",
 ];
@@ -217,7 +213,6 @@ export default defineConfig(({ command }) => {
 			// modulepreload links for every static entry dependency races the
 			// service worker's precache install on first visit (mirrors AsterDrive).
 			modulePreload: false,
-			// skinview3d carries its Three.js renderer in a lazy preview-only chunk.
 			chunkSizeWarningLimit: 560,
 			rollupOptions: {
 				output: {
@@ -266,14 +261,6 @@ export default defineConfig(({ command }) => {
 
 						if (packageName === "react-icons") {
 							return "vendor-react-icons";
-						}
-
-						if (packageName === "skinview3d") {
-							return "vendor-skinview3d";
-						}
-
-						if (packageName === "three" || packageName === "@types/three") {
-							return "vendor-three";
 						}
 					},
 				},

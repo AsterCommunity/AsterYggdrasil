@@ -1,19 +1,29 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { useAuthStore } from "@/stores/authStore";
+import { profileTextureStore } from "@/stores/profileTextureStore";
 import type {
-	AccountOverview,
 	AccountUserBanInfo,
-	AuditLogEntry,
 	AuthUserInfo,
+	YggdrasilProfilePage,
 } from "@/types/api";
 import AccountOverviewPage from "./AccountOverviewPage";
+import {
+	profile,
+	texture,
+	uploadedTexture,
+} from "./minecraft-profiles-page/testSupport";
 
 const accountServiceMock = vi.hoisted(() => ({
 	listBans: vi.fn(),
-	overview: vi.fn(),
+}));
+
+const yggdrasilServiceMock = vi.hoisted(() => ({
+	listProfileTextures: vi.fn(),
+	listProfiles: vi.fn(),
+	listWardrobeTextures: vi.fn(),
 }));
 
 vi.mock("@/services/permissionService", () => ({
@@ -35,6 +45,38 @@ vi.mock("@/services/accountService", () => ({
 	accountService: accountServiceMock,
 }));
 
+vi.mock("@/services/yggdrasilService", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("@/services/yggdrasilService")>();
+	return {
+		...actual,
+		yggdrasilService: yggdrasilServiceMock,
+	};
+});
+
+vi.mock("@/lib/logger", () => ({
+	logger: {
+		warn: vi.fn(),
+		error: vi.fn(),
+		debug: vi.fn(),
+	},
+}));
+
+vi.mock("@/components/yggdrasil/MinecraftPreviewPanel", () => ({
+	MinecraftPreviewPanel: ({
+		label,
+		playerName,
+	}: {
+		label: string;
+		playerName?: string | null;
+	}) => (
+		<div data-testid="overview-preview">
+			<span>{label}</span>
+			<span>{playerName}</span>
+		</div>
+	),
+}));
+
 const baseUser: AuthUserInfo = {
 	email: "alex@example.com",
 	id: 7,
@@ -52,10 +94,7 @@ const baseUser: AuthUserInfo = {
 	username: "alex",
 };
 
-const overview: AccountOverview = {
-	profile_count: 0,
-	recent_activity: [],
-};
+const primaryProfile = profile("550e8400e29b41d4a716446655440000", "OldName");
 
 const activeBan: AccountUserBanInfo = {
 	created_at: "2026-06-18T00:00:00.000Z",
@@ -72,27 +111,8 @@ const activeBan: AccountUserBanInfo = {
 	updated_at: "2026-06-18T00:00:00.000Z",
 };
 
-function auditEntry(entityName: string): AuditLogEntry {
-	return {
-		action: "user_login",
-		created_at: "2026-06-15T08:00:00.000Z",
-		details: null,
-		entity_id: 7,
-		entity_name: entityName,
-		entity_type: "user",
-		id: 1,
-		ip_address: "127.0.0.1",
-		presentation: null,
-		user: {
-			email: "alex@example.com",
-			id: 7,
-			role: "user",
-			status: "active",
-			username: "alex",
-		},
-		user_agent: "vitest",
-		user_id: 7,
-	};
+function profilePage(items = [primaryProfile]): YggdrasilProfilePage {
+	return { items, limit: 3, next_cursor: null, total: items.length };
 }
 
 function renderPage(user: AuthUserInfo) {
@@ -116,7 +136,18 @@ function renderPage(user: AuthUserInfo) {
 describe("AccountOverviewPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		accountServiceMock.overview.mockResolvedValue(overview);
+		profileTextureStore.clearProfileTextures();
+		yggdrasilServiceMock.listProfiles.mockResolvedValue(profilePage());
+		yggdrasilServiceMock.listProfileTextures.mockResolvedValue([
+			texture({ source: "bound", texture_type: "skin" }),
+			texture({ hash: "cape-hash", id: 8, texture_type: "cape" }),
+		]);
+		yggdrasilServiceMock.listWardrobeTextures.mockResolvedValue({
+			items: [uploadedTexture({ name: "Summer skin" })],
+			limit: 3,
+			next_cursor: null,
+			total: 1,
+		});
 		accountServiceMock.listBans.mockResolvedValue({
 			items: [],
 			limit: 8,
@@ -125,46 +156,99 @@ describe("AccountOverviewPage", () => {
 		});
 	});
 
-	it("uses the display name in the welcome hero when one is set", () => {
+	it("uses the display name in the welcome hero when one is set", async () => {
 		renderPage({
 			...baseUser,
-			profile: {
-				...baseUser.profile,
-				display_name: "Aster",
-			},
+			profile: { ...baseUser.profile, display_name: "Aster" },
 		});
 
-		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-			"Welcome back, Aster",
+		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+			"Welcome back, Aster.",
 		);
 	});
 
-	it("falls back to the username when the display name is blank", () => {
+	it("falls back to the username when the display name is blank", async () => {
 		renderPage({
 			...baseUser,
-			profile: {
-				...baseUser.profile,
-				display_name: "   ",
-			},
+			profile: { ...baseUser.profile, display_name: "   " },
 		});
 
-		expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-			"Welcome back, alex",
+		expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
+			"Welcome back, alex.",
 		);
 	});
 
-	it("keeps long recent activity target text truncated", async () => {
-		const longTarget = `account-activity-${"x".repeat(96)}`;
-		accountServiceMock.overview.mockResolvedValue({
-			...overview,
-			recent_activity: [auditEntry(longTarget)],
-		});
-
+	it("shows the primary identity with short UUID, copy action and manage link", async () => {
 		renderPage(baseUser);
 
-		expect(await screen.findByText(new RegExp(longTarget))).toHaveClass(
-			"truncate",
+		expect(
+			await screen.findByRole("heading", { name: "OldName" }),
+		).toBeInTheDocument();
+		expect(screen.getByText("UUID · 550e8400…0000")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Copy UUID" }),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("link", { name: /Manage identity/ }),
+		).toHaveAttribute("href", "/app/account/profiles");
+		await waitFor(() => {
+			expect(screen.getByTestId("overview-preview")).toHaveTextContent(
+				"OldName",
+			);
+		});
+		expect(yggdrasilServiceMock.listProfiles).toHaveBeenCalledWith(
+			{ limit: 3 },
+			expect.any(AbortSignal),
 		);
+	});
+
+	it("offers the three quick starts and the help entry", async () => {
+		renderPage(baseUser);
+		await screen.findByRole("heading", { name: "OldName" });
+
+		expect(
+			screen.getByRole("link", { name: /Create identity/ }),
+		).toHaveAttribute("href", "/app/account/profiles");
+		expect(screen.getByRole("link", { name: /Upload skin/ })).toHaveAttribute(
+			"href",
+			"/app/account/wardrobe",
+		);
+		expect(
+			screen.getByRole("link", { name: /Explore library/ }),
+		).toHaveAttribute("href", "/textures");
+		expect(
+			screen.getByRole("link", { name: /Read the quick start/ }),
+		).toHaveAttribute("href", "/app/account/help");
+	});
+
+	it("shows recent wardrobe looks and an empty state when none exist", async () => {
+		const { unmount } = renderPage(baseUser);
+		expect(await screen.findByText("Summer skin")).toBeInTheDocument();
+		unmount();
+
+		profileTextureStore.clearProfileTextures();
+		yggdrasilServiceMock.listWardrobeTextures.mockResolvedValueOnce({
+			items: [],
+			limit: 3,
+			next_cursor: null,
+			total: 0,
+		});
+		renderPage(baseUser);
+		expect(
+			await screen.findByText("No looks in the wardrobe yet"),
+		).toBeInTheDocument();
+	});
+
+	it("shows the empty identity state when the account has no profiles", async () => {
+		yggdrasilServiceMock.listProfiles.mockResolvedValueOnce(profilePage([]));
+		renderPage(baseUser);
+
+		expect(
+			await screen.findByText("No Minecraft identity yet"),
+		).toBeInTheDocument();
+		expect(
+			screen.getAllByRole("link", { name: /Create identity/ })[0],
+		).toHaveAttribute("href", "/app/account/profiles");
 	});
 
 	it("shows active capability bans without internal admin fields", async () => {
@@ -177,9 +261,11 @@ describe("AccountOverviewPage", () => {
 
 		renderPage(baseUser);
 
-		expect(await screen.findByText("Capability status")).toBeInTheDocument();
 		expect(
-			await screen.findByText("1 capability is currently restricted."),
+			await screen.findByText("Some account capabilities are restricted"),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("1 capability is currently restricted."),
 		).toBeInTheDocument();
 		expect(
 			await screen.findByText("Texture upload and wardrobe"),
@@ -194,17 +280,25 @@ describe("AccountOverviewPage", () => {
 		});
 	});
 
+	it("hides the capability alert when no bans are active", async () => {
+		renderPage(baseUser);
+		await screen.findByRole("heading", { name: "OldName" });
+
+		expect(
+			screen.queryByText("Some account capabilities are restricted"),
+		).not.toBeInTheDocument();
+	});
+
 	it("keeps the overview usable when ban loading fails", async () => {
 		accountServiceMock.listBans.mockRejectedValue(new Error("blocked"));
 
 		renderPage(baseUser);
 
-		expect(await screen.findByText("Capability status")).toBeInTheDocument();
 		expect(
-			screen.getByText("No capability restrictions are currently active."),
+			await screen.findByRole("heading", { name: "OldName" }),
 		).toBeInTheDocument();
 		expect(
-			screen.getByText("No account capabilities are restricted."),
-		).toBeInTheDocument();
+			screen.queryByText("Some account capabilities are restricted"),
+		).not.toBeInTheDocument();
 	});
 });

@@ -5,15 +5,15 @@
 	},
 	"nav": {
 		"home": "Home",
-		"account": "Workbench",
+		"account": "Overview",
 		"backToAccount": "Back to workbench",
-		"profiles": "Profiles",
-		"textureLibrary": "Library",
+		"profiles": "Player identities",
+		"textureLibrary": "Texture library",
 		"wardrobe": "Wardrobe",
-		"accountAudit": "Activity",
+		"accountAudit": "Activity log",
 		"launcher": "Launcher",
 		"sessions": "Sessions",
-		"personalSettings": "Personal settings",
+		"personalSettings": "Account & security",
 		"admin": "Admin",
 		"config": "Config",
 		"audit": "Audit",
@@ -21,7 +21,8 @@
 		"login": "Login",
 		"logout": "Logout",
 		"tos": "Terms of Service",
-		"privacy": "Privacy Policy"
+		"privacy": "Privacy Policy",
+		"help": "Help & guide"
 	},
 	"common": {
 		"loading": "Loading",
@@ -62,7 +63,8 @@
 		"logoutSuccess": "Logged out",
 		"navigationTitle": "App navigation",
 		"sections": {
-			"account": "My space",
+			"workspace": "Workspace",
+			"personal": "Personal",
 			"admin": "Administration"
 		},
 		"routeState": {
@@ -94,6 +96,22 @@
 			"localeLoadFailedTitle": "Content failed to load",
 			"localeLoadFailedDescription": "The language assets for this area could not be loaded. Retry, or come back later.",
 			"localeLoadFailedRetryAction": "Retry"
+		},
+		"theme": {
+			"light": "Light",
+			"dark": "Dark",
+			"system": "System"
+		},
+		"views": {
+			"mine": "Personal",
+			"admin": "Admin"
+		},
+		"switchView": "Switch navigation area",
+		"preferences": {
+			"theme": "Theme",
+			"language": "Language",
+			"en": "EN",
+			"zh": "中文"
 		}
 	},
 	"footer": {

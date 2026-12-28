@@ -64,6 +64,8 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 - 在列表里塞一排输入框、下拉框、开关；能展示态 + 详情编辑解决的不做行内编辑
 - 交互元素数量失控；可点击区域做小逼用户点窄条
 
+`/admin/about` 沿用 AsterDrive 关于页形态：品牌标识、定位文案和版本/通道徽章直接落在页面背景上，不加卡片或渐变装饰；构建信息用 quiet tiles（`bg-secondary/60`），项目资源用外链行；文档链接指向 `https://yggdrasil.docs.astercosm.com/`。
+
 ### 1.3 账户工作区 `/account` 的地位
 
 `/account` 是玩家空间核心，介于站点与工具之间：
@@ -73,8 +75,9 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 - hero 可以使用 Minecraft 场景图或当前角色预览作右侧主视觉，与左侧文字柔和过渡，不出现硬切边界；桌面和手机端都保持“文字侧到角色侧”的横向或上下自然过渡，文字区域必须保持足够对比度
 - 总览不是统计仪表盘：由问候、当前身份、快捷开始、最近的外观、帮助入口组成；能力限制只在存在生效限制时以提示条出现，近期活动收进活动记录页
 - 快捷操作是入口卡：可以带柔和的品牌色图标底块（`bg-primary-soft text-primary`），文案写结果（“创建身份”“上传皮肤”“探索材质库”）
-- 启动器接入（API Root、拖拽接入、服务端 JVM 参数）属于帮助与指南，不再塞在总览页
+- 启动器接入（API Root、拖拽接入、服务端 JVM 参数）属于帮助与指南，不再塞在总览页；帮助页另提供“玩家文档”外链到 `https://yggdrasil.docs.astercosm.com/players/`
 - 工具区块（如 `LauncherSetupCard`）内部自足，不塞重复导航按钮
+- 顶部栏参考 AsterDrive：只保留收起/展开侧栏图标按钮（`SidebarSimple`）和用户头像菜单，不铺一排独立按钮；主题（Light / Dark / System）、语言（EN / 中文）以及“账户与安全”入口收进用户菜单，当前账号页等同桌面端用户面
 
 ## 2. 操作入口分类法
 
@@ -102,15 +105,17 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 |                     | 玩家身份   | `/app/account/profiles`         |
 |                     | 外观衣柜   | `/app/account/wardrobe`         |
 |                     | 材质库     | `/textures`（站点侧，整页跳转） |
-| PERSONAL（个人）    | 账户设置   | `/app/account/settings`         |
+| PERSONAL（个人）    | 账户与安全 | `/app/account/settings`         |
 |                     | 帮助与指南 | `/app/account/help`             |
 
 规则：
 
-- 活动记录（`/app/account/audit`）不作为一级导航入口，从账户设置或用户菜单进入
+- 活动记录（`/app/account/audit`）不作为一级导航入口，从账户设置进入
 - 用户面导航表达玩家流程顺序（身份 → 外观 → 发现 → 设置/帮助），不是后端模块清单
 - 兼容 redirect（`/dashboard/*`、`/app/*`）不作为导航目标出现
-- 管理区（`admin` 分组）只在有权限时出现，与 PERSONAL 分组视觉分隔
+- 侧栏在品牌下方提供“我的 / 管理”两区切换（`shell.views.mine` / `shell.views.admin`，分段控件），只对有管理权限的账号显示（管理员或持有任意 operator scope）；普通玩家不显示切换器
+- 切换器**只改变侧栏展示的导航分区，不改变当前页面**；当前页面只在用户点击导航链接时变化。路由进入 `/app/admin/**` 时分区默认同步到“管理”，进入其他 `/app/**` 时同步到“我的”
+- “我的”显示 WORKSPACE 与 PERSONAL 两组；“管理”只显示 `admin` 导航项；分区切换不重置侧栏收起状态和移动抽屉外其他状态
 
 ### 2.3 当前页面操作
 
@@ -137,6 +142,8 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 
 - 危险操作（删除身份、封禁、撤销他人会话）走 destructive 视觉 + 确认，和日常外观修改不在同一视觉层级；删除身份放对象详情的独立危险区
 - 对象菜单动作顺序稳定：查看 → 编辑/管理 → 危险操作在底部
+- 参考 AsterDrive 的操作习惯：卡片/行主区域单击选中（或在详情面板展示），动作收进“更多（⋯）”下拉菜单或详情面板按钮，不把多个 icon 按钮横铺在卡片行内；当前选中对象的常用操作在详情面板露出来（如“管理外观”“重命名”）
+- 移动端不依赖 hover 或右键：更多按钮常显且 ≥ 36px 可点；“更多”菜单条目带文字标签和图标
 
 ### 2.5 危险操作
 
@@ -258,6 +265,7 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 
 规则：
 
+- 视觉体系沿用 AsterDrive 的 **D9 borderless**：表面靠三级色阶分区（`--background` → `--card` → `--secondary`），页面大区块、卡片、侧栏、顶部栏默认不画边框也不加阴影；输入框、浮层（Dialog/Menu/Popover）和必要的 hairline 分隔（`border-border/60`）保留边界；状态提示用语义色浅底（如 `bg-warning/10`、`bg-destructive/10`）而不是描边
 - 亮暗主题保持同一品牌蓝色相，只调明度和饱和度；不要变成两套品牌
 - 角色/材质预览区域使用中性背景（`--secondary` 或独立中性底），不让主题色或渐变影响 Minecraft Skin 的真实颜色
 - 暗色主题不要大面积蓝色发光、霓虹描边或高饱和渐变
@@ -281,7 +289,7 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 
 - 用户面页面内容宽度 1200–1360px（`max-w-[85rem]` 一类），区块间距 24–40px（`gap-6`～`gap-10`）
 - 圆角 10–18px：面板/卡片用 `rounded-xl`，小控件 `rounded-lg`，头像和徽章可用全圆
-- 边框默认不画，必要时使用极浅 `border-border` 分隔；阴影基本不用，仅浮层和 sticky 控件
+- D9 borderless：卡片、面板、侧栏默认不画边框、不加阴影，靠三级表面色阶和留白分区；只有输入框、浮层和必要 hairline 分隔保留边界（`border-border/60`），阴影基本不用，仅浮层和 sticky 控件
 - 横向安全边距统一；shell 层边距收口在 shell 组件，页面不各写一套 magic spacing
 - 管理区表格“分割线满宽，文本内容留边距”；容器 padding 优先用 `AdminSurface` 的 `padded` 开关而不是手写 `p-0`
 - 字体：Inter Variable + 系统中文字体（`--font-sans`），不随 viewport 缩放；小面板内不用 hero 级标题；长名称 truncate；letter spacing 默认 0
@@ -300,6 +308,7 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 - 用户选择持久化（localStorage），刷新后保持；System 模式监听系统配色变化实时切换
 - 在 `<html>` 上切换 `.dark` 类并同步 `color-scheme` 与 `<meta name="theme-color">`（亮 `#F5F7FC`，暗 `#111827`）
 - 用户手动选择优先于系统偏好；未保存过偏好时按 Light 处理
+- 主题与语言偏好入口放在用户菜单里（分段控件），不在顶部栏单独占位
 - 主题切换过渡保持 160ms（`theme-switching` + `data-theme-surface`），并尊重 `prefers-reduced-motion`
 
 ## 6. 公开区背景与暗色切换规则
@@ -415,7 +424,7 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 - 优先复用 `components/ui`、`components/common`、`lib` 下已有模块；新浮层用 Base UI 封装（`ui/dialog.tsx`、`ui/dropdown-menu.tsx`、`ui/select.tsx`），不手写 portal/定位/Escape
 - 服务层策略（credentials、缓存、重试、资源身份）不进组件；遵守 `AGENTS.md` 的“前端服务层治理”
 - 页面按领域拆目录：页面文件只组装，状态与数据编排放同域 hook/controller，子区块独立成文件；单文件保持在 400 行左右，超 1000 行 CI 拒绝
-- 3D/角色预览（`MinecraftPreview`、`StaticSkinPreview`）必须懒加载，不能进入口 chunk；总览页也不得 eager import `skinview3d`
+- 角色预览（`MinecraftPreview`）保持懒加载（`MinecraftPreviewPanel`），不能进入口 chunk；`skinview3d` 依赖已临时移除，自有渲染器落地前预览是中性底上的 2D 静态贴图，不得重新引入 `three`/`skinview3d`
 - 主题、颜色、圆角、字体只能用 `index.css` token 和 Tailwind utility；新增语义 token 先在 `index.css` 声明亮暗两值，再写进本文 5.1 表
 
 测试和验证：
@@ -425,7 +434,7 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 - react-doctor 本地 advisory 检查：`bunx react-doctor . --no-supply-chain`；新增豁免必须带理由
 - 关键 UI 变更至少检查 375px、768px、1024px、1440px，亮色和暗色两态
 - 主题 store、导航结构、总览页和玩家身份页的改动必须补单测；涉及真实流程时同步更新/补 `e2e/`
-- 3D/canvas 组件（`StaticSkinPreview`、`MinecraftPreview`）必须做非空渲染与失败回退检查；普通 UI 不引入无关 3D
+- 预览组件（`MinecraftPreview`）必须做非空渲染与失败回退检查；普通 UI 不引入无关 3D/canvas 运行时
 
 ## 12. 新功能设计自查清单
 
@@ -442,7 +451,8 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 - 浮层用的是 Base UI 封装吗？trigger 的 aria 属性在吗？
 - 动效在档位表内吗？支持 `prefers-reduced-motion` 吗？
 - icon-only 按钮有 `aria-label` 吗？文案走 i18n 了吗？zh/en 同步了吗？
-- 3D 预览是否懒加载，入口 chunk 预算没有被撑大？
+- 角色预览是否懒加载，入口 chunk 预算没有被撑大？
+- 卡片/侧栏/顶部栏有没有多加不必要的边框或阴影？对象操作是否收进更多菜单或详情面板？
 - 这个组件复用了已有模式，还是新造了一次性布局？
 
 答不上来就先不要写 UI。先把交互层级想清楚，代码自然会少很多。
