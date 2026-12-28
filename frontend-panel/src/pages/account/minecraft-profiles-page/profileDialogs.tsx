@@ -385,17 +385,23 @@ function TextureDeleteSummary({
 	const { t } = useTranslation();
 
 	return (
-		<div className="grid gap-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-sm">
-			<div className="flex flex-wrap items-center gap-2">
-				<Badge variant="secondary" className="rounded-md">
+		<div className="flex items-center gap-3 rounded-xl bg-secondary/45 p-2.5">
+			<span className="size-14 shrink-0 overflow-hidden rounded-lg bg-secondary">
+				<MinecraftTextureImagePreview
+					alt=""
+					aspect="wide"
+					className="pointer-events-none p-1.5"
+					previewUrl={texture.preview_url}
+					textureUrl={texture.url}
+				/>
+			</span>
+			<div className="min-w-0 flex-1">
+				<div className="truncate text-sm font-medium text-foreground">
+					{texture.display_name?.trim() || texture.name}
+				</div>
+				<div className="mt-0.5 text-xs text-muted-foreground">
 					{t(`wardrobe.type.${texture.texture_type}`)}
-				</Badge>
-				<Badge variant="outline" className="rounded-md">
-					{texture.width}x{texture.height}
-				</Badge>
-			</div>
-			<div className="truncate font-mono text-xs text-muted-foreground">
-				{texture.hash}
+				</div>
 			</div>
 		</div>
 	);
