@@ -33,7 +33,7 @@ bun run test:e2e
 /app/login | register | reset-password | invite/:token | init | force-password-change
 /app/textures[/:id]       公开材质库
 /app/tos | privacy        法务页
-/app/account/**           用户工作区
+/app/account/**           用户工作区（总览 / 玩家身份 / 外观衣柜 / 活动记录 / 账户设置 / 帮助与指南）
 /app/settings/security    个人设置安全分区（后端联系方式验证跳转用）
 /app/admin/**             管理后台
 ```
@@ -46,6 +46,8 @@ bun run test:e2e
 ## Shell 约定
 
 - `components/shell/AppShell.tsx`: 唯一 shell，按 `scope`（`account` / `admin`）参数化，由 `ShellSidebar.tsx`、`ShellTopbar.tsx` 和 `shellNavigation.ts` 提供分区导航。
+- 用户面导航分两组：`workspace`（总览、玩家身份、外观衣柜、材质库）和 `personal`（账户设置、帮助与指南）；管理区 `admin` 分组只在有权限时出现。活动记录不作为一级导航，从账户设置或用户菜单进入。
+- 侧栏与其他表面一样使用主题 token（`--sidebar` 系列），不再使用固定深绿底色。
 - `router/`: 路由守卫都在这里：`AuthenticatedGate`（登录）、`GuestOnlyGate`（未登录限定）、`AdminOnlyGate`（管理权限）、`InitGate`（初始化状态）、`RouteAccessState`（拒绝态提示）。不要新建别名或转发文件。
 - `components/layout/AdminPageShell.tsx`: 管理页页面级容器（配合 `AdminPageHeader.tsx`、`AdminSurface.tsx`）。
 - `components/layout/PublicEntryShell.tsx`: 公开入口和认证入口的共享壳。
@@ -60,11 +62,31 @@ bun run test:e2e
 
 ## 前端产品方向
 
-- 公开入口说明这个站点如何接入 Yggdrasil/authlib-injector，但首屏不要做营销页堆砌。
-- 用户区围绕玩家档案、材质上传/绑定、启动器接入、个人安全设置。
-- 管理区围绕用户、玩家档案、材质、认证源、系统设置、任务和审计。
+方向是 **Personal Space**：AsterYggdrasil 用户面像一个属于 Minecraft 玩家的小空间，不是管理后台。玩家先看到自己的游戏角色、皮肤和能轻松完成的事情，UUID、Token、对象存储和 API 放次级或折叠位置。
+
+- 信息架构固定为六入口：总览 `/app/account`、玩家身份 `/app/account/profiles`、外观衣柜 `/app/account/wardrobe`、材质库 `/textures`、账户设置 `/app/account/settings`、帮助与指南 `/app/account/help`。
+- 总览是个人主页：问候、当前身份（角色预览 + UUID 复制 + 管理入口）、快捷开始（创建身份 / 上传皮肤 / 探索材质库）、最近的外观、帮助卡；不是统计仪表盘，不放启动器接入卡。
+- 玩家身份页是角色收藏册：每个身份展示角色预览、游戏名称、UUID 一键复制、绑定 Skin/Cape 和改名/修改外观入口；删除放独立危险区并说明后果。
+- 外观衣柜是个人收藏空间：支持全部 / Skin / Cape 过滤、2D/3D 预览和一键绑定；UI 必须区分“衣柜材质”和“身份当前绑定材质”。
+- 材质库是社区发现页：大预览、标签/关键词、作者和详情页（正/背/侧预览）、复制到衣柜、举报。
+- 帮助与指南承载启动器接入（API Root、拖拽接入、服务端 JVM 参数）和常见问题。
+- 双主题：默认 Light，支持 Dark 和 System（跟随系统，可被用户手动覆盖并记住）；token 和主题策略见 `frontend-uiux-guidelines.md` §5。
+- 管理区围绕用户、玩家档案、材质、认证源、系统设置、任务和审计；保持应用模式，不引入玩家空间的氛围背景。
+- 公开入口说明这个站点如何接入 Yggdrasil/authlib-injector，但首屏不要做营销页堆砌；其换肤在后续阶段按同一套品牌色收敛。
 - 管理界面要可扫描、可重复操作、信息密度适中，不要装饰性卡片堆满屏。
 - 图标走统一 `Icon` 组件，不手写 SVG，不用 emoji 当图标。
+
+## 前端服务层治理
+
+前端 service / resource / store 层按“调用远程服务的后端”标准设计。组件和页面 controller 不得自行推断远程资源的认证、缓存、重试、刷新、一致性策略。
+
+- 组件只负责展示和交互，不判断 `/api`、贴图 URL、外链、signed URL、credentials、`If-None-Match`、fallback、轮询刷新竞态等底层策略。
+- `src/services/*` 是远程 API adapter，只负责封装接口调用和生成类型适配；不混入 UI 状态、toast、组件级 fallback 或跨 store 协调逻辑。
+- 跨 API、跨 store、跨事件源的业务行为收口到可测试的 hook / controller / coordinator / store，例如 `profileTextureStore`（profile 贴图与头像缓存）、`textureTagStore`、`crossTabRefresh`（跨标签会话刷新协调）、`usePollingTexturePreview`（贴图预览 202 轮询），而不是散落在页面 `useEffect` 里。
+- 贴图资源必须区分稳定资源身份和临时请求 URL：材质 hash / texture id / profile id 是缓存身份，`/textures/...` 或签名 URL 不是；缓存、去重和失效用稳定 key。
+- 资源访问策略（credentials `include` 还是 `omit`、条件请求头、是否跨域 redirect、以 blob / 直链 / img 哪种方式交付）集中表达，组件不自行决定。
+- 上传、跨标签会话刷新、轮询预览的协调逻辑必须集中处理，包括重复上传去重、竞态和 stale promise 防护（generation/abort），并补单测覆盖认证策略、缓存 key、fallback、切换资源时的 stale 响应。
+- 服务层改动必须补单测；页面增删请求逻辑时优先复用已有 resource controller/hook，不新造一次性请求循环。
 
 ## UI/UX 规范
 
@@ -73,20 +95,22 @@ bun run test:e2e
 - **二分范式**：用户面（公开入口/账户区/衣柜/公开材质库）是玩家偏好型皮肤站（BlessingSkin 传统），`/admin/**` 是唯一 app 模式区；两个区域各有各的规则，不做一套通用 app 模板。
 - 操作入口分类法、Dialog 分类、异步提交 ref 门闩、加载状态规则（区域 Skeleton / 动作 spinner）、动效档位表、色彩 token 与品牌固定色登记表、组件状态清单、合并前自查清单。
 
-组件级静态门禁用 react-doctor，配置在 [`doctor.config.ts`](./doctor.config.ts)；全局规则不轻易关，per-file 豁免必须带理由。
+组件级静态检查工具是 react-doctor，配置在 [`doctor.config.ts`](./doctor.config.ts)；全局规则不轻易关，per-file 豁免必须带理由。本地运行 `bunx react-doctor . --no-supply-chain`（advisory；既有 error 清零前不进 CI 硬门禁）。硬门禁是 `scripts/check-frontend-design-tokens.py`（设计 token 守卫，带 self-test，进 `frontend.yml`）和 `scripts/check-frontend-protocol-routes.py`。
 
 以下是最容易踩的硬规则摘要，细节以 guidelines 为准：
 
 - 用户侧页面优先复用 `AppLayout` / `.app-shell` 的背景体系，不要每个页面再铺一套独立大背景。
-- 绿色/emerald 是 Minecraft/Yggdrasil 的强调色，不是大面积底色；暗色模式尤其要控制绿色面积。
+- 品牌强调色是 Aster Blue `#557CE8` / Night Blue `#7094F5`；绿色只做成功语义色，不再用 `emerald-*` 做品牌强调、按钮或标题。
 - 页面要有明确主次：一个主 hero 或主任务区，少量入口区，安静的辅助信息区。不要为了“丰富”把所有内容都包成 card，同一区块内不卡片套卡片。
-- 禁止在组件里写 `bg-[#hex]` / `text-[#hex]` 等硬编码颜色：跟随主题的表面/文字用主题 token，公开区用 `public-*` token，有意固定的品牌色必须收口成 CSS 变量并登记进 guidelines §5.2。
+- 禁止在组件里写 `bg-[#hex]` / `text-[#hex]` / `shadow-[...rgba(...)]` 等字面量颜色或 `emerald-*` 原始色阶：跟随主题的表面/文字用 `index.css` 的语义 token（含 `primary-soft`、`warm-accent`），公开区用 `public-*` token；守卫脚本会拦截新增违规，清理时同步收缩 BASELINE。
 - 不要在同一元素上用 `dark:bg-[linear-gradient(...)]` / `dark:bg-[url(...)]` 切 `background-image`；需要亮暗不同的背景图/渐变时，用亮/暗两层元素做 opacity 交叉淡入，并挂 `data-theme-surface="public-backdrop"`。
 - 加载状态：列表/区域用 Skeleton，按钮/动作用 spinner；不用居中 spinner 占满区域。
 - 浮层用 `src/components/ui/` 的 Base UI 封装（Dialog/Popover/Menu/Select），不手写 portal/定位/Escape。
 - 图标走统一 `Icon` 组件，不手写 SVG，不用 emoji 当图标；icon-only 按钮必须有 `aria-label`。
 - 动效用于减少突兀感，不用于装饰。普通主题和状态过渡约 160-220ms，必须尊重 `prefers-reduced-motion`。
 - 新增或修改中文文案时同步更新英文 i18n；英文不要机器直译，要保持同样的信息密度和语气。用户侧文案面向玩家工作流，不写成内部模块清单。
+- 主题模式为 Light（默认）/ Dark / System，策略见 guidelines §5.6；不要再新增一套 theme hook 或重复的 localStorage key。
+- 3D/角色预览（`MinecraftPreview`、`StaticSkinPreview`）必须懒加载，不能进入口 chunk。
 
 ## API 和服务层
 

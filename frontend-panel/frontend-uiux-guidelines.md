@@ -1,47 +1,52 @@
 # AsterYggdrasil 前端 UI/UX 规范
 
-本文定义 AsterYggdrasil 前端的产品体验、视觉层级、交互规则和工程验收标准。它服务于前端结构迁移及之后的全部页面改动。
+本文定义 AsterYggdrasil 前端的产品体验、视觉层级、交互规则和工程验收标准。它是设计系统的事实源；实现和 review 冲突时以本文为准，brief 只能加不能减。
 
-机器门禁：本仓库使用 react-doctor 做组件级静态检查，豁免配置见 [`doctor.config.ts`](./doctor.config.ts)，每条豁免必须带理由。本文与 `AGENTS.md` 的分工：这里放 UI/UX 规则本体，`AGENTS.md` 保留工程命令、API/i18n 契约和目录边界。
+机器守卫：
 
-## 0. 二分范式：玩家偏好区 vs 应用管理区（先读这节）
+- `scripts/check-frontend-design-tokens.py`（带 `--self-test`，进 CI `frontend.yml`）：禁止在组件里写任意字面量颜色和 `emerald-*` 原始色阶，只能走 `index.css` 的语义 token；存量用只收缩的 BASELINE 表管理。
+- `scripts/check-frontend-protocol-routes.py`：面板不得直接引用 Yggdrasil 协议路由。
+- `bunx react-doctor . --no-supply-chain`：本地 advisory 组件检查（配置在 `doctor.config.ts`，豁免必须带理由）；既有 error 清零前不进 CI 硬门禁。
 
-Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两种并存且都合法的界面范式**，不要试图用一套通用 app 模板覆盖全站：
+## 0. 产品方向：Personal Space 与二分范式
 
-|      | 用户面（玩家偏好型）                                                         | 管理区（应用模式）                                     |
-| ---- | ---------------------------------------------------------------------------- | ------------------------------------------------------ |
-| 范围 | 公开入口 `/`、登录/注册/初始化、账户区 `/account/**`、公开材质库             | `/admin/**` 全部                                       |
-| 气质 | 玩家偏好站点：有品牌氛围、有视觉叙事、绿色 Minecraft 识别、允许有性格的 hero | 运营工作台：可扫描、可重复操作、信息密度中高、视觉克制 |
-| 参考 | BlessingSkin 系皮肤站的站点感                                                | AsterDrive 的后台形态                                  |
-| 背景 | 允许氛围背景（图片、渐变、玻璃面板），但遵守第 8 节的 token 和动效规则       | 默认 `AdminSurface` 平铺，不做氛围背景                 |
-| 密度 | 低到中，优先叙事和引导                                                       | 中到高，优先扫描和批量操作                             |
-| 卡片 | 允许品牌化卡片，但不卡片套卡片                                               | 只用于真正分组和重复项                                 |
+AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecraft 玩家的小空间。玩家来到这里，先看到的是自己的游戏角色、喜欢的皮肤和能轻松完成的事情，而不是 UUID、Token、对象存储和 API 术语。
+
+站点仍然有**两种并存且都合法的界面范式**，不要用一套通用模板覆盖全站：
+
+|      | 用户面（玩家空间 Personal Space）                                                                   | 管理区（应用模式）                                     |
+| ---- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| 范围 | 账户工作区 `/app/account/**`（总览、玩家身份、外观衣柜、账户设置、帮助与指南）及同源的公开/认证入口 | `/admin/**` 全部                                       |
+| 气质 | 玩家的个人小空间：轻盈、温暖、有站点感；天空蓝品牌色；角色与材质是视觉主角                          | 运营工作台：可扫描、可重复操作、信息密度中高、视觉克制 |
+| 背景 | 允许氛围背景（柔和渐变、天空/星空层次、角色预览），但遵守第 5、6 节的 token 规则                    | 默认 `AdminSurface` 平铺，不做氛围背景                 |
+| 密度 | 低到中，优先叙事、角色展示和引导                                                                    | 中到高，优先扫描和批量操作                             |
+| 卡片 | 允许玩家空间面板和重复项卡片，但不卡片套卡片                                                        | 只用于真正分组和重复项                                 |
 
 两条铁律：
 
-1. **不把管理区的 app 模板反向强加给用户面。** 公开入口、衣柜、材质库不要变成 Drive 式的“工具面板 + 数据表”堆叠；那里的视觉叙事是产品要求，不是违规。
-2. **不把用户面的品牌氛围带进管理区。** `/admin/**` 不放 hero 背景、装饰渐变和大图；管理区的“皮肤站识别”只通过绿色 accent 和品牌色 token 体现。
-
-判断一个页面属于哪个范式，看路由：`/admin/**` 一律应用模式，其余一律玩家偏好模式。`/account/**` 在玩家偏好模式里偏“工具感”（它是玩家的工作台），但 hero、氛围背景和绿色识别仍然适用。
+1. **不把管理区的 app 模板反向强加给用户面。** 总览、玩家身份、衣柜、材质库不要退化成“工具面板 + 数据表”堆叠；角色、皮肤预览和引导是产品要求，不是违规。
+2. **不把用户面的品牌氛围带进管理区。** `/admin/**` 不放 hero 背景、装饰渐变和大图；管理区的品牌识别只通过 token 体现。
 
 ## 1. 产品气质
 
-### 1.1 用户面（玩家偏好型）
+### 1.1 用户面（玩家空间）
 
 关键词：
 
-- 玩家偏好站点，不是营销官网，也不是管理后台
-- 有 Minecraft / Yggdrasil 的绿色识别
-- 有站点感：hero、氛围背景、品牌叙事允许存在
-- 流程引导优先于数据展示
-- 文案面向玩家工作流（“准备角色档案和材质，然后进入游戏”），不写成内部模块清单
+- 属于 Minecraft 玩家的小空间，不是营销官网，不是管理后台
+- 轻盈：大面积留白、柔和底色、避免层层边框和卡片堆叠
+- 温暖：不冰冷的文字、亲切的空状态、细腻的状态反馈；失败消息说明原因和下一步
+- Minecraft 角色、皮肤/Cape 预览是页面视觉主角；UUID、Hash、Token 等技术信息折叠或放次级位置
+- 文案面向玩家工作流（“创建身份”“上传皮肤”“绑定到角色”），不写成内部模块清单
 
 避免：
 
-- 营销页堆砌：多屏 hero、大卡片墙、CTA 轰炸。公开入口只做一屏 hero + 少量入口区 + 安静辅助区
-- 把 hero、流程卡、快捷操作、审计记录做成同等重要的大卡片
-- 大面积绿色底色（绿色是强调色，见第 8 节）
-- emoji 做图标或标题装饰
+- UUID、Token、对象存储、API、会话等技术名词主导首屏
+- 营销页堆砌：多屏 hero、大卡片墙、CTA 轰炸；欢迎区只做一屏问候 + 当前身份 + 下一步
+- CRUD 表格风（“角色档案列表 + 操作列”）当作玩家身份页主形态
+- 大面积蓝色铺底；明亮色和暗色都只把品牌蓝用于按钮、链接、选中态和少数强调
+- emoji 当图标（欢迎语/空状态的装饰符号除外，且不作为唯一信息载体）
+- 纯色 `#000000` 的暗色底，或暗色里大量蓝色发光效果（避免电竞控制台感）
 
 ### 1.2 管理区（应用模式）
 
@@ -59,16 +64,16 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 - 在列表里塞一排输入框、下拉框、开关；能展示态 + 详情编辑解决的不做行内编辑
 - 交互元素数量失控；可点击区域做小逼用户点窄条
 
-### 1.3 用户工作台 `/account` 的特殊地位
+### 1.3 账户工作区 `/account` 的地位
 
-`/account` 是玩家工作台，介于站点与工具之间：
+`/account` 是玩家空间核心，介于站点与工具之间：
 
-- 用户侧页面优先复用 `AppLayout` / `.app-shell` 的背景体系，不要每个页面再铺一套独立大背景；只有确实需要建立页面主视觉时，才在局部 hero 内做背景
+- 用户侧页面复用 `AppLayout` / `.app-shell` 的背景体系，不要每个页面再铺一套独立大背景；只有建立页面主视觉时，才在局部 hero 内做背景
 - hero 承担欢迎和方向感，不堆统计（“角色档案数量”这类指标对玩家下一步行动没帮助，不进 hero）
-- hero 可以用 Minecraft 相关图片作右侧背景，但必须是柔和的侧面渐变融合，不出现硬切边界；桌面和手机端都保持“文字侧到图片侧”的横向渐变，手机端不改成上下渐变；hero 图片只作氛围和识别，文字区域必须保持足够对比度
-- “下一步”是流程导航，不是三张同权重大入口卡
-- 快速操作是纯入口：裸 `Icon`（可放大到 `size-5`），不在 icon 外套背景方块
-- 近期活动来自用户审计记录，是安静的辅助信息，不做成过重状态面板，也不让重复登录/刷新事件抢主视觉
+- hero 可以使用 Minecraft 场景图或当前角色预览作右侧主视觉，与左侧文字柔和过渡，不出现硬切边界；桌面和手机端都保持“文字侧到角色侧”的横向或上下自然过渡，文字区域必须保持足够对比度
+- 总览不是统计仪表盘：由问候、当前身份、快捷开始、最近的外观、帮助入口组成；能力限制只在存在生效限制时以提示条出现，近期活动收进活动记录页
+- 快捷操作是入口卡：可以带柔和的品牌色图标底块（`bg-primary-soft text-primary`），文案写结果（“创建身份”“上传皮肤”“探索材质库”）
+- 启动器接入（API Root、拖拽接入、服务端 JVM 参数）属于帮助与指南，不再塞在总览页
 - 工具区块（如 `LauncherSetupCard`）内部自足，不塞重复导航按钮
 
 ## 2. 操作入口分类法
@@ -79,9 +84,9 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 
 作用范围：整个站点或当前登录会话。
 
-位置：ShellTopbar、用户菜单、主题/语言切换。
+位置：ShellTopbar、侧栏底部用户卡、用户菜单、主题/语言切换。
 
-例子：主题切换、语言切换、退出登录、返回管理区。
+例子：主题切换（Light / Dark / System）、语言切换、退出登录、返回管理区。
 
 ### 2.2 导航入口
 
@@ -89,12 +94,23 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 
 位置：ShellSidebar（`shellNavigation.ts` 驱动）、面包屑、页面间 Link。
 
-例子：工作台、角色档案、衣柜、材质库、管理分区导航。
+用户面导航固定分组和顺序（桌面侧栏显示分组小标题，移动抽屉同样分组）：
+
+| 分组                | 入口       | 路由                            |
+| ------------------- | ---------- | ------------------------------- |
+| WORKSPACE（工作区） | 总览       | `/app/account`                  |
+|                     | 玩家身份   | `/app/account/profiles`         |
+|                     | 外观衣柜   | `/app/account/wardrobe`         |
+|                     | 材质库     | `/textures`（站点侧，整页跳转） |
+| PERSONAL（个人）    | 账户设置   | `/app/account/settings`         |
+|                     | 帮助与指南 | `/app/account/help`             |
 
 规则：
 
-- 用户面导航要表达玩家流程顺序（档案 → 材质 → 启动器 → 会话），不是后端模块清单
+- 活动记录（`/app/account/audit`）不作为一级导航入口，从账户设置或用户菜单进入
+- 用户面导航表达玩家流程顺序（身份 → 外观 → 发现 → 设置/帮助），不是后端模块清单
 - 兼容 redirect（`/dashboard/*`、`/app/*`）不作为导航目标出现
+- 管理区（`admin` 分组）只在有权限时出现，与 PERSONAL 分组视觉分隔
 
 ### 2.3 当前页面操作
 
@@ -102,7 +118,7 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 
 位置：页面工具条（搜索、筛选、刷新、上传入口）、PageHeader 右侧。
 
-例子：衣柜搜索、材质标签筛选、刷新、上传材质、批量管理。
+例子：衣柜搜索、材质标签筛选、刷新、上传材质、创建身份。
 
 规则：
 
@@ -111,15 +127,15 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 
 ### 2.4 对象操作
 
-作用范围：具体对象（材质、档案、会话、用户、任务）。
+作用范围：具体对象（材质、身份、会话、用户、任务）。
 
 位置：卡片/行内按钮、对象详情面板、对象菜单。
 
-例子：预览、下载、设为默认、改名、撤销会话、封禁、复核举报。
+例子：预览、复制 UUID、下载、设为默认、改名、管理外观、撤销会话、封禁、复核举报。
 
 规则：
 
-- 危险操作（删除档案、封禁、撤销他人会话）走 destructive 视觉 + 确认
+- 危险操作（删除身份、封禁、撤销他人会话）走 destructive 视觉 + 确认，和日常外观修改不在同一视觉层级；删除身份放对象详情的独立危险区
 - 对象菜单动作顺序稳定：查看 → 编辑/管理 → 危险操作在底部
 
 ### 2.5 危险操作
@@ -128,7 +144,7 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 
 - destructive 视觉状态 + 明确确认（ConfirmDialog）
 - 复杂 Dialog 内使用 inline confirmation，不嵌套第二层弹窗
-- 文案必须说明影响对象和数量（“删除材质并释放存储”优于“删除”）
+- 文案必须说明影响对象和数量（“删除材质并释放存储”优于“删除”；删除身份要说明 UUID 消失、材质绑定解除、启动器 token 失效）
 - 管理区危险操作必须留审计痕迹（后端职责，但文案要如实）
 
 ## 3. Dialog 规范
@@ -141,7 +157,7 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 
 #### FormDialog
 
-创建或编辑单个对象（档案改名、封禁设置、外部认证 provider 配置）。
+创建或编辑单个对象（身份改名、封禁设置、外部认证 provider 配置）。
 
 - 字段分组清楚，错误靠近字段显示
 - footer 固定，保存按钮提交中 loading
@@ -177,12 +193,10 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 
 - 不只依赖按钮 `disabled` 或 React `useState` 的 `submitting` 防重复提交；state 更新存在异步空窗，连续点击或回车仍可能重复进入
 - 表单提交、按钮点击、键盘回车共享同一个 pending guard
-- 单例提交用 ref-backed hook（`usePendingAction`，落地于共享 hooks 议题）；按资源 ID 操作用 `usePendingId` 形态
+- 单例提交用 ref-backed hook（`usePendingAction`）；按资源 ID 操作用 `usePendingId` 形态
 - guard 在进入异步动作前**同步置位**，在 `finally` 中释放
 - UI 仍要展示 pending：禁用相关按钮、按钮内 spinner、替换文案
 - 批量 key、跨列表刷新等额外语义可以保留局部 ref-backed 状态，但不退回只靠 `useState`
-
-当前代码状态：门闩契约以本节为准；`usePendingAction` hook 由共享 hooks 议题统一落地，落地前新代码用 `useRef<boolean>` 同步置位模式，不许裸 `useState` 门闩。
 
 ## 4. 加载状态规则（Skeleton vs Spinner）
 
@@ -192,7 +206,7 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 
 - 列表、卡片网格、表格区域的首次加载
 - 详情面板/区块的内容加载
-- 图片占位（captcha 预览、材质大图、裁剪源图）
+- 图片占位（captcha 预览、材质大图、裁剪源图、角色预览）
 - 整页/整区过渡（路由 Suspense fallback 之外的页面内首次加载）
 
 用 spinner（`Icon name="Spinner"` + `animate-spin`）：
@@ -210,59 +224,83 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 
 ## 5. 视觉规范
 
-### 5.1 色彩 token 与公开区
+### 5.1 双主题色彩 token
 
-全站颜色从主题 token 走。**禁止在组件里写 `bg-[#hex]`、`text-[#hex]`、`dark:bg-[#hex]` 这类硬编码颜色**——它绕过主题系统，让暗色模式失去覆盖面。
+全站颜色从 `src/index.css` 的主题 token 走，亮暗两套值，跟随 `.dark` 类切换。**禁止在组件里写 `bg-[#hex]`、`text-[#hex]`、`bg-[#hex]/xx`、`shadow-[...rgba(...)]` 等字面量颜色，也禁止用 `emerald-*` 等原始色阶表达品牌强调**——由 `scripts/check-frontend-design-tokens.py` 机械拦截。
 
-常规表面/文字用主题 token：`background`、`card`、`muted`、`border`、`popover`、`foreground`、`muted-foreground`、`accent`……（语义见 `src/index.css`）。
+亮色主题 Light（默认）：天空、云层、清爽、柔和、温暖。
 
-用户面有一层**公开区专属 token**，同样在 `src/index.css` 定义、亮暗两套值、跟随主题切换：
+| Token             | 色值      | CSS 变量                  | 用途                 |
+| ----------------- | --------- | ------------------------- | -------------------- |
+| Background        | `#F5F7FC` | `--background`            | 页面背景             |
+| Surface           | `#FFFFFF` | `--card`                  | 内容表面             |
+| Surface Secondary | `#EEF2FA` | `--secondary` / `--muted` | 次级区域             |
+| Primary           | `#557CE8` | `--primary`               | 主按钮、链接、选中态 |
+| Primary Soft      | `#E9EFFD` | `--primary-soft`          | 选中底色、图标底块   |
+| Text Primary      | `#263653` | `--foreground`            | 主文字               |
+| Text Secondary    | `#78869E` | `--muted-foreground`      | 次级文字             |
+| Border            | `#E5EAF2` | `--border`                | 必要分隔             |
+| Warm Accent       | `#EBCDB5` | `--warm-accent`           | 温暖装饰（小面积）   |
 
-```text
---color-public-surface      公开区页面底色（浅绿灰/深绿黑）
---color-public-foreground   公开区主文字
---color-public-card         公开区玻璃卡（次要面板：nav 卡、说明小卡）
---color-public-card-strong  公开区主内容面板（法务正文、错误页侧栏）
---color-public-footer       公开区 footer 底色
-```
+暗色主题 Dark（深夜星空）：深邃、宁静、星空、蓝紫、低刺激。
 
-组件里写作 `bg-public-surface`、`text-public-foreground`、`bg-public-card` 等。
+| Token             | 色值      | CSS 变量                  | 用途                 |
+| ----------------- | --------- | ------------------------- | -------------------- |
+| Background        | `#111827` | `--background`            | 页面背景             |
+| Surface           | `#1A2435` | `--card`                  | 内容表面             |
+| Surface Secondary | `#202D42` | `--secondary` / `--muted` | 次级区域             |
+| Primary           | `#7094F5` | `--primary`               | 主按钮、链接、选中态 |
+| Primary Soft      | `#24334D` | `--primary-soft`          | 选中底色、图标底块   |
+| Text Primary      | `#EDF2FF` | `--foreground`            | 主文字               |
+| Text Secondary    | `#A5B1C6` | `--muted-foreground`      | 次级文字             |
+| Border            | `#303D52` | `--border`                | 必要分隔             |
+| Warm Accent       | `#CDAE96` | `--warm-accent`           | 温暖装饰（小面积）   |
 
-### 5.2 品牌固定色（唯一允许的固定色）
+规则：
 
-有一类颜色**有意不随主题变化**——品牌识别色，例如 shell 侧栏的深绿底 `#0b271b`。这类颜色的处理方式：
+- 亮暗主题保持同一品牌蓝色相，只调明度和饱和度；不要变成两套品牌
+- 角色/材质预览区域使用中性背景（`--secondary` 或独立中性底），不让主题色或渐变影响 Minecraft Skin 的真实颜色
+- 暗色主题不要大面积蓝色发光、霓虹描边或高饱和渐变
+- 成功、警告、错误使用独立语义色（`--success` / `--warning` / `--destructive`），不要全部依赖品牌蓝
+- 公开区专属 token 继续保留（`--public-surface`、`--public-foreground`、`--public-card`、`--public-card-strong`、`--public-footer`），公开侧换肤在后续阶段按同一套品牌色收敛；公开入口组件里继续写 `bg-public-surface` 等
+- 用户面有一层公开区 token；常规表面/文字用主题 token：`background`、`card`、`muted`、`secondary`、`border`、`popover`、`foreground`、`muted-foreground`、`primary`、`primary-soft`、`accent`……
 
-1. 收口为 `src/index.css` 里的 CSS 变量（如 `--shell-sidebar`），亮暗同值，注释标明“品牌固定色，不随主题”
-2. 组件通过注册后的 utility 引用（如 `bg-shell-sidebar`），不允许直接写 hex
-3. 必须在本节登记：变量名、色值、使用位置、为什么不随主题
+### 5.2 品牌固定色
 
-当前登记：
+当前**没有**允许不随主题变化的固定色。旧版深绿侧栏 `--shell-sidebar` 已废弃：侧栏与其他表面一样跟随主题 token（亮色表面/暗色表面 + 主题前景文字）。任何新的固定色需求先问：它真的不跟随主题吗？表面/文字类颜色一律跟随主题。
 
-| 变量              | 色值      | 位置                                   | 理由                               |
-| ----------------- | --------- | -------------------------------------- | ---------------------------------- |
-| `--shell-sidebar` | `#0b271b` | `ShellSidebar`（移动/桌面/折叠三形态） | 深绿品牌底，亮暗模式同色是刻意识别 |
+### 5.3 品牌蓝与语义色纪律
 
-除本表登记项外，任何新的“固定色”需求都先问：它真的不跟随主题吗？表面/文字类颜色一律跟随主题，答案几乎总是“跟随”。
-
-### 5.3 绿色纪律
-
-- emerald/绿色是 Minecraft/Yggdrasil 强调色：图标、状态点、当前项、主按钮、关键 accent
-- 大面积背景和卡片用 token，不用绿色铺底
-- 暗色模式控制绿色面积，避免绿黑同色系把层级糊掉
+- Aster Blue `#557CE8` / Night Blue `#7094F5` 是唯一品牌强调色：主按钮、链接、当前导航项、选中态、关键图标
+- 大面积背景和卡片用表面 token，不用品牌蓝铺底
+- 绿色是独立语义色（成功、健康、已完成状态），不再承担品牌识别；不得用 `emerald-*` 做按钮、标题、hero 强调
+- 警告、错误、成功分别用各自语义 token，不靠品牌色区分
+- 温暖色（`--warm-accent`）只做小面积装饰和帮助/欢迎区域的氛围，不做文字主色
 
 ### 5.4 间距、密度、字体
 
+- 用户面页面内容宽度 1200–1360px（`max-w-[85rem]` 一类），区块间距 24–40px（`gap-6`～`gap-10`）
+- 圆角 10–18px：面板/卡片用 `rounded-xl`，小控件 `rounded-lg`，头像和徽章可用全圆
+- 边框默认不画，必要时使用极浅 `border-border` 分隔；阴影基本不用，仅浮层和 sticky 控件
 - 横向安全边距统一；shell 层边距收口在 shell 组件，页面不各写一套 magic spacing
 - 管理区表格“分割线满宽，文本内容留边距”；容器 padding 优先用 `AdminSurface` 的 `padded` 开关而不是手写 `p-0`
-- 字体不随 viewport 缩放；小面板内不用 hero 级标题；长名称 truncate；letter spacing 默认 0
+- 字体：Inter Variable + 系统中文字体（`--font-sans`），不随 viewport 缩放；小面板内不用 hero 级标题；长名称 truncate；letter spacing 默认 0
 - 卡片不套卡片；卡片只用于真正分组、工具面板和重复项
 
 ### 5.5 图标
 
-- 统一走 `Icon` 组件（react-icons/pi），不手写 SVG，不用 emoji
+- 统一走 `Icon` 组件（react-icons/pi），不手写 SVG，不用 emoji 当图标；不引入第二套图标库
 - icon-only 按钮必须有 `aria-label`
 - 普通行入口 icon `size-5`；按钮内图标随按钮尺寸；大型空状态可用 `size-8`+
-- 入口列表、流程项、说明步骤的图标裸露展示；只有需要明确点击目标、徽章、头像占位或视觉分组时才加圆角背景
+- 快捷操作卡的图标可以放在柔和圆角底块（`bg-primary-soft text-primary`）；入口列表、流程项、说明步骤的图标裸露展示；只有需要明确点击目标、徽章、头像占位或视觉分组时才加背景
+
+### 5.6 主题模式（Light / Dark / System）
+
+- 默认：Light。用户可手动切到 Dark 或 System（跟随系统）
+- 用户选择持久化（localStorage），刷新后保持；System 模式监听系统配色变化实时切换
+- 在 `<html>` 上切换 `.dark` 类并同步 `color-scheme` 与 `<meta name="theme-color">`（亮 `#F5F7FC`，暗 `#111827`）
+- 用户手动选择优先于系统偏好；未保存过偏好时按 Light 处理
+- 主题切换过渡保持 160ms（`theme-switching` + `data-theme-surface`），并尊重 `prefers-reduced-motion`
 
 ## 6. 公开区背景与暗色切换规则
 
@@ -332,9 +370,9 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 
 - loading（按第 4 节归位：区域 Skeleton / 动作 spinner）
 - loading more（列表底部加载更多，保留已有内容）
-- empty
+- empty（说明当前状态，并给下一步动作，例如“创建第一个身份”）
 - filtered empty（筛选/搜索无结果，与 empty 区分文案）
-- error
+- error（说明原因和可执行的下一步，不静默失败）
 - saving / submitting
 - disabled
 - selected / hover / focus
@@ -362,9 +400,9 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 ## 10. 文案和 i18n
 
 - 所有用户可见文本走 i18n；zh-CN 与 en-US 同步补，英文不机器直译，保持同等信息密度和语气
-- 按钮文案表达动作结果（“移动到”“管理标签”），不写含糊动词
-- 用户面文案面向玩家工作流，不写成内部模块清单
-- 首页/工作台短描述要短；完整步骤说明放对应工具卡
+- 按钮文案表达动作结果（“创建身份”“绑定到角色”“上传皮肤”），不写含糊动词
+- 用户面文案面向玩家工作流，少用技术术语；技术信息（UUID、hash、协议路径）可展示但放次级位置
+- 首页/工作台短描述要短；完整步骤说明放帮助与指南
 - 危险操作确认文案必须包含影响对象或数量
 - 不同上下文不复用含义不清的 key；新 key 放对应 locale 文件（`shell.json` 站点框架/通用、`account.json` 工作台、`admin*.json` 管理区、`public.json` 公开区）
 
@@ -375,29 +413,36 @@ Yggdrasil 是 BlessingSkin 传统的 Minecraft 皮肤站。这个产品有**两�
 - React 19 + Vite + TypeScript 当前栈；禁止 TS enum，用 `as const` 对象或 union type；类型导入 `import type`
 - API 类型从 `@/types/api` 导入，不手写 `api.generated.ts` 的替代品
 - 优先复用 `components/ui`、`components/common`、`lib` 下已有模块；新浮层用 Base UI 封装（`ui/dialog.tsx`、`ui/dropdown-menu.tsx`、`ui/select.tsx`），不手写 portal/定位/Escape
-- 服务层策略（credentials、缓存、重试）不进组件；按 `AGENTS.md` 服务层边界
+- 服务层策略（credentials、缓存、重试、资源身份）不进组件；遵守 `AGENTS.md` 的“前端服务层治理”
+- 页面按领域拆目录：页面文件只组装，状态与数据编排放同域 hook/controller，子区块独立成文件；单文件保持在 400 行左右，超 1000 行 CI 拒绝
+- 3D/角色预览（`MinecraftPreview`、`StaticSkinPreview`）必须懒加载，不能进入口 chunk；总览页也不得 eager import `skinview3d`
+- 主题、颜色、圆角、字体只能用 `index.css` token 和 Tailwind utility；新增语义 token 先在 `index.css` 声明亮暗两值，再写进本文 5.1 表
 
 测试和验证：
 
 - `cd frontend-panel && bun run check`；组件行为变更补/同步对应测试
-- react-doctor 门禁：新增豁免必须带理由；违规修复不留豁免尾巴
-- 关键 UI 变更至少检查 375px、768px、1024px、1440px
+- `python3 scripts/check-frontend-design-tokens.py --self-test && python3 scripts/check-frontend-design-tokens.py`；清理硬编码颜色时同步收缩 BASELINE
+- react-doctor 本地 advisory 检查：`bunx react-doctor . --no-supply-chain`；新增豁免必须带理由
+- 关键 UI 变更至少检查 375px、768px、1024px、1440px，亮色和暗色两态
+- 主题 store、导航结构、总览页和玩家身份页的改动必须补单测；涉及真实流程时同步更新/补 `e2e/`
 - 3D/canvas 组件（`StaticSkinPreview`、`MinecraftPreview`）必须做非空渲染与失败回退检查；普通 UI 不引入无关 3D
 
 ## 12. 新功能设计自查清单
 
 提交或评审新前端功能前，先回答：
 
-- 这个页面属于玩家偏好模式还是应用模式？规则用对了吗？
-- 这个入口属于全局、导航、页面、对象还是危险操作？
+- 这个页面属于玩家空间还是管理区？规则用对了吗？
+- 这个入口属于全局、导航、页面、对象还是危险操作？导航入口是否落在第 2.2 节的分组里？
 - Dialog 是哪种类型？header/footer 固定了吗？滚动区域唯一吗？
 - 异步提交有 ref 门闩吗？
 - loading 归位了吗（区域 Skeleton / 动作 spinner）？empty 和 filtered empty 区分了吗？
-- 新颜色是 token 吗？如果是有意固定色，登记进 5.2 了吗？
+- 新颜色是 token 吗？有没有字面量 hex/rgba 或 `emerald-*`？亮暗两态都检查了吗？
+- 角色/材质预览背景是中性色吗？暗色下有没有过度蓝色发光？
 - 有没有 `dark:bg-[...]` 切背景图？有就拆双层 opacity
 - 浮层用的是 Base UI 封装吗？trigger 的 aria 属性在吗？
 - 动效在档位表内吗？支持 `prefers-reduced-motion` 吗？
-- icon-only 按钮有 `aria-label` 吗？文案走 i18n 了吗？
+- icon-only 按钮有 `aria-label` 吗？文案走 i18n 了吗？zh/en 同步了吗？
+- 3D 预览是否懒加载，入口 chunk 预算没有被撑大？
 - 这个组件复用了已有模式，还是新造了一次性布局？
 
 答不上来就先不要写 UI。先把交互层级想清楚，代码自然会少很多。
