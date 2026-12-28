@@ -109,7 +109,9 @@ describe("usePwaUpdate", () => {
 		};
 		toastOptions.action.onClick();
 
-		expect(mockState.updateServiceWorker).toHaveBeenCalledWith(true);
+		await waitFor(() => {
+			expect(mockState.updateServiceWorker).toHaveBeenCalledWith(true);
+		});
 	});
 
 	it("keeps one toast id when the translator identity is replaced", async () => {
@@ -181,17 +183,11 @@ describe("usePwaUpdate", () => {
 		expect(listeners.size).toBe(0);
 	});
 
-	it("waits for the update to be applied before reloading an uncontrolled page", async () => {
-		let resolveUpdate: (() => void) | null = null;
-		const updateServiceWorker = vi.fn(
-			() =>
-				new Promise<void>((resolve) => {
-					resolveUpdate = resolve;
-				}),
-		);
+	it("activates the waiting worker directly and reloads once it is active", async () => {
 		const listeners = new Set<() => void>();
 		const worker = {
 			state: "installed",
+			postMessage: vi.fn(),
 			addEventListener: (_type: string, listener: () => void) => {
 				listeners.add(listener);
 			},
@@ -199,30 +195,55 @@ describe("usePwaUpdate", () => {
 				listeners.delete(listener);
 			},
 		};
+		const updateServiceWorker = vi.fn(async () => {});
 		const reload = vi.fn();
 
-		const pending = applyPwaUpdate(
+		await applyPwaUpdate(
 			worker as unknown as ServiceWorker,
 			updateServiceWorker,
 			reload,
 		);
-		expect(updateServiceWorker).toHaveBeenCalledWith(true);
 
-		worker.state = "activated";
+		expect(updateServiceWorker).toHaveBeenCalledWith(true);
+		// Workbox's own waiting-worker handle can be stale; the captured worker
+		// must still receive SKIP_WAITING directly.
+		expect(worker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
+		expect(reload).not.toHaveBeenCalled();
+
+		worker.state = "activating";
 		for (const listener of listeners) listener();
 		expect(reload).not.toHaveBeenCalled();
 
-		resolveUpdate?.();
-		await pending;
+		worker.state = "activated";
+		for (const listener of listeners) listener();
+		for (const listener of listeners) listener();
+		expect(reload).toHaveBeenCalledTimes(1);
+		expect(listeners.size).toBe(0);
+	});
+
+	it("reloads the page even when no waiting worker is available", async () => {
+		const updateServiceWorker = vi.fn(async () => {});
+		const reload = vi.fn();
+
+		await applyPwaUpdate(null, updateServiceWorker, reload);
+
+		expect(updateServiceWorker).toHaveBeenCalledWith(true);
 		expect(reload).toHaveBeenCalledTimes(1);
 	});
 
-	it("does not fall back to a self reload when the page has a controller", async () => {
+	it("reloads immediately when the waiting worker already activated", async () => {
 		const updateServiceWorker = vi.fn(async () => {});
+		const reload = vi.fn();
+		const worker = { state: "activated" };
 
-		await applyPwaUpdate(null, updateServiceWorker, null);
+		await applyPwaUpdate(
+			worker as unknown as ServiceWorker,
+			updateServiceWorker,
+			reload,
+		);
 
-		expect(updateServiceWorker).toHaveBeenCalledWith(true);
+		expect(reload).toHaveBeenCalledTimes(1);
+		expect(updateServiceWorker).not.toHaveBeenCalled();
 	});
 
 	it("checks for updates after registration and starts an hourly update poll", async () => {
