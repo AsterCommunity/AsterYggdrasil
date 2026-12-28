@@ -6,9 +6,13 @@ export function OverviewHero({ displayName }: { displayName: string }) {
 	return (
 		<section
 			aria-labelledby="overview-hero-title"
-			className="rounded-[1.75rem]"
+			className="relative overflow-hidden rounded-[1.75rem]"
 		>
-			<div className="max-w-3xl px-6 py-8 sm:px-9 sm:py-10 lg:py-12">
+			<div
+				aria-hidden="true"
+				className="absolute inset-0 bg-gradient-to-r from-background via-background/85 to-transparent"
+			/>
+			<div className="relative max-w-3xl px-6 py-8 sm:px-9 sm:py-10 lg:py-12">
 				<h1
 					id="overview-hero-title"
 					className="text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
