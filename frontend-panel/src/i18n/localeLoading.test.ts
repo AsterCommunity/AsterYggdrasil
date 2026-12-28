@@ -98,9 +98,32 @@ describe("i18n lazy locale loading", () => {
 		);
 	});
 
+	it("loads the split errors locale files under the errors key", async () => {
+		const { loadLocaleFile } = await import("@/i18n/resources");
+
+		const en = await loadLocaleFile("en-US", "errors");
+		expect(en.file).toBe("en-US/errors.json");
+		expect(en.content).toMatchObject({
+			errors: {
+				auth_username_exists: "This username is already taken.",
+				texture_report_not_found: "Report was not found.",
+				unexpected_error: "Something went wrong. Please try again later.",
+			},
+		});
+
+		const zh = await loadLocaleFile("zh-CN", "errors");
+		expect(zh.content).toMatchObject({
+			errors: {
+				auth_username_exists: "该用户名已被使用",
+				texture_report_not_found: "举报记录不存在",
+				unexpected_error: "暂时无法完成操作，请稍后再试",
+			},
+		});
+	});
+
 	it("ensureLocaleFilesForArea loads only that area's deferred files", async () => {
-		const { ensureLocaleFilesForArea, i18next } = await import("@/i18n");
-		const { ensureLocaleFiles } = await import("@/i18n");
+		const { ensureLocaleFiles, ensureLocaleFilesForArea, i18next } =
+			await import("@/i18n");
 
 		// The i18next store is a process-wide singleton shared with earlier
 		// tests, so build the assertion from a known-clean state instead of

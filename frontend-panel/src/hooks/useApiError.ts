@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import { i18next } from "@/i18n";
 import { ApiError, transportErrorKind } from "@/services/http";
+import { isApiErrorCode } from "@/types/apiErrorCode";
 
 /**
  * Single owner of the user-facing error message chain:
@@ -11,6 +12,17 @@ import { ApiError, transportErrorKind } from "@/services/http";
 
 function errorCodeToMessageKey(code: string): string {
 	return `errors.${code.replaceAll(".", "_")}`;
+}
+
+function getErrorCode(error: unknown): string | undefined {
+	if (typeof error !== "object" || error === null || !("code" in error)) {
+		return undefined;
+	}
+	return typeof error.code === "string" ? error.code : undefined;
+}
+
+function getTrimmedErrorMessage(error: Error): string {
+	return error.message.trim();
 }
 
 export function getApiErrorMessage(error: unknown) {
@@ -28,6 +40,12 @@ export function getApiErrorMessage(error: unknown) {
 		);
 	}
 
+	const code = getErrorCode(error);
+	if (code && isApiErrorCode(code)) {
+		const key = errorCodeToMessageKey(code);
+		if (i18next.exists(key)) return i18next.t(key);
+	}
+
 	const kind = transportErrorKind(error);
 	if (kind === "request_timeout") {
 		return i18next.t("errors.request_timeout", {
@@ -41,7 +59,7 @@ export function getApiErrorMessage(error: unknown) {
 	}
 
 	if (error instanceof Error) {
-		const message = error.message.trim();
+		const message = getTrimmedErrorMessage(error);
 		return (
 			message ||
 			i18next.t("errors.unexpected_error", {

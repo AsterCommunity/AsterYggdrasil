@@ -1,0 +1,14 @@
+{
+	"permission_not_registered": "引用的权限标识未注册",
+	"user_ban_already_active": "已有覆盖相同权限范围的有效封禁",
+	"user_ban_duration_invalid": "封禁过期时间必须晚于开始时间",
+	"user_ban_forbidden": "该功能当前受有效封禁限制",
+	"user_ban_not_active": "该封禁当前不在生效状态",
+	"user_ban_not_found": "封禁记录不存在",
+	"user_ban_reason_invalid": "封禁原因、备注或权限范围无效",
+	"user_group_default_protected": "默认用户组不可删除",
+	"user_group_name_invalid": "用户组名称无效",
+	"user_group_name_taken": "用户组名称已存在",
+	"user_group_not_empty": "该用户组仍有成员，请先把成员移到其他用户组后再删除",
+	"user_group_not_found": "用户组不存在"
+}

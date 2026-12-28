@@ -1,0 +1,14 @@
+{
+	"permission_not_registered": "The referenced permission is not registered.",
+	"user_ban_already_active": "An active ban already covers one of these scopes.",
+	"user_ban_duration_invalid": "Ban expiration must be later than its start time.",
+	"user_ban_forbidden": "Access to this feature is restricted by an active ban.",
+	"user_ban_not_active": "This ban is not currently active.",
+	"user_ban_not_found": "Ban record was not found.",
+	"user_ban_reason_invalid": "Ban reason, notes, or scopes are invalid.",
+	"user_group_default_protected": "The default user group cannot be deleted.",
+	"user_group_name_invalid": "User group name is invalid.",
+	"user_group_name_taken": "User group name is already taken.",
+	"user_group_not_empty": "This user group still has members; move every member out before deleting it.",
+	"user_group_not_found": "User group was not found."
+}

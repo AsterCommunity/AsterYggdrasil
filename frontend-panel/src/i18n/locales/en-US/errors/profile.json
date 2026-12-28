@@ -1,0 +1,8 @@
+{
+	"minecraft_profile_delete_forbidden": "This Minecraft identity cannot be deleted.",
+	"minecraft_profile_limit_exceeded": "Minecraft identity limit has been reached.",
+	"minecraft_profile_name_invalid": "Minecraft identity name is invalid.",
+	"minecraft_profile_name_taken": "Minecraft identity name is already taken.",
+	"minecraft_profile_not_found": "Minecraft identity was not found.",
+	"minecraft_profile_uuid_invalid": "Minecraft identity UUID is invalid."
+}

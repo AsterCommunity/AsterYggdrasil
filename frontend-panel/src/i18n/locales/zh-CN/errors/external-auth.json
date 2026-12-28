@@ -1,0 +1,11 @@
+{
+	"external_auth_callback_failed": "外部认证回调失败",
+	"external_auth_callback_redirect_uri_required": "此登录流程需要回调跳转地址",
+	"external_auth_error": "外部认证失败",
+	"external_auth_identity_conflict": "外部身份已绑定到其他账户",
+	"external_auth_provider_disabled": "外部认证提供方未启用",
+	"external_auth_provider_misconfigured": "外部认证提供方配置不完整",
+	"external_auth_provider_not_found": "外部认证提供方不存在",
+	"external_auth_state_expired": "外部认证状态已过期，请重新发起登录",
+	"external_auth_state_invalid": "外部认证状态无效，请重新发起登录"
+}

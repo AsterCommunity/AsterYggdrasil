@@ -1,0 +1,11 @@
+{
+	"external_auth_callback_failed": "External authentication callback failed.",
+	"external_auth_callback_redirect_uri_required": "This sign-in flow requires a callback redirect URI.",
+	"external_auth_error": "External authentication failed.",
+	"external_auth_identity_conflict": "This external identity is already linked to another account.",
+	"external_auth_provider_disabled": "External authentication provider is disabled.",
+	"external_auth_provider_misconfigured": "External authentication provider is not configured correctly.",
+	"external_auth_provider_not_found": "External authentication provider was not found.",
+	"external_auth_state_expired": "External authentication state expired. Start the sign-in again.",
+	"external_auth_state_invalid": "External authentication state is invalid. Start the sign-in again."
+}

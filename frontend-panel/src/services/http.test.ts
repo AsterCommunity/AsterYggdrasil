@@ -1,7 +1,12 @@
 import { AxiosError, CanceledError } from "axios";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setCsrfCookieName } from "@/services/csrf";
-import { ApiError, api, downloadFile } from "@/services/http";
+import {
+	ApiError,
+	api,
+	downloadFile,
+	formatUnknownError,
+} from "@/services/http";
 
 const originalAdapter = api.client.defaults.adapter;
 
@@ -88,6 +93,33 @@ describe("http transport errors", () => {
 			code: "auth.token_invalid",
 			message: "token invalid",
 		});
+	});
+
+	it("does not classify unknown backend envelope codes as ApiError", async () => {
+		api.client.defaults.adapter = () =>
+			Promise.reject(
+				new AxiosError("failed", "ERR_BAD_RESPONSE", undefined, null, {
+					config: { headers: {} } as never,
+					data: { code: "remote.dynamic", msg: "denied" },
+					headers: {},
+					status: 400,
+					statusText: "",
+				}),
+			);
+
+		const error = await api.get("/unknown").catch((caught) => caught);
+		expect(error).not.toBeInstanceOf(ApiError);
+	});
+
+	it("keeps formatUnknownError as the raw message fallback", () => {
+		expect(
+			formatUnknownError(
+				new ApiError("auth.credentials_failed", "invalid credentials"),
+			),
+		).toBe("invalid credentials");
+		expect(formatUnknownError(new Error("boom"))).toBe("boom");
+		expect(formatUnknownError("plain text")).toBe("plain text");
+		expect(formatUnknownError(null)).toBe("Request failed");
 	});
 });
 
