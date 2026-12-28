@@ -27,6 +27,7 @@ use crate::texture_storage::TextureStore;
 use aster_forge_cache::CacheBackend;
 use aster_forge_db::clock::Clock;
 use aster_forge_db::transaction::{TransactionEffects, TransactionOutcome};
+use aster_forge_mail::MailOutboxWake;
 use aster_yggdrasil_model::entities::account_profile;
 use sea_orm::DatabaseConnection;
 use std::collections::{BTreeMap, BTreeSet};
@@ -152,6 +153,26 @@ impl CommitEffects {
     /// the commit is confirmed; an uncertain commit keeps them.
     pub(crate) fn release_avatar_after_commit(&mut self, profile: account_profile::Model) {
         self.avatar_releases.push(profile);
+    }
+}
+
+/// A transaction's product effects beside the mail domain's dispatcher wake
+/// (Forge #1010): the closure destructures the pair, and the boundary runs the
+/// wake (cheap, synchronous) before the product effects. A transaction that
+/// queues no mail never arms the wake, so its finish is silent.
+pub(crate) struct CommitEffectsWithMailWake {
+    /// The product's post-commit effects (cache invalidation, object cleanup).
+    pub(crate) effects: CommitEffects,
+    /// The wake a mail enqueued through this transaction arms.
+    pub(crate) wake: MailOutboxWake,
+}
+
+impl TransactionEffects for CommitEffectsWithMailWake {
+    async fn finish(self, outcome: TransactionOutcome) {
+        let CommitEffectsWithMailWake { effects, wake } = self;
+        // The wake's future is ready: the boundary notify is synchronous.
+        wake.finish(outcome).await;
+        effects.finish(outcome).await;
     }
 }
 

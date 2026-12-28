@@ -112,12 +112,9 @@ fn audit_writer_health_report(
 mod tests {
     use super::*;
     use aster_forge_audit::testing::AuditWriterFault;
-    use aster_forge_audit::{
-        AuditLogBufferConfig, AuditLogCreate, AuditLogStore, AuditRecordError,
-    };
+    use aster_forge_audit::{AuditLogBufferConfig, AuditLogDraft, AuditLogStore, AuditRecordError};
     use aster_forge_db::schema::ForgeStore as _;
     use aster_forge_runtime::{HealthStatus, OverflowPolicy, WriteFailureClass};
-    use aster_forge_utils::idempotency_key::IdempotencyKey;
     use aster_yggdrasil_model::types::audit::AuditEntityType;
     use tokio::time::Instant;
 
@@ -154,15 +151,14 @@ mod tests {
             .expect("the test audit writer should start");
         writer.begin_drain();
         writer
-            .record(record("draining-writer-refused"))
+            .record(record())
             .await
             .expect_err("a record after begin_drain should be refused as NotRunning");
         writer
     }
 
-    fn record(key: &'static str) -> AuditLogCreate {
-        AuditLogCreate {
-            idempotency_key: IdempotencyKey::parse(key).expect("the idempotency key should parse"),
+    fn record() -> AuditLogDraft {
+        AuditLogDraft {
             user_id: 0,
             action: "server_shutdown".into(),
             entity_type: AuditEntityType::SystemConfig.as_str().into(),
@@ -180,7 +176,7 @@ mod tests {
         let checkpoint = Arc::new(Mutex::new(writer.checkpoint()));
         writer.begin_drain();
         writer
-            .record(record("draining-writer-refused"))
+            .record(record())
             .await
             .expect_err("a record after begin_drain should be refused as NotRunning");
 
@@ -211,7 +207,7 @@ mod tests {
 
         faults.arm(AuditWriterFault::Full);
         writer
-            .record(record("audit-full-fault-refused"))
+            .record(record())
             .await
             .expect_err("the armed fault refuses admission as Full");
         let report = audit_writer_health_report(&writer, &checkpoint);
@@ -226,7 +222,7 @@ mod tests {
         // named but stops growing, so the report recovers.
         faults.clear();
         writer
-            .record(record("audit-full-fault-accepted"))
+            .record(record())
             .await
             .expect("clearing the fault resumes admission");
         let report = audit_writer_health_report(&writer, &checkpoint);
@@ -248,7 +244,7 @@ mod tests {
             WriteFailureClass::NotCommitted,
         ));
         writer
-            .record(record("audit-batch-fault-held"))
+            .record(record())
             .await
             .expect("admission still accepts while a write fault is armed");
         // A short deadline: the forced batch attempt fails and the record
@@ -302,14 +298,14 @@ mod tests {
         let faults = writer.faults();
 
         writer
-            .record(record("audit-direct-fault-queued"))
+            .record(record())
             .await
             .expect("the queue still has a slot");
         faults.arm(AuditWriterFault::WriteFailure(
             WriteFailureClass::UnknownCommit,
         ));
         let error = writer
-            .record(record("audit-direct-fault-overflow"))
+            .record(record())
             .await
             .expect_err("the overflow record's first attempt fails while the fault is armed");
         assert!(
@@ -360,7 +356,7 @@ mod tests {
 
         writer.begin_drain();
         writer
-            .record(record("between-runs-refused"))
+            .record(record())
             .await
             .expect_err("a record after begin_drain is refused as NotRunning");
 
@@ -390,7 +386,7 @@ mod tests {
         // and the original writer's identity.
         let original = draining_writer().await;
         original
-            .record(record("draining-writer-refused-again"))
+            .record(record())
             .await
             .expect_err("a record after begin_drain is refused as NotRunning");
         assert_eq!(original.snapshot().writer.refused.not_running, 2);

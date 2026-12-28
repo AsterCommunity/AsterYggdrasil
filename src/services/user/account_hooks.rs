@@ -10,7 +10,7 @@
 use aster_forge_db::clock::WaitBound;
 use std::sync::Arc;
 
-use aster_forge_audit::AuditLogCreate;
+use aster_forge_audit::AuditLogDraft;
 use aster_forge_auth::AccountId;
 use aster_forge_auth::accounts::lifecycle::{
     AccountEvent, AdminAction, AdminChange, ExpiredRegistration, Permission, ResetCredentials,
@@ -22,7 +22,7 @@ use aster_forge_auth::flows::{
 };
 use aster_forge_db::lock::Locked;
 use aster_forge_db::transaction::TransactionRef;
-use aster_forge_mail::MailOutboxCreate;
+use aster_forge_mail::MailOutboxDraft;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::entities::account_profile;
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
@@ -111,22 +111,18 @@ impl YggdrasilAccountHooks {
         self.runtime_config.branding().title.clone()
     }
 
-    /// The outbox row of `payload` under `template`, with Forge's key, recipient and supersede
-    /// rule (Forge sets them anyway).
+    /// The outbox draft of `payload` under `template`: Forge fills the key, the recipient
+    /// address and the supersede rule from its flow and the locked account.
     fn outbox_row(
-        mail: &FlowMail<'_>,
+        _mail: &FlowMail<'_>,
         template: MailTemplate,
         payload: &MailTemplatePayload,
         recipient_name: Option<&str>,
-    ) -> Result<MailOutboxCreate> {
-        Ok(MailOutboxCreate {
-            // The store validates the key at create_in; it travels as text now.
-            idempotency_key: mail.idempotency_key().as_str().to_owned(),
+    ) -> Result<MailOutboxDraft> {
+        Ok(MailOutboxDraft {
             template_code: template.code(),
-            to_address: mail.recipient().to_owned(),
             to_name: recipient_name.map(str::to_owned),
             payload_json: payload.to_stored()?,
-            supersede: mail.supersede(),
         })
     }
 
@@ -333,7 +329,7 @@ impl AccountHooks for YggdrasilAccountHooks {
         mail: &FlowMail<'_>,
         profile: Option<&account_profile::Model>,
         _context: &AuditRequestInfo,
-    ) -> Result<MailOutboxCreate> {
+    ) -> Result<MailOutboxDraft> {
         match mail {
             FlowMail::Link(link) => {
                 let display_name = recipient_display_name(profile, link.account().username());
@@ -433,7 +429,7 @@ impl AccountHooks for YggdrasilAccountHooks {
         &self,
         audit: &FlowAudit<'_>,
         context: &AuditRequestInfo,
-    ) -> Result<Option<AuditLogCreate>> {
+    ) -> Result<Option<AuditLogDraft>> {
         let event = audit.event();
         let action = audit_action(event);
         if !self.runtime_config.audit_log().should_record(action) {
@@ -450,8 +446,9 @@ impl AccountHooks for YggdrasilAccountHooks {
             }),
         })
         .map_err(|error| AsterError::internal_error(format!("audit details: {error}")))?;
-        Ok(Some(AuditLogCreate {
-            idempotency_key: audit.idempotency_key().clone(),
+        // Forge fills the key, the actor fields and the timestamps from its flow and the
+        // locked account; the hook composes only what it owns.
+        Ok(Some(AuditLogDraft {
             // The administrator for an administrative event, the account itself otherwise; the
             // system (0) for the command line's refused creation or invitation.
             user_id: audit

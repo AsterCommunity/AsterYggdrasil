@@ -14,7 +14,7 @@ use aster_forge_auth::accounts::lifecycle::{AdminChange, OtherWaysIn, PasswordCh
 use aster_forge_auth::credentials::NewPasswordHash;
 use aster_forge_auth::flows::AdminOutcome;
 use aster_forge_auth::sessions::{Actor, AdminLock, Recency};
-use aster_forge_db::transaction::with_transaction;
+use aster_forge_db::transaction::with_transaction_effects;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_forge_validation::identity::username::Username;
 use aster_yggdrasil_model::types::permission::{PermissionId, PermissionRegistry};
@@ -29,7 +29,10 @@ use crate::db::repository::{account_profile_repo, user_group_repo, user_operator
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
 use crate::runtime::{MailRuntimeState, SharedRuntimeState};
+use aster_forge_mail::MailOutboxWake;
+
 use crate::services::auth::local;
+use crate::services::commit_effects::{CommitEffects, CommitEffectsWithMailWake};
 use crate::services::ops::audit::AuditRequestInfo;
 use crate::services::user::admin_actor::{self, AdminAct};
 use crate::services::user::admin_guard::{self, GuardVerdict, GuardedAction};
@@ -169,7 +172,7 @@ impl ParsedChanges {
 /// How an administrative write ended, decided inside its transaction and answered after the
 /// commit (a refusal's audit commits too).
 enum Answer {
-    Written { mailed: bool },
+    Written,
     Refused(AsterError),
 }
 
@@ -245,9 +248,15 @@ where
     let (accounts, flows) = (kernel.accounts(), kernel.flows());
     let registry = state.permission_registry();
     let target = AccountId::new(id);
-    let answer = with_transaction(
+    // The effects carry the mail wake: a change that mails (a temporary password) arms it, and
+    // the boundary notifies the dispatcher; a refusal or a rollback wakes nothing.
+    let answer = with_transaction_effects(
         &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<Answer> {
+        CommitEffectsWithMailWake {
+            effects: CommitEffects::new(state),
+            wake: MailOutboxWake::new(state.mail_outbox_wakeup().clone()),
+        },
+        async |auth, boundary| -> Result<Answer> {
             let held = match accounts
                 .lock_for_admin(auth, &actor, target, Recency::Any)
                 .await?
@@ -319,7 +328,9 @@ where
                 }
                 None => None,
             };
-            let administered = flows.administer_in(held, &changes, info).await?;
+            let administered = flows
+                .administer_in(held, &changes, info, &mut boundary.wake)
+                .await?;
             if let Some(refused) = refusal(administered.outcome()) {
                 // A withdrawal the actor may otherwise make hits the initial-administrator guard
                 // (the account hook): answer it with its stable code. Forge has already audited
@@ -338,7 +349,6 @@ where
                 }
                 return Ok(Answer::Refused(refused));
             }
-            let mailed = administered.mailed();
             if new_role.is_some() || group_change.is_some() {
                 let held = administered.into_held();
                 let txn = held.auth().transaction();
@@ -355,17 +365,13 @@ where
                 active.updated_at = Set(now);
                 account_profile_repo::update(&txn, active).await?;
             }
-            Ok(Answer::Written { mailed })
+            Ok(Answer::Written)
         },
     )
     .await?;
     match answer {
-        Answer::Written { mailed } => {
-            if mailed {
-                state.mail_outbox_wakeup().notify();
-            }
-            get_user(state, id).await
-        }
+        // A mailed change's dispatcher wake ran at the transaction boundary.
+        Answer::Written => get_user(state, id).await,
         Answer::Refused(error) => Err(error),
     }
 }
@@ -378,13 +384,17 @@ pub async fn revoke_user_sessions<S>(
     info: &AuditRequestInfo,
 ) -> Result<()>
 where
-    S: SharedRuntimeState,
+    S: SharedRuntimeState + MailRuntimeState,
 {
     let kernel = state.accounts();
     let (accounts, flows) = (kernel.accounts(), kernel.flows());
-    let answer = with_transaction(
+    let answer = with_transaction_effects(
         &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<Option<AsterError>> {
+        CommitEffectsWithMailWake {
+            effects: CommitEffects::new(state),
+            wake: MailOutboxWake::new(state.mail_outbox_wakeup().clone()),
+        },
+        async |auth, boundary| -> Result<Option<AsterError>> {
             let held = match accounts
                 .lock_for_admin(auth, &actor, AccountId::new(id), Recency::Any)
                 .await?
@@ -396,7 +406,7 @@ where
                 }
             };
             let administered = flows
-                .administer_in(held, &[AdminChange::EndSessions], info)
+                .administer_in(held, &[AdminChange::EndSessions], info, &mut boundary.wake)
                 .await?;
             Ok(refusal(administered.outcome()))
         },
