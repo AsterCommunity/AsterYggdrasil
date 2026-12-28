@@ -27,7 +27,6 @@ use crate::runtime::{MailRuntimeState, SharedRuntimeState};
 use aster_forge_mail::MailOutboxWake;
 
 use crate::services::auth::local;
-use crate::services::commit_effects::{CommitEffects, CommitEffectsWithMailWake};
 use crate::services::ops::audit::AuditRequestInfo;
 
 #[derive(Debug, Clone, Serialize)]
@@ -160,17 +159,15 @@ where
         .check(email.as_str())?;
     let flows = state.accounts().flows();
     // An address with an account keeps the allowance slot its issue took, and a refusal keeps
-    // its audit: both commit before the answer. The effects carry the mail wake: the invitation
-    // mails the invitation queues arm it, and the boundary notifies the dispatcher.
+    // its audit: both commit before the answer. The transaction records no product effects: its
+    // effects are the mail wake, which the invitation's enqueue arms and the boundary notifies
+    // for a commit that may have happened.
     let issued = with_transaction_effects(
         &AuthConnection::new(state.writer_db()),
-        CommitEffectsWithMailWake {
-            effects: CommitEffects::new(state),
-            wake: MailOutboxWake::new(state.mail_outbox_wakeup().clone()),
-        },
-        async |auth, boundary| -> Result<InvitationIssue> {
+        MailOutboxWake::new(state.mail_outbox_wakeup().clone()),
+        async |auth, wake| -> Result<InvitationIssue> {
             Ok(flows
-                .issue_invitation_in(auth, &actor, &email, origin, info, &mut boundary.wake)
+                .issue_invitation_in(auth, &actor, &email, origin, info, wake)
                 .await?)
         },
     )

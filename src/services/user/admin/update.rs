@@ -32,7 +32,6 @@ use crate::runtime::{MailRuntimeState, SharedRuntimeState};
 use aster_forge_mail::MailOutboxWake;
 
 use crate::services::auth::local;
-use crate::services::commit_effects::{CommitEffects, CommitEffectsWithMailWake};
 use crate::services::ops::audit::AuditRequestInfo;
 use crate::services::user::admin_actor::{self, AdminAct};
 use crate::services::user::admin_guard::{self, GuardVerdict, GuardedAction};
@@ -248,15 +247,13 @@ where
     let (accounts, flows) = (kernel.accounts(), kernel.flows());
     let registry = state.permission_registry();
     let target = AccountId::new(id);
-    // The effects carry the mail wake: a change that mails (a temporary password) arms it, and
-    // the boundary notifies the dispatcher; a refusal or a rollback wakes nothing.
+    // The transaction records no product effects: its effects are the mail wake. A change that
+    // mails (a temporary password) arms it and the boundary notifies the dispatcher; a refusal
+    // or a rollback wakes nothing.
     let answer = with_transaction_effects(
         &AuthConnection::new(state.writer_db()),
-        CommitEffectsWithMailWake {
-            effects: CommitEffects::new(state),
-            wake: MailOutboxWake::new(state.mail_outbox_wakeup().clone()),
-        },
-        async |auth, boundary| -> Result<Answer> {
+        MailOutboxWake::new(state.mail_outbox_wakeup().clone()),
+        async |auth, wake| -> Result<Answer> {
             let held = match accounts
                 .lock_for_admin(auth, &actor, target, Recency::Any)
                 .await?
@@ -328,9 +325,7 @@ where
                 }
                 None => None,
             };
-            let administered = flows
-                .administer_in(held, &changes, info, &mut boundary.wake)
-                .await?;
+            let administered = flows.administer_in(held, &changes, info, wake).await?;
             if let Some(refused) = refusal(administered.outcome()) {
                 // A withdrawal the actor may otherwise make hits the initial-administrator guard
                 // (the account hook): answer it with its stable code. Forge has already audited
@@ -390,11 +385,8 @@ where
     let (accounts, flows) = (kernel.accounts(), kernel.flows());
     let answer = with_transaction_effects(
         &AuthConnection::new(state.writer_db()),
-        CommitEffectsWithMailWake {
-            effects: CommitEffects::new(state),
-            wake: MailOutboxWake::new(state.mail_outbox_wakeup().clone()),
-        },
-        async |auth, boundary| -> Result<Option<AsterError>> {
+        MailOutboxWake::new(state.mail_outbox_wakeup().clone()),
+        async |auth, wake| -> Result<Option<AsterError>> {
             let held = match accounts
                 .lock_for_admin(auth, &actor, AccountId::new(id), Recency::Any)
                 .await?
@@ -406,7 +398,7 @@ where
                 }
             };
             let administered = flows
-                .administer_in(held, &[AdminChange::EndSessions], info, &mut boundary.wake)
+                .administer_in(held, &[AdminChange::EndSessions], info, wake)
                 .await?;
             Ok(refusal(administered.outcome()))
         },
