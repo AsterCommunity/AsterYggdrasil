@@ -1,4 +1,12 @@
-import { type DragEvent, type FormEvent, type ReactNode, useId } from "react";
+import {
+	type DragEvent,
+	type FormEvent,
+	type ReactNode,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { detectSkinModelFromFile } from "@/lib/minecraftSkinModelDetection";
 import { cn } from "@/lib/utils";
 import type { MinecraftTextureModel, MinecraftTextureType } from "@/types/api";
 
@@ -68,6 +77,50 @@ export function TextureUploadForm({
 	title,
 }: TextureUploadFormProps) {
 	const { t } = useTranslation();
+	const onModelChangeRef = useRef(onModelChange);
+	const [detectedModel, setDetectedModel] =
+		useState<MinecraftTextureModel | null>(null);
+	const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+	useEffect(() => {
+		onModelChangeRef.current = onModelChange;
+	}, [onModelChange]);
+
+	useEffect(() => {
+		let cancelled = false;
+		setDetectedModel(null);
+		if (!file || textureType !== "skin") return;
+		void detectSkinModelFromFile(file, textureType).then((model) => {
+			if (cancelled || !model) return;
+			setDetectedModel(model);
+			onModelChangeRef.current(model);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [file, textureType]);
+
+	useEffect(() => {
+		if (!file || typeof URL.createObjectURL !== "function") {
+			setPreviewUrl(null);
+			return;
+		}
+		let url: string;
+		try {
+			url = URL.createObjectURL(file);
+		} catch {
+			// Environments without a real Blob URL implementation (jsdom) just
+			// skip the thumbnail.
+			setPreviewUrl(null);
+			return;
+		}
+		setPreviewUrl(url);
+		return () => {
+			if (typeof URL.revokeObjectURL === "function") {
+				URL.revokeObjectURL(url);
+			}
+		};
+	}, [file]);
 
 	return (
 		<form className="grid gap-4" onSubmit={onSubmit}>
@@ -90,15 +143,26 @@ export function TextureUploadForm({
 					/>
 				)}
 				{textureType === "skin" ? (
-					<SegmentedChoiceField
-						label={t("profiles.model")}
-						value={model}
-						onChange={(next) => onModelChange(next as MinecraftTextureModel)}
-						options={[
-							{ label: t("profiles.defaultModel"), value: "default" },
-							{ label: t("profiles.slimModel"), value: "slim" },
-						]}
-					/>
+					<div className="grid gap-1.5">
+						<SegmentedChoiceField
+							label={t("profiles.model")}
+							value={model}
+							onChange={(next) => onModelChange(next as MinecraftTextureModel)}
+							options={[
+								{ label: t("profiles.defaultModel"), value: "default" },
+								{ label: t("profiles.slimModel"), value: "slim" },
+							]}
+						/>
+						{detectedModel ? (
+							<p role="status" className="text-xs text-muted-foreground">
+								{t(
+									detectedModel === "slim"
+										? "profiles.modelDetectedSlim"
+										: "profiles.modelDetectedDefault",
+								)}
+							</p>
+						) : null}
+					</div>
 				) : null}
 				{onNameChange ? (
 					<div className="grid gap-1.5">
@@ -139,6 +203,13 @@ export function TextureUploadForm({
 					/>
 					{file ? (
 						<span className="flex max-w-full flex-col items-center gap-1 text-sm font-medium">
+							{previewUrl ? (
+								<img
+									src={previewUrl}
+									alt={t("profiles.selectedFilePreview")}
+									className="h-20 w-20 rounded-lg bg-secondary/70 object-contain p-2 [image-rendering:pixelated]"
+								/>
+							) : null}
 							<span>{t("profiles.selectedFileLabel")}</span>
 							<span className="max-w-full break-all font-mono text-xs leading-5 text-foreground/90">
 								{file.name}

@@ -227,7 +227,10 @@
 		"textureBoundCurrent": "当前绑定",
 		"bindTextureToast": "材质已绑定",
 		"uploadToWardrobeAction": "上传到材质衣柜",
-		"uploadToWardrobeToast": "材质已加入材质衣柜"
+		"uploadToWardrobeToast": "材质已加入材质衣柜",
+		"modelDetectedDefault": "已识别为经典模型",
+		"modelDetectedSlim": "已识别为细胳膊模型",
+		"selectedFilePreview": "所选材质预览"
 	},
 	"wardrobe": {
 		"title": "材质衣柜",

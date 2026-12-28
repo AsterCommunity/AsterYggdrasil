@@ -230,7 +230,10 @@
 		"textureBoundCurrent": "Currently bound",
 		"bindTextureToast": "Texture bound",
 		"uploadToWardrobeAction": "Upload to wardrobe",
-		"uploadToWardrobeToast": "Texture added to your wardrobe"
+		"uploadToWardrobeToast": "Texture added to your wardrobe",
+		"modelDetectedDefault": "Detected classic model",
+		"modelDetectedSlim": "Detected slim model",
+		"selectedFilePreview": "Selected texture preview"
 	},
 	"wardrobe": {
 		"title": "Wardrobe",
