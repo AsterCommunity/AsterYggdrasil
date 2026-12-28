@@ -48,9 +48,19 @@ const sidebar = assertUniqueSidebarLinks([
 			{ label: "开始总览", translations: { en: "Start Here" }, link: "/start/" },
 			{ label: "快速开始", translations: { en: "Quick Start" }, link: "/start/quick-start/" },
 			{
-				label: "部署形态选择",
+				label: "部署方式选择",
 				translations: { en: "Choose a Deployment" },
 				link: "/start/choose-deployment/",
+			},
+			{
+				label: "常用流程",
+				translations: { en: "Common Workflows" },
+				link: "/start/common-workflows/",
+			},
+			{
+				label: "首次启动与第一个管理员",
+				translations: { en: "First Start and the First Admin" },
+				link: "/start/first-admin/",
 			},
 		],
 	},
@@ -145,22 +155,79 @@ const sidebar = assertUniqueSidebarLinks([
 		collapsed: true,
 		items: [
 			{
-				label: "部署总览",
+				label: "部署概览",
 				translations: { en: "Deployment Overview" },
 				link: "/deploy/",
 			},
-			{ label: "Docker", link: "/deploy/docker/" },
-			{ label: "运维 CLI", translations: { en: "Operations CLI" }, link: "/deploy/cli/" },
 			{
-				label: "升级到 beta.3",
-				translations: { en: "Upgrading to beta.3" },
-				link: "/deploy/upgrade/",
+				label: "单实例 Docker",
+				translations: { en: "Single-Instance Docker" },
+				link: "/deploy/docker/",
+			},
+			{
+				label: "单实例 systemd",
+				translations: { en: "Single-Instance systemd" },
+				link: "/deploy/systemd/",
+			},
+			{
+				label: "反向代理",
+				translations: { en: "Reverse Proxy" },
+				link: "/deploy/reverse-proxy/",
+			},
+			{
+				label: "多实例与负载均衡",
+				translations: { en: "Multi-Instance and Load Balancing" },
+				link: "/deploy/multi-instance/",
+			},
+			{
+				label: "API / worker 分离",
+				translations: { en: "API / Worker Roles" },
+				link: "/deploy/roles/",
 			},
 		],
 	},
 	{
-		label: "参考",
-		translations: { en: "Reference" },
+		label: "运维",
+		translations: { en: "Operations" },
+		collapsed: true,
+		items: [
+			{
+				label: "运维概览",
+				translations: { en: "Operations Overview" },
+				link: "/ops/",
+			},
+			{
+				label: "首次启动检查",
+				translations: { en: "First-Start Checklist" },
+				link: "/ops/first-check/",
+			},
+			{
+				label: "生产上线检查",
+				translations: { en: "Production Launch Checklist" },
+				link: "/ops/launch-checklist/",
+			},
+			{ label: "监控", translations: { en: "Monitoring" }, link: "/ops/monitoring/" },
+			{
+				label: "备份与恢复",
+				translations: { en: "Backup and Restore" },
+				link: "/ops/backup/",
+			},
+			{
+				label: "升级与版本迁移",
+				translations: { en: "Upgrade and Version Migration" },
+				link: "/ops/upgrade/",
+			},
+			{
+				label: "故障排查",
+				translations: { en: "Troubleshooting" },
+				link: "/ops/troubleshooting/",
+			},
+			{ label: "运维 CLI", translations: { en: "Operations CLI" }, link: "/ops/cli/" },
+		],
+	},
+	{
+		label: "参考与项目",
+		translations: { en: "Reference and Project" },
 		collapsed: true,
 		items: [
 			{
@@ -233,52 +300,52 @@ const sidebar = assertUniqueSidebarLinks([
 						translations: { en: "Frontend Config" },
 						link: "/reference/config/frontend/",
 					},
+				],
+			},
+			{
+				label: "系统设置",
+				translations: { en: "System Settings" },
+				collapsed: true,
+				items: [
 					{
-						label: "系统设置",
-						translations: { en: "System Settings" },
-						collapsed: true,
-						items: [
-							{
-								label: "运行时配置总览",
-								translations: { en: "Runtime Overview" },
-								link: "/reference/config/runtime/",
-							},
-							{
-								label: "站点与跨域",
-								translations: { en: "Site and CORS" },
-								link: "/reference/config/runtime/site/",
-							},
-							{
-								label: "Yggdrasil 协议",
-								translations: { en: "Yggdrasil Protocol" },
-								link: "/reference/config/runtime/yggdrasil/",
-							},
-							{
-								label: "认证与会话",
-								translations: { en: "Auth and Sessions" },
-								link: "/reference/config/runtime/auth/",
-							},
-							{
-								label: "审计",
-								translations: { en: "Audit" },
-								link: "/reference/config/runtime/audit/",
-							},
-							{
-								label: "邮件",
-								translations: { en: "Mail" },
-								link: "/reference/config/runtime/mail/",
-							},
-							{
-								label: "材质库与预览",
-								translations: { en: "Library and Preview" },
-								link: "/reference/config/runtime/texture-library/",
-							},
-							{
-								label: "后台任务与维护",
-								translations: { en: "Tasks and Maintenance" },
-								link: "/reference/config/runtime/operations/",
-							},
-						],
+						label: "运行时配置总览",
+						translations: { en: "Runtime Overview" },
+						link: "/reference/config/runtime/",
+					},
+					{
+						label: "站点与跨域",
+						translations: { en: "Site and CORS" },
+						link: "/reference/config/runtime/site/",
+					},
+					{
+						label: "Yggdrasil 协议",
+						translations: { en: "Yggdrasil Protocol" },
+						link: "/reference/config/runtime/yggdrasil/",
+					},
+					{
+						label: "认证与会话",
+						translations: { en: "Auth and Sessions" },
+						link: "/reference/config/runtime/auth/",
+					},
+					{
+						label: "审计",
+						translations: { en: "Audit" },
+						link: "/reference/config/runtime/audit/",
+					},
+					{
+						label: "邮件",
+						translations: { en: "Mail" },
+						link: "/reference/config/runtime/mail/",
+					},
+					{
+						label: "材质库与预览",
+						translations: { en: "Library and Preview" },
+						link: "/reference/config/runtime/texture-library/",
+					},
+					{
+						label: "后台任务与维护",
+						translations: { en: "Tasks and Maintenance" },
+						link: "/reference/config/runtime/operations/",
 					},
 				],
 			},
@@ -287,10 +354,25 @@ const sidebar = assertUniqueSidebarLinks([
 				translations: { en: "Texture Processing" },
 				link: "/reference/textures/",
 			},
+			{
+				label: "运行架构",
+				translations: { en: "Runtime Architecture" },
+				link: "/reference/runtime-architecture/",
+			},
 			{ label: "常见问题速查", translations: { en: "FAQ" }, link: "/reference/faq/" },
 			{
-				label: "关于",
-				translations: { en: "About" },
+				label: "术语表",
+				translations: { en: "Glossary" },
+				link: "/reference/glossary/",
+			},
+			{
+				label: "错误码处理",
+				translations: { en: "Error Codes" },
+				link: "/reference/errors/",
+			},
+			{
+				label: "关于 AsterYggdrasil",
+				translations: { en: "About AsterYggdrasil" },
 				link: "/reference/about/",
 			},
 			{
@@ -325,8 +407,10 @@ const movedRoutes = {
 	"/guide/yggdrasil-textures": "/players/textures",
 	"/deployment": "/deploy",
 	"/deployment/docker": "/deploy/docker",
-	"/deployment/cli": "/deploy/cli",
-	"/deployment/upgrade-forge-beta1": "/deploy/upgrade",
+	"/deployment/cli": "/ops/cli",
+	"/deployment/upgrade-forge-beta1": "/ops/upgrade",
+	"/deploy/cli": "/ops/cli",
+	"/deploy/upgrade": "/ops/upgrade",
 };
 
 const redirects = Object.fromEntries(

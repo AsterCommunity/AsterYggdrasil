@@ -136,6 +136,8 @@ The `docker inspect` output looks like `ghcr.io/astercommunity/asteryggdrasil@sh
 
 Production deployments usually expose HTTPS through Nginx, Caddy, or Traefik. Make sure the external path matches runtime config:
 
+The full reverse-proxy setup — Caddy / Nginx / Traefik examples, the ALI response header, security response headers, and the launch acceptance list — lives in [Reverse Proxy](/en/deploy/reverse-proxy/); this section only covers the values a Docker deployment must keep aligned with it.
+
 ```text
 https://skin.example.com/api/yggdrasil
 ```
@@ -286,7 +288,7 @@ The full checklist is in [Deployment Overview](/en/deploy/#check-before-launch).
 
 Periodic maintenance, mail outbox dispatch, audit cleanup, and texture consistency checks have global side effects. The current Docker guide covers single-instance deployments.
 
-For multi-instance production deployments, set `[deployment].profile = "cluster"` and provide shared PostgreSQL/MySQL, Redis cache, Redis config-sync, and S3/MinIO object storage. Cache fallback is disabled in cluster mode, readiness returns 503 for cache degradation, and Forge runtime lease/claim coordinates the global background tasks.
+For multi-instance production deployments, set `[deployment].profile = "cluster"` and provide shared PostgreSQL/MySQL, Redis cache, Redis config-sync, and S3/MinIO object storage. Cache fallback is disabled in cluster mode, readiness returns 503 for cache degradation, and Forge runtime lease/claim coordinates the global background tasks. The shared-dependency list, config sync, and acceptance are in [Multi-Instance and Load Balancing](/en/deploy/multi-instance/).
 
 ## Signing Key
 
@@ -316,7 +318,7 @@ To watch the running service:
 docker logs -f asteryggdrasil
 ```
 
-- Upgrades: for digest-pinned instances an upgrade is a deliberate digest change; when upgrading from beta.2 or earlier, read [Upgrading to beta.3](/en/deploy/upgrade/) first
+- Upgrades: for digest-pinned instances an upgrade is a deliberate digest change; when upgrading from beta.2 or earlier, read [Upgrade and Version Migration](/en/ops/upgrade/) first
 - Backup: the section above, plus the full backup list in [Deployment Overview](/en/deploy/#check-before-launch)
-- Multiple instances: the [Multiple Instances](#multiple-instances) section and [Deployment Shape](/en/reference/config/deployment/)
-- Troubleshooting: launcher, skin, and join issues by symptom in [Troubleshooting](/en/integration/troubleshooting/)
+- Multiple instances: the [Multiple Instances](#multiple-instances) section and [Multi-Instance and Load Balancing](/en/deploy/multi-instance/)
+- Troubleshooting: service-side issues by symptom in [Troubleshooting](/en/ops/troubleshooting/); launcher, skin, and join issues in the integration-side [Troubleshooting](/en/integration/troubleshooting/)

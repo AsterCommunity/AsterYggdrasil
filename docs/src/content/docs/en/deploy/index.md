@@ -10,10 +10,12 @@ Pick a main path for your situation first, then follow its page:
 | --- | --- | --- |
 | First contact, get the chain working | Want to see a skin on your own server locally | [Getting Started](/en/start/quick-start/) |
 | Single-instance Docker | One server, a small skin site | [Docker Deployment](/en/deploy/docker/) |
+| Long-lived Linux servers | No container runtime on the host | [Single-Instance systemd](/en/deploy/systemd/) |
 | Rather not manage a server | Hand it to a hosting platform | The [Railway template](https://railway.com/deploy/asteryggdrasil) (PostgreSQL + persistent volume provisioned) |
+| Multi-instance shared state, high availability | Horizontal scaling or instance resilience | [Multi-Instance and Load Balancing](/en/deploy/multi-instance/) |
 | Deployed already, going live | Work through the launch checks | [Check Before Launch](#check-before-launch) on this page |
-| Operations from the shell | Switching database backends, scripting operations | The [Operations CLI](/en/deploy/cli/) |
-| Upgrading from beta.2 or earlier | Existing instances | [Upgrading to beta.3](/en/deploy/upgrade/) |
+| Operations from the shell | Switching database backends, scripting operations | The [Operations CLI](/en/ops/cli/) |
+| Upgrading from beta.2 or earlier | Existing instances | [Upgrading to beta.3](/en/ops/upgrade/) |
 
 Want to see it running first? Try the [live demo](https://demo.yggdrasil.astercosm.com/) (Railway-hosted demo instance, PostgreSQL + persistent volume).
 Undecided? Read [Choosing a Deployment Shape](/en/start/choose-deployment/) first.
@@ -83,13 +85,13 @@ Why: AsterForge relies on `CHECK` constraints, which MySQL enforces only from 8.
 
 ## Multiple Instance Boundary
 
-Periodic maintenance, mail outbox dispatch, audit cleanup, and texture consistency checks have global side effects. These docs currently cover single-instance deployments.
+Periodic maintenance, mail outbox dispatch, audit cleanup, and texture consistency checks have global side effects. Keep the default `profile = "single"` for a single instance, which allows the cache to fall back to memory on failure; use `profile = "cluster"` for horizontal scaling or multi-instance resilience — it requires PostgreSQL/MySQL, Redis cache, Redis config-sync, and S3/MinIO all in place, refuses to start with any of them missing, and returns 503 on readiness when Redis is degraded or unhealthy. Forge runtime lease/claim coordinates periodic tasks, mail outbox dispatch, audit cleanup, and texture consistency tasks without a product-level primary/follower branch.
 
-Use `[deployment].profile = "single"` (the default) for an instance-local deployment. Use `profile = "cluster"` only with shared PostgreSQL/MySQL, Redis cache, Redis config-sync, and S3/MinIO object storage. Cluster startup rejects Redis cache construction failures and readiness returns 503 for cache degradation. Forge runtime lease/claim coordinates globally scoped background tasks without a product-level primary/follower branch.
+The full shared-dependency list, config sync, traffic draining, and acceptance are in [Multi-Instance and Load Balancing](/en/deploy/multi-instance/).
 
 ## Offline Database Migration
 
-This section is the dense operating procedure for `aster_yggdrasil database-migrate`; read it end to end before running anything. The command ships in default builds and copies all database data between SQLite, PostgreSQL, and MySQL. The full command reference — options, output formats, confirmation semantics, exit codes — is in the [Operations CLI](/en/deploy/cli/). Stop all API and worker instances, back up the source, and prepare an empty target database. Keep both database services reachable throughout migration and verification, while all API instances, workers, and other writers remain stopped.
+This section is the dense operating procedure for `aster_yggdrasil database-migrate`; read it end to end before running anything. The command ships in default builds and copies all database data between SQLite, PostgreSQL, and MySQL. The full command reference — options, output formats, confirmation semantics, exit codes — is in the [Operations CLI](/en/ops/cli/). Stop all API and worker instances, back up the source, and prepare an empty target database. Keep both database services reachable throughout migration and verification, while all API instances, workers, and other writers remain stopped.
 
 Keep the source unchanged during interruptions as well, until resume and verification finish. Checkpoints compare schema and row counts, not a data snapshot or field-by-field fingerprint. If source writes resumed during an interruption, migrate again into a new empty target rather than resuming the old checkpoint.
 
@@ -137,10 +139,11 @@ Only one apply can hold a target at a time. SQLite retains a `.migration.lock` f
 
 ## After Deployment: the Operations Life Cycle
 
-Going live is the beginning. These topics belong to day-to-day operations and are not expanded in the deployment scenario pages:
+Going live is the beginning. What to verify after startup, what to watch day to day, how to back up, and where to look when something breaks all live in the [Operations Overview](/en/ops/) section, organized by life cycle:
 
-- [Upgrading to beta.3](/en/deploy/upgrade/): the Forge account kernel migration cannot be rolled back; read the whole pre-upgrade checklist before touching anything
-- The [Operations CLI](/en/deploy/cli/): serve roles, password hashing, and the database-migrate reference
-- [Troubleshooting](/en/integration/troubleshooting/): launcher, skin, and join issues by symptom
+- [Operations Overview](/en/ops/): the entry to first-start checks, the launch checklist, monitoring, backup and restore, upgrades, and troubleshooting
+- [Upgrading to beta.3](/en/ops/upgrade/): the Forge account kernel migration cannot be rolled back; read the whole pre-upgrade checklist before touching anything
+- The [Operations CLI](/en/ops/cli/): serve roles, password hashing, and the database-migrate reference
+- [Troubleshooting](/en/ops/troubleshooting/): service won't start, readiness 503, and consistency-check failures by symptom; launcher, skin, and join issues in the integration-side [Troubleshooting](/en/integration/troubleshooting/)
 - [Object Storage](/en/admin/object-storage/): where textures and uploaded avatars live
 - [Config and Keys](/en/reference/config/): the full reference for public URLs and other settings

@@ -26,8 +26,9 @@ description: "本文是 issue #355 Phase 1 的产出：用户文档全量页面�
 | 玩家 | `/players/` | 普通用户 | 账号心智模型、玩家档案、材质与衣柜 |
 | 接入 | `/integration/` | 服主、启动器作者、服务端集成 | 启动器填写与登录协议、Yggdrasil API、session 转发、故障排查 |
 | 管理 | `/admin/` | 实例管理员 | 管理员任务地图、外部登录、封禁、审计任务、对象存储、自定义前端 |
-| 部署 | `/deploy/` | 部署者 | Docker、运维 CLI、Forge beta.1 升级路径 |
-| 参考 | `/reference/` | 全部角色 | 配置字段分节页、材质机制、FAQ、关于、文档贡献 |
+| 部署 | `/deploy/` | 部署者 | Docker、systemd、反向代理、多实例与负载均衡、API / worker 分离 |
+| 运维 | `/ops/` | 运维者 | 首次启动检查、生产上线检查、监控、备份与恢复、升级与版本迁移、故障排查、运维 CLI |
+| 参考与项目 | `/reference/` | 全部角色 | 配置字段分节页、材质机制、FAQ、关于、文档贡献 |
 
 规则（与 Drive#435 一致）：
 
@@ -120,8 +121,10 @@ Astro `redirects` 配置；zh+en 由 flatMap 自动展开 `/en` 前缀版本。
 | `/guide/yggdrasil-textures` | `/players/textures` |
 | `/deployment` | `/deploy` |
 | `/deployment/docker` | `/deploy/docker` |
-| `/deployment/cli` | `/deploy/cli` |
-| `/deployment/upgrade-forge-beta1` | `/deploy/upgrade` |
+| `/deployment/cli` | `/ops/cli`（批 7 顺链直达） |
+| `/deployment/upgrade-forge-beta1` | `/ops/upgrade`（批 7 顺链直达） |
+| `/deploy/cli` | `/ops/cli`（批 7） |
+| `/deploy/upgrade` | `/ops/upgrade`（批 7） |
 
 ## 5. 站点工程件清单
 
@@ -147,6 +150,7 @@ Astro `redirects` 配置；zh+en 由 flatMap 自动展开 `/en` 前缀版本。
 - **批 5（文风重写批）✅** de9c19d6：50 页 ×2 语言按 docs-writing.md 规范重写叙述层；quick-start 单独照 Drive quick-trial 完整模板重做——欢迎段 + 三类人 + 官方 Docker 镜像首跑（含 chown 10001 警示与"为什么默认 SQLite"判断段）+ 账号中心 UI 路径 + 启动器登录验收时刻 + "然后呢"收尾；hero tagline 的 first-line 特殊样式移除以对齐 Drive。
 - **批 5.5（Drive 结构对照批）✅** c36fb7fd：四个分区 agent 拿 Drive 对应页逐页套结构——deploy（"三件事"框架、编号场景步、给自己的安心检查）、admin（菜单地图、克制立场段、按 frontend-panel i18n 核实的 UI 路径）、start+players（三条主路径、一个心智模型、按任务找页面）、integration+reference（分区欢迎与免读、接得上定义、about 立场收尾）；冻结节（离线迁移 46 行、升级清单 11 条、封禁错误码表）逐字节未动；en/docker 的 trusted proxies 事实漂移顺手修复。
 - **批 6（API 密度批）✅** a7e31206：players 与 admin 任务页的 `/api/v1` 清单块全部改为真实界面操作（按钮名对照 frontend-panel i18n），协议端点保留在 integration 区，封禁错误码表保留为契约；developer 站新增管理 API 速查页（62 端点 ×2 语言，从原清单搬运并对照 route 源码核实语义），跨站指针用绝对 URL（Drive 同款处理）。构建绿，中英行数比 0.85-1.15 全过。
+- **批 7（部署/运维拆分批）**：照 Drive 模型把"部署"和"运维"拆成两个分区，sidebar/顶栏标签逐项对齐 Drive（部署总览→部署概览、Docker→单实例 Docker、API / worker 分离、部署形态选择→部署方式选择、参考→参考与项目，en 标签同步）。整页移动 `deploy/upgrade` → `ops/upgrade`（按 Drive 写法重构为"通用升级流程 + beta.3 版本专属节"，原清单逐字保留为子节）、`deploy/cli` → `ops/cli`（内容零改动，仅互链跟随；redirect 顺链直达 `/ops/`）。新增十页 ×2 语言：部署区 `deploy/multi-instance`（cluster 四共享依赖 + config_sync reload hint + readiness 503 + lease/claim 汇总）、`deploy/systemd`（单实例 systemd unit，`TimeoutStopSec` 对应 `[worker]` 两段预算）、`deploy/roles`（serve all/api/worker 角色矩阵与探针差异，出处 role.rs 与 cli.md）；运维区 `ops/index`、`ops/first-check`、`ops/launch-checklist`、`ops/monitoring`（无 Grafana 教程）、`ops/backup`（三件套与恢复顺序）、`ops/troubleshooting`（服务运维向，接入向互链留在 integration）；start 区 `start/common-workflows`（场景 → 一句话 → 权威页表格，不复制步骤）。K8s 不建页（无 Helm chart/manifest 交付物）。sidebar 部署组六条 + 运维组八条（collapsed）、start 组五条，`nav-menu.ts` 同步，docs-contributing 七分区。
 - 后续跟进（不在本 issue 范围）：starlight-openapi 接入 developer 站，用 OpenAPI 导出测试生成机器对齐的 API 参考，替代手工速查页。
 
 ## 7. 中英同步策略

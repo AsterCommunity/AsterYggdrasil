@@ -136,6 +136,8 @@ docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/astercommunity/astery
 
 生产环境通常通过 Nginx、Caddy 或 Traefik 暴露 HTTPS。必须保证外部访问路径和运行时配置一致：
 
+完整的反向代理配置——Caddy / Nginx / Traefik 三套示例、ALI 响应头、安全响应头与上线验收清单——见[反向代理](/deploy/reverse-proxy/)；本节只讲 Docker 部署要和它对齐的取值。
+
 ```text
 https://skin.example.com/api/yggdrasil
 ```
@@ -280,13 +282,13 @@ location / {
 - 用真实账号进一次测试服务器，皮肤能加载。
 - local backend 下，数据库、`config.toml` 和 `storage/` 都落在挂载的 `./data` 目录里，没有遗漏写到容器内层。
 
-完整清单见 [部署总览](/deploy/#上线前先确认)。
+完整清单见 [部署概览](/deploy/#上线前先确认)。
 
 ## 多实例
 
 周期维护任务、邮件 outbox、审计清理和材质一致性检查都带有全局副作用。当前 Docker 文档只覆盖单实例部署。
 
-多实例部署应使用 `[deployment].profile = "cluster"`，并配置共享 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO。cluster 下 cache 不会回退到 memory，Redis degraded/unhealthy 会让 readiness 返回 503；Forge runtime lease/claim 负责协调全局后台任务。
+多实例部署应使用 `[deployment].profile = "cluster"`，并配置共享 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO。cluster 下 cache 不会回退到 memory，Redis degraded/unhealthy 会让 readiness 返回 503；Forge runtime lease/claim 负责协调全局后台任务。共享依赖清单、配置同步与上线验收见[多实例与负载均衡](/deploy/multi-instance/)。
 
 ## 签名 key
 
@@ -316,7 +318,7 @@ POST /api/v1/admin/config/yggdrasil/action
 docker logs -f asteryggdrasil
 ```
 
-- 升级：固定 digest 的实例，升级就是有意识地修改 digest；从 beta.2 及更早升级，先读[升级到 beta.3](/deploy/upgrade/)
-- 备份：见上面"备份"一节，完整备份对象清单见[部署总览](/deploy/#上线前先确认)
-- 多实例：见[多实例](#多实例)一节与[部署形态](/reference/config/deployment/)
-- 排障：启动器、皮肤、进服问题按 [故障排查](/integration/troubleshooting/) 定位
+- 升级：固定 digest 的实例，升级就是有意识地修改 digest；从 beta.2 及更早升级，先读[升级与版本迁移](/ops/upgrade/)
+- 备份：见上面"备份"一节，完整备份对象清单见[部署概览](/deploy/#上线前先确认)
+- 多实例：见[多实例](#多实例)一节与[多实例与负载均衡](/deploy/multi-instance/)
+- 排障：服务侧问题按[故障排查](/ops/troubleshooting/)定位，启动器、皮肤、进服问题按[接入故障排查](/integration/troubleshooting/)定位

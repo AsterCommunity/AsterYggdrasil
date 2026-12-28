@@ -18,7 +18,7 @@ profile = "single"
 
 `cluster` 要求四个共享依赖同时就位，缺任何一个拒绝启动并逐条列出：PostgreSQL/MySQL 数据库、`cache.backend = "redis"`（含 `endpoint`）、`config_sync.backend = "redis"`（含 `endpoint`）、`object_storage.backend = "s3"` 或 `"minio"`。
 
-形态选择的场景分流见[部署形态选择](/start/choose-deployment/)。
+形态选择的场景分流见[部署方式选择](/start/choose-deployment/)。
 
 ## [config_sync]
 

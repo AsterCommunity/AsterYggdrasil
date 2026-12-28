@@ -56,7 +56,7 @@ GET /health/ready
 
 Once the server is up, hit `GET /health` once before moving on; every later step assumes the service is running. The fuller write-up and the Compose example live in [Docker Deployment](/en/deploy/docker/).
 
-**Why SQLite instead of PostgreSQL by default?** Because it drops the trial threshold to nearly zero: no extra database service to deploy, the whole site is one container plus a `data/` directory. Our call: **seeing your skin on your own server first** matters more than **forcing you to install a database first**. Once production data grows, switching to PostgreSQL is always available — AsterYggdrasil ships a [cross-database migration tool](/en/deploy/cli/), so the initial choice does not lock you in.
+**Why SQLite instead of PostgreSQL by default?** Because it drops the trial threshold to nearly zero: no extra database service to deploy, the whole site is one container plus a `data/` directory. Our call: **seeing your skin on your own server first** matters more than **forcing you to install a database first**. Once production data grows, switching to PostgreSQL is always available — AsterYggdrasil ships a [cross-database migration tool](/en/ops/cli/), so the initial choice does not lock you in.
 
 ## 2. Create the First Admin
 

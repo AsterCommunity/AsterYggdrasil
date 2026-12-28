@@ -1,6 +1,6 @@
 ---
-title: "部署总览"
-description: AsterYggdrasil 部署总览，按场景主路径选路、上线前确认、支持的数据库、多实例边界和离线数据库迁移组织。
+title: "部署概览"
+description: AsterYggdrasil 部署概览，按场景主路径选路、上线前确认、支持的数据库、多实例边界和离线数据库迁移组织。
 ---
 
 :::tip[这一页干什么]
@@ -10,13 +10,15 @@ description: AsterYggdrasil 部署总览，按场景主路径选路、上线前�
 | --- | --- | --- |
 | 第一次接触，先跑通链路 | 想先在本机看到皮肤挂上去 | [快速开始](/start/quick-start/) |
 | 单实例 Docker | 一台服务器、小规模皮肤站 | [Docker 部署](/deploy/docker/) |
+| 长期跑在 Linux 服务器上 | 不想在宿主机养容器运行时 | [单实例 systemd](/deploy/systemd/) |
 | 不想管服务器 | 交给托管平台 | [Railway 模板](https://railway.com/deploy/asteryggdrasil)（PostgreSQL + 持久卷预配好） |
+| 多实例共享状态、高可用 | 横向扩容或多实例容灾 | [多实例与负载均衡](/deploy/multi-instance/) |
 | 已经部署完，准备上线 | 逐项过上线检查 | 本页的[上线前先确认](#上线前先确认) |
-| 要在 shell 里做运维操作 | 换数据库后端、把操作纳入脚本 | [运维 CLI](/deploy/cli/) |
-| 从 beta.2 及更早升级 | 老实例 | [升级到 beta.3](/deploy/upgrade/) |
+| 要在 shell 里做运维操作 | 换数据库后端、把操作纳入脚本 | [运维 CLI](/ops/cli/) |
+| 从 beta.2 及更早升级 | 老实例 | [升级到 beta.3](/ops/upgrade/) |
 
 想先看实际运行效果，直接访问 [在线 Demo](https://demo.yggdrasil.astercosm.com/)（Railway 托管的演示实例，PostgreSQL + 持久卷）。
-还没决定选哪条？先看 [部署形态选择](/start/choose-deployment/)。
+还没决定选哪条？先看 [部署方式选择](/start/choose-deployment/)。
 :::
 
 AsterYggdrasil 是单服务交付：管理面板、公共材质库和 Yggdrasil API 都由同一个进程提供。
@@ -83,13 +85,13 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 ## 多实例边界
 
-周期维护任务、邮件 outbox、审计清理和材质一致性检查都带有全局副作用。当前文档只覆盖单实例部署。
+周期维护任务、邮件 outbox、审计清理和材质一致性检查都带有全局副作用。单实例部署保持默认 `profile = "single"`，允许 cache 失败后回退到 memory；要横向扩容或多实例容灾时用 `profile = "cluster"`，它要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO 四个共享依赖同时就位，缺任何一个拒绝启动，Redis degraded/unhealthy 时 readiness 返回 503。Forge runtime lease/claim 会协调周期任务、邮件 outbox、审计清理和材质一致性任务，不需要产品级 primary/follower 分支。
 
-在 `[deployment]` 中选择运行策略：默认 `profile = "single"`，允许 cache 失败后回退到 memory；`profile = "cluster"` 要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO，Redis degraded/unhealthy 时 readiness 返回 503。Forge runtime lease/claim 会协调周期任务、邮件 outbox、审计清理和材质一致性任务，不需要产品级 primary/follower 分支。
+四项共享依赖的完整清单、配置同步、流量摘除和上线验收见[多实例与负载均衡](/deploy/multi-instance/)。
 
 ## 离线数据库迁移
 
-这一节是 `aster_yggdrasil database-migrate` 的高密度操作规范，动手前把整节读完：默认构建提供这个命令，在 SQLite、PostgreSQL 和 MySQL 之间复制全部数据库数据。命令参数、输出格式、确认语义和退出码的完整参考见[运维 CLI](/deploy/cli/)。迁移前停止所有 API 和 worker 实例，备份源数据库，并准备一个空目标库。迁移及验证期间停止 API、worker 和其他写入方，源库和目标库服务保持可连接。
+这一节是 `aster_yggdrasil database-migrate` 的高密度操作规范，动手前把整节读完：默认构建提供这个命令，在 SQLite、PostgreSQL 和 MySQL 之间复制全部数据库数据。命令参数、输出格式、确认语义和退出码的完整参考见[运维 CLI](/ops/cli/)。迁移前停止所有 API 和 worker 实例，备份源数据库，并准备一个空目标库。迁移及验证期间停止 API、worker 和其他写入方，源库和目标库服务保持可连接。
 
 发生中断后也必须保持源库不变，直到续跑和验证结束。checkpoint 校验表结构和行数，不是数据快照或逐字段指纹；若中断期间恢复过源库写入，应使用新的空目标库重新迁移，而不是续跑旧 checkpoint。
 
@@ -137,10 +139,11 @@ PostgreSQL 目标必须直连数据库或使用 session pooling；不支持 PgBo
 
 ## 部署之后：运维生命周期
 
-上线只是开始。这些主题属于日常运维，不在部署场景页里展开：
+上线只是开始。启动后验什么、平时看什么、怎么备份、出问题去哪查，都在[运维](/ops/)分区，按生命周期组织：
 
-- [升级到 beta.3](/deploy/upgrade/)：Forge 账号内核迁移，不可回滚，升级前清单要整个读完再动手
-- [运维 CLI](/deploy/cli/)：serve 角色、密码哈希、跨数据库迁移的参数和用法
-- [故障排查](/integration/troubleshooting/)：启动器、皮肤、进服问题按症状定位
+- [运维概览](/ops/)：首次启动检查、生产上线检查、监控、备份与恢复、升级、故障排查的入口
+- [升级与版本迁移](/ops/upgrade/)：Forge 账号内核迁移，不可回滚，升级前清单要整个读完再动手
+- [运维 CLI](/ops/cli/)：serve 角色、密码哈希、跨数据库迁移的参数和用法
+- [故障排查](/ops/troubleshooting/)：服务起不来、就绪探针 503、一致性检查失败按症状定位；启动器、皮肤、进服问题在[接入故障排查](/integration/troubleshooting/)
 - [对象存储](/admin/object-storage/)：材质和上传头像保存在哪里
 - [配置和密钥](/reference/config/)：公开 URL 等配置项的完整参考

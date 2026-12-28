@@ -7,7 +7,8 @@ const chineseNavigation: NavEntry[] = [
 		label: "开始",
 		items: [
 			{ label: "快速开始", href: "/start/quick-start/" },
-			{ label: "部署形态选择", href: "/start/choose-deployment/" },
+			{ label: "部署方式选择", href: "/start/choose-deployment/" },
+			{ label: "常用流程", href: "/start/common-workflows/" },
 		],
 	},
 	{
@@ -41,18 +42,33 @@ const chineseNavigation: NavEntry[] = [
 	{
 		label: "部署",
 		items: [
-			{ label: "部署总览", href: "/deploy/" },
-			{ label: "Docker 部署", href: "/deploy/docker/" },
-			{ label: "运维 CLI", href: "/deploy/cli/" },
-			{ label: "升级到 beta.3", href: "/deploy/upgrade/" },
+			{ label: "部署概览", href: "/deploy/" },
+			{ label: "单实例 Docker", href: "/deploy/docker/" },
+			{ label: "单实例 systemd", href: "/deploy/systemd/" },
+			{ label: "反向代理", href: "/deploy/reverse-proxy/" },
+			{ label: "多实例与负载均衡", href: "/deploy/multi-instance/" },
+			{ label: "API / worker 分离", href: "/deploy/roles/" },
 		],
 	},
 	{
-		label: "参考",
+		label: "运维",
+		items: [
+			{ label: "运维概览", href: "/ops/" },
+			{ label: "首次启动检查", href: "/ops/first-check/" },
+			{ label: "生产上线检查", href: "/ops/launch-checklist/" },
+			{ label: "监控", href: "/ops/monitoring/" },
+			{ label: "备份与恢复", href: "/ops/backup/" },
+			{ label: "升级与版本迁移", href: "/ops/upgrade/" },
+			{ label: "故障排查", href: "/ops/troubleshooting/" },
+			{ label: "运维 CLI", href: "/ops/cli/" },
+		],
+	},
+	{
+		label: "参考与项目",
 		items: [
 			{ label: "常见问题速查", href: "/reference/faq/" },
 			{ label: "材质处理机制", href: "/reference/textures/" },
-			{ label: "关于", href: "/reference/about/" },
+			{ label: "关于 AsterYggdrasil", href: "/reference/about/" },
 		],
 	},
 	{ label: "开发者文档", href: "/developer/" },
@@ -65,6 +81,7 @@ const englishNavigation: NavEntry[] = [
 		items: [
 			{ label: "Quick Start", href: "/en/start/quick-start/" },
 			{ label: "Choose a Deployment", href: "/en/start/choose-deployment/" },
+			{ label: "Common Workflows", href: "/en/start/common-workflows/" },
 		],
 	},
 	{
@@ -99,17 +116,32 @@ const englishNavigation: NavEntry[] = [
 		label: "Deploy",
 		items: [
 			{ label: "Deployment Overview", href: "/en/deploy/" },
-			{ label: "Docker Deployment", href: "/en/deploy/docker/" },
-			{ label: "Operations CLI", href: "/en/deploy/cli/" },
-			{ label: "Upgrading to beta.3", href: "/en/deploy/upgrade/" },
+			{ label: "Single-Instance Docker", href: "/en/deploy/docker/" },
+			{ label: "Single-Instance systemd", href: "/en/deploy/systemd/" },
+			{ label: "Reverse Proxy", href: "/en/deploy/reverse-proxy/" },
+			{ label: "Multi-Instance and Load Balancing", href: "/en/deploy/multi-instance/" },
+			{ label: "API / Worker Roles", href: "/en/deploy/roles/" },
 		],
 	},
 	{
-		label: "Reference",
+		label: "Operations",
+		items: [
+			{ label: "Operations Overview", href: "/en/ops/" },
+			{ label: "First-Start Checklist", href: "/en/ops/first-check/" },
+			{ label: "Production Launch Checklist", href: "/en/ops/launch-checklist/" },
+			{ label: "Monitoring", href: "/en/ops/monitoring/" },
+			{ label: "Backup and Restore", href: "/en/ops/backup/" },
+			{ label: "Upgrade and Version Migration", href: "/en/ops/upgrade/" },
+			{ label: "Troubleshooting", href: "/en/ops/troubleshooting/" },
+			{ label: "Operations CLI", href: "/en/ops/cli/" },
+		],
+	},
+	{
+		label: "Reference and Project",
 		items: [
 			{ label: "FAQ", href: "/en/reference/faq/" },
 			{ label: "Texture Processing", href: "/en/reference/textures/" },
-			{ label: "About", href: "/en/reference/about/" },
+			{ label: "About AsterYggdrasil", href: "/en/reference/about/" },
 		],
 	},
 	{ label: "Developer Docs", href: "/developer/en/" },

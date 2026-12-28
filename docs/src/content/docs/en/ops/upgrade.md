@@ -1,13 +1,69 @@
 ---
-title: "Upgrading to beta.3"
-description: "Upgrading from beta.2 and earlier to AsterYggdrasil beta.3: pre-upgrade checklist, user-facing and admin-facing changes, settings ranges and post-upgrade steps."
+title: "Upgrade and Version Migration"
+description: "AsterYggdrasil upgrade and version migration: pre-upgrade backups, Docker and systemd upgrade steps, the beta.3 account-kernel migration checklist, post-upgrade verification, and rollback."
 ---
 
-beta.3 is the first release running on the Forge account kernel: accounts, sessions, mail, audit, configuration and background tasks move onto AsterForge's shared tables, and the first start migrates the database in place. This is not an upgrade you finish by swapping the image and restarting: the migration cannot be rolled back, a rollback means restoring your backup, everyone signs in again in the panel and in every launcher, and activation, reset and email-change links mailed before the upgrade stop working. Read this page end to end and confirm every item under "Before you upgrade" before you touch anything.
+This page covers AsterYggdrasil version upgrades: what to back up before upgrading, how Docker and systemd upgrades run, the migration checklist for upgrading from beta.2 or earlier, how to verify afterwards, and how to roll back. Find your deployment shape and version below.
+
+:::caution[Back up before upgrading]
+An upgrade may contain database migrations and config migrations; the beta.3 account-kernel migration cannot be rolled back — recovery means restoring your backup. Before upgrading, back up the database, `config.toml`, and object storage as one set; the steps are in [Backup and Restore](/en/ops/backup/).
+:::
+
+## Before you upgrade
+
+Whichever deployment shape you run:
+
+1. **Read the [changelog](https://github.com/AsterCommunity/AsterYggdrasil/blob/master/CHANGELOG.md) section for the version** — focus on the Changed / Removed / Deprecated entries.
+2. **Take a full backup** — the database, `config.toml` (with `secrets.master_key`), and object storage as one set, see [Backup and Restore](/en/ops/backup/).
+3. **Plan a maintenance window** — stop every instance before upgrading; rolling upgrades are not supported. Upgrade cluster instances in the same window so versions do not mix. Mails that are being sent when the old version stops are dropped, not retried.
+4. **Run the whole upgrade once in a test environment** before touching production.
+
+## Docker upgrade
+
+The most common and simplest case. For an instance pinned to a version tag or digest, an upgrade is a deliberate digest change:
+
+```bash
+docker pull ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/astercommunity/asteryggdrasil:v0.1.0-beta.3
+# point the compose image at the new tag or digest, then:
+docker compose up -d
+docker compose logs -f asteryggdrasil
+```
+
+Instances following `edge` just run `docker compose pull && docker compose up -d`. Tag classes, digest pinning, and cosign verification are in [Docker Deployment](/en/deploy/docker/#choosing-an-image-tag). The startup log shows the migration phase; confirm there are no migration errors and the service is listening before sending traffic again.
+
+## systemd / binary upgrade
+
+```bash
+# 1. Stop the service
+sudo systemctl stop asteryggdrasil
+
+# 2. Back up the current binary (in case a rollback is needed)
+sudo cp /usr/local/bin/aster_yggdrasil /usr/local/bin/aster_yggdrasil.bak
+
+# 3. Replace the binary
+sudo install -m 0755 ./aster_yggdrasil /usr/local/bin/aster_yggdrasil
+
+# 4. Start
+sudo systemctl start asteryggdrasil
+
+# 5. Read the logs; confirm the migrations finished
+sudo journalctl -u asteryggdrasil -f
+```
+
+Schema migrations run automatically at startup; a migration error fails the start, match it against [Troubleshooting](/en/ops/troubleshooting/). The unit walkthrough and `TimeoutStopSec` are in [Single-Instance systemd](/en/deploy/systemd/).
+
+## Pages and server ship in one program
+
+The site frontend, the admin panel, and the server are compiled into the same binary. A normal upgrade swaps one image or binary, and pages and server update together — no separate static deployment. If you replaced the built-in pages with a [custom frontend](/en/admin/custom-frontend/), keep pages and server on the same version across upgrades — mixing them produces the half-updated "old pages, new server" state. When pages look wrong after an upgrade, confirm the service is on the expected version first, then force-refresh the browser cache.
+
+## Upgrading from beta.2 or earlier to beta.3
+
+beta.3 is the first release running on the Forge account kernel: accounts, sessions, mail, audit, configuration and background tasks move onto AsterForge's shared tables, and the first start migrates the database in place. This is not an upgrade you finish by swapping the image and restarting: the migration cannot be rolled back, a rollback means restoring your backup, everyone signs in again in the panel and in every launcher, and activation, reset and email-change links mailed before the upgrade stop working. Read this section end to end and confirm every item under the checklist before you touch anything.
 
 > **AsterForge dependency.** This release depends on AsterForge through a git commit and switches back to crates.io once AsterForge 0.1.0-beta.1 is published. That changes nothing in the steps below. Upgrade production instances only with a published release; builds from the development branch are for testing.
 
-## Before you upgrade
+### The pre-upgrade checklist
 
 1. **Stop every instance.** Rolling upgrades are not supported. Plan a maintenance window: mails that are being sent when the old version stops are dropped, not retried.
 2. **Back up the database and the object store.** The migrations cannot be rolled back; a rollback means restoring the backup.
@@ -23,7 +79,7 @@ beta.3 is the first release running on the Forge account kernel: accounts, sessi
 
 If anything here feels uncertain, run the whole upgrade once against a backup copy in a test environment before touching production.
 
-## What changes for users
+### What changes for users
 
 - **Everyone signs in again**, in the panel and in every launcher. Earlier panel sessions and launcher tokens no longer work.
 - **The panel lives under `/app`; old panel URLs stop working.** Panel pages are now at `/app/*` (`/app/account`, `/app/admin/users`, …), and every other path belongs to the landing side; bookmarks and links to `/account`, `/admin/*`, `/login` and the like no longer work and are not redirected. The public texture library stays at `/textures`.
@@ -48,7 +104,7 @@ If anything here feels uncertain, run the whole upgrade once against a backup co
 - **Without mail delivery, mail-only actions are not offered.** While no SMTP host and from address are configured, or no `public_site_url` for a mailed link to point at, the sign-in page has no "forgot password" link, the reset page says a reset by mail is unavailable (ask an administrator for a temporary password), and account settings hide the email change (cancelling a change started earlier stays).
 - **Captcha images look different.** Captcha challenges render with the rewritten captcha-rs 1.x engine (a multi-font pool and new interference and wave effects); answering and validating them is unchanged.
 
-## What changes for administrators
+### What changes for administrators
 
 - **Settings that only work through mail need mail delivery.** Turning on registration activation (`auth_register_activation_enabled`) or email sign-in codes (`auth_email_code_login_enabled`) is refused until mail delivery is configured (`mail_smtp_host` and `mail_from_address`), and clearing either mail setting is refused while one of those switches is on; the error names the setting to change first.
 - **Such a switch stored on without mail delivery is turned off by the upgrade**, with a warning in the server log naming it. In that state it never worked: activation mails were never sent and new accounts stayed awaiting activation. Accounts already awaiting activation are recovered from the admin user page with **Activate account**, which accepts their address without a mail and lets them sign in.
@@ -74,7 +130,7 @@ If anything here feels uncertain, run the whole upgrade once against a backup co
 - **API clients:** new error codes `auth.access_review_required`, `auth.access_review_not_due`, `auth.recent_sign_in_required`, `auth.sign_in_again`, `auth.link_not_valid`, `auth.email_change_limited`; resending an email change with none pending answers `404 auth.email_change_not_pending`; an administrator's `must_change_password: false` clears a required password change; `POST /api/v1/auth/logout` no longer reads a request body; the activation link is `POST /api/v1/auth/register/activate` (with the password), the email change is confirmed with `POST /api/v1/auth/email/change/confirm` and cancelled with `DELETE /api/v1/auth/email/change`, a reset link is checked with `GET /api/v1/auth/password/reset/preview`, and the access review after a reset is finished with `POST /api/v1/auth/access-review/finish` (when no review is due it answers HTTP 409 `auth.access_review_not_due` and changes no cookie: clients just continue); `GET /api/v1/auth/contact-verification/confirm` is removed.
 - **`config.toml` is rewritten** on the first start into the new layout; the previous file is kept as `config.toml.bak-*`. The `[rate_limit.write]` section is removed: the admin API now takes the `[rate_limit.api]` tier. A configuration that still names the old `[texture_storage]` section is refused (the rename announced in v0.1.0-alpha.6; the compatibility alias is gone): rename the section to `[object_storage]`.
 
-## Setting bounds
+### Setting bounds
 
 | Setting | Range |
 |---|---|
@@ -92,7 +148,7 @@ An out-of-range stored value refuses the startup, naming the key, except where t
 
 Invalid `network_trust.trusted_proxies` entries and rate-limit tiers that cannot be represented refuse the startup. With Redis as the cache, the eviction policy is checked at startup.
 
-## After the upgrade, verify
+### After the upgrade, verify
 
 Work through this checklist once the upgrade is done:
 
@@ -103,4 +159,43 @@ Work through this checklist once the upgrade is done:
 5. Sign in again with a real launcher: the old tokens are all void, so this one sign-in confirms both the metadata fetch and texture loading.
 6. Tell users to sign in again in their launchers.
 
-These checks are not ceremony — they are how you reassure yourself that the migration did not break some corner of the product.
+## After any upgrade, verify
+
+Whatever version you upgraded to, work through this checklist:
+
+1. `/health` returns 200.
+2. `/health/ready` returns 200.
+3. The admin console opens normally.
+4. A real launcher signs in once, joins a test server once, and the skin loads.
+5. `Admin -> Tasks` shows no continuously failing tasks.
+
+These checks are not ceremony — they are how you reassure yourself that the upgrade did not break some corner of the product. For odd behaviour without errors, follow [Troubleshooting](/en/ops/troubleshooting/).
+
+## When an upgrade fails
+
+By failure stage:
+
+### Startup is refused
+
+Read the error and the key it names in the log. Unsupported database versions, missing cluster dependencies, key problems, saved settings out of range, and case conflicts each have their own handling — match them under "The service won't start" in [Troubleshooting](/en/ops/troubleshooting/); the beta.3 case-conflict handling is in [the pre-upgrade checklist](#the-pre-upgrade-checklist) above.
+
+### A feature "disappeared"
+
+Usually it moved or was renamed, not removed. Read the [changelog](https://github.com/AsterCommunity/AsterYggdrasil/blob/master/CHANGELOG.md) section for the version first; if the changelog does not mention it, open an issue.
+
+### Odd behaviour without errors
+
+Follow [Troubleshooting](/en/ops/troubleshooting/).
+
+## Rollback
+
+:::danger[The safe rollback is restoring the backup]
+Once the new version has run schema migrations, swapping straight back to the old binary usually fails to start (the old build rejects the new schema) — or worse, starts but silently truncates data. The beta.3 account-kernel migration cannot be rolled back.
+:::
+
+Rollback steps:
+
+1. Stop the service
+2. Restore `config.toml`, the database, and object storage to the pre-upgrade point in time from backup
+3. Swap back to the old image or binary
+4. Start and confirm the state with the verification in [Backup and Restore](/en/ops/backup/#restore-order)

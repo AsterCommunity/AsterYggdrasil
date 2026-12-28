@@ -46,7 +46,7 @@ Start from the [Admin Console](/en/admin/) task map, then go deeper into [extern
 
 ### I am launching, upgrading, or debugging
 
-Before launch, work through the [Deployment Overview](/en/deploy/) for public URLs, reverse proxy and backups. Upgrading from beta.2 or earlier: read the whole [Upgrading to beta.3](/en/deploy/upgrade/) checklist before touching anything — that upgrade migrates the database in place and signs everyone out. When something is already broken, go to [Troubleshooting](/en/integration/troubleshooting/); short questions live in the [FAQ](/en/reference/faq/).
+Before launch, work through the [Production Launch Checklist](/en/ops/launch-checklist/) item by item; how to deploy lives in the [Deployment Overview](/en/deploy/). Upgrading from beta.2 or earlier: read the whole [Upgrade and Version Migration](/en/ops/upgrade/) checklist before touching anything — that upgrade migrates the database in place and signs everyone out. For service-side problems go to [Troubleshooting](/en/ops/troubleshooting/); launcher, join, and skin issues live in the integration-side [Troubleshooting](/en/integration/troubleshooting/), and short questions in the [FAQ](/en/reference/faq/).
 
 ### I want to improve these docs
 
@@ -65,5 +65,6 @@ Read [Contributing to the Docs](/en/reference/docs-contributing/) first. These d
   <LinkCard title="Player usage" href="/en/players/" description="How site accounts relate to Minecraft profiles, the two texture routes, the wardrobe and the public library, in real usage order." />
   <LinkCard title="Protocol integration" href="/en/integration/" description="Launcher setup, the login protocol, the Yggdrasil API, session forwarding and troubleshooting, for server owners and launcher authors." />
   <LinkCard title="Admin configuration" href="/en/reference/config/" description="Static config.toml and runtime settings split by section: fields, defaults and value ranges, without the long-page scrolling." />
-  <LinkCard title="Deploy and upgrade" href="/en/deploy/" description="Docker, the operations CLI, the Railway template and the beta.3 upgrade checklist on one deployment path." />
+  <LinkCard title="Deployment" href="/en/deploy/" description="Docker, systemd, reverse proxy, and multi-instance load balancing — scenario pages organized by deployment shape." />
+  <LinkCard title="Operations" href="/en/ops/" description="First-start checks, the launch checklist, monitoring, backup and restore, upgrades, and troubleshooting, organized by launch life cycle." />
 </CardGrid>
