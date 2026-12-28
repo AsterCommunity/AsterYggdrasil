@@ -1,9 +1,10 @@
 import { type SyntheticEvent, useEffect, useRef, useState } from "react";
-import ReactCrop, {
+import {
 	centerCrop,
 	convertToPixelCrop,
 	type PercentCrop,
 	type PixelCrop,
+	ReactCrop,
 } from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
 import { useTranslation } from "react-i18next";
