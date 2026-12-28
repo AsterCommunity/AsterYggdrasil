@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use aster_forge_db::transaction::InTransaction;
+use aster_forge_db::retry::RetryConfig;
+use aster_forge_db::transaction::{InTransaction, with_transaction_retrying};
 use aster_yggdrasil_model::entities::user_group;
 
 use crate::api::error_code::AsterErrorCode;
@@ -150,16 +151,32 @@ async fn group_info<C: sea_orm::ConnectionTrait>(
 
 /// Ensures the default group exists, returning whether this call created it. Startup runs this
 /// before serving requests, so every account without an explicit group has a group to resolve
-/// to. A concurrent startup's insert loses on the unique name key and re-reads the default.
-pub async fn ensure_default_group<C: sea_orm::ConnectionTrait>(
-    db: &C,
+/// to. The find and insert run in one write transaction, retried on a deadlock: two concurrent
+/// starts on MySQL can deadlock on the unique name key instead of one losing with a duplicate
+/// error. A duplicate-key loser re-reads the default: the winner's committed row, or the
+/// original error when the name belongs to a non-default group.
+pub async fn ensure_default_group(
+    db: &sea_orm::DatabaseConnection,
     now: DateTime<Utc>,
 ) -> Result<bool> {
-    if user_group_repo::find_default(db).await?.is_some() {
-        return Ok(false);
-    }
-    match user_group_repo::create_default(db, DEFAULT_GROUP_NAME, now).await {
-        Ok(_) => Ok(true),
+    match with_transaction_retrying(
+        db,
+        &RetryConfig::deadlock(),
+        |attempt| {
+            Box::pin(async move {
+                let txn = attempt.txn;
+                if user_group_repo::find_default(txn).await?.is_some() {
+                    return Ok(false);
+                }
+                user_group_repo::create_default(txn, DEFAULT_GROUP_NAME, now).await?;
+                Ok(true)
+            })
+        },
+        AsterError::is_retryable_transaction,
+    )
+    .await
+    {
+        Ok(created) => Ok(created),
         Err(error)
             if error.database_error_kind()
                 == Some(aster_forge_db::DatabaseErrorKind::UniqueConstraint) =>
