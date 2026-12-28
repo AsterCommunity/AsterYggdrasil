@@ -9,29 +9,31 @@ import { TextureTagFilterPopover } from "@/components/yggdrasil/TextureTagFilter
 import { cn } from "@/lib/utils";
 import type {
 	MinecraftTextureTagInfo,
-	MinecraftTextureType,
 	MinecraftWardrobeTextureMetadata,
 	TextureTagSearchMethod,
 } from "@/types/api";
+import type { WardrobeTextureTypeFilter } from "./useTextureWardrobePageController";
 import { WardrobeTextureCard } from "./WardrobeTextureCard";
 
 const WARDROBE_PAGE_SIZE_OPTIONS = [10, 20] as const;
 
 export function WardrobeListSection({
-	activeTab,
 	draftTagIds,
 	hasMoreTags,
 	loading,
 	onClearTagFilter,
 	onChangeTagSearchMethod,
+	onBindTexture,
+	onDeleteTexture,
+	onEditTexture,
 	onLoadMoreTags,
 	onOpenTagFilter,
 	onPageSizeChange,
 	onQueryChange,
 	onReload,
 	onSearchQueryChange,
-	onSelectTab,
 	onSelectedTagIdsChange,
+	onTextureTypeChange,
 	onTextureSelect,
 	onUpload,
 	openUploadDialog,
@@ -44,23 +46,27 @@ export function WardrobeListSection({
 	tagSearchMethod,
 	tags,
 	textureList,
+	textureTypeFilter,
 	previewTextureId,
 	uploading,
 }: {
-	activeTab: MinecraftTextureType;
+	textureTypeFilter: WardrobeTextureTypeFilter;
 	draftTagIds: number[];
 	hasMoreTags: boolean;
 	loading: boolean;
 	onClearTagFilter: () => void;
 	onChangeTagSearchMethod: (method: TextureTagSearchMethod) => void;
+	onBindTexture: (texture: MinecraftWardrobeTextureMetadata) => void;
+	onDeleteTexture: (texture: MinecraftWardrobeTextureMetadata) => void;
+	onEditTexture: (texture: MinecraftWardrobeTextureMetadata) => void;
 	onLoadMoreTags: () => void;
 	onOpenTagFilter: (open: boolean) => void;
 	onPageSizeChange: (pageSize: number) => void;
 	onQueryChange: (query: string) => void;
 	onReload: () => void;
 	onSearchQueryChange: (query: string) => void;
-	onSelectTab: (tab: MinecraftTextureType) => void;
 	onSelectedTagIdsChange: (tagIds: number[]) => void;
+	onTextureTypeChange: (type: WardrobeTextureTypeFilter) => void;
 	onTextureSelect: (texture: MinecraftWardrobeTextureMetadata) => void;
 	onUpload: () => void;
 	openUploadDialog: () => void;
@@ -90,75 +96,63 @@ export function WardrobeListSection({
 
 	return (
 		<section className="min-w-0 self-start overflow-hidden rounded-lg border border-border/70 bg-card shadow-xs">
-			<div className="flex flex-col gap-3 border-b border-border/70 bg-muted/35 p-3 lg:flex-row lg:items-center lg:justify-between">
-				<div className="flex min-w-0 flex-wrap items-center gap-1">
-					<WardrobeTabButton
-						active={activeTab === "skin"}
-						onClick={() => onSelectTab("skin")}
-					>
-						{t("wardrobe.type.skin")}
-					</WardrobeTabButton>
-					<WardrobeTabButton
-						active={activeTab === "cape"}
-						onClick={() => onSelectTab("cape")}
-					>
-						{t("wardrobe.type.cape")}
-					</WardrobeTabButton>
-				</div>
-				<div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
-					<div className="relative sm:w-72">
-						<Icon
-							name={searchBusy ? "Spinner" : "MagnifyingGlass"}
-							aria-hidden="true"
-							data-testid={
-								searchBusy ? "wardrobe-search-spinner" : "wardrobe-search-icon"
-							}
-							className={cn(
-								"absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground",
-								searchBusy && "animate-spin text-emerald-500",
-							)}
-						/>
-						<Input
-							value={query}
-							placeholder={t("wardrobe.searchPlaceholder")}
-							className="pl-8"
-							onChange={(event) => onQueryChange(event.currentTarget.value)}
-						/>
-					</div>
-					<TextureTagFilterPopover
-						open={tagFilterOpen}
-						selectedIds={draftTagIds}
-						selectedTags={selectedTags}
-						searchMethod={tagSearchMethod}
-						hasMore={hasMoreTags}
-						loading={tagLoading}
-						tags={tags}
-						testId="wardrobe-tag-filter-popover"
-						onClear={onClearTagFilter}
-						onLoadMore={onLoadMoreTags}
-						onOpenChange={onOpenTagFilter}
-						onSearchQueryChange={onSearchQueryChange}
-						onSearchMethodChange={onChangeTagSearchMethod}
-						onSelectedIdsChange={onSelectedTagIdsChange}
+			<div className="flex flex-wrap items-center gap-2 border-b border-border/70 bg-muted/35 p-3">
+				<div className="relative min-w-40 flex-1">
+					<Icon
+						name={searchBusy ? "Spinner" : "MagnifyingGlass"}
+						aria-hidden="true"
+						data-testid={
+							searchBusy ? "wardrobe-search-spinner" : "wardrobe-search-icon"
+						}
+						className={cn(
+							"absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground",
+							searchBusy && "animate-spin text-emerald-500",
+						)}
 					/>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onClick={onReload}
-						disabled={loading || uploading}
-					>
-						{loading ? t("common.loading") : t("common.refresh")}
-					</Button>
-					<Button
-						type="button"
-						size="sm"
-						onClick={onUpload}
-						disabled={uploading}
-					>
-						{t("wardrobe.uploadTab")}
-					</Button>
+					<Input
+						value={query}
+						placeholder={t("wardrobe.searchPlaceholder")}
+						className="pl-8"
+						onChange={(event) => onQueryChange(event.currentTarget.value)}
+					/>
 				</div>
+				<TextureTagFilterPopover
+					open={tagFilterOpen}
+					selectedIds={draftTagIds}
+					selectedTags={selectedTags}
+					searchMethod={tagSearchMethod}
+					hasMore={hasMoreTags}
+					loading={tagLoading}
+					tags={tags}
+					textureType={textureTypeFilter}
+					testId="wardrobe-tag-filter-popover"
+					onClear={onClearTagFilter}
+					onLoadMore={onLoadMoreTags}
+					onOpenChange={onOpenTagFilter}
+					onSearchQueryChange={onSearchQueryChange}
+					onSearchMethodChange={onChangeTagSearchMethod}
+					onSelectedIdsChange={onSelectedTagIdsChange}
+					onTextureTypeChange={onTextureTypeChange}
+				/>
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					className="shrink-0"
+					onClick={onReload}
+					disabled={loading || uploading}
+				>
+					{loading ? t("common.loading") : t("common.refresh")}
+				</Button>
+				<Button
+					type="button"
+					size="sm"
+					className="shrink-0"
+					onClick={onUpload}
+					disabled={uploading}
+				>
+					{t("wardrobe.uploadTab")}
+				</Button>
 			</div>
 
 			<div className="max-h-[min(42rem,calc(100dvh-18rem))] min-h-[24rem] overflow-y-auto p-3">
@@ -197,6 +191,9 @@ export function WardrobeListSection({
 								active={previewTextureId === texture.id}
 								texture={texture}
 								date={<DateTimeText value={texture.created_at} />}
+								onBind={() => onBindTexture(texture)}
+								onDelete={() => onDeleteTexture(texture)}
+								onEdit={() => onEditTexture(texture)}
 								onSelect={() => onTextureSelect(texture)}
 							/>
 						))}
@@ -215,30 +212,6 @@ export function WardrobeListSection({
 				onPrevious={textureList.goPrevious}
 			/>
 		</section>
-	);
-}
-
-function WardrobeTabButton({
-	active,
-	children,
-	onClick,
-}: {
-	active: boolean;
-	children: ReactNode;
-	onClick: () => void;
-}) {
-	return (
-		<Button
-			type="button"
-			variant={active ? "default" : "ghost"}
-			className={cn(
-				"rounded-md px-4",
-				active ? "bg-primary text-primary-foreground" : "text-muted-foreground",
-			)}
-			onClick={onClick}
-		>
-			{children}
-		</Button>
 	);
 }
 

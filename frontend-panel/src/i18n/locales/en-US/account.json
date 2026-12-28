@@ -167,7 +167,7 @@
 		"deleteProfileActionFor": "Delete {{name}}",
 		"deleteProfileTitle": "Delete identity?",
 		"deleteProfileDescription": "This deletes {{name}} and removes all texture bindings for that identity.",
-		"deleteProfileImpact": "Launchers using this identity will need to sign in again.",
+		"deleteProfileImpact": "You will no longer be able to play as this character.",
 		"deleteProfileToast": "Identity deleted",
 		"textureType": "Texture type",
 		"model": "Skin model",
@@ -289,8 +289,10 @@
 		"size": "Size",
 		"created": "Created",
 		"tagFilterAll": "All tags",
-		"tagFilterButton": "Filter tags",
-		"tagFilterSelected": "{{count}} tags selected",
+		"tagFilterButton": "Filter",
+		"filterTitle": "Filters",
+		"filterTypeAll": "All",
+		"filterSelected": "{{count}} selected",
 		"tagFilterClear": "Clear",
 		"tagSearchMethod": {
 			"all": "Match all",
@@ -326,6 +328,7 @@
 			"readyForReview": "This public texture can be submitted for administrator review. It appears in the public library after approval.",
 			"readyToPublish": "Current policy allows direct publishing. Publishing will immediately add it to the public library."
 		},
+		"typeFilterLabel": "Type",
 		"type": {
 			"skin": "Skin",
 			"cape": "Cape"

@@ -20,14 +20,13 @@ export default function TextureWardrobePage() {
 	usePageTitle(t("wardrobe.title"));
 
 	const {
-		activeTab,
 		activeTexture,
 		bindTexture,
 		changeTagSearchMethod,
 		clearBindDialogStateAfterClose,
 		clearDeleteDialogStateAfterClose,
 		clearEditDialogStateAfterClose,
-		clearTagFilter,
+		clearFilters,
 		clearUploadDialogStateAfterClose,
 		deleteDialogOpen,
 		deleteTexture,
@@ -53,13 +52,14 @@ export default function TextureWardrobePage() {
 		openUploadDialog,
 		previewTexture,
 		profileQuery,
+		profileSkinUrls,
 		profiles,
 		query,
 		searchBusy,
 		searchTags,
 		selectedProfileId,
 		selectedTags,
-		selectTab,
+		selectTextureTypeFilter,
 		selectTextureFile,
 		setDragActive,
 		setDraftTagIds,
@@ -76,6 +76,7 @@ export default function TextureWardrobePage() {
 		texturePageSize,
 		textureTotal,
 		textureType,
+		textureTypeFilter,
 		toggleEditTag,
 		updateWardrobeTexture,
 		uploadDialogOpen,
@@ -101,12 +102,23 @@ export default function TextureWardrobePage() {
 
 			<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(24rem,0.48fr)]">
 				<WardrobeListSection
-					activeTab={activeTab}
 					draftTagIds={draftTagIds}
 					hasMoreTags={hasMoreTags}
 					loading={loading}
-					onClearTagFilter={clearTagFilter}
+					onClearTagFilter={clearFilters}
+					onBindTexture={(texture) => {
+						dispatch({ type: "activeTexture", value: texture });
+						openBindDialog(texture);
+					}}
 					onChangeTagSearchMethod={changeTagSearchMethod}
+					onDeleteTexture={(texture) => {
+						dispatch({ type: "activeTexture", value: texture });
+						openDeleteDialog(texture);
+					}}
+					onEditTexture={(texture) => {
+						dispatch({ type: "activeTexture", value: texture });
+						openEditDialog(texture);
+					}}
 					onLoadMoreTags={loadMoreTags}
 					onOpenTagFilter={setTagFilterOpen}
 					onPageSizeChange={(nextPageSize) => {
@@ -118,11 +130,11 @@ export default function TextureWardrobePage() {
 					}
 					onReload={() => void textureList.reload()}
 					onSearchQueryChange={searchTags}
-					onSelectTab={selectTab}
 					onSelectedTagIdsChange={(nextIds) => {
 						setDraftTagIds(nextIds);
 						dispatch({ type: "activeTexture", value: null });
 					}}
+					onTextureTypeChange={selectTextureTypeFilter}
 					onTextureSelect={(texture) =>
 						controller.dispatch({ type: "activeTexture", value: texture })
 					}
@@ -136,6 +148,7 @@ export default function TextureWardrobePage() {
 					tagLoading={tagLoading}
 					tagSearchMethod={tagSearchMethod}
 					tags={tags}
+					textureTypeFilter={textureTypeFilter}
 					textureList={{
 						currentPage: textureList.currentPage,
 						goNext: textureList.goNext,
@@ -239,6 +252,7 @@ export default function TextureWardrobePage() {
 				onSubmitBind={() => void bindTexture()}
 				profiles={profiles}
 				profileQuery={profileQuery}
+				profileSkinUrls={profileSkinUrls}
 				selectedProfileId={selectedProfileId}
 				submitting={submitting}
 			/>

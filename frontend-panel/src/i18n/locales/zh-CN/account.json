@@ -164,7 +164,7 @@
 		"deleteProfileActionFor": "删除 {{name}}",
 		"deleteProfileTitle": "删除玩家身份？",
 		"deleteProfileDescription": "将删除 {{name}}，并解除该玩家身份的全部材质绑定",
-		"deleteProfileImpact": "使用该身份的启动器需要重新登录",
+		"deleteProfileImpact": "你将无法再次使用此角色游玩游戏",
 		"deleteProfileToast": "玩家身份已删除",
 		"textureType": "材质类型",
 		"model": "皮肤模型",
@@ -256,7 +256,7 @@
 		"librarySubmitSuccessPending": "材质已提交审核",
 		"librarySubmitSuccessPublished": "材质已发布到公开材质库",
 		"libraryWithdrawSuccess": "材质已退出公开材质库流程",
-		"bindToProfile": "绑定到玩家身份",
+		"bindToProfile": "绑定玩家身份",
 		"bindAction": "绑定",
 		"editAction": "编辑",
 		"saving": "处理中",
@@ -286,8 +286,10 @@
 		"size": "大小",
 		"created": "创建",
 		"tagFilterAll": "全部标签",
-		"tagFilterButton": "筛选标签",
-		"tagFilterSelected": "已选 {{count}} 个标签",
+		"tagFilterButton": "筛选",
+		"filterTitle": "筛选",
+		"filterTypeAll": "全部",
+		"filterSelected": "已选 {{count}} 项",
 		"tagFilterClear": "清空",
 		"tagSearchMethod": {
 			"all": "全部命中",
@@ -323,6 +325,7 @@
 			"readyForReview": "这个公开材质可以提交给管理员审核，审核通过后会进入公开材质库",
 			"readyToPublish": "当前配置允许直接发布；发布后会立即进入公开材质库"
 		},
+		"typeFilterLabel": "类型",
 		"type": {
 			"skin": "皮肤",
 			"cape": "披风"

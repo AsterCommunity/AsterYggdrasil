@@ -212,7 +212,7 @@
 			"deleteProfileAction": "删除玩家身份",
 			"textureDeleted": "{{textureType}} 已删除",
 			"deleteTitle": "删除这个 Minecraft 玩家身份？",
-			"deleteDescription": "将解除该玩家身份的材质绑定，使用该身份的启动器需要重新登录",
+			"deleteDescription": "将解除该玩家身份的材质绑定，你将无法再次使用此角色游玩游戏",
 			"deleteTextureTitle": "删除这个材质？",
 			"deleteTextureDescription": "将解除该玩家身份的 {{textureType}} 绑定"
 		},

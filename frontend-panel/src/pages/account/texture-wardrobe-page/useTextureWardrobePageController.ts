@@ -216,15 +216,21 @@ function sameNumberArray(left: number[], right: number[]) {
 	);
 }
 
+export type WardrobeTextureTypeFilter = MinecraftTextureType | "all";
+
 export function useTextureWardrobePageController() {
 	const { t } = useTranslation();
 	const [state, dispatch] = useReducer(dialogReducer, initialDialogState);
 	const [texturePageSize, setTexturePageSize] = useState<number>(10);
-	const [activeTab, setActiveTab] = useState<MinecraftTextureType>("skin");
+	const [textureTypeFilter, setTextureTypeFilter] =
+		useState<WardrobeTextureTypeFilter>("all");
 	const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
 	const [uploadRefreshKey, setUploadRefreshKey] = useState(0);
 	const [dragActive, setDragActive] = useState(false);
 	const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+	const [profileSkinUrls, setProfileSkinUrls] = useState<
+		Record<string, string | null>
+	>({});
 	const [draftTagIds, setDraftTagIds] = useState<number[]>([]);
 	const [tagFilterOpen, setTagFilterOpen] = useState(false);
 	const [tagSearchMethod, setTagSearchMethod] =
@@ -255,8 +261,8 @@ export function useTextureWardrobePageController() {
 		uploadName,
 	} = state;
 
-	const libraryTextureType: MinecraftTextureType =
-		activeTab === "cape" ? "cape" : "skin";
+	const defaultUploadType: MinecraftTextureType =
+		textureTypeFilter === "cape" ? "cape" : "skin";
 
 	const loadProfiles = useCallback(async () => {
 		try {
@@ -266,6 +272,29 @@ export function useTextureWardrobePageController() {
 			toast.error(formatUnknownError(nextError));
 		}
 	}, []);
+
+	useEffect(() => {
+		if (!dialogOpen || profiles.length === 0) return;
+		let cancelled = false;
+		void Promise.all(
+			profiles.map(async (profile) => {
+				try {
+					const url = await profileTextureStore.getProfileSkinTextureUrl(
+						profile.id,
+						() => yggdrasilService.listProfileTextures(profile.id),
+					);
+					return [profile.id, url] as const;
+				} catch {
+					return [profile.id, null] as const;
+				}
+			}),
+		).then((entries) => {
+			if (!cancelled) setProfileSkinUrls(Object.fromEntries(entries));
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [dialogOpen, profiles]);
 
 	const tagPager = useTextureTagPager({
 		loadPage: (params) =>
@@ -311,7 +340,8 @@ export function useTextureWardrobePageController() {
 					limit: texturePageSize,
 					after_updated_at: cursor?.value,
 					after_id: cursor?.id,
-					texture_type: libraryTextureType,
+					texture_type:
+						textureTypeFilter === "all" ? undefined : textureTypeFilter,
 					keyword: debouncedQuery || undefined,
 					tag_ids: tagIds.length > 0 ? tagIds : undefined,
 					tag_search_method: tagIds.length > 0 ? tagSearchMethod : undefined,
@@ -326,7 +356,7 @@ export function useTextureWardrobePageController() {
 		},
 		[
 			debouncedQuery,
-			libraryTextureType,
+			textureTypeFilter,
 			selectedTagIds,
 			tagSearchMethod,
 			texturePageSize,
@@ -338,7 +368,7 @@ export function useTextureWardrobePageController() {
 	>({
 		deps: [
 			texturePageSize,
-			libraryTextureType,
+			textureTypeFilter,
 			debouncedQuery,
 			selectedTagIds,
 			tagSearchMethod,
@@ -414,10 +444,12 @@ export function useTextureWardrobePageController() {
 			toast.success(t("wardrobe.uploadSuccess"));
 			void refreshQuotas().catch(() => undefined);
 			// The uploaded row is already on the server's first page. Bumping
-			// the list key reloads that page with the tab and filters current
-			// when the upload settles, even if the visible tab changed while
-			// the request was in flight.
-			setActiveTab(uploaded.texture_type);
+			// the list key reloads that page with the filter and query current
+			// when the upload settles, even if the type filter changed while
+			// the request was in flight. An "all" view keeps showing everything.
+			if (textureTypeFilter !== "all") {
+				setTextureTypeFilter(uploaded.texture_type);
+			}
 			dispatch({ type: "activeTexture", value: uploaded });
 			dispatch({ type: "file", value: null });
 			dispatch({ type: "uploadName", value: "" });
@@ -450,7 +482,7 @@ export function useTextureWardrobePageController() {
 		dispatch({ type: "file", value: nextFile });
 	}
 
-	function openUploadDialog(nextType = libraryTextureType) {
+	function openUploadDialog(nextType = defaultUploadType) {
 		dispatch({ type: "textureType", value: nextType });
 		dispatch({ type: "file", value: null });
 		dispatch({ type: "uploadName", value: "" });
@@ -684,10 +716,13 @@ export function useTextureWardrobePageController() {
 		}
 	}
 
-	function selectTab(tab: MinecraftTextureType) {
-		// The tab is a list dep, so the cursor list resets itself.
-		setActiveTab(tab);
-		dispatch({ type: "textureType", value: tab });
+	function selectTextureTypeFilter(nextFilter: WardrobeTextureTypeFilter) {
+		// The filter is a list dep, so the cursor list resets itself.
+		setTextureTypeFilter(nextFilter);
+		dispatch({
+			type: "textureType",
+			value: nextFilter === "cape" ? "cape" : "skin",
+		});
 		dispatch({ type: "activeTexture", value: null });
 	}
 
@@ -699,8 +734,9 @@ export function useTextureWardrobePageController() {
 		);
 	}
 
-	function clearTagFilter() {
+	function clearFilters() {
 		setDraftTagIds([]);
+		setTextureTypeFilter("all");
 		dispatch({ type: "activeTexture", value: null });
 	}
 
@@ -711,14 +747,13 @@ export function useTextureWardrobePageController() {
 	}
 
 	return {
-		activeTab,
 		activeTexture,
 		bindTexture,
 		changeTagSearchMethod,
 		clearBindDialogStateAfterClose,
 		clearDeleteDialogStateAfterClose,
 		clearEditDialogStateAfterClose,
-		clearTagFilter,
+		clearFilters,
 		clearUploadDialogStateAfterClose,
 		deleteDialogOpen,
 		dispatch,
@@ -746,13 +781,14 @@ export function useTextureWardrobePageController() {
 		openUploadDialog,
 		previewTexture,
 		profileQuery,
+		profileSkinUrls,
 		profiles,
 		query,
 		searchBusy,
 		searchTags,
 		selectedProfileId,
 		selectedTags,
-		selectTab,
+		selectTextureTypeFilter,
 		selectTextureFile,
 		setDragActive,
 		setDraftTagIds,
@@ -770,6 +806,7 @@ export function useTextureWardrobePageController() {
 		texturePageSize,
 		textureTotal,
 		textureType,
+		textureTypeFilter,
 		toggleEditTag,
 		updateWardrobeTexture,
 		uploadDialogOpen,

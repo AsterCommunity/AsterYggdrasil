@@ -26,6 +26,7 @@ const yggdrasilServiceMock = vi.hoisted(() => ({
 	bindProfileTexture: vi.fn(),
 	deleteWardrobeTexture: vi.fn(),
 	listTextureLibraryTagsPage: vi.fn(),
+	listProfileTextures: vi.fn(),
 	listProfiles: vi.fn(),
 	listWardrobeTextures: vi.fn(),
 	replaceWardrobeTextureTags: vi.fn(),
@@ -167,7 +168,7 @@ function wardrobeQuery(overrides = {}) {
 		limit: 10,
 		tag_ids: undefined,
 		tag_search_method: undefined,
-		texture_type: "skin",
+		texture_type: undefined,
 		...overrides,
 	};
 }
@@ -192,6 +193,21 @@ async function renderPage() {
 	await screen.findByTestId("minecraft-preview");
 }
 
+async function selectWardrobeType(value: "skin" | "cape") {
+	fireEvent.click(
+		screen.getByRole("button", { name: "wardrobe.tagFilterButton" }),
+	);
+	fireEvent.click(
+		await screen.findByRole("button", { name: `wardrobe.type.${value}` }),
+	);
+	fireEvent.keyDown(document, { key: "Escape" });
+	await waitFor(() => {
+		expect(
+			screen.queryByTestId("wardrobe-tag-filter-popover"),
+		).not.toBeInTheDocument();
+	});
+}
+
 function topDialog() {
 	const dialog = screen
 		.getAllByRole("dialog", { hidden: true })
@@ -211,6 +227,7 @@ describe("TextureWardrobePage", () => {
 		yggdrasilServiceMock.listProfiles.mockResolvedValue(
 			profilePage([profile("profile-one", "ProfileOne")]),
 		);
+		yggdrasilServiceMock.listProfileTextures.mockResolvedValue([]);
 		yggdrasilServiceMock.listWardrobeTextures.mockResolvedValue(
 			wardrobePage([texture()]),
 		);
@@ -260,7 +277,7 @@ describe("TextureWardrobePage", () => {
 		useAuthStore.setState({ user: null });
 	});
 
-	it("loads skin wardrobe textures through the backend filter and previews them with MinecraftPreview", async () => {
+	it("loads all wardrobe textures by default and previews them with MinecraftPreview", async () => {
 		await renderPage();
 
 		expect(yggdrasilServiceMock.listWardrobeTextures).toHaveBeenCalledWith(
@@ -298,7 +315,7 @@ describe("TextureWardrobePage", () => {
 			);
 		await renderPage();
 
-		fireEvent.click(screen.getByRole("button", { name: "wardrobe.type.cape" }));
+		await selectWardrobeType("cape");
 
 		await waitFor(() => {
 			expect(
@@ -771,9 +788,7 @@ describe("TextureWardrobePage", () => {
 
 		// The user can dismiss the dialog while the upload is still running.
 		fireEvent.keyDown(document, { key: "Escape" });
-		fireEvent.click(
-			await screen.findByRole("button", { name: "wardrobe.type.cape" }),
-		);
+		await selectWardrobeType("cape");
 		await waitFor(() => {
 			expect(capeCalls).toBe(1);
 		});
@@ -1049,7 +1064,13 @@ describe("TextureWardrobePage", () => {
 		).toBeInTheDocument();
 	});
 
-	it("does not expose profile UUIDs in the bind dialog", async () => {
+	it("shows the profile skin avatar without exposing UUIDs in the bind dialog", async () => {
+		yggdrasilServiceMock.listProfileTextures.mockResolvedValue([
+			{
+				...texture({ texture_type: "skin", url: "/textures/profile-skin.png" }),
+				source: "bound",
+			},
+		]);
 		await renderPage();
 
 		fireEvent.click(
@@ -1059,8 +1080,27 @@ describe("TextureWardrobePage", () => {
 
 		await waitFor(() => {
 			expect(within(dialog).getByText("ProfileOne")).toBeInTheDocument();
+			expect(
+				within(dialog).getByTestId("wardrobe-bind-avatar-image-profile-one"),
+			).toHaveAttribute("src", "/textures/profile-skin.png");
 		});
 		expect(within(dialog).queryByText("profile-one")).not.toBeInTheDocument();
+	});
+
+	it("opens bind, edit and delete actions from a texture card context menu", async () => {
+		await renderPage();
+
+		fireEvent.contextMenu(screen.getByTestId("wardrobe-texture-card-7"));
+		expect(
+			await screen.findByTestId("wardrobe-context-bind-7"),
+		).toBeInTheDocument();
+		expect(screen.getByTestId("wardrobe-context-edit-7")).toBeInTheDocument();
+		fireEvent.click(screen.getByTestId("wardrobe-context-delete-7"));
+
+		const dialog = topDialog();
+		expect(
+			within(dialog).getByText("wardrobe.deleteDialogTitle"),
+		).toBeInTheDocument();
 	});
 
 	it("shows remaining texture quota inside the upload dialog and blocks upload at the limit", async () => {

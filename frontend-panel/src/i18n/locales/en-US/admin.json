@@ -212,7 +212,7 @@
 			"deleteProfileAction": "Delete identity",
 			"textureDeleted": "{{textureType}} deleted",
 			"deleteTitle": "Delete this Minecraft identity?",
-			"deleteDescription": "This unbinds the identity's textures; launchers using it will need to sign in again.",
+			"deleteDescription": "This unbinds the identity's textures; you will no longer be able to play as this character.",
 			"deleteTextureTitle": "Delete this texture?",
 			"deleteTextureDescription": "The {{textureType}} binding will be removed from this identity."
 		},

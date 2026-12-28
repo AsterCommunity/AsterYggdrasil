@@ -45,6 +45,7 @@ import {
 	PiFolder,
 	PiFolderOpen,
 	PiFolderPlus,
+	PiFunnel,
 	PiGauge,
 	PiGear,
 	PiGlobe,
@@ -151,6 +152,7 @@ export type IconName =
 	| "Folder"
 	| "FolderOpen"
 	| "FolderPlus"
+	| "Filter"
 	| "Gauge"
 	| "Gear"
 	| "Github"
@@ -259,6 +261,7 @@ const iconMap: Record<IconName, ComponentType<{ className?: string }>> = {
 	Folder: PiFolder,
 	FolderOpen: PiFolderOpen,
 	FolderPlus: PiFolderPlus,
+	Filter: PiFunnel,
 	Gauge: PiGauge,
 	Gear: PiGear,
 	Github: FaGithub,
