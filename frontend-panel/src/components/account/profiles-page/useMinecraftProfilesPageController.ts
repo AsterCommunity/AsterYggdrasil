@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { useCursorList } from "@/hooks/useCursorList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { usePendingId } from "@/hooks/usePendingId";
 import { logger } from "@/lib/logger";
 import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
 import { formatUnknownError } from "@/services/http";
@@ -27,6 +28,7 @@ import { useMinecraftProfilesPageState } from "./useMinecraftProfilesPageState";
 const DEFAULT_PROFILE_PAGE_SIZE = 5;
 const PROFILE_PAGE_SIZE_OPTIONS = [5, 10] as const;
 const PROFILE_SEARCH_DEBOUNCE_MS = 300;
+const WARDROBE_PICKER_LIMIT = 50;
 
 export function useMinecraftProfilesPageController() {
 	const { t } = useTranslation();
@@ -47,7 +49,10 @@ export function useMinecraftProfilesPageController() {
 		textures,
 		texturesLoading,
 		textureType,
+		textureManageDialogOpen,
 		uploadTextureType,
+		wardrobeLoading,
+		wardrobeTextures,
 	} = state;
 
 	usePageTitle(t("profiles.title"));
@@ -174,6 +179,36 @@ export function useMinecraftProfilesPageController() {
 		void loadTextures(selectedUuid);
 	}, [dispatch, selectedUuid, loadTextures]);
 
+	// Wardrobe picker for the texture manager dialog: keep the list scoped to
+	// the active slot type and ignore stale responses when the tab changes.
+	const wardrobeLoadGeneration = useRef(0);
+	const loadWardrobeTextures = useCallback(
+		async (nextTextureType: MinecraftTextureType) => {
+			const generation = ++wardrobeLoadGeneration.current;
+			dispatch({ type: "wardrobeLoading", value: true });
+			try {
+				const page = await yggdrasilService.listWardrobeTextures({
+					limit: WARDROBE_PICKER_LIMIT,
+					texture_type: nextTextureType,
+				});
+				if (generation !== wardrobeLoadGeneration.current) return;
+				dispatch({ type: "wardrobeTextures", value: page.items });
+				dispatch({ type: "wardrobeLoading", value: false });
+			} catch (nextError) {
+				if (generation !== wardrobeLoadGeneration.current) return;
+				toast.error(formatUnknownError(nextError));
+				dispatch({ type: "wardrobeTextures", value: [] });
+				dispatch({ type: "wardrobeLoading", value: false });
+			}
+		},
+		[dispatch],
+	);
+
+	useEffect(() => {
+		if (!textureManageDialogOpen) return;
+		void loadWardrobeTextures(textureType);
+	}, [loadWardrobeTextures, textureManageDialogOpen, textureType]);
+
 	useEffect(() => {
 		void loadProfileSkinUrls();
 	}, [loadProfileSkinUrls]);
@@ -262,33 +297,49 @@ export function useMinecraftProfilesPageController() {
 
 	async function uploadTexture(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (!file || !selectedUuid) return;
+		if (!file) return;
 		if (!(await validateTextureFile(file))) return;
 		dispatch({ type: "loading", value: true });
 		try {
-			const uploaded = await yggdrasilService.uploadWardrobeTexture({
+			// Uploading only adds the texture to the wardrobe; binding happens
+			// afterwards when the user picks it from the wardrobe list.
+			await yggdrasilService.uploadWardrobeTexture({
 				textureType: uploadTextureType,
 				file,
 				model,
 			});
-			await yggdrasilService.bindProfileTexture({
-				uuid: selectedUuid,
-				textureType: uploaded.texture_type,
-				textureId: uploaded.id,
-			});
 			dispatch({ type: "textureDialogOpen", value: false });
 			dispatch({ type: "file", value: null });
-			toast.success(t("profiles.uploadAndBindToast"));
-			// Mutations changed the server state the cache holds, so refresh the
-			// textures and skin avatars past the TTL.
-			await loadTextures(selectedUuid, { force: true });
-			if (uploaded.texture_type === "skin") {
-				await loadProfileSkinUrls(profiles, { force: true });
-			}
+			toast.success(t("profiles.uploadToWardrobeToast"));
+			await loadWardrobeTextures(uploadTextureType);
 		} catch (nextError) {
 			toast.error(formatUnknownError(nextError));
 		} finally {
 			dispatch({ type: "loading", value: false });
+		}
+	}
+
+	const { pendingId: bindingTextureId, runWithPending: runBind } =
+		usePendingId<number>();
+
+	async function bindWardrobeTexture(
+		nextTextureType: MinecraftTextureType,
+		textureId: number,
+	) {
+		if (!selectedUuid) return;
+		try {
+			await yggdrasilService.bindProfileTexture({
+				uuid: selectedUuid,
+				textureType: nextTextureType,
+				textureId,
+			});
+			toast.success(t("profiles.bindTextureToast"));
+			await loadTextures(selectedUuid, { force: true });
+			if (nextTextureType === "skin") {
+				await loadProfileSkinUrls(profiles, { force: true });
+			}
+		} catch (nextError) {
+			toast.error(formatUnknownError(nextError));
 		}
 	}
 
@@ -405,6 +456,16 @@ export function useMinecraftProfilesPageController() {
 		skinTexture,
 		state,
 		texturesLoading,
+		bindingTextureId,
+		onBindWardrobeTexture: (
+			nextTextureType: MinecraftTextureType,
+			textureId: number,
+		) =>
+			void runBind(textureId, () =>
+				bindWardrobeTexture(nextTextureType, textureId),
+			),
+		wardrobeLoading,
+		wardrobeTextures,
 		onChangePageSize: changeProfilePageSize,
 		onCreateProfile: createProfile,
 		onDeleteProfile: () => void deleteProfile(),

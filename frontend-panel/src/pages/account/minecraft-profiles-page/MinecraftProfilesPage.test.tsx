@@ -5,6 +5,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import MinecraftProfilesPage from "@/pages/account/MinecraftProfilesPage";
 import {
@@ -39,6 +40,7 @@ const yggdrasilServiceMock = vi.hoisted(() => ({
 	deleteProfile: vi.fn(),
 	listProfileTextures: vi.fn(),
 	listProfiles: vi.fn(),
+	listWardrobeTextures: vi.fn(),
 	renameProfile: vi.fn(),
 	unbindProfileTexture: vi.fn(),
 	uploadWardrobeTexture: vi.fn(),
@@ -119,6 +121,12 @@ describe("MinecraftProfilesPage", () => {
 		yggdrasilServiceMock.listProfiles.mockResolvedValue(
 			cursorPage(baseProfiles),
 		);
+		yggdrasilServiceMock.listWardrobeTextures.mockResolvedValue({
+			items: [],
+			limit: 50,
+			next_cursor: null,
+			total: 0,
+		});
 		yggdrasilServiceMock.listProfileTextures.mockResolvedValue([]);
 		yggdrasilServiceMock.createProfile.mockResolvedValue(
 			profile("created-profile", "CreatedName"),
@@ -208,7 +216,9 @@ describe("MinecraftProfilesPage", () => {
 		expect(
 			screen.getByTestId("profile-delete-action-profile-one"),
 		).toBeVisible();
-		expect(screen.getByText("profiles.uuid")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "profiles.copyUuid" }),
+		).toBeInTheDocument();
 		expect(screen.getByText("profiles.dangerZoneTitle")).toBeInTheDocument();
 
 		const secondRow = rowFor("SecondName");
@@ -309,7 +319,11 @@ describe("MinecraftProfilesPage", () => {
 	it("shows the empty profile state without pagination when the account has no profiles", async () => {
 		yggdrasilServiceMock.listProfiles.mockResolvedValueOnce(cursorPage([]));
 
-		render(<MinecraftProfilesPage />);
+		render(
+			<MemoryRouter>
+				<MinecraftProfilesPage />
+			</MemoryRouter>,
+		);
 
 		expect(await screen.findByText("profiles.noProfiles")).toBeInTheDocument();
 		expect(
@@ -401,11 +415,11 @@ describe("MinecraftProfilesPage", () => {
 		).toBeInTheDocument();
 		expect(screen.getAllByText("profiles.textureTitle")).toHaveLength(1);
 		expect(
-			within(dialog).getByText("home.textureTypeSkin"),
-		).toBeInTheDocument();
+			within(dialog).getAllByText("wardrobe.type.skin").length,
+		).toBeGreaterThan(0);
 		expect(
-			within(dialog).getByText("home.textureTypeCape"),
-		).toBeInTheDocument();
+			within(dialog).getAllByText("wardrobe.type.cape").length,
+		).toBeGreaterThan(0);
 	});
 
 	it("treats default fallback textures as unbound in the texture manager", async () => {
@@ -440,7 +454,7 @@ describe("MinecraftProfilesPage", () => {
 		expect(
 			within(manager).getAllByRole("button", {
 				hidden: true,
-				name: /profiles.uploadTextureAction/,
+				name: /profiles.uploadToWardrobeAction/,
 			})[0],
 		).toBeEnabled();
 	});

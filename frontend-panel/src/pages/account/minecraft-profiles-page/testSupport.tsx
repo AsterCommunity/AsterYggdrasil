@@ -5,6 +5,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { expect } from "vitest";
 import MinecraftProfilesPage from "@/pages/account/MinecraftProfilesPage";
 import type {
@@ -113,7 +114,11 @@ export const baseProfiles = [
 ];
 
 export async function renderPage() {
-	render(<MinecraftProfilesPage />);
+	render(
+		<MemoryRouter>
+			<MinecraftProfilesPage />
+		</MemoryRouter>,
+	);
 	await screen.findByTestId("profile-card-profile-one");
 }
 

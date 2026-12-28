@@ -3,6 +3,7 @@ import type {
 	MinecraftTextureMetadata,
 	MinecraftTextureModel,
 	MinecraftTextureType,
+	MinecraftWardrobeTextureMetadata,
 } from "@/types/api";
 
 export type MinecraftProfilesPageState = {
@@ -27,6 +28,8 @@ export type MinecraftProfilesPageState = {
 	textureManageDialogOpen: boolean;
 	textureType: MinecraftTextureType;
 	uploadTextureType: MinecraftTextureType;
+	wardrobeLoading: boolean;
+	wardrobeTextures: MinecraftWardrobeTextureMetadata[];
 };
 
 export type MinecraftProfilesPageAction =
@@ -50,7 +53,9 @@ export type MinecraftProfilesPageAction =
 	| { type: "textureDialogOpen"; value: boolean }
 	| { type: "textureManageDialogOpen"; value: boolean }
 	| { type: "textureType"; value: MinecraftTextureType }
-	| { type: "uploadTextureType"; value: MinecraftTextureType };
+	| { type: "uploadTextureType"; value: MinecraftTextureType }
+	| { type: "wardrobeLoading"; value: boolean }
+	| { type: "wardrobeTextures"; value: MinecraftWardrobeTextureMetadata[] };
 
 const initialState: MinecraftProfilesPageState = {
 	deleteDialogOpen: false,
@@ -74,6 +79,8 @@ const initialState: MinecraftProfilesPageState = {
 	textureManageDialogOpen: false,
 	textureType: "skin",
 	uploadTextureType: "skin",
+	wardrobeLoading: false,
+	wardrobeTextures: [],
 };
 
 function reducer(
@@ -102,6 +109,8 @@ function reducer(
 		case "textureManageDialogOpen":
 		case "textureType":
 		case "uploadTextureType":
+		case "wardrobeLoading":
+		case "wardrobeTextures":
 			return { ...state, [action.type]: action.value };
 	}
 }

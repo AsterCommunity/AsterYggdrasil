@@ -3,12 +3,8 @@ import type { MinecraftProfilesPageController } from "@/components/account/profi
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CopyField } from "@/components/yggdrasil/CopyField";
 import { MinecraftPreviewPanel } from "@/components/yggdrasil/MinecraftPreviewPanel";
-import type {
-	MinecraftTextureMetadata,
-	MinecraftTextureType,
-} from "@/types/api";
+import { useClipboard } from "@/hooks/useClipboard";
 
 export function ProfilePreviewPanel({
 	controller,
@@ -16,6 +12,7 @@ export function ProfilePreviewPanel({
 	controller: MinecraftProfilesPageController;
 }) {
 	const { t } = useTranslation();
+	const { copied, copy } = useClipboard();
 	const {
 		capeTexture,
 		deletingProfile,
@@ -24,7 +21,6 @@ export function ProfilePreviewPanel({
 		profilesLoading,
 		selectedProfile,
 		skinTexture,
-		texturesLoading,
 	} = controller;
 
 	if (profilesLoading && !selectedProfile) {
@@ -95,18 +91,29 @@ export function ProfilePreviewPanel({
 							</p>
 						</div>
 						<div className="flex flex-wrap gap-2">
-							<Button
-								type="button"
-								variant="outline"
-								size="sm"
-								className="rounded-lg"
-								onClick={() =>
-									dispatch({ type: "textureManageDialogOpen", value: true })
-								}
-							>
-								<Icon name="TShirt" className="size-4" />
-								{t("profiles.manageTexturesAction")}
-							</Button>
+							{(["skin", "cape"] as const).map((slot) => (
+								<Button
+									key={slot}
+									type="button"
+									variant="outline"
+									size="sm"
+									className="rounded-lg"
+									onClick={() => {
+										dispatch({ type: "textureType", value: slot });
+										dispatch({ type: "textureManageDialogOpen", value: true });
+									}}
+								>
+									<Icon
+										name={slot === "skin" ? "TShirt" : "Flag"}
+										className="size-4"
+									/>
+									{t(
+										slot === "skin"
+											? "profiles.manageSkinAction"
+											: "profiles.manageCapeAction",
+									)}
+								</Button>
+							))}
 							<Button
 								type="button"
 								variant="outline"
@@ -117,26 +124,18 @@ export function ProfilePreviewPanel({
 								<Icon name="PencilSimple" className="size-4" />
 								{t("profiles.renameShortAction")}
 							</Button>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								className="rounded-lg"
+								aria-label={t("profiles.copyUuid")}
+								onClick={() => void copy(selectedProfile.id)}
+							>
+								<Icon name={copied ? "Check" : "Copy"} className="size-4" />
+								{t("profiles.copyUuid")}
+							</Button>
 						</div>
-					</div>
-
-					<CopyField
-						label={t("profiles.uuid")}
-						value={selectedProfile.id}
-						compact
-					/>
-
-					<div className="grid gap-2 sm:grid-cols-2">
-						<TextureSlotSummary
-							type="skin"
-							texture={skinTexture}
-							loading={texturesLoading}
-						/>
-						<TextureSlotSummary
-							type="cape"
-							texture={capeTexture}
-							loading={texturesLoading}
-						/>
 					</div>
 
 					<div className="rounded-xl bg-destructive/8 p-3.5">
@@ -164,56 +163,5 @@ export function ProfilePreviewPanel({
 				</div>
 			</section>
 		</aside>
-	);
-}
-
-function TextureSlotSummary({
-	loading,
-	texture,
-	type,
-}: {
-	loading: boolean;
-	texture: MinecraftTextureMetadata | null;
-	type: MinecraftTextureType;
-}) {
-	const { t } = useTranslation();
-	const typeLabel = t(`wardrobe.type.${type}`);
-	const isDefault = texture?.source === "default";
-	const description = texture
-		? isDefault
-			? t("profiles.textureSlotDefault", { type: typeLabel })
-			: t("profiles.textureSlotReady", { type: typeLabel })
-		: t("profiles.textureSlotEmpty", { type: typeLabel });
-
-	return (
-		<div className="rounded-xl bg-secondary/45 p-3">
-			<div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-				<Icon
-					name={type === "skin" ? "TShirt" : "Flag"}
-					className="size-4 text-primary"
-				/>
-				<span>{typeLabel}</span>
-			</div>
-			{loading ? (
-				<div className="mt-2 space-y-1.5" role="status">
-					<span className="sr-only">
-						{t("profiles.textureMetadataLoading")}
-					</span>
-					<Skeleton className="h-3 w-24" />
-					<Skeleton className="h-3 w-16" />
-				</div>
-			) : (
-				<>
-					<p className="mt-1.5 text-xs leading-5 text-muted-foreground">
-						{description}
-					</p>
-					{texture ? (
-						<p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground/85">
-							{texture.texture_model} · {texture.width}×{texture.height}
-						</p>
-					) : null}
-				</>
-			)}
-		</div>
 	);
 }

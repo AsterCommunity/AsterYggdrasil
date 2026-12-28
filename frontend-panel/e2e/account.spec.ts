@@ -72,7 +72,13 @@ test.describe("account workspace", () => {
 			page.getByRole("button", { name: `More actions for ${profile.name}` }),
 		).toBeVisible();
 		await card.getByRole("button").first().click();
-		await expect(page.getByText("Skin bound")).toBeVisible();
+		await page.getByRole("button", { name: "Skin", exact: true }).click();
+		const dialog = page.getByRole("dialog", { name: "Texture actions" });
+		await expect(dialog.getByText("Skin bound")).toBeVisible();
+		await expect(
+			dialog.getByRole("button", { name: "Upload to wardrobe" }),
+		).toBeVisible();
+		await dialog.getByRole("button", { name: "Close" }).last().click();
 		await page
 			.getByRole("button", { name: `More actions for ${profile.name}` })
 			.click();

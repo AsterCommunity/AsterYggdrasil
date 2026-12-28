@@ -25,6 +25,7 @@ const yggdrasilServiceMock = vi.hoisted(() => ({
 	deleteProfile: vi.fn(),
 	listProfileTextures: vi.fn(),
 	listProfiles: vi.fn(),
+	listWardrobeTextures: vi.fn(),
 	renameProfile: vi.fn(),
 	unbindProfileTexture: vi.fn(),
 	uploadWardrobeTexture: vi.fn(),
@@ -92,6 +93,25 @@ vi.mock("@/components/yggdrasil/MinecraftPreview", () => ({
 	),
 }));
 
+function wardrobePage(items: ReturnType<typeof uploadedTexture>[] = []): {
+	items: ReturnType<typeof uploadedTexture>[];
+	limit: number;
+	next_cursor: null;
+	total: number;
+} {
+	return { items, limit: 50, next_cursor: null, total: items.length };
+}
+
+async function openUploadDialog(manager: HTMLElement, slot: "skin" | "cape") {
+	if (slot === "cape") {
+		fireEvent.click(
+			within(manager).getByRole("button", { name: "wardrobe.type.cape" }),
+		);
+	}
+	fireEvent.click(buttonByText(manager, "profiles.uploadToWardrobeAction"));
+	return topDialog();
+}
+
 describe("MinecraftProfilesPage texture dialogs", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -102,6 +122,7 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 			cursorPage(baseProfiles),
 		);
 		yggdrasilServiceMock.listProfileTextures.mockResolvedValue([]);
+		yggdrasilServiceMock.listWardrobeTextures.mockResolvedValue(wardrobePage());
 		yggdrasilServiceMock.uploadWardrobeTexture.mockResolvedValue(
 			uploadedTexture(),
 		);
@@ -109,17 +130,11 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		yggdrasilServiceMock.unbindProfileTexture.mockResolvedValue(undefined);
 	});
 
-	it("uploads a skin through the texture dialog and binds it to the selected profile", async () => {
+	it("uploads a skin to the wardrobe without binding it to the profile", async () => {
 		await renderPage();
 		const manager = await openTextureManager("profile-one");
+		const uploadDialog = await openUploadDialog(manager, "skin");
 
-		fireEvent.click(
-			within(manager).getAllByRole("button", {
-				name: /profiles.uploadTextureAction/,
-			})[0],
-		);
-		const uploadDialog = topDialog();
-		const file = pngFile();
 		expect(
 			within(uploadDialog).queryByRole("radiogroup", {
 				hidden: true,
@@ -134,14 +149,15 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 				'profiles.uploadDialogDescription {"name":"OldName","type":"wardrobe.type.skin"}',
 			),
 		).toBeInTheDocument();
+
+		const file = pngFile();
 		fireEvent.change(within(uploadDialog).getByLabelText("profiles.file"), {
 			target: { files: [file] },
 		});
 		await within(uploadDialog).findByText("profiles.selectedFileLabel");
-		// Drop the boot-time calls so the refresh assertions below can only be
-		// satisfied by requests the mutation itself triggers.
-		yggdrasilServiceMock.listProfileTextures.mockClear();
-		fireEvent.click(buttonByText(uploadDialog, "profiles.uploadAndBindAction"));
+		fireEvent.click(
+			buttonByText(uploadDialog, "profiles.uploadToWardrobeAction"),
+		);
 
 		await waitFor(() => {
 			expect(yggdrasilServiceMock.uploadWardrobeTexture).toHaveBeenCalledWith({
@@ -150,58 +166,38 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 				textureType: "skin",
 			});
 		});
-		expect(yggdrasilServiceMock.bindProfileTexture).toHaveBeenCalledWith({
-			textureId: 42,
-			textureType: "skin",
-			uuid: "profile-one",
-		});
+		expect(yggdrasilServiceMock.bindProfileTexture).not.toHaveBeenCalled();
 		expect(toastMock.success).toHaveBeenCalledWith(
-			"profiles.uploadAndBindToast",
+			"profiles.uploadToWardrobeToast",
 		);
-		// The skin mutation must force-refresh the mutated profile's textures
-		// past the cache TTL; the bound skin then feeds both the detail panel
-		// and the avatar strip.
 		await waitFor(() => {
-			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenCalledWith(
-				"profile-one",
-			);
+			expect(
+				yggdrasilServiceMock.listWardrobeTextures,
+			).toHaveBeenLastCalledWith({ limit: 50, texture_type: "skin" });
 		});
 	});
 
-	it("uploads a cape from the cape slot without allowing texture type switching", async () => {
+	it("switches to the cape tab and uploads a cape without binding it", async () => {
 		yggdrasilServiceMock.uploadWardrobeTexture.mockResolvedValueOnce(
 			uploadedTexture({ texture_type: "cape" }),
 		);
 		await renderPage();
 		const manager = await openTextureManager("profile-one");
+		const uploadDialog = await openUploadDialog(manager, "cape");
 
-		fireEvent.click(
-			within(manager).getAllByRole("button", {
-				name: /profiles.uploadTextureAction/,
-			})[1],
-		);
-		const uploadDialog = topDialog();
-		const file = pngFile(64, 32, "cape.png");
-		expect(
-			within(uploadDialog).queryByRole("radiogroup", {
-				hidden: true,
-				name: "profiles.textureType",
-			}),
-		).not.toBeInTheDocument();
-		expect(
-			within(uploadDialog).queryByText("home.textureTypeSkin"),
-		).not.toBeInTheDocument();
 		expect(
 			within(uploadDialog).getByText(
 				'profiles.uploadDialogDescription {"name":"OldName","type":"wardrobe.type.cape"}',
 			),
 		).toBeInTheDocument();
-
+		const file = pngFile(64, 32, "cape.png");
 		fireEvent.change(within(uploadDialog).getByLabelText("profiles.file"), {
 			target: { files: [file] },
 		});
 		await within(uploadDialog).findByText("profiles.selectedFileLabel");
-		fireEvent.click(buttonByText(uploadDialog, "profiles.uploadAndBindAction"));
+		fireEvent.click(
+			buttonByText(uploadDialog, "profiles.uploadToWardrobeAction"),
+		);
 
 		await waitFor(() => {
 			expect(yggdrasilServiceMock.uploadWardrobeTexture).toHaveBeenCalledWith({
@@ -210,23 +206,18 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 				textureType: "cape",
 			});
 		});
-		expect(yggdrasilServiceMock.bindProfileTexture).toHaveBeenCalledWith({
-			textureId: 42,
-			textureType: "cape",
-			uuid: "profile-one",
+		expect(yggdrasilServiceMock.bindProfileTexture).not.toHaveBeenCalled();
+		await waitFor(() => {
+			expect(
+				yggdrasilServiceMock.listWardrobeTextures,
+			).toHaveBeenLastCalledWith({ limit: 50, texture_type: "cape" });
 		});
 	});
 
-	it("rejects skin-only dimensions when uploading from the cape slot", async () => {
+	it("rejects skin-only dimensions when uploading from the cape tab", async () => {
 		await renderPage();
 		const manager = await openTextureManager("profile-one");
-
-		fireEvent.click(
-			within(manager).getAllByRole("button", {
-				name: /profiles.uploadTextureAction/,
-			})[1],
-		);
-		const uploadDialog = topDialog();
+		const uploadDialog = await openUploadDialog(manager, "cape");
 		fireEvent.change(within(uploadDialog).getByLabelText("profiles.file"), {
 			target: { files: [pngFile(64, 64, "skin-shape.png")] },
 		});
@@ -239,16 +230,10 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		expect(yggdrasilServiceMock.uploadWardrobeTexture).not.toHaveBeenCalled();
 	});
 
-	it("rejects legacy cape dimensions when uploading from the skin slot", async () => {
+	it("rejects legacy cape dimensions when uploading from the skin tab", async () => {
 		await renderPage();
 		const manager = await openTextureManager("profile-one");
-
-		fireEvent.click(
-			within(manager).getAllByRole("button", {
-				name: /profiles.uploadTextureAction/,
-			})[0],
-		);
-		const uploadDialog = topDialog();
+		const uploadDialog = await openUploadDialog(manager, "skin");
 		fireEvent.change(within(uploadDialog).getByLabelText("profiles.file"), {
 			target: { files: [pngFile(22, 17, "legacy-cape.png")] },
 		});
@@ -264,13 +249,7 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 	it("uploads a skin through the drag-and-drop area and shows drop hover feedback", async () => {
 		await renderPage();
 		const manager = await openTextureManager("profile-one");
-
-		fireEvent.click(
-			within(manager).getAllByRole("button", {
-				name: /profiles.uploadTextureAction/,
-			})[0],
-		);
-		const uploadDialog = topDialog();
+		const uploadDialog = await openUploadDialog(manager, "skin");
 		const dropZone = within(uploadDialog)
 			.getByText("profiles.fileDropTitle")
 			.closest("label");
@@ -299,7 +278,9 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 			await within(uploadDialog).findByText("profiles.selectedFileLabel"),
 		).toBeInTheDocument();
 		expect(within(uploadDialog).getByText("skin.png")).toBeInTheDocument();
-		fireEvent.click(buttonByText(uploadDialog, "profiles.uploadAndBindAction"));
+		fireEvent.click(
+			buttonByText(uploadDialog, "profiles.uploadToWardrobeAction"),
+		);
 
 		await waitFor(() => {
 			expect(yggdrasilServiceMock.uploadWardrobeTexture).toHaveBeenCalledWith({
@@ -308,25 +289,15 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 				textureType: "skin",
 			});
 		});
-		expect(yggdrasilServiceMock.bindProfileTexture).toHaveBeenCalledWith({
-			textureId: 42,
-			textureType: "skin",
-			uuid: "profile-one",
-		});
+		expect(yggdrasilServiceMock.bindProfileTexture).not.toHaveBeenCalled();
 	});
 
 	it("does not submit texture upload until a file is selected", async () => {
 		await renderPage();
 		const manager = await openTextureManager("profile-one");
-
-		fireEvent.click(
-			within(manager).getAllByRole("button", {
-				name: /profiles.uploadTextureAction/,
-			})[0],
-		);
-		const uploadDialog = topDialog();
+		const uploadDialog = await openUploadDialog(manager, "skin");
 		expect(
-			buttonByText(uploadDialog, "profiles.uploadAndBindAction"),
+			buttonByText(uploadDialog, "profiles.uploadToWardrobeAction"),
 		).toBeDisabled();
 		expect(yggdrasilServiceMock.uploadWardrobeTexture).not.toHaveBeenCalled();
 	});
@@ -334,13 +305,7 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 	it("rejects invalid texture dimensions before uploading", async () => {
 		await renderPage();
 		const manager = await openTextureManager("profile-one");
-
-		fireEvent.click(
-			within(manager).getAllByRole("button", {
-				name: /profiles.uploadTextureAction/,
-			})[0],
-		);
-		const uploadDialog = topDialog();
+		const uploadDialog = await openUploadDialog(manager, "skin");
 		fireEvent.change(within(uploadDialog).getByLabelText("profiles.file"), {
 			target: { files: [pngFile(63, 64)] },
 		});
@@ -351,9 +316,50 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 			);
 		});
 		expect(
-			buttonByText(uploadDialog, "profiles.uploadAndBindAction"),
+			buttonByText(uploadDialog, "profiles.uploadToWardrobeAction"),
 		).toBeDisabled();
 		expect(yggdrasilServiceMock.uploadWardrobeTexture).not.toHaveBeenCalled();
+	});
+
+	it("binds an existing wardrobe texture to the active slot", async () => {
+		yggdrasilServiceMock.listWardrobeTextures.mockResolvedValue(
+			wardrobePage([
+				uploadedTexture({ id: 42, name: "Summer skin", texture_type: "skin" }),
+			]),
+		);
+		await renderPage();
+		const manager = await openTextureManager("profile-one");
+
+		const wardrobeItem = await within(manager).findByRole("button", {
+			name: 'profiles.bindTextureActionFor {"name":"Summer skin"}',
+		});
+		yggdrasilServiceMock.listProfileTextures.mockClear();
+		fireEvent.click(wardrobeItem);
+
+		await waitFor(() => {
+			expect(yggdrasilServiceMock.bindProfileTexture).toHaveBeenCalledWith({
+				textureId: 42,
+				textureType: "skin",
+				uuid: "profile-one",
+			});
+		});
+		expect(toastMock.success).toHaveBeenCalledWith("profiles.bindTextureToast");
+		await waitFor(() => {
+			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenCalledWith(
+				"profile-one",
+			);
+		});
+	});
+
+	it("shows a friendly empty state when the wardrobe has no textures for the slot", async () => {
+		await renderPage();
+		const manager = await openTextureManager("profile-one");
+
+		expect(
+			await within(manager).findByText(
+				'profiles.wardrobeEmptyForType {"type":"wardrobe.type.skin"}',
+			),
+		).toBeInTheDocument();
 	});
 
 	it("unbinds an existing texture and reloads profile textures", async () => {
