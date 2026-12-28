@@ -195,7 +195,7 @@
 			"profileName": "档案名",
 			"renameAction": "重命名档案",
 			"renameTitle": "重命名 Minecraft 玩家身份",
-			"renameDescription": "档案 UUID 和材质绑定保持不变。已选择该档案的启动器 token 需要刷新后才能继续使用",
+			"renameDescription": "UUID 和材质绑定不变。使用该身份的启动器需要刷新登录状态才能继续使用",
 			"renameSuccess": "档案已重命名",
 			"skin": "皮肤",
 			"cape": "披风",

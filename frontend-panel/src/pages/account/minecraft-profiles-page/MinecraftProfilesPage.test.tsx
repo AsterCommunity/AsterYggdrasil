@@ -639,6 +639,23 @@ describe("MinecraftProfilesPage", () => {
 		).toBeInTheDocument();
 	});
 
+	it("opens the same actions from the identity card right-click menu", async () => {
+		await renderPage();
+		fireEvent.contextMenu(screen.getByTestId("profile-card-profile-two"), {
+			clientX: 24,
+			clientY: 24,
+		});
+		fireEvent.click(
+			await screen.findByTestId("profile-card-delete-action-profile-two"),
+		);
+		const dialog = topDialog();
+		expect(
+			within(dialog).getByText(
+				'profiles.deleteProfileDescription {"name":"SecondName"}',
+			),
+		).toBeInTheDocument();
+	});
+
 	it("shows the profile quota hint and blocks creation when the limit is reached", async () => {
 		useAuthStore.setState({
 			user: quotaUser({

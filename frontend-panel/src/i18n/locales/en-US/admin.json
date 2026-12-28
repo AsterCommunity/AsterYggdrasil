@@ -195,7 +195,7 @@
 			"profileName": "Player name",
 			"renameAction": "Rename identity",
 			"renameTitle": "Rename Minecraft identity",
-			"renameDescription": "The identity UUID and texture bindings stay unchanged. Launcher tokens for this identity must refresh before they can be used again.",
+			"renameDescription": "The UUID and texture bindings stay the same. Launchers using this identity need a refreshed sign-in before they work again",
 			"renameSuccess": "Profile renamed",
 			"skin": "Skin",
 			"cape": "Cape",

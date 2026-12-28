@@ -5,9 +5,15 @@ import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination"
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+	ContextMenu,
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuSeparator,
+	ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
 	DropdownMenu,
 	DropdownMenuContent,
-	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
@@ -329,118 +335,146 @@ function ProfileCard({
 	const { t } = useTranslation();
 
 	return (
-		<div
-			data-testid={`profile-card-${profile.id}`}
-			className={cn(
-				"flex items-center gap-2 rounded-xl p-2.5 transition-colors duration-150",
-				selected
-					? "bg-primary-soft/75"
-					: "bg-secondary/45 hover:bg-secondary/75",
-			)}
-		>
-			<button
-				type="button"
-				onClick={() => dispatch({ type: "selectedUuid", value: profile.id })}
-				className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1 py-0.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
+		<ContextMenu>
+			<ContextMenuTrigger
+				data-testid={`profile-card-${profile.id}`}
+				className={cn(
+					"flex items-center gap-2 rounded-xl p-2.5 transition-colors duration-150",
+					selected
+						? "bg-primary-soft/75"
+						: "bg-secondary/45 hover:bg-secondary/75",
+				)}
 			>
-				<MinecraftSkinAvatar
-					name={profile.name}
-					testId={`profile-skin-avatar-${profile.id}`}
-					imageTestId={`profile-skin-avatar-image-${profile.id}`}
-					skinUrl={skinUrl}
-					className="size-12"
-				/>
-				<span className="min-w-0 flex-1">
-					<span className="flex min-w-0 items-center gap-2">
-						<span className="truncate font-semibold text-foreground">
-							{profile.name}
+				<button
+					type="button"
+					onClick={() => dispatch({ type: "selectedUuid", value: profile.id })}
+					className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1 py-0.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
+				>
+					<MinecraftSkinAvatar
+						name={profile.name}
+						testId={`profile-skin-avatar-${profile.id}`}
+						imageTestId={`profile-skin-avatar-image-${profile.id}`}
+						skinUrl={skinUrl}
+						className="size-12"
+					/>
+					<span className="min-w-0 flex-1">
+						<span className="flex min-w-0 items-center gap-2">
+							<span className="truncate font-semibold text-foreground">
+								{profile.name}
+							</span>
+							{selected ? (
+								<Badge
+									variant="outline"
+									className="shrink-0 rounded-md border-primary/25 bg-card text-primary"
+								>
+									{t("profiles.selected")}
+								</Badge>
+							) : null}
 						</span>
-						{selected ? (
-							<Badge
-								variant="outline"
-								className="shrink-0 rounded-md border-primary/25 bg-card text-primary"
-							>
-								{t("profiles.selected")}
-							</Badge>
-						) : null}
+						<span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
+							{shortMinecraftProfileUuid(profile.id)}
+						</span>
 					</span>
-					<span className="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground">
-						{shortMinecraftProfileUuid(profile.id)}
-					</span>
-				</span>
-			</button>
-			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={
-						<Button
-							type="button"
-							size="icon"
-							variant="ghost"
-							data-testid={`profile-actions-${profile.id}`}
-							aria-label={t("profiles.moreActionsFor", {
-								name: profile.name,
-							})}
+				</button>
+				<DropdownMenu>
+					<DropdownMenuTrigger
+						render={
+							<Button
+								type="button"
+								size="icon"
+								variant="ghost"
+								data-testid={`profile-actions-${profile.id}`}
+								aria-label={t("profiles.moreActionsFor", {
+									name: profile.name,
+								})}
+							/>
+						}
+					>
+						<Icon name="DotsThree" className="size-5" />
+					</DropdownMenuTrigger>
+					<DropdownMenuContent
+						align="end"
+						className="w-44 border-border/70 bg-popover/95 p-1.5 text-popover-foreground shadow-xl shadow-black/10 backdrop-blur-xl"
+					>
+						<ProfileCardMenuItems
+							dispatch={dispatch}
+							onOpenRenameDialog={onOpenRenameDialog}
+							profile={profile}
 						/>
-					}
-				>
-					<Icon name="DotsThree" className="size-5" />
-				</DropdownMenuTrigger>
-				<DropdownMenuContent
-					align="end"
-					className="w-44 border-border/70 bg-popover/95 p-1.5 text-popover-foreground shadow-xl shadow-black/10 backdrop-blur-xl"
-				>
-					<DropdownMenuItem
-						render={
-							<button
-								type="button"
-								data-testid={`profile-textures-action-${profile.id}`}
-							/>
-						}
-						className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent focus:bg-accent"
-						onClick={() => {
-							dispatch({ type: "selectedUuid", value: profile.id });
-							dispatch({ type: "textureManageDialogOpen", value: true });
-						}}
-					>
-						<Icon name="TShirt" className="size-4 text-muted-foreground" />
-						<span>{t("profiles.manageTexturesAction")}</span>
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						render={
-							<button
-								type="button"
-								data-testid={`profile-rename-action-${profile.id}`}
-							/>
-						}
-						className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent focus:bg-accent"
-						onClick={() => onOpenRenameDialog(profile)}
-					>
-						<Icon
-							name="PencilSimple"
-							className="size-4 text-muted-foreground"
-						/>
-						<span>{t("profiles.renameShortAction")}</span>
-					</DropdownMenuItem>
-					<div className="my-1 h-px bg-border/60" />
-					<DropdownMenuItem
-						render={
-							<button
-								type="button"
-								data-testid={`profile-card-delete-action-${profile.id}`}
-							/>
-						}
-						variant="destructive"
-						className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-destructive transition-colors hover:bg-destructive/10 focus:bg-destructive/10"
-						onClick={() => {
-							dispatch({ type: "selectedUuid", value: profile.id });
-							dispatch({ type: "deleteProfileDialogOpen", value: true });
-						}}
-					>
-						<Icon name="Trash" className="size-4" />
-						<span>{t("profiles.deleteProfileAction")}</span>
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
-		</div>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			</ContextMenuTrigger>
+			<ContextMenuContent className="w-44 border-border/70 bg-popover/95 p-1.5 text-popover-foreground shadow-xl shadow-black/10 backdrop-blur-xl">
+				<ProfileCardMenuItems
+					dispatch={dispatch}
+					onOpenRenameDialog={onOpenRenameDialog}
+					profile={profile}
+				/>
+			</ContextMenuContent>
+		</ContextMenu>
+	);
+}
+
+function ProfileCardMenuItems({
+	dispatch,
+	onOpenRenameDialog,
+	profile,
+}: {
+	dispatch: ProfilesDispatch;
+	onOpenRenameDialog: (profile: { id: string; name: string }) => void;
+	profile: YggdrasilProfile;
+}) {
+	const { t } = useTranslation();
+
+	return (
+		<>
+			<ContextMenuItem
+				render={
+					<button
+						type="button"
+						data-testid={`profile-textures-action-${profile.id}`}
+					/>
+				}
+				className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent focus:bg-accent"
+				onClick={() => {
+					dispatch({ type: "selectedUuid", value: profile.id });
+					dispatch({ type: "textureManageDialogOpen", value: true });
+				}}
+			>
+				<Icon name="TShirt" className="size-4 text-muted-foreground" />
+				<span>{t("profiles.manageTexturesAction")}</span>
+			</ContextMenuItem>
+			<ContextMenuItem
+				render={
+					<button
+						type="button"
+						data-testid={`profile-rename-action-${profile.id}`}
+					/>
+				}
+				className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent focus:bg-accent"
+				onClick={() => onOpenRenameDialog(profile)}
+			>
+				<Icon name="PencilSimple" className="size-4 text-muted-foreground" />
+				<span>{t("profiles.renameShortAction")}</span>
+			</ContextMenuItem>
+			<ContextMenuSeparator className="my-1 h-px bg-border/60" />
+			<ContextMenuItem
+				render={
+					<button
+						type="button"
+						data-testid={`profile-card-delete-action-${profile.id}`}
+					/>
+				}
+				variant="destructive"
+				className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-destructive transition-colors hover:bg-destructive/10 focus:bg-destructive/10"
+				onClick={() => {
+					dispatch({ type: "selectedUuid", value: profile.id });
+					dispatch({ type: "deleteProfileDialogOpen", value: true });
+				}}
+			>
+				<Icon name="Trash" className="size-4" />
+				<span>{t("profiles.deleteProfileAction")}</span>
+			</ContextMenuItem>
+		</>
 	);
 }
