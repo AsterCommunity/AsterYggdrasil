@@ -348,7 +348,7 @@ mod tests {
             meta: YggdrasilMeta {
                 server_name: "Aster".to_string(),
                 implementation_name: "AsterYggdrasil".to_string(),
-                implementation_version: "0.1.0".to_string(),
+                implementation_version: "1.0.0".to_string(),
                 links: Some(YggdrasilMetaLinks {
                     homepage: "https://example.test/".to_string(),
                     register: None,

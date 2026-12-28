@@ -52,8 +52,8 @@ Yggdrasil 协议端点不使用项目 API envelope。`/api/v1` 仍然返回：
 当前返回：
 
 - `meta.serverName`: 来自 `yggdrasil_server_name`。
-- `meta.implementationName`: 固定为 `AsterYggdrasil`。
-- `meta.implementationVersion`: 当前 crate 版本。
+- `meta.implementationName`: 来自 `yggdrasil_implementation_name`，默认 `AsterYggdrasil`；部署方可改成自己的实现名。
+- `meta.implementationVersion`: 固定的实现标识 `1.0.0`，不代表部署版本。
 - `meta.links.homepage`: 有 `public_site_url` 时返回站点首页。
 - `meta.links.register`: 允许用户注册时返回 `/register`。
 - `meta.feature.non_email_login`: 来自 `yggdrasil_allow_profile_name_login`。
@@ -311,8 +311,8 @@ authlib-injector 明确要求材质上传/删除缺失或错误 token 返回 `40
 | `YggdrasilMetaResp` | `skinDomains` | string[] | 客户端允许加载材质的域名白名单。支持普通 host 和以点开头的域名后缀。 |
 | `YggdrasilMetaResp` | `signaturePublickey` | string | PEM 格式 RSA 公钥，用于验 `textures`、`uploadableTextures` 等 property 签名。 |
 | `YggdrasilMeta` | `serverName` | string | 服务显示名称。 |
-| `YggdrasilMeta` | `implementationName` | string | 实现名称。当前固定 `AsterYggdrasil`。 |
-| `YggdrasilMeta` | `implementationVersion` | string | 当前服务版本。 |
+| `YggdrasilMeta` | `implementationName` | string | 实现名称，来自 `yggdrasil_implementation_name`，默认 `AsterYggdrasil`。 |
+| `YggdrasilMeta` | `implementationVersion` | string | 固定的实现标识 `1.0.0`，不代表部署版本。 |
 | `YggdrasilMeta` | `links` | object? | 站点链接。authlib-injector 可展示这些入口。 |
 | `YggdrasilMeta` | `feature.non_email_login` | bool | 是否支持非邮箱登录标识。当前对应 profile name login。 |
 | `YggdrasilMeta` | `feature.enable_profile_key` | bool | 是否由服务端处理 Minecraft profile key 证书端点。 |
@@ -387,6 +387,7 @@ Minecraft services 端点是例外：非内部错误统一映射成 `401 { "path
 | Key | 作用 |
 | --- | --- |
 | `yggdrasil_server_name` | metadata `meta.serverName`。 |
+| `yggdrasil_implementation_name` | metadata `meta.implementationName`，默认 `AsterYggdrasil`。 |
 | `yggdrasil_allow_profile_name_login` | 允许 profile name 登录，同时驱动 `feature.non_email_login`。 |
 | `yggdrasil_allow_skin_upload` | 控制 Yggdrasil skin 上传能力，并影响 `uploadableTextures` property。 |
 | `yggdrasil_allow_cape_upload` | 控制 Yggdrasil cape 上传能力，并影响 `uploadableTextures` property。 |

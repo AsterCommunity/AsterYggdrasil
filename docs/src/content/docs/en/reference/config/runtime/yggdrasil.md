@@ -11,6 +11,7 @@ Common keys:
 
 ```text
 yggdrasil_server_name
+yggdrasil_implementation_name
 yggdrasil_allow_profile_name_login
 yggdrasil_allow_skin_upload
 yggdrasil_allow_cape_upload
@@ -30,6 +31,7 @@ yggdrasil_signature_private_key
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `yggdrasil_server_name` | `AsterYggdrasil` | Server name in the authlib-injector metadata |
+| `yggdrasil_implementation_name` | `AsterYggdrasil` | authlib-injector metadata `implementationName` (`implementationVersion` is fixed at `1.0.0`, not the deployment version) |
 | `yggdrasil_allow_profile_name_login` | `true` | Allow signing into launchers with a Minecraft profile name |
 | `yggdrasil_allow_skin_upload` | `true` | Allow skin uploads on profiles |
 | `yggdrasil_allow_cape_upload` | `true` | Allow cape uploads on profiles |

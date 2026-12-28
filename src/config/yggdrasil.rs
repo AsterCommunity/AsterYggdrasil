@@ -32,6 +32,11 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_yggdrasil_server_name_label", "settings_item_yggdrasil_server_name_desc")
         .in_category(CONFIG_CATEGORY_YGGDRASIL_METADATA)
         .described("Server name exposed in authlib-injector metadata");
+    /// Implementation name exposed in authlib-injector metadata.
+    pub const YGGDRASIL_IMPLEMENTATION_NAME: String = ("yggdrasil_implementation_name", || DEFAULT_YGGDRASIL_IMPLEMENTATION_NAME.to_owned())
+        .i18n("settings_item_yggdrasil_implementation_name_label", "settings_item_yggdrasil_implementation_name_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_METADATA)
+        .described("Implementation name exposed in authlib-injector metadata");
     /// Allow launcher login using Minecraft profile names.
     pub const YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN: Switch = ("yggdrasil_allow_profile_name_login", || Switch::from(true))
         .i18n("settings_item_yggdrasil_allow_profile_name_login_label", "settings_item_yggdrasil_allow_profile_name_login_desc")
@@ -109,6 +114,8 @@ aster_forge_config::define_config_group! {
 
 /// Server name reported in authlib-injector metadata by default.
 pub const DEFAULT_YGGDRASIL_SERVER_NAME: &str = "AsterYggdrasil";
+/// Implementation name reported in authlib-injector metadata by default.
+pub const DEFAULT_YGGDRASIL_IMPLEMENTATION_NAME: &str = "AsterYggdrasil";
 /// Canonical API root appended to public base URLs when building
 /// authlib-injector metadata links.
 pub const DEFAULT_YGGDRASIL_API_ROOT: &str = "/api/yggdrasil";
@@ -163,6 +170,8 @@ pub const DEFAULT_YGGDRASIL_SKIN_DOMAINS: &[&str] = &[".minecraft.net", ".mojang
 pub struct RuntimeYggdrasilPolicy {
     /// Server name exposed in authlib-injector metadata.
     pub server_name: String,
+    /// Implementation name exposed in authlib-injector metadata.
+    pub implementation_name: String,
     /// Whether launcher login by profile name is allowed.
     pub allow_profile_name_login: bool,
     /// Whether skin uploads are accepted.
@@ -236,6 +245,7 @@ impl RuntimeYggdrasilPolicy {
         );
         Ok(Self {
             server_name: YGGDRASIL_SERVER_NAME.read(values)?,
+            implementation_name: YGGDRASIL_IMPLEMENTATION_NAME.read(values)?,
             allow_profile_name_login: YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN.read(values)?.get(),
             allow_skin_upload: YGGDRASIL_ALLOW_SKIN_UPLOAD.read(values)?.get(),
             allow_cape_upload: YGGDRASIL_ALLOW_CAPE_UPLOAD.read(values)?.get(),

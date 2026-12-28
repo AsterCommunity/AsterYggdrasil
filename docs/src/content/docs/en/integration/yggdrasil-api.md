@@ -54,8 +54,8 @@ GET /api/yggdrasil/
 Metadata includes:
 
 - `meta.serverName`: display name.
-- `meta.implementationName`: implementation name, currently `AsterYggdrasil`.
-- `meta.implementationVersion`: running service version.
+- `meta.implementationName`: implementation name, from `yggdrasil_implementation_name`, default `AsterYggdrasil`.
+- `meta.implementationVersion`: the fixed implementation identifier `1.0.0`; it does not represent the deployment version.
 - `meta.feature.non_email_login`: whether non-email login is allowed, controlled by `yggdrasil_allow_profile_name_login`.
 - `skinDomains`: texture URL domain allowlist.
 - `signaturePublickey`: RSA public key used to verify signed profile properties.

@@ -1,18 +1,24 @@
 use super::{
-    DEFAULT_YGGDRASIL_MAX_TEXTURE_PIXELS, DEFAULT_YGGDRASIL_SERVER_NAME, PublicBaseUrls,
-    RuntimeYggdrasilPolicy, SignaturePublicKeyPem, SkinDomains, TexturePublicBaseUrl,
+    DEFAULT_YGGDRASIL_IMPLEMENTATION_NAME, DEFAULT_YGGDRASIL_MAX_TEXTURE_PIXELS,
+    DEFAULT_YGGDRASIL_SERVER_NAME, PublicBaseUrls, RuntimeYggdrasilPolicy, SignaturePublicKeyPem,
+    SkinDomains, TexturePublicBaseUrl,
 };
 use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::config::test_support::snapshot;
 use crate::config::yggdrasil::{
-    YGGDRASIL_MAX_ACTIVE_TOKENS, YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SERVER_NAME,
-    YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SKIN_DOMAINS, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
+    YGGDRASIL_IMPLEMENTATION_NAME, YGGDRASIL_MAX_ACTIVE_TOKENS, YGGDRASIL_PUBLIC_BASE_URL,
+    YGGDRASIL_SERVER_NAME, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SKIN_DOMAINS,
+    YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
 };
 
 #[test]
 fn the_policy_has_the_declared_defaults() {
     let policy = RuntimeYggdrasilPolicy::build(&snapshot(&[])).unwrap();
     assert_eq!(policy.server_name, DEFAULT_YGGDRASIL_SERVER_NAME);
+    assert_eq!(
+        policy.implementation_name,
+        DEFAULT_YGGDRASIL_IMPLEMENTATION_NAME
+    );
     assert!(policy.allow_profile_name_login && policy.allow_skin_upload);
     assert_eq!(
         policy.max_texture_pixels,
@@ -22,6 +28,18 @@ fn the_policy_has_the_declared_defaults() {
     assert!(policy.public_base_urls.is_empty());
     assert!(policy.signature_private_key.envelope().is_none());
     assert_eq!(policy.uploadable_textures_value(), "skin,cape");
+}
+
+/// A configured implementation name replaces the default independently of the server name.
+#[test]
+fn the_implementation_name_is_configured_separately_from_the_server_name() {
+    let policy = RuntimeYggdrasilPolicy::build(&snapshot(&[
+        (YGGDRASIL_SERVER_NAME.key(), "Seed Yggdrasil"),
+        (YGGDRASIL_IMPLEMENTATION_NAME.key(), "Seed Auth"),
+    ]))
+    .unwrap();
+    assert_eq!(policy.server_name, "Seed Yggdrasil");
+    assert_eq!(policy.implementation_name, "Seed Auth");
 }
 
 /// The pre-adoption fixture's server name and site origin (MANIFEST §13) read back, and the

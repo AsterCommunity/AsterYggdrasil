@@ -311,6 +311,8 @@
 	"settings_item_mail_template_sign_in_method_added_html_desc": "HTML template sent when an external provider's account is linked to an account. It carries no link.",
 	"settings_item_yggdrasil_server_name_label": "Yggdrasil server name",
 	"settings_item_yggdrasil_server_name_desc": "Server name exposed to launchers through authlib-injector metadata.",
+	"settings_item_yggdrasil_implementation_name_label": "Yggdrasil implementation name",
+	"settings_item_yggdrasil_implementation_name_desc": "Implementation name exposed to launchers through authlib-injector metadata implementationName, default AsterYggdrasil; implementationVersion is fixed at 1.0.0 and does not represent the deployment version.",
 	"settings_item_yggdrasil_allow_profile_name_login_label": "Profile-name login",
 	"settings_item_yggdrasil_allow_profile_name_login_desc": "Allow launcher login using Minecraft profile names.",
 	"settings_item_yggdrasil_allow_skin_upload_label": "Skin upload",

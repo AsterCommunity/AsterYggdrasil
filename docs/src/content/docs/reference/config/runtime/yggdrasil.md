@@ -11,6 +11,7 @@ description: "运行时配置的 yggdrasil 组：协议策略、上传开关、t
 
 ```text
 yggdrasil_server_name
+yggdrasil_implementation_name
 yggdrasil_allow_profile_name_login
 yggdrasil_allow_skin_upload
 yggdrasil_allow_cape_upload
@@ -30,6 +31,7 @@ yggdrasil_signature_private_key
 | 键 | 默认值 | 作用 |
 | --- | --- | --- |
 | `yggdrasil_server_name` | `AsterYggdrasil` | authlib-injector metadata 中的服务器名 |
+| `yggdrasil_implementation_name` | `AsterYggdrasil` | authlib-injector metadata 中的 implementationName（`implementationVersion` 固定 `1.0.0`，不代表部署版本） |
 | `yggdrasil_allow_profile_name_login` | `true` | 允许用 Minecraft 档案名登录启动器 |
 | `yggdrasil_allow_skin_upload` | `true` | 允许档案上传皮肤 |
 | `yggdrasil_allow_cape_upload` | `true` | 允许档案上传披风 |

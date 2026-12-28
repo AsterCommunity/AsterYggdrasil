@@ -3,6 +3,11 @@ use crate::runtime::RuntimeConfigRuntimeState;
 use crate::services::yggdrasil::signature;
 use aster_yggdrasil_protocol::{YggdrasilMeta, YggdrasilMetaLinks, YggdrasilMetaResp};
 
+/// The fixed `meta.implementationVersion` authlib-injector metadata advertises. It identifies
+/// the implementation, not the deployment: it never follows the crate version, so unauthenticated
+/// callers cannot fingerprint the running release.
+pub const IMPLEMENTATION_VERSION: &str = "1.0.0";
+
 /// Builds the authlib-injector server metadata response (`GET /`): server
 /// name, implementation info, feature flags, skin domains, and the signature
 /// public key used to verify signed texture responses.
@@ -13,8 +18,8 @@ pub fn metadata<S: RuntimeConfigRuntimeState>(state: &S) -> YggdrasilMetaResp {
     YggdrasilMetaResp {
         meta: YggdrasilMeta {
             server_name: policy.server_name.clone(),
-            implementation_name: "AsterYggdrasil".to_string(),
-            implementation_version: env!("CARGO_PKG_VERSION").to_string(),
+            implementation_name: policy.implementation_name.clone(),
+            implementation_version: IMPLEMENTATION_VERSION.to_string(),
             links: meta_links(runtime_config),
             feature_non_email_login: policy.allow_profile_name_login,
             feature_enable_profile_key: policy.enable_profile_key,
