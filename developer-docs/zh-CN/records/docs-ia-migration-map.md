@@ -143,8 +143,11 @@ Astro `redirects` 配置；zh+en 由 flatMap 自动展开 `/en` 前缀版本。
 - **批 1（工程件批）✅** c136bbb4：editLink、llms-txt、logo 双变体 + 迁移地图入库。build 绿，llms.txt 生成，双变体进构建产物。
 - **批 2（IA 移动批）✅** f3f3118e：§3 全部页面移动、收缩改造与新增页，sidebar 重写，23 条 redirect ×2 语言，站内链接全量更新，en 同步。build 绿（64 内容页 + 46 redirect 页），行数比 0.85-1.15。
 - **批 3（拆页批）✅** a32aeb57：configuration.md 626 行拆为 `/reference/config/` 19 页 ×2 语言（observability 并入静态组），`/reference/configuration` → `/reference/config` redirect，sidebar 挂配置子树，Railway 入口进 README 与部署页。build 绿（100 内容页），原页逐节可追溯。
-- **批 4（收尾批）进行中** 185d063b：首页按 Drive 模型重写（SVG wordmark + 能力列举 tagline + 按目的走 + tip + 尾部 CardGrid），顶栏重写，docs-contributing 分区节重写，developer sidebar 补页，依赖升级，cli 笔误修正。剩余：全部页面按 `agent-guidelines/docs-writing.md` 规范重写叙述层，issue 收官评论。
-- **批 5（文风重写批）**：按 docs-writing.md 规范重写全部叙述文字（开头定位段、免读许可、判断句、立场声明），字段表/命令/API 路径零改动，en 同步。
+- **批 4（收尾批）✅** 185d063b：首页按 Drive 模型重写（SVG wordmark + 能力列举 tagline + 按目的走 + tip + 尾部 CardGrid），顶栏重写，docs-contributing 分区节重写，developer sidebar 补页，依赖升级（astro 7.5.3 / starlight 0.43.4 / links-validator 0.27.2 / playwright 1.66.1），cli 笔误修正（存探活→存活探活）。
+- **批 5（文风重写批）✅** de9c19d6：50 页 ×2 语言按 docs-writing.md 规范重写叙述层；quick-start 单独照 Drive quick-trial 完整模板重做——欢迎段 + 三类人 + 官方 Docker 镜像首跑（含 chown 10001 警示与"为什么默认 SQLite"判断段）+ 账号中心 UI 路径 + 启动器登录验收时刻 + "然后呢"收尾；hero tagline 的 first-line 特殊样式移除以对齐 Drive。
+- **批 5.5（Drive 结构对照批）✅** c36fb7fd：四个分区 agent 拿 Drive 对应页逐页套结构——deploy（"三件事"框架、编号场景步、给自己的安心检查）、admin（菜单地图、克制立场段、按 frontend-panel i18n 核实的 UI 路径）、start+players（三条主路径、一个心智模型、按任务找页面）、integration+reference（分区欢迎与免读、接得上定义、about 立场收尾）；冻结节（离线迁移 46 行、升级清单 11 条、封禁错误码表）逐字节未动；en/docker 的 trusted proxies 事实漂移顺手修复。
+- **批 6（API 密度批）✅** a7e31206：players 与 admin 任务页的 `/api/v1` 清单块全部改为真实界面操作（按钮名对照 frontend-panel i18n），协议端点保留在 integration 区，封禁错误码表保留为契约；developer 站新增管理 API 速查页（62 端点 ×2 语言，从原清单搬运并对照 route 源码核实语义），跨站指针用绝对 URL（Drive 同款处理）。构建绿，中英行数比 0.85-1.15 全过。
+- 后续跟进（不在本 issue 范围）：starlight-openapi 接入 developer 站，用 OpenAPI 导出测试生成机器对齐的 API 参考，替代手工速查页。
 
 ## 7. 中英同步策略
 
