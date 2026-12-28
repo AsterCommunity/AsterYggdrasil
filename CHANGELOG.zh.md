@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.0-beta.5] - 2026-12-29
+
 ### Added
 
 - **`/auth/me` 返回重新验证方式** — `GET /api/v1/auth/me` 新增 `reverify`（`password`、`passkey`、`totp`、`provider_only` 或 `unavailable`）：操作要求近期登录而会话已过期时，账号能在原地确认身份的第一个方式；没有任何可确认方式且已绑定外部登录时为 `provider_only`，客户端引导用户回到 provider 重新登录；什么都不可用时为 `unavailable`。无锁读取的提示：操作与确认会再次核对该方式。
@@ -806,7 +808,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 前端 189 个 TS/TSX 文件
 - Rust Edition 2024, MSRV 1.94.0
 
-[Unreleased]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.4...HEAD
+[Unreleased]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.5...HEAD
+[v0.1.0-beta.5]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.4...v0.1.0-beta.5
 [v0.1.0-beta.4]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.3...v0.1.0-beta.4
 [v0.1.0-beta.3]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.2...v0.1.0-beta.3
 [v0.1.0-beta.2]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.1...v0.1.0-beta.2

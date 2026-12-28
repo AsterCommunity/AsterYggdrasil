@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.0-beta.5] - 2026-12-29
+
 ### Added
 
 - **Reverify hint on `/auth/me`** — `GET /api/v1/auth/me` now carries `reverify` (`password`, `passkey`, `totp`, `provider_only` or `unavailable`): the first method that can confirm the account in place when an operation needs a recent sign-in the session no longer has, `provider_only` when no form can confirm it and the client should guide the user back through their linked provider, and `unavailable` when nothing can. A hint read without a lock: the operation and the confirmation check the method again.
@@ -806,7 +808,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 189 frontend TS/TSX files
 - Rust Edition 2024, MSRV 1.94.0
 
-[Unreleased]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.4...HEAD
+[Unreleased]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.5...HEAD
+[v0.1.0-beta.5]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.4...v0.1.0-beta.5
 [v0.1.0-beta.4]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.3...v0.1.0-beta.4
 [v0.1.0-beta.3]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.2...v0.1.0-beta.3
 [v0.1.0-beta.2]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.1...v0.1.0-beta.2
