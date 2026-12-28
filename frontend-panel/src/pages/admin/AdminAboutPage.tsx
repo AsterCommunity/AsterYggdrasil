@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AsterYggdrasilWordmark } from "@/components/common/AsterYggdrasilWordmark";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AdminPageShell } from "@/components/layout/AdminPageShell";
-import { BrandMark } from "@/components/layout/BrandMark";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import { Icon, type IconName } from "@/components/ui/icon";
@@ -189,18 +189,10 @@ export default function AdminAboutPage() {
 
 			<section className="space-y-6">
 				<div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-					<div className="flex min-w-0 items-center gap-3">
-						<BrandMark
-							branding={branding}
-							className="size-12 shrink-0"
-							wordmarkClassName="h-auto w-full max-w-[300px] md:max-w-[340px]"
-						/>
-						{!branding.wordmarkDarkUrl ? (
-							<span className="truncate text-2xl font-semibold tracking-normal text-foreground md:text-3xl">
-								{branding.title || t("brand.name")}
-							</span>
-						) : null}
-					</div>
+					<AsterYggdrasilWordmark
+						alt={branding.title || t("brand.name")}
+						className="h-auto w-full max-w-[300px] md:max-w-[340px]"
+					/>
 					<div className="flex shrink-0 flex-wrap items-center gap-2">
 						<Badge
 							variant="outline"

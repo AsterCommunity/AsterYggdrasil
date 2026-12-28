@@ -494,7 +494,7 @@ describe("route guards: guest-only gate", () => {
 
 		expect(await screen.findByText("Already signed in")).toBeInTheDocument();
 		expect(
-			screen.getByRole("link", { name: "Open workbench" }),
+			screen.getByRole("link", { name: "Open personal space" }),
 		).toHaveAttribute("href", "/app/account");
 		expect(screen.queryByText("account-route")).not.toBeInTheDocument();
 		expect(screen.queryByText("login-route")).not.toBeInTheDocument();

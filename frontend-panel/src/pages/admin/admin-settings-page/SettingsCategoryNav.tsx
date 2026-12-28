@@ -72,9 +72,7 @@ function CategoryButton({
 			aria-current={active ? "page" : undefined}
 			className={cn(
 				"h-auto w-full justify-start whitespace-normal px-3 py-2.5 text-left",
-				active
-					? "bg-emerald-600 text-white dark:bg-emerald-500/18 dark:text-emerald-100"
-					: "text-muted-foreground",
+				active ? "bg-primary text-primary-foreground" : "text-muted-foreground",
 			)}
 		>
 			<Icon name={meta.icon} className="size-4 shrink-0" aria-hidden="true" />

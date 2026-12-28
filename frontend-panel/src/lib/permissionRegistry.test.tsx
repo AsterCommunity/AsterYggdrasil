@@ -169,7 +169,9 @@ describe("useRegistryPermissions", () => {
 		await i18next.changeLanguage("zh-CN");
 
 		const { unmount } = render(<LabelList module={staticRegistry} />);
-		expect(await screen.findByText("材质上传与衣柜管理")).toBeInTheDocument();
+		expect(
+			await screen.findByText("材质上传与材质衣柜管理"),
+		).toBeInTheDocument();
 		await vi.waitFor(() => expect(warn).toHaveBeenCalled());
 		unmount();
 
@@ -206,7 +208,7 @@ describe("permissionLabel", () => {
 	it("falls back to the static key, never to another language's bundle", async () => {
 		installPermissionLocalizations(backendBundle("en-US"), "en-US", i18next);
 		await i18next.changeLanguage("zh-CN");
-		expect(permissionLabel(textureUpload, t)).toBe("材质上传与衣柜管理");
+		expect(permissionLabel(textureUpload, t)).toBe("材质上传与材质衣柜管理");
 	});
 
 	it("falls back to the descriptor label when no translation exists", async () => {

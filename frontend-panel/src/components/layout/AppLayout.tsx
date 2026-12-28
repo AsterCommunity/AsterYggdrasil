@@ -45,12 +45,13 @@ function writeStoredDesktopSidebarExpanded(expanded: boolean) {
 	);
 }
 
-function scrollToPageTop() {
+function scrollToPageTop(scrollContainer?: HTMLElement | null) {
 	if (typeof window === "undefined") {
 		return;
 	}
 
 	window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+	scrollContainer?.scrollTo({ top: 0, left: 0, behavior: "auto" });
 }
 
 export function AppLayout({ scope }: { scope?: ShellScope }) {
@@ -67,6 +68,7 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 	);
 	const pathname = location.pathname;
 	const hash = location.hash;
+	const mainRef = useRef<HTMLElement | null>(null);
 	const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 	const [sidebarView, setSidebarView] = useState<"account" | "admin">(() =>
 		pathname.startsWith(adminPaths.home) ? "admin" : "account",
@@ -124,7 +126,7 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 		setMobileSidebarOpen(false);
 		setSidebarView(pathname.startsWith(adminPaths.home) ? "admin" : "account");
 		if (!hash) {
-			scrollToPageTop();
+			scrollToPageTop(mainRef.current);
 		}
 	}, [hash, pathname]);
 
@@ -149,11 +151,13 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 		<div
 			data-theme-surface="chrome"
 			className={cn(
-				"app-shell min-h-dvh text-foreground",
-				isAdminScope ? "admin-shell" : "bg-background",
+				"app-shell text-foreground",
+				isAdminScope
+					? "admin-shell h-dvh overflow-hidden"
+					: "min-h-dvh bg-background",
 			)}
 		>
-			<div className="min-h-dvh lg:flex">
+			<div className={cn(isAdminScope ? "flex h-dvh" : "min-h-dvh lg:flex")}>
 				<ShellSidebar
 					branding={branding}
 					desktopCollapsed={!desktopSidebarExpanded}
@@ -166,10 +170,17 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 					activeView={sidebarView}
 					onViewChange={setSidebarView}
 				/>
-				<div className="min-w-0 lg:flex-1">
+				<div
+					className={cn(
+						"min-w-0 lg:flex-1",
+						isAdminScope &&
+							"flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+					)}
+				>
 					<ShellTopbar
 						branding={branding}
 						desktopSidebarExpanded={desktopSidebarExpanded}
+						fixedShell={isAdminScope}
 						isAdminScope={isAdminScope}
 						mobileSidebarOpen={mobileSidebarOpen}
 						onDesktopSidebarToggle={handleDesktopSidebarToggle}
@@ -177,8 +188,17 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 						onLogout={() => void handleLogout()}
 						user={user}
 					/>
-					<main>
-						<div>
+					<main
+						className={cn(
+							isAdminScope &&
+								"flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+						)}
+					>
+						<div
+							className={cn(
+								isAdminScope && "flex min-h-0 min-w-0 flex-1 flex-col",
+							)}
+						>
 							<Suspense
 								fallback={
 									isAdminScope ? <AdminRouteFallback /> : <AppRouteFallback />

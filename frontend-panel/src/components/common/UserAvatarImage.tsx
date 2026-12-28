@@ -47,7 +47,7 @@ export function UserAvatarImage({
 	return (
 		<div
 			className={cn(
-				"flex shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-muted/70 font-semibold text-muted-foreground ring-1 ring-border/60",
+				"flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted/70 font-semibold text-muted-foreground ring-1 ring-border/60",
 				SIZE_CLASS_MAP[size],
 				className,
 			)}

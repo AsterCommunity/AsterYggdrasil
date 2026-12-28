@@ -596,7 +596,7 @@ function ShellSidebarFooter({
 					name={displayName}
 					avatar={user.profile?.avatar}
 					size="sm"
-					className="rounded-lg bg-primary-soft text-primary ring-border/60"
+					className="rounded-full bg-primary-soft text-primary ring-border/60"
 				/>
 				{!collapsed ? (
 					<>

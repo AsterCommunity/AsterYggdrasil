@@ -60,7 +60,6 @@ export function AuthUserMenu({
 			? firstAdminPathForScopes(user.operator_scopes ?? [])
 			: null;
 	const adminEntryPath = isAdmin ? adminPaths.settings : firstOperatorAdminPath;
-	const isAdminScope = scope === "admin";
 	const isAppScope = scope !== "public";
 
 	return (
@@ -72,8 +71,7 @@ export function AuthUserMenu({
 						variant="ghost"
 						size="sm"
 						className={cn(
-							"h-10 min-w-0 max-w-60 gap-2 rounded-full border border-border/60 px-1.5 pr-1.5 shadow-xs hover:bg-card aria-expanded:bg-card sm:pr-2.5",
-							isAdminScope ? "bg-card/65" : "bg-card/70",
+							"h-10 min-w-0 max-w-60 gap-2 rounded-full px-1.5 hover:bg-secondary/60 aria-expanded:bg-secondary/60 sm:px-2",
 							className,
 						)}
 						aria-label={displayName}
@@ -84,7 +82,7 @@ export function AuthUserMenu({
 					name={displayName}
 					avatar={avatar}
 					size="sm"
-					className="rounded-xl bg-muted/80 text-muted-foreground ring-border/60"
+					className="rounded-full bg-muted/80 text-muted-foreground ring-border/60"
 				/>
 				<span className="hidden min-w-0 max-w-28 truncate text-sm font-semibold sm:block">
 					{displayName}
@@ -111,7 +109,7 @@ export function AuthUserMenu({
 						name={displayName}
 						avatar={avatar}
 						size="md"
-						className="rounded-xl bg-muted/70 text-muted-foreground ring-border/60"
+						className="rounded-full bg-muted/70 text-muted-foreground ring-border/60"
 					/>
 					<div className="min-w-0">
 						<div className="truncate text-sm font-semibold text-popover-foreground">
@@ -119,7 +117,7 @@ export function AuthUserMenu({
 						</div>
 						<div className="mt-0.5 text-xs text-muted-foreground">
 							<span className="truncate">
-								{userName}
+								@{userName}
 								{user.role ? ` · ${user.role}` : ""}
 							</span>
 						</div>

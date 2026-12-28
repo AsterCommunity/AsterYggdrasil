@@ -128,6 +128,7 @@ describe("AppLayout", () => {
 			"/app/account/wardrobe",
 			"/textures",
 			"/app/account/settings",
+			"/app/account/audit",
 			"/app/account/help",
 		]);
 		expect(within(sidebarNav).getByText("Workspace")).toBeVisible();

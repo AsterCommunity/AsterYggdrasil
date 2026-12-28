@@ -11,6 +11,7 @@ import type { AuthUserInfo } from "@/types/api";
 export function ShellTopbar({
 	branding,
 	desktopSidebarExpanded,
+	fixedShell = false,
 	isAdminScope,
 	mobileSidebarOpen,
 	onDesktopSidebarToggle,
@@ -20,6 +21,8 @@ export function ShellTopbar({
 }: {
 	branding: AppliedBranding;
 	desktopSidebarExpanded: boolean;
+	/** Rendered inside a fixed-height app shell: the topbar stays in flow. */
+	fixedShell?: boolean;
 	isAdminScope: boolean;
 	mobileSidebarOpen: boolean;
 	onDesktopSidebarToggle: () => void;
@@ -38,7 +41,12 @@ export function ShellTopbar({
 	return (
 		<header
 			data-theme-surface="chrome"
-			className="sticky top-0 z-30 bg-background/55 backdrop-blur-xl"
+			className={cn(
+				"z-30 shrink-0 backdrop-blur-xl",
+				fixedShell
+					? "border-b border-border/60 bg-background/85"
+					: "sticky top-0 bg-background/55",
+			)}
 		>
 			<div className="flex min-h-14 items-center gap-2 px-4 sm:px-6 lg:px-7">
 				<Button
@@ -89,16 +97,16 @@ export function ShellTopbar({
 					<Link
 						reloadDocument
 						to="/"
-						className="group flex min-w-0 items-center gap-3 lg:hidden"
+						className="group flex min-w-0 items-center gap-2.5"
 					>
 						<BrandMark
 							branding={branding}
 							className="size-9 shrink-0 object-contain transition-transform group-hover:-translate-y-0.5"
-							wordmarkClassName="h-9 max-w-40"
+							wordmarkClassName="h-8 max-w-36"
 						/>
-						<span className="hidden min-w-0 sm:block">
-							<span className="block truncate text-sm font-semibold">
-								{branding.title || t("brand.name")}
+						<span className="min-w-0">
+							<span className="block truncate text-sm font-semibold text-foreground sm:text-base">
+								{t("shell.sections.admin")}
 							</span>
 						</span>
 					</Link>

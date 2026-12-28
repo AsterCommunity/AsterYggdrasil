@@ -6,7 +6,7 @@ describe("account copy regressions", () => {
 	it("warns that wardrobe deletion can remove local files and unbind profiles", () => {
 		expect(zhAccount.wardrobe.deleteDialogDescription).toContain("材质文件");
 		expect(zhAccount.wardrobe.deleteDialogDescription).toContain(
-			"解除当前材质绑定",
+			"解除当前绑定",
 		);
 		expect(zhAccount.wardrobe.deleteDialogDescription).not.toContain(
 			"不会被解绑",

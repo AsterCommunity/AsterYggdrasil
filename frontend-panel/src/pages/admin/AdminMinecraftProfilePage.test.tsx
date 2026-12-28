@@ -174,12 +174,12 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "Rename profile",
+				name: "Rename identity",
 			}),
 		);
 
 		const dialog = screen.getByRole("dialog");
-		const input = within(dialog).getByLabelText("Profile name");
+		const input = within(dialog).getByLabelText("Player name");
 		expect(input).toHaveValue("AdminOld");
 		fireEvent.change(input, { target: { value: " AdminNew " } });
 		fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -278,13 +278,13 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "Delete profile",
+				name: "Delete identity",
 			}),
 		);
 
 		expect(
 			screen.getByRole("dialog", {
-				name: "Delete this Minecraft profile?",
+				name: "Delete this Minecraft identity?",
 			}),
 		).toBeInTheDocument();
 	});
@@ -327,7 +327,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		}
 		expect(
 			screen.getByRole("button", {
-				name: "Rename profile",
+				name: "Rename identity",
 			}),
 		).toHaveClass("w-full", "sm:w-auto");
 	});
@@ -338,12 +338,12 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "Rename profile",
+				name: "Rename identity",
 			}),
 		);
 
 		let dialog = screen.getByRole("dialog");
-		fireEvent.change(within(dialog).getByLabelText("Profile name"), {
+		fireEvent.change(within(dialog).getByLabelText("Player name"), {
 			target: { value: "" },
 		});
 		expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
@@ -356,7 +356,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "Rename profile",
+				name: "Rename identity",
 			}),
 		);
 		dialog = screen.getByRole("dialog");
@@ -374,11 +374,11 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "Rename profile",
+				name: "Rename identity",
 			}),
 		);
 		const dialog = screen.getByRole("dialog");
-		fireEvent.change(within(dialog).getByLabelText("Profile name"), {
+		fireEvent.change(within(dialog).getByLabelText("Player name"), {
 			target: { value: "TakenName" },
 		});
 		fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));

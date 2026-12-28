@@ -34,10 +34,10 @@ describe("i18n lazy locale loading", () => {
 		]);
 
 		expect(i18next.t("account.profilesValue", { count: 3, lng: "en-US" })).toBe(
-			"3 profiles",
+			"3 identities",
 		);
 		expect(i18next.t("account.profilesValue", { count: 1, lng: "en-US" })).toBe(
-			"1 profile",
+			"1 identity",
 		);
 	});
 

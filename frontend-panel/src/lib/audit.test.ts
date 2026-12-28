@@ -186,8 +186,8 @@ describe("audit i18n helpers", () => {
 		const t = await tFor("zh-CN");
 		const entry = renameAuditEntry();
 
-		expect(formatAuditSummary(t, entry)).toBe("重命名 Minecraft 角色档案");
-		expect(formatAuditTarget(t, entry)).toBe("RenameNew · Minecraft 角色档案");
+		expect(formatAuditSummary(t, entry)).toBe("重命名 Minecraft 玩家身份");
+		expect(formatAuditTarget(t, entry)).toBe("RenameNew · Minecraft 玩家身份");
 		expect(formatAuditDetail(t, entry)).toBe(
 			"已将 RenameOld 改名为 RenameNew，临时失效 1 个 token",
 		);
@@ -197,8 +197,8 @@ describe("audit i18n helpers", () => {
 		const t = await tFor("en-US");
 		const entry = renameAuditEntry();
 
-		expect(formatAuditSummary(t, entry)).toBe("Renamed Minecraft profile");
-		expect(formatAuditTarget(t, entry)).toBe("RenameNew · Minecraft profile");
+		expect(formatAuditSummary(t, entry)).toBe("Renamed Minecraft identity");
+		expect(formatAuditTarget(t, entry)).toBe("RenameNew · Minecraft identity");
 		expect(formatAuditDetail(t, entry)).toBe(
 			"Renamed RenameOld to RenameNew; temporarily invalidated 1 token(s)",
 		);
@@ -214,7 +214,7 @@ describe("audit i18n helpers", () => {
 			},
 		};
 
-		expect(formatAuditSummary(t, entry)).toBe("重命名 Minecraft 角色档案");
+		expect(formatAuditSummary(t, entry)).toBe("重命名 Minecraft 玩家身份");
 		expect(formatAuditDetail(t, entry)).toBeUndefined();
 	});
 

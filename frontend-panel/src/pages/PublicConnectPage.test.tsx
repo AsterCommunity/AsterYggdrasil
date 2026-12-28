@@ -84,7 +84,7 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your Minecraft identity and skin hub/,
+				name: /Your Minecraft identity and skins/,
 			}),
 		).toBeInTheDocument();
 		expect(
@@ -94,18 +94,18 @@ describe("PublicConnectPage", () => {
 		expect(
 			screen.getByRole("link", { name: "Login / Register" }),
 		).toHaveAttribute("href", "/app/login");
-		expect(screen.getByRole("link", { name: /Get started/ })).toHaveAttribute(
+		expect(screen.getByRole("link", { name: /Sign in/ })).toHaveAttribute(
 			"href",
 			"/app/login",
 		);
 		expect(screen.queryByText("Learn more")).not.toBeInTheDocument();
-		expect(screen.getByText("Safe and reliable")).toBeInTheDocument();
-		expect(screen.getByText("Skin management")).toBeInTheDocument();
-		expect(screen.getByText("Fast and stable")).toBeInTheDocument();
-		expect(screen.getByText("Server support")).toBeInTheDocument();
-		expect(screen.getByText("Developer friendly")).toBeInTheDocument();
-		expect(screen.getByText("Skin ecosystem")).toBeInTheDocument();
-		expect(screen.getByText("Community driven")).toBeInTheDocument();
+		expect(screen.getByText("Account security")).toBeInTheDocument();
+		expect(screen.getByText("Skins and capes")).toBeInTheDocument();
+		expect(screen.getByText("Self-hosted")).toBeInTheDocument();
+		expect(screen.getByText("Server access")).toBeInTheDocument();
+		expect(screen.getByText("API and docs")).toBeInTheDocument();
+		expect(screen.getByText("Wardrobe")).toBeInTheDocument();
+		expect(screen.getByText("Public sharing")).toBeInTheDocument();
 	});
 
 	it("renders the public entry through the shared public shell", async () => {
@@ -114,7 +114,7 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your Minecraft identity and skin hub/,
+				name: /Your Minecraft identity and skins/,
 			}),
 		).toBeInTheDocument();
 
@@ -142,10 +142,10 @@ describe("PublicConnectPage", () => {
 		renderPublicConnectPage();
 
 		expect(
-			await screen.findByRole("link", { name: /Enter console/ }),
+			await screen.findByRole("link", { name: /Open personal space/ }),
 		).toHaveAttribute("href", "/app/account");
 		expect(screen.queryByText("Learn more")).not.toBeInTheDocument();
-		expect(screen.queryByText("Get started")).not.toBeInTheDocument();
+		expect(screen.queryByText("Sign in")).not.toBeInTheDocument();
 	});
 
 	it("renders the public entry before the session check finishes, then switches to the authenticated CTA", async () => {
@@ -167,15 +167,15 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your Minecraft identity and skin hub/,
+				name: /Your Minecraft identity and skins/,
 			}),
 		).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: /Get started/ })).toHaveAttribute(
+		expect(screen.getByRole("link", { name: /Sign in/ })).toHaveAttribute(
 			"href",
 			"/app/login",
 		);
 		expect(
-			screen.queryByRole("link", { name: /Enter console/ }),
+			screen.queryByRole("link", { name: /Open personal space/ }),
 		).not.toBeInTheDocument();
 
 		// Session recovery is owned by the app-level bootstrap; drive it here
@@ -184,8 +184,8 @@ describe("PublicConnectPage", () => {
 		me.resolve(user);
 
 		expect(
-			await screen.findByRole("link", { name: /Enter console/ }),
+			await screen.findByRole("link", { name: /Open personal space/ }),
 		).toHaveAttribute("href", "/app/account");
-		expect(screen.queryByText("Get started")).not.toBeInTheDocument();
+		expect(screen.queryByText("Sign in")).not.toBeInTheDocument();
 	});
 });

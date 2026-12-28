@@ -1,6 +1,6 @@
 # AsterYggdrasil Frontend Panel
 
-React 前端面板，嵌入 Rust 二进制分发。这里服务的是 Minecraft 皮肤站、玩家档案、材质管理和 Yggdrasil/authlib-injector 接入，不是云盘项目。别把文件管理、分享、团队、回收站、WebDAV 之类旧模板概念带回来。
+React 前端面板，嵌入 Rust 二进制分发。这里服务的是 Minecraft 皮肤站、玩家身份、材质管理和 Yggdrasil/authlib-injector 接入，不是云盘项目。别把文件管理、分享、团队、回收站、WebDAV 之类旧模板概念带回来。
 
 ## 技术栈
 
@@ -33,8 +33,8 @@ bun run test:e2e
 /app/login | register | reset-password | invite/:token | init | force-password-change
 /app/textures[/:id]       公开材质库
 /app/tos | privacy        法务页
-/app/account/**           用户工作区（总览 / 玩家身份 / 外观衣柜 / 活动记录 / 账户设置 / 帮助与指南）
-/app/settings/security    个人设置安全分区（后端联系方式验证跳转用）
+/app/account/**           用户工作区（总览 / 玩家身份 / 材质衣柜 / 活动记录 / 账户与安全 / 帮助与指南）
+/app/settings/security    账户与安全分区（后端联系方式验证跳转用）
 /app/admin/**             管理后台
 ```
 
@@ -46,12 +46,12 @@ bun run test:e2e
 ## Shell 约定
 
 - `components/shell/AppShell.tsx`: 唯一 shell，按 `scope`（`account` / `admin`）参数化，由 `ShellSidebar.tsx`、`ShellTopbar.tsx` 和 `shellNavigation.ts` 提供分区导航。
-- 用户面导航分两组：`workspace`（总览、玩家身份、外观衣柜、材质库）和 `personal`（账户设置、帮助与指南）；管理区 `admin` 分组只在有权限时出现。活动记录不作为一级导航，从账户设置进入。
+- 用户面导航分两组：`workspace`（总览、玩家身份、材质衣柜、材质库）和 `personal`（账户与安全、活动记录、帮助与指南）；管理区 `admin` 分组只在有权限时出现。活动记录放在 PERSONAL 分区。
 - 侧栏品牌下方是“我的 / 管理”两区分段切换（仅管理员或持 operator scope 时显示）；**切换只改侧栏显示的分区，不改变当前页面**，当前页面只在点击导航链接时变化。
 - 侧栏与其他表面一样使用主题 token（`--sidebar` 系列），不再使用固定深绿底色；遵循 AsterDrive 的 D9 borderless：默认不画边框不加阴影，靠 `background → card → secondary` 色阶分区。
 - `ShellTopbar` 只保留侧栏切换图标（`SidebarSimple`）和用户头像菜单；主题（Light/Dark/System）、语言偏好和“账户与安全”入口收在 `AuthUserMenu` 里，不单独铺顶部栏按钮。
 - `router/`: 路由守卫都在这里：`AuthenticatedGate`（登录）、`GuestOnlyGate`（未登录限定）、`AdminOnlyGate`（管理权限）、`InitGate`（初始化状态）、`RouteAccessState`（拒绝态提示）。不要新建别名或转发文件。
-- `components/layout/AdminPageShell.tsx`: 管理页页面级容器（配合 `AdminPageHeader.tsx`、`AdminSurface.tsx`）。
+- `components/layout/AdminPageShell.tsx`: 管理页页面级容器（配合 `AdminPageHeader.tsx`、`AdminSurface.tsx`）。管理区是固定 app shell：顶部栏静止、`<main>` 是唯一滚动容器、`AdminPageShell` 统一宽度与 padding，页面不要再自己套滚动容器。
 - `components/layout/PublicEntryShell.tsx`: 公开入口和认证入口的共享壳。
 - `components/layout/AppLayout.tsx`: 现阶段仍是认证区 frame，后续应继续拆小，不要再加新业务逻辑。
 
@@ -66,16 +66,16 @@ bun run test:e2e
 
 方向是 **Personal Space**：AsterYggdrasil 用户面像一个属于 Minecraft 玩家的小空间，不是管理后台。玩家先看到自己的游戏角色、皮肤和能轻松完成的事情，UUID、Token、对象存储和 API 放次级或折叠位置。
 
-- 信息架构固定为六入口：总览 `/app/account`、玩家身份 `/app/account/profiles`、外观衣柜 `/app/account/wardrobe`、材质库 `/textures`、账户设置 `/app/account/settings`、帮助与指南 `/app/account/help`。
+- 信息架构固定为六入口：总览 `/app/account`、玩家身份 `/app/account/profiles`、材质衣柜 `/app/account/wardrobe`、材质库 `/textures`、账户与安全 `/app/account/settings`、帮助与指南 `/app/account/help`。
 - 总览是个人主页：问候、当前身份（角色预览 + UUID 复制 + 管理入口）、快捷开始（创建身份 / 上传皮肤 / 探索材质库）、最近的外观、帮助卡；不是统计仪表盘，不放启动器接入卡。
 - 玩家身份页是角色收藏册：每个身份展示角色预览、游戏名称、UUID 一键复制、绑定 Skin/Cape 和改名/修改外观入口；删除放独立危险区并说明后果。
-- 外观衣柜是个人收藏空间：支持全部 / Skin / Cape 过滤、2D/3D 预览和一键绑定；UI 必须区分“衣柜材质”和“身份当前绑定材质”。
+- 材质衣柜是个人收藏空间：支持全部 / Skin / Cape 过滤和绑定到玩家身份；自有渲染器实现前预览为 2D 贴图；UI 必须区分“材质衣柜里的材质”和“身份当前绑定材质”。
 - 材质库是社区发现页：大预览、标签/关键词、作者和详情页（正/背/侧预览）、复制到衣柜、举报。
 - 帮助与指南承载启动器接入（API Root、拖拽接入、服务端 JVM 参数）和常见问题。
 - 双主题：默认 Light，支持 Dark 和 System（跟随系统，可被用户手动覆盖并记住）；token 和主题策略见 `frontend-uiux-guidelines.md` §5。
 - 视觉沿用 AsterDrive 的 D9 borderless：卡片、侧栏、顶部栏默认无边框无阴影，用表面色阶分区；状态提示用语义色浅底而不是描边。
 - 帮助与指南页提供“玩家文档”外链（`https://yggdrasil.docs.astercosm.com/players/`）；`/admin/about` 按 AsterDrive 关于页形态改造，文档链接指向 `https://yggdrasil.docs.astercosm.com/`。
-- 管理区围绕用户、玩家档案、材质、认证源、系统设置、任务和审计；保持应用模式，不引入玩家空间的氛围背景。
+- 管理区围绕用户、玩家身份、材质、认证源、系统设置、任务和审计；保持应用模式，不引入玩家空间的氛围背景。
 - 公开入口说明这个站点如何接入 Yggdrasil/authlib-injector，但首屏不要做营销页堆砌；其换肤在后续阶段按同一套品牌色收敛。
 - 管理界面要可扫描、可重复操作、信息密度适中，不要装饰性卡片堆满屏。
 - 图标走统一 `Icon` 组件，不手写 SVG，不用 emoji 当图标。

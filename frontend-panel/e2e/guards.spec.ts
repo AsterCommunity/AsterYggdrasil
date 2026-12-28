@@ -20,7 +20,7 @@ test.describe("route guards", () => {
 			page.getByRole("heading", { name: "Already signed in" }),
 		).toBeVisible();
 		const openWorkbench = page.getByRole("link", {
-			name: "Open workbench",
+			name: "Open personal space",
 		});
 		await expect(openWorkbench).toHaveAttribute("href", "/app/account");
 
@@ -83,7 +83,7 @@ test.describe("route guards", () => {
 				page.getByRole("heading", { name: "Admin access required" }),
 			).toBeVisible();
 			const backLink = page.getByRole("link", {
-				name: "Back to workbench",
+				name: "Back to personal space",
 			});
 			await expect(backLink).toHaveAttribute("href", "/app/account");
 

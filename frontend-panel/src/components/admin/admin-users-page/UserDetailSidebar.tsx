@@ -21,7 +21,7 @@ export function UserDetailSidebar({ user }: { user: AdminUserInfo }) {
 						name={displayName}
 						avatar={user.profile.avatar}
 						size="lg"
-						className="size-16 rounded-xl text-xl"
+						className="size-16 rounded-full text-xl"
 					/>
 					<div className="min-w-0 flex-1 space-y-3">
 						<div className="space-y-1">

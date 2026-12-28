@@ -28,6 +28,7 @@ describe("account navigation", () => {
 		]);
 		expect(sections[1]?.items.map((item) => item.to)).toEqual([
 			"/app/account/settings",
+			"/app/account/audit",
 			"/app/account/help",
 		]);
 	});

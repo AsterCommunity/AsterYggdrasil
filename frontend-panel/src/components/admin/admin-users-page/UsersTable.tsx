@@ -102,7 +102,7 @@ export function UsersTableRow({
 						name={displayName}
 						alt=""
 						size="sm"
-						className="rounded-lg"
+						className="rounded-full"
 					/>
 					<div className="min-w-0">
 						<div className="truncate font-medium">{displayName}</div>

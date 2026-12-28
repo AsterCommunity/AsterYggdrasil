@@ -112,10 +112,10 @@ describe("UserDetailPanel", () => {
 		renderPanel();
 
 		expect(screen.getByText("用户详情")).toBeInTheDocument();
-		expect(screen.getByText("账号资料")).toBeInTheDocument();
+		expect(screen.getByText("账户资料")).toBeInTheDocument();
 		expect(screen.getByText("安全操作")).toBeInTheDocument();
 		expect(screen.getByText("@alex · alex@example.com")).toBeInTheDocument();
-		expect(screen.getByText("角色档案")).toBeInTheDocument();
+		expect(screen.getByText("玩家身份")).toBeInTheDocument();
 		expect(screen.getByText("邮箱默认可信")).toBeInTheDocument();
 		expect(screen.queryByText("会话版本")).not.toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "保存更改" })).toBeDisabled();
@@ -522,7 +522,7 @@ describe("UserDetailPanel", () => {
 	it("activates an account awaiting activation from the security action", () => {
 		const { onUpdate } = renderPanel({ email_standing: "awaiting_activation" });
 
-		fireEvent.click(screen.getByRole("button", { name: "激活账号" }));
+		fireEvent.click(screen.getByRole("button", { name: "激活账户" }));
 
 		expect(onUpdate).toHaveBeenCalledWith(7, { activate: true });
 	});
@@ -531,7 +531,7 @@ describe("UserDetailPanel", () => {
 		renderPanel();
 
 		expect(
-			screen.queryByRole("button", { name: "激活账号" }),
+			screen.queryByRole("button", { name: "激活账户" }),
 		).not.toBeInTheDocument();
 	});
 

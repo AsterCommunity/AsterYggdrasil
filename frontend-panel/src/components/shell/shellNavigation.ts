@@ -61,6 +61,12 @@ export const personalNavItems: ShellNavItem[] = [
 		preload: () => import("@/pages/account/AccountSettingsPage"),
 	},
 	{
+		to: accountPaths.audit,
+		labelKey: "nav.accountAudit",
+		icon: "ClipboardText",
+		preload: () => import("@/pages/account/AccountAuditPage"),
+	},
+	{
 		to: accountPaths.help,
 		labelKey: "nav.help",
 		icon: "BookOpenText",

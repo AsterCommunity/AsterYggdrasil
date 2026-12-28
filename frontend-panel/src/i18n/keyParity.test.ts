@@ -184,10 +184,10 @@ describe("i18n runtime wiring", () => {
 
 	it("renders repaired en plural forms instead of singular fallbacks", () => {
 		expect(i18next.t("account.profilesValue", { count: 1, lng: "en-US" })).toBe(
-			"1 profile",
+			"1 identity",
 		);
 		expect(i18next.t("account.profilesValue", { count: 3, lng: "en-US" })).toBe(
-			"3 profiles",
+			"3 identities",
 		);
 		expect(i18next.t("settings_save_notice", { count: 2, lng: "en-US" })).toBe(
 			"2 unsaved changes",

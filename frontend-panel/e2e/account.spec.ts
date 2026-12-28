@@ -57,9 +57,7 @@ test.describe("account workspace", () => {
 
 		// The wardrobe lists the upload as a selectable texture card.
 		await page.goto("/app/account/wardrobe");
-		await expect(
-			page.getByRole("heading", { name: "Texture Wardrobe" }),
-		).toBeVisible();
+		await expect(page.getByRole("heading", { name: "Wardrobe" })).toBeVisible();
 		await expect(page.getByText(displayName).first()).toBeVisible();
 
 		// Equip it on the profile slot, then confirm the profile page reflects
