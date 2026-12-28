@@ -4,7 +4,7 @@ description: "The AsterYggdrasil administrator task map: where users, profiles, 
 ---
 
 :::tip[What this page covers]
-This page is organized around day-to-day admin work and serves as the task map; it does not replace the specific pages. Configuration field details live in the [configuration reference](/en/reference/configuration/).
+This page is organized around day-to-day admin work and serves as the task map; it does not replace the specific pages. Configuration field details live in the [configuration reference](/en/reference/config/).
 :::
 
 ## What admins maintain
@@ -19,8 +19,8 @@ Admins maintain the following objects; each has its own authoritative page:
 | Public texture library | Review rounds, report queue, tags, unpublishing | [Texture Library Administration](/en/admin/texture-library/) |
 | External login | OIDC/OAuth2 providers, callback URLs, account creation modes | [External Auth Providers](/en/admin/external-auth/) |
 | Capability bans | Scoping which abilities a user may use | [Capability Bans](/en/admin/user-bans/) |
-| Yggdrasil configuration | Public URLs, profile-name login, upload switches, token policy | [Configuration reference](/en/reference/configuration/) |
-| Signing keys | Metadata public key, textures property signatures, key rotation | [Configuration reference](/en/reference/configuration/) |
+| Yggdrasil configuration | Public URLs, profile-name login, upload switches, token policy | [Configuration reference](/en/reference/config/) |
+| Signing keys | Metadata public key, textures property signatures, key rotation | [Configuration reference](/en/reference/config/) |
 | Audit and tasks | Admin actions, login protocol behavior, cleanup tasks and retries | [Audit and Tasks](/en/admin/audit-tasks/) |
 | Object storage | Where textures and avatars actually live, CORS, consistency | [Object Storage](/en/admin/object-storage/) |
 
@@ -119,7 +119,7 @@ The signing private key should never be edited by hand. Rotation uses the action
 rotate_yggdrasil_signature_key
 ```
 
-Field definitions, defaults and value ranges live in the [configuration reference](/en/reference/configuration/).
+Field definitions, defaults and value ranges live in the [configuration reference](/en/reference/config/).
 
 ## Audit and background tasks
 

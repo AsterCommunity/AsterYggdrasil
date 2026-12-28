@@ -13,10 +13,11 @@ To see it running first, try the [live demo](https://demo.yggdrasil.astercosm.co
 | What you want to do | Where to go |
 | --- | --- |
 | Try the live demo first | [Live Demo](https://demo.yggdrasil.astercosm.com/) |
+| Hosted one-click deployment | [Railway template](https://railway.com/deploy/asteryggdrasil) (PostgreSQL + persistent volume provisioned) |
 | Run it locally first | [Getting Started](/en/start/quick-start/) |
 | Deploy with Docker | [Docker Deployment](/en/deploy/docker/) |
 | Look up operations commands and options | [Operations CLI](/en/deploy/cli/) |
-| Configure public URLs | [Config and Keys](/en/reference/configuration/) |
+| Configure public URLs | [Config and Keys](/en/reference/config/) |
 | Diagnose launcher, skin, or join issues | [Troubleshooting](/en/integration/troubleshooting/) |
 | Understand texture and uploaded-avatar persistence | [Object Storage](/en/admin/object-storage/) |
 

@@ -3,9 +3,9 @@ title: "Player Usage"
 description: "AsterYggdrasil player section overview: how site accounts relate to Minecraft profiles, the two texture routes, and entry points for common player tasks."
 ---
 
-This page is the entry to the player section. Reading the whole Yggdrasil protocol is not a prerequisite; understand where accounts, profile names, skins and launcher sign-in each fit, and the rest becomes much easier.
+This page is the entry to the player section. You do not need to read the whole Yggdrasil protocol first; understand where accounts, profile names, skins and launcher sign-in each fit, and the rest falls into place.
 
-If you are the deployer or a server owner, still read the normal user flow once. Many integration issues come from missing profiles, missing public URLs, or launchers holding old tokens.
+If you are the deployer or a server owner, walk the normal user flow once anyway. Many integration issues trace back to a missing profile, a misconfigured public URL, or a launcher still holding old tokens.
 
 ## Site accounts and Minecraft profiles
 

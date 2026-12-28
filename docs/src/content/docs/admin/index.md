@@ -4,7 +4,7 @@ description: AsterYggdrasil 管理员任务地图：用户、profile、材质、
 ---
 
 :::tip[这一篇覆盖什么]
-这页按管理员日常工作组织，是任务地图，不替代具体页面。配置字段细节看[配置参考](/reference/configuration/)。
+这页按管理员日常工作组织，是任务地图，不替代具体页面。配置字段细节看[配置参考](/reference/config/)。
 :::
 
 ## 管理员要管什么
@@ -19,8 +19,8 @@ description: AsterYggdrasil 管理员任务地图：用户、profile、材质、
 | 公共材质库 | 审核轮次、举报队列、标签和下架 | [公共材质库管理](/admin/texture-library/) |
 | 外部登录 | OIDC/OAuth2 提供方、回调 URL、账号创建方式 | [外部登录提供方](/admin/external-auth/) |
 | 能力封禁 | 按 scope 限制用户使用特定能力 | [能力封禁](/admin/user-bans/) |
-| Yggdrasil 配置 | 公开 URL、profile name 登录、上传开关、token 策略 | [配置参考](/reference/configuration/) |
-| 签名密钥 | metadata 公钥、textures property 签名、key rotate | [配置参考](/reference/configuration/) |
+| Yggdrasil 配置 | 公开 URL、profile name 登录、上传开关、token 策略 | [配置参考](/reference/config/) |
+| 签名密钥 | metadata 公钥、textures property 签名、key rotate | [配置参考](/reference/config/) |
 | 审计和任务 | 管理操作、登录协议行为、清理任务和失败重试 | [审计与后台任务](/admin/audit-tasks/) |
 | 对象存储 | 材质与头像的实际存放位置、CORS、一致性 | [对象存储](/admin/object-storage/) |
 
@@ -119,7 +119,7 @@ POST   /api/v1/admin/config/{key}/action
 rotate_yggdrasil_signature_key
 ```
 
-字段定义、默认值和取值范围见[配置参考](/reference/configuration/)。
+字段定义、默认值和取值范围见[配置参考](/reference/config/)。
 
 ## 审计和后台任务
 

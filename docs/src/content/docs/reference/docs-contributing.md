@@ -114,7 +114,7 @@ description: 用一句话说明这页的用途和边界。
 站内链接优先用绝对路径：
 
 ```md
-[配置和密钥](/reference/configuration/)
+[配置和密钥](/reference/config/)
 [Yggdrasil API](/integration/yggdrasil-api/)
 [Docker 部署](/deploy/docker/)
 ```

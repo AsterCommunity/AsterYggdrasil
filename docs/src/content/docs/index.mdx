@@ -24,7 +24,7 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
   <LinkCard title="接入协议" description="启动器填写、登录协议、Yggdrasil API、session 转发和故障排查，面向服主与启动器作者。" href="/integration/" />
   <LinkCard title="管理后台" description="用户与 profile、公共材质库审核、外部登录、能力封禁、审计与后台任务。" href="/admin/" />
   <LinkCard title="部署与升级" description="Docker 部署、运维 CLI、部署形态选择和 beta.3 升级路径。" href="/deploy/" />
-  <LinkCard title="配置参考" description="静态配置与运行时配置的字段、默认值和取值范围，按节拆分可查。" href="/reference/configuration/" />
+  <LinkCard title="配置参考" description="静态配置与运行时配置的字段、默认值和取值范围，按节拆分可查。" href="/reference/config/" />
 </CardGrid>
 
 ## 先认识它
@@ -55,7 +55,7 @@ https://你的域名/api/yggdrasil
 
 ### 我要管理一个实例
 
-从[管理后台](/admin/)进入任务地图。上线前确认 `public_site_url`、`yggdrasil_public_base_url`、`yggdrasil_skin_domains` 和签名密钥轮换，字段细节在[配置参考](/reference/configuration/)；公共材质库审核见[公共材质库管理](/admin/texture-library/)，外部登录见[外部登录提供方](/admin/external-auth/)。
+从[管理后台](/admin/)进入任务地图。上线前确认 `public_site_url`、`yggdrasil_public_base_url`、`yggdrasil_skin_domains` 和签名密钥轮换，字段细节在[配置参考](/reference/config/)；公共材质库审核见[公共材质库管理](/admin/texture-library/)，外部登录见[外部登录提供方](/admin/external-auth/)。
 
 遇到启动器登录、进服、皮肤显示或验签问题，直接看[故障排查](/integration/troubleshooting/)。短问题看[常见问题速查](/reference/faq/)。
 

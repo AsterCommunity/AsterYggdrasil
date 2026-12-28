@@ -15,4 +15,4 @@ This section takes a new deployer from zero to the first real sign-in.
 | Prepare for production | [Deployment Overview](/en/deploy/) |
 | Learn what this project is and who it is for | [About AsterYggdrasil](/en/reference/about/) |
 
-Once it runs: day-to-day player workflows live in [Player Usage](/en/players/), launcher and server integration in [Integration](/en/integration/), and instance maintenance in [Admin Console](/en/admin/).
+Once it runs: player workflows are in [Player Usage](/en/players/), launcher and server integration in [Integration](/en/integration/), instance maintenance in [Admin Console](/en/admin/).

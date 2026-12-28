@@ -26,4 +26,4 @@ description: AsterYggdrasil 管理员的外部登录提供方管理：OIDC/OAuth
 
 ## 字段细节
 
-提供方字段与取值范围见[配置参考](/reference/configuration/)的运行时配置部分。
+提供方字段与取值范围见[配置参考](/reference/config/)的运行时配置部分。

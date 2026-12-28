@@ -3,18 +3,19 @@ title: "部署形态选择"
 description: 按规模和目的选择 AsterYggdrasil 的运行形态：在线 Demo、本机开发、单实例 Docker 或 cluster。
 ---
 
-AsterYggdrasil 有四种典型运行形态。先选形态，再走对应路径。
+AsterYggdrasil 有四种典型运行形态：
 
 ## 形态分流
 
 | 你的情况 | 形态 | 路径 |
 | --- | --- | --- |
 | 只想看看界面和流程 | 在线 Demo | 直接访问 [Demo 实例](https://demo.yggdrasil.astercosm.com/)（Railway 托管，PostgreSQL + 持久卷） |
+| 想要托管一键部署 | Railway 模板 | [Railway 一键部署](https://railway.com/deploy/asteryggdrasil)（PostgreSQL + 持久卷预配好，上线检查仍需自己做） |
 | 开发或评估，跑在本机 | 本机单实例 | [快速开始](/start/quick-start/)（`cargo run`，SQLite + 内存缓存） |
 | 正式上线，单台服务器 | 单实例 Docker | [Docker 部署](/deploy/docker/) |
 | 多实例共享状态、高可用 | cluster | 先读本页 [cluster 前置条件](#cluster-前置条件)，再看 [Docker 部署](/deploy/docker/) |
 
-判断规则：能接受 SQLite + 本机文件就选单实例；要横向扩容或多实例容灾才上 cluster——cluster 要求四个共享依赖同时就位，缺任何一个拒绝启动。
+判断规则：能接受 SQLite + 本机文件就选单实例；要横向扩容或多实例容灾才上 cluster——cluster 要求四个共享依赖同时就位，缺任何一个拒绝启动。不想管服务器就选 Railway 模板，部署完成后仍要按[部署总览](/deploy/)的上线前检查逐项确认。
 
 ## 单实例与 cluster
 
@@ -32,7 +33,7 @@ AsterYggdrasil 有四种典型运行形态。先选形态，再走对应路径�
 - `config_sync.backend = "redis"`（含 `endpoint`）
 - `object_storage.backend = "s3"` 或 `"minio"`
 
-字段定义见[配置参考](/reference/configuration/)的静态配置部分。
+字段定义见[配置参考](/reference/config/)的静态配置部分。
 
 ## 数据库选择
 

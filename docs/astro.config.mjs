@@ -169,14 +169,118 @@ const sidebar = assertUniqueSidebarLinks([
 				link: "/reference/",
 			},
 			{
-				label: "配置和密钥",
-				translations: { en: "Configuration and Keys" },
-				link: "/reference/configuration/",
-			},
-			{
-				label: "可观测性",
-				translations: { en: "Observability" },
-				link: "/reference/config/observability/",
+				label: "配置字段",
+				translations: { en: "Configuration Fields" },
+				collapsed: true,
+				items: [
+					{
+						label: "配置总览",
+						translations: { en: "Configuration Overview" },
+						link: "/reference/config/",
+					},
+					{
+						label: "部署形态与配置同步",
+						translations: { en: "Deployment and Config Sync" },
+						link: "/reference/config/deployment/",
+					},
+					{
+						label: "服务器与进程",
+						translations: { en: "Server and Processes" },
+						link: "/reference/config/server/",
+					},
+					{
+						label: "数据库",
+						translations: { en: "Database" },
+						link: "/reference/config/database/",
+					},
+					{
+						label: "缓存",
+						translations: { en: "Cache" },
+						link: "/reference/config/cache/",
+					},
+					{
+						label: "认证密钥与主密钥",
+						translations: { en: "Auth Keys and Master Key" },
+						link: "/reference/config/auth/",
+					},
+					{
+						label: "对象存储",
+						translations: { en: "Object Storage" },
+						link: "/reference/config/object-storage/",
+					},
+					{
+						label: "日志",
+						translations: { en: "Logging" },
+						link: "/reference/config/logging/",
+					},
+					{
+						label: "可观测性",
+						translations: { en: "Observability" },
+						link: "/reference/config/observability/",
+					},
+					{
+						label: "网络信任",
+						translations: { en: "Network Trust" },
+						link: "/reference/config/network-trust/",
+					},
+					{
+						label: "访问限流",
+						translations: { en: "Rate Limiting" },
+						link: "/reference/config/rate-limit/",
+					},
+					{
+						label: "自定义前端配置",
+						translations: { en: "Frontend Config" },
+						link: "/reference/config/frontend/",
+					},
+					{
+						label: "系统设置",
+						translations: { en: "System Settings" },
+						collapsed: true,
+						items: [
+							{
+								label: "运行时配置总览",
+								translations: { en: "Runtime Overview" },
+								link: "/reference/config/runtime/",
+							},
+							{
+								label: "站点与跨域",
+								translations: { en: "Site and CORS" },
+								link: "/reference/config/runtime/site/",
+							},
+							{
+								label: "Yggdrasil 协议",
+								translations: { en: "Yggdrasil Protocol" },
+								link: "/reference/config/runtime/yggdrasil/",
+							},
+							{
+								label: "认证与会话",
+								translations: { en: "Auth and Sessions" },
+								link: "/reference/config/runtime/auth/",
+							},
+							{
+								label: "审计",
+								translations: { en: "Audit" },
+								link: "/reference/config/runtime/audit/",
+							},
+							{
+								label: "邮件",
+								translations: { en: "Mail" },
+								link: "/reference/config/runtime/mail/",
+							},
+							{
+								label: "材质库与预览",
+								translations: { en: "Library and Preview" },
+								link: "/reference/config/runtime/texture-library/",
+							},
+							{
+								label: "后台任务与维护",
+								translations: { en: "Tasks and Maintenance" },
+								link: "/reference/config/runtime/operations/",
+							},
+						],
+					},
+				],
 			},
 			{
 				label: "材质处理机制",
@@ -202,7 +306,8 @@ const movedRoutes = {
 	"/guide": "/",
 	"/guide/about": "/reference/about",
 	"/guide/audit-tasks": "/admin/audit-tasks",
-	"/guide/configuration": "/reference/configuration",
+	"/guide/configuration": "/reference/config",
+	"/reference/configuration": "/reference/config",
 	"/guide/custom-frontend": "/admin/custom-frontend",
 	"/guide/docs-contributing": "/reference/docs-contributing",
 	"/guide/faq": "/reference/faq",

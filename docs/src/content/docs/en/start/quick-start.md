@@ -171,4 +171,4 @@ bun run docs:build
 - [Launcher Login](/en/integration/launcher-login/)
 - [Minecraft Profiles](/en/players/profiles/)
 - [Textures](/en/players/textures/)
-- [Config and Keys](/en/reference/configuration/)
+- [Config and Keys](/en/reference/config/)

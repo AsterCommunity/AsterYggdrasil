@@ -13,10 +13,11 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 | 你想做什么 | 去哪里 |
 | --- | --- |
 | 先在线体验一下 | [在线 Demo](https://demo.yggdrasil.astercosm.com/) |
+| 用 Railway 模板一键托管上线 | [Railway 模板](https://railway.com/deploy/asteryggdrasil)（PostgreSQL + 持久卷预配好） |
 | 先在本机跑通 | [快速开始](/start/quick-start/) |
 | 用 Docker 上线 | [Docker 部署](/deploy/docker/) |
 | 查运维命令的参数和用法 | [运维 CLI](/deploy/cli/) |
-| 配公开访问地址 | [配置和密钥](/reference/configuration/) |
+| 配公开访问地址 | [配置和密钥](/reference/config/) |
 | 排查启动器、皮肤、进服问题 | [故障排查](/integration/troubleshooting/) |
 | 理解材质和上传头像保存在哪里 | [对象存储](/admin/object-storage/) |
 

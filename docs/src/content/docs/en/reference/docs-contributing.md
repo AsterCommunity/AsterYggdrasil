@@ -113,7 +113,7 @@ One sentence describing the boundary. Avoid repeating neighboring pages.
 Prefer absolute internal links:
 
 ```md
-[Config and Keys](/en/reference/configuration/)
+[Config and Keys](/en/reference/config/)
 [Yggdrasil API](/en/integration/yggdrasil-api/)
 [Docker Deployment](/en/deploy/docker/)
 ```

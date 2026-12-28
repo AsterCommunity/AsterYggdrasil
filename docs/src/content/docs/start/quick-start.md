@@ -171,4 +171,4 @@ bun run docs:build
 - [启动器登录](/integration/launcher-login/)
 - [玩家档案](/players/profiles/)
 - [材质处理](/players/textures/)
-- [配置和密钥](/reference/configuration/)
+- [配置和密钥](/reference/config/)

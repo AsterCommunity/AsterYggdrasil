@@ -26,4 +26,4 @@ With mail delivery unconfigured (SMTP host and from address), the switch always 
 
 ## Field details
 
-Provider fields and value ranges live in the runtime configuration part of the [configuration reference](/en/reference/configuration/).
+Provider fields and value ranges live in the runtime configuration part of the [configuration reference](/en/reference/config/).
