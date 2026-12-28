@@ -3,9 +3,9 @@ title: "Docker Deployment"
 description: "This page covers production deployment concerns for AsterYggdrasil as a Minecraft skin site and Yggdrasil authentication server."
 ---
 
-This page covers production deployment concerns for AsterYggdrasil as a Minecraft skin site and Yggdrasil authentication server.
+This page walks you through putting AsterYggdrasil into production with Docker: choosing an image tag, writing the compose file, mounting `/data` for persistence, and confirming the health check. It is followable on a first self-hosting run; the `docker-compose.yml` in the repository root is the direct reference for a minimal working deployment.
 
-If you have not mapped the launch checklist yet, start with [Deployment Overview](/en/deploy/). This page focuses on what to mount and configure for Docker.
+If you have not mapped the launch checklist yet, start with [Deployment Overview](/en/deploy/); this page covers only images, mounts, and configuration for the Docker scenario.
 
 ## Image tag system
 

@@ -3,7 +3,7 @@ title: "玩家使用"
 description: AsterYggdrasil 玩家使用总览：站点账号与 Minecraft profile 的关系、两条材质路线，以及玩家常见任务的入口。
 ---
 
-这一页是玩家分区的入口。不需要先读完 Yggdrasil 协议；先弄清账号、角色名、皮肤和启动器登录各自的位置，剩下的就好理解了。
+这个分区写给在 AsterYggdrasil 上玩 Minecraft 的你：注册登录、创建角色（profile）、上传皮肤披风、用启动器进服，每个页面只负责其中一件事。不需要先读懂 Yggdrasil 协议。
 
 如果你是部署者或服主，也建议把普通用户的流程过一遍。很多接入问题的根因是 profile 没建、公开 URL 配错，或者启动器还在用旧 token。
 
@@ -18,7 +18,7 @@ AsterYggdrasil 使用站点账号作为登录身份。第一次运行时，系�
 - 管理员允许公开注册：新用户可以自己注册。
 - 管理员启用了注册激活或密码重置：邮件配置必须能正常投递。
 
-站点账号不是 Minecraft profile。一个站点账号下面可以有一个或多个 Minecraft profile，启动器登录后会看到这些 profile。
+站点账号不是 Minecraft profile：账号负责登录，进服时用的玩家名和 UUID 挂在 profile 上。一个站点账号下面可以有一个或多个 profile，启动器登录后会看到这些 profile。
 
 ## 两条材质路线
 

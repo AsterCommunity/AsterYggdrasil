@@ -3,9 +3,9 @@ title: "Docker 部署"
 description: "这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证服务器的生产部署关注点。"
 ---
 
-这一页描述 AsterYggdrasil 作为皮肤站和 Yggdrasil 认证服务器的生产部署关注点。
+这一页带你把 AsterYggdrasil 用 Docker 部署到生产：选镜像 tag、写 compose 文件、挂 `/data` 持久化、确认健康检查。第一次自托管也能跟下来，因为仓库自带的 `docker-compose.yml` 就是最小可用部署的直接参照，照着写就能跑起来。
 
-如果尚未梳理上线检查顺序，请先看 [部署总览](/deploy/)。这页聚焦 Docker 场景下需要挂载和配置的内容。
+还没梳理上线检查顺序的，先看 [部署总览](/deploy/)；这页只管 Docker 场景下的镜像、挂载和配置。
 
 ## 镜像 tag 体系
 

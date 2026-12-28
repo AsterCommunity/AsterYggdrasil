@@ -3,6 +3,8 @@ title: "Deployment and Config Sync"
 description: "[deployment] picks the single/cluster run strategy; [config_sync] syncs runtime-config reload signals across instances over Redis pub/sub."
 ---
 
+On a single instance, leave both sections alone: `single` + `disabled` are the defaults. Change them only when running multiple instances — and `cluster` checks all four shared dependencies one by one, refusing to start if any is missing.
+
 ## [deployment]
 
 ```toml

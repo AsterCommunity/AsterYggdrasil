@@ -3,6 +3,8 @@ title: "访问限流"
 description: "[rate_limit] 的四个 tier（auth、yggdrasil_auth、public、api）与 Redis 驱逐策略。"
 ---
 
+限流默认开启，四个 tier 都有默认值，大多数部署不用动这一节。唯一值得看一眼的是 `redis_eviction`：切到 Redis 后端后，它默认要求 Redis 不驱逐限流桶。
+
 ## [rate_limit]
 
 ```toml

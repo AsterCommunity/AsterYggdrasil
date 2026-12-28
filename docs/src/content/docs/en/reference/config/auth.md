@@ -3,6 +3,8 @@ title: "Auth Keys and Master Key"
 description: "[auth] JWT secret and password-hash concurrency; [secrets] master key; and the sealed-storage rules for sensitive settings."
 ---
 
+Both keys are generated on first start and written back to `config.toml`; most deployments never touch this page. The one rule to remember: every instance sharing the same database must use the same key values.
+
 ## [auth]
 
 ```toml

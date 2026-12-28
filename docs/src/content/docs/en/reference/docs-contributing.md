@@ -115,12 +115,14 @@ The documentation build checks internal links, anchors, and URL slash format. Ke
 
 ## Writing Rules
 
-- Give the conclusion before details.
+- Give the conclusion before details. Put the skip permission at the top of long pages so readers who don't match can close early.
+- Enumerate concretely, never summarize vaguely. List everything when the list is complete; mark open-ended lists with "e.g. / etc." and never write summary words readers cannot match their scenario against ("multiple", "rich", "powerful", "flexible", "feature-complete").
+- State boundaries outright. For supported-but-incomplete capabilities, write "X is supported, but it is not yet Y". Mark behaviour easily mistaken for a bug in place: "this is by design, not a bug".
 - Use tables for quick lookup and lists for steps.
 - Put config keys, paths, commands, and API paths in backticks.
 - Use a `caution` aside for risky operations.
 - Use a `note` aside for optional background.
-- Do not promise features that are not merged.
+- Do not promise features that are not merged; end pages with actions or reasons, never slogans.
 - Link to related pages instead of duplicating large blocks.
 - Keep Yggdrasil protocol APIs separate from `/api/v1` site APIs; they use different response formats.
 

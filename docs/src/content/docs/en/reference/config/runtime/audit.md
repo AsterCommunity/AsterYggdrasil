@@ -3,6 +3,8 @@ title: "Audit"
 description: "The runtime audit group: audit switch, retention, and the recorded-action allowlist."
 ---
 
+The default records everything and keeps it 180 days; most deployments leave this alone. If you use an explicit action list, remember one thing: the list is taken literally, and actions added by later versions will not be recorded automatically.
+
 ## Audit (audit group)
 
 | Key | Default | Meaning |

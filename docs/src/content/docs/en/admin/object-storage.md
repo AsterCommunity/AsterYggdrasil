@@ -3,6 +3,10 @@ title: "Object Storage"
 description: "AsterYggdrasil stores processed PNG textures and uploaded avatars through an object storage backend. Raw uploads are temporary inputs and are not retained after…"
 ---
 
+:::tip[What this page covers]
+Read this when you are choosing or switching the storage backend for textures and avatars, configuring CORS for public reads, or tracking down missing objects.
+:::
+
 AsterYggdrasil stores processed PNG textures and uploaded avatars through an object storage backend. Raw uploads are temporary inputs and are not retained after processing. Avatars no longer have a separate local-directory setting; they follow the same `object_storage` backend.
 
 ## Local Storage

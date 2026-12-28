@@ -3,6 +3,10 @@ title: "Choose a Deployment"
 description: "Pick how AsterYggdrasil should run based on scale and purpose: online demo, local development, single-instance Docker, or cluster."
 ---
 
+:::tip[This page only routes]
+This page contains no deployment steps. Rule out the simplest cases first: if this is a development or evaluation run on your own machine, there is nothing to choose — go straight to [Quick Start](/en/start/quick-start/). If you only want to see the UI and flows, the [online demo](https://demo.yggdrasil.astercosm.com/) needs nothing installed.
+:::
+
 AsterYggdrasil has four typical operating shapes:
 
 ## Which shape fits
@@ -15,7 +19,7 @@ AsterYggdrasil has four typical operating shapes:
 | Production on one server | Single-instance Docker | [Docker Deployment](/en/deploy/docker/) |
 | Multiple instances sharing state, high availability | Cluster | Read [cluster prerequisites](#cluster-prerequisites) first, then [Docker Deployment](/en/deploy/docker/) |
 
-Rule of thumb: if SQLite plus local files is acceptable, stay single-instance; go cluster only when you need horizontal scaling or multi-instance resilience — cluster requires all four shared dependencies at once and refuses to start if any is missing. If you would rather not manage a server, take the Railway template and still work through the pre-launch checks in the [Deployment Overview](/en/deploy/).
+Rule of thumb: for a first production deployment, prefer single-instance Docker. If SQLite plus local files is acceptable, stay single-instance; go cluster only when you need horizontal scaling or multi-instance resilience — cluster requires all four shared dependencies at once and refuses to start if any is missing, so there is no reason to take on those four dependencies without a real multi-instance need. If you would rather not manage a server, take the Railway template and still work through the pre-launch checks in the [Deployment Overview](/en/deploy/). For development or evaluation, just run locally; the default SQLite + in-memory cache needs nothing extra installed.
 
 ## Single instance vs cluster
 

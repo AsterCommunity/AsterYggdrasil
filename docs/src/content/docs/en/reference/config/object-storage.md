@@ -3,6 +3,8 @@ title: "Object Storage"
 description: "[object_storage] picks the local/S3/MinIO backend; textures and uploaded avatars both go through this config."
 ---
 
+A single-machine deployment keeps the default `local` backend, with files inside the instance directory. To switch to S3/MinIO, change `backend`; the connection fields live on the [object storage admin page](/en/admin/object-storage/).
+
 ## [object_storage]
 
 ```toml

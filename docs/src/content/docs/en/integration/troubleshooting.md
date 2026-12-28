@@ -4,10 +4,12 @@ description: AsterYggdrasil troubleshooting organized by startup, login, server 
 ---
 
 :::tip[Start from the symptom]
-This page follows what users see, not source-code modules. Before editing the database, check public URLs, profiles, tokens, and texture paths.
+This page follows what users see, not source-code modules, covering launchers that cannot find the auth server, login failures, join failures, missing textures, signature verification failures, upload failures, and storage consistency. Find your symptom below and jump to that section; there is no need to read the page through. Before checking anything, confirm the usual configuration suspects: public URLs, profiles, tokens, and texture paths. No matter how urgent, never edit the database directly. If nothing in the quick table matches, send the site admin the exact error text, when it happened, and what you did just before.
 :::
 
 ## Quick Table
+
+Match your symptom in the table first, then work through the matching section in order.
 
 | Symptom | Check first |
 | --- | --- |

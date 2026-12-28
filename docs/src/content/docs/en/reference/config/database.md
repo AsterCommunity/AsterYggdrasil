@@ -3,6 +3,8 @@ title: "Database"
 description: "[database] connection URL, pool size and startup retries; supports SQLite, PostgreSQL and MySQL 8.0.19+."
 ---
 
+Most deployments can skip this page: omitting `url` means the instance's own SQLite file. When connecting PostgreSQL/MySQL, confirming the `url` scheme and `pool_size` is enough.
+
 ## [database]
 
 ```toml

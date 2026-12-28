@@ -3,11 +3,15 @@ title: "公共材质库管理"
 description: AsterYggdrasil 管理员的公共材质库管理：审核轮次、举报队列、标签管理和下架行为。
 ---
 
-公共材质库是 wardrobe 之上的发布层。用户先把材质上传到自己的 wardrobe，再把材质提交到公共库；提交即发布意图，没有单独的"公开"开关，是否公开由审核结果决定。
+:::tip[这一篇覆盖什么]
+你在管理公共材质库（审核、举报、标签、下架）时读这页；玩家侧的提交与复制流程见[材质与衣柜](/players/textures/)。
+:::
+
+公共材质库是 wardrobe 之上的发布层：用户先把材质上传到自己的 wardrobe，再把材质提交到公共库。提交即发布意图——没有单独的“公开”开关，是否公开由审核结果决定。
 
 ## 后台页面
 
-管理员后台目前分成几类页面：
+公共材质库的后台页面目前有这几类：
 
 - 全部材质：查看用户上传到系统的材质，按公开库状态、是否发布、类型和标签等条件筛选。
 - 审核队列：处理用户提交的待审核材质。
@@ -25,7 +29,7 @@ description: AsterYggdrasil 管理员的公共材质库管理：审核轮次、�
 
 每次提交公共材质库都会创建一条审核轮次（round）记录。审核决定落在轮次上，而不是材质本身：同一材质多次提交时，每一次提交都有自己独立的审核结果。
 
-管理员可以在材质库后台按审核轮次处理提交：
+在材质库后台按审核轮次处理提交：
 
 ```text
 GET  /api/v1/admin/texture-library/textures
@@ -47,7 +51,7 @@ POST /api/v1/admin/texture-library/rounds/{round_id}/unpublish
 - `accepted`: 举报成立。
 - `rejected`: 举报被驳回。
 
-管理员可以在举报队列中成立或驳回举报：
+在举报队列中成立或驳回举报：
 
 ```text
 GET  /api/v1/admin/texture-library/reports
@@ -61,6 +65,8 @@ POST /api/v1/admin/texture-library/reports/{report_id}/reject
 如果管理员没有从举报队列处理，而是直接从材质管理页下架一个已发布材质，系统也会把该材质现有 pending 举报标记为 `accepted`，并复用下架备注作为举报处理备注。这样举报队列不会残留已经被直接处理的 pending 记录。
 
 ## 标签管理
+
+公共材质库标签的管理 API：
 
 ```text
 GET    /api/v1/admin/texture-library/tags

@@ -3,7 +3,9 @@ title: "接入总览"
 description: AsterYggdrasil 接入分区总览：启动器填写、登录协议、Yggdrasil API、session 转发和故障排查的入口。
 ---
 
-这一分区面向把 AsterYggdrasil 接进真实环境的读者：玩家、服主、启动器作者和服务端集成者。
+:::tip[这一分区讲什么]
+这一分区面向把 AsterYggdrasil 接进真实环境的人：想在启动器里填对地址的玩家和服主、想对齐登录协议的启动器作者、想统一进服验证的服务端集成者。只想最快跑通登录，直接去 [启动器填写](/integration/launcher-setup/)；已经碰到故障，按现象查 [故障排查](/integration/troubleshooting/)。
+:::
 
 ## 协议根路径
 
@@ -19,7 +21,11 @@ https://你的域名/api/yggdrasil
 X-Authlib-Injector-API-Location: /api/yggdrasil/
 ```
 
+拿不准你的启动器支持哪一种填法，看 [启动器填写](/integration/launcher-setup/) 的速查表。
+
 ## 分区导航
+
+按任务分流：对上你要做的事就直接进对应页面，不必按顺序通读这一分区。
 
 | 你想做什么 | 去哪里 |
 | --- | --- |

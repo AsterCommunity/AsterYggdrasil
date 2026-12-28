@@ -3,7 +3,7 @@ title: "Runtime Overview"
 description: "Runtime settings (system_config) are managed in groups through the Admin Config API and take effect on save. This page indexes the group field pages."
 ---
 
-Runtime settings live in the `system_config` table: site-wide rules adjusted through the admin surface after startup, taking effect on save (hot reload), no restart.
+Runtime settings live in the `system_config` table: site-wide rules adjusted through the admin surface after startup, taking effect on save (hot reload), no restart. In other words, every key in this section can be changed while the service is running — no maintenance window needed.
 
 ## How to change them
 
@@ -33,4 +33,4 @@ In multi-instance deployments, saved changes reach the other instances through a
 | texture_library, texture_preview | [Library and Preview](/en/reference/config/runtime/texture-library/) | Library switch and review, preview rendering parameters |
 | operations | [Tasks and Maintenance](/en/reference/config/runtime/operations/) | Outbox and task dispatch, concurrency and retention, maintenance interval |
 
-To tell them apart: what the service must know before it starts goes into static `config.toml` (see the [Configuration Reference](/en/reference/config/)); rules adjusted while running live in this section.
+Division of labour with static config: what the service must know before it starts goes into static `config.toml` (see the [Configuration Reference](/en/reference/config/)); rules adjusted while running live in this section.

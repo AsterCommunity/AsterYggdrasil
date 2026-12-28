@@ -3,6 +3,8 @@ title: "Logging"
 description: "[logging] global level, per-module targets, and console/file outputs with rotation and retention."
 ---
 
+The default is a single text console output. Most deployments do one of two things here: adjust the global level, or add a file output to persist logs.
+
 ## [logging]
 
 ```toml

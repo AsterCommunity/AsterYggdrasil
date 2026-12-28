@@ -4,8 +4,8 @@ description: "AsterYggdrasil operations CLI reference: serve roles, hash-passwor
 ---
 
 :::tip[What this covers]
-Besides starting the service, the `aster_yggdrasil` executable ships a set of operations subcommands: `serve` (startup role), `hash-password` (offline password hashing), `version` (build identity), and `database-migrate` (cross-database migration).
-**For day-to-day settings, prefer the admin panel** — this page is for "I want this in a script", "I need to switch database backends", or "I need to identify the deployed binary".
+This is the reference page for the `aster_yggdrasil` operations subcommands: `serve` (startup role), `hash-password` (offline password hashing), `version` (build identity), and `database-migrate` (cross-database migration). Look commands up here; there is no need to read it cover to cover.
+**For day-to-day settings, prefer the admin panel**; come here when you want an operation in a script, need to switch database backends, or need to identify the deployed binary.
 :::
 
 ## One Executable, Two Uses
@@ -149,4 +149,4 @@ Report and results:
 - Rerunning with the same URLs after an interruption resumes from the target's checkpoint; `--verify-only` re-checks an apply whose final commit may have succeeded while its response was lost.
 - The command migrates the database only; texture objects are not moved and their `storage_key` values remain unchanged. The MySQL version requirement, PgBouncer limits, SQLite lock files, and other boundaries are covered in the [Deployment Overview](/en/deploy/#offline-database-migration).
 
-Before upgrading from an older release, also work through the keys and setting ranges in  [Upgrading to beta.3](/en/deploy/upgrade/).
+Most pitfalls beyond the captcha fonts are covered in the [Deployment Overview](/en/deploy/); before upgrading from an older release, also work through the keys and setting ranges in [Upgrading to beta.3](/en/deploy/upgrade/).

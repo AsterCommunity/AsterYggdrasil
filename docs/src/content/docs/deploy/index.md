@@ -4,11 +4,13 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 ---
 
 :::tip[这一篇覆盖什么]
-这页用于梳理上线前检查项。具体 Docker 配置看 [Docker 部署](/deploy/docker/)。
+这是部署分区的入口页：按你的处境从下面的速查表选路径，上线前对着"上线前先确认"逐项过一遍。具体操作步骤在各自的页里：[Docker 部署](/deploy/docker/)、[运维 CLI](/deploy/cli/)、[升级到 beta.3](/deploy/upgrade/)；这页只负责选路和验收。
 想先看实际运行效果，可以直接访问 [在线 Demo](https://demo.yggdrasil.astercosm.com/)（Railway 托管的演示实例，PostgreSQL + 持久卷）。
 :::
 
 ## 入口速查
+
+从你想做的事进，每行直达对应页。
 
 | 你想做什么 | 去哪里 |
 | --- | --- |
@@ -23,7 +25,7 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 
 ## 上线前先确认
 
-生产部署不能只验证容器启动状态。AsterYggdrasil 还要被启动器、Minecraft 客户端和服务端访问，所以公开地址必须真实可达。
+容器启动成功不等于上线完成。AsterYggdrasil 是启动器、Minecraft 客户端和服务端都要访问的认证服务器，下面每一项确认的都是真实承诺：站点公网可达、材质 URL 正确、数据可恢复。清单没过就上线，问题会在玩家登录或加载皮肤时才暴露。
 
 上线前至少确认：
 
@@ -59,13 +61,13 @@ description: AsterYggdrasil 部署总览，按上线前准备、公开 URL、反
 
 ## 公开 URL 是核心
 
-材质 URL 会写进 Yggdrasil `textures` property。客户端拿到的必须是绝对 URL，例如：
+材质 URL 会写进 Yggdrasil `textures` property，客户端拿到什么地址就用什么地址加载皮肤，所以它必须是客户端可达的绝对 URL，例如：
 
 ```text
 https://skin.example.com/api/yggdrasil/textures/{hash}
 ```
 
-如果这个地址只能在服务器本机访问，启动器和 Minecraft 客户端就无法加载皮肤。此时应优先检查公开 URL 和反向代理配置。
+这个地址如果只能在服务器本机访问，启动器和 Minecraft 客户端就无法加载皮肤。皮肤加载失败时，优先检查公开 URL 和反向代理配置。
 
 ## 多实例边界
 
@@ -75,7 +77,7 @@ https://skin.example.com/api/yggdrasil/textures/{hash}
 
 ## 离线数据库迁移
 
-默认构建提供 `aster_yggdrasil database-migrate`，可在 SQLite、PostgreSQL 和 MySQL 之间复制全部数据库数据。命令参数、输出格式、确认语义和退出码的完整参考见[运维 CLI](/deploy/cli/)。迁移前停止所有 API 和 worker 实例，备份源数据库，并准备一个空目标库。迁移及验证期间停止 API、worker 和其他写入方，源库和目标库服务保持可连接。
+这一节是 `aster_yggdrasil database-migrate` 的高密度操作规范，动手前把整节读完：默认构建提供这个命令，在 SQLite、PostgreSQL 和 MySQL 之间复制全部数据库数据。命令参数、输出格式、确认语义和退出码的完整参考见[运维 CLI](/deploy/cli/)。迁移前停止所有 API 和 worker 实例，备份源数据库，并准备一个空目标库。迁移及验证期间停止 API、worker 和其他写入方，源库和目标库服务保持可连接。
 
 发生中断后也必须保持源库不变，直到续跑和验证结束。checkpoint 校验表结构和行数，不是数据快照或逐字段指纹；若中断期间恢复过源库写入，应使用新的空目标库重新迁移，而不是续跑旧 checkpoint。
 

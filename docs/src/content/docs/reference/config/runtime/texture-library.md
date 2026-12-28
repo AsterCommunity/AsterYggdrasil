@@ -3,6 +3,8 @@ title: "材质库与预览"
 description: "运行时配置的 texture_library 与 texture_preview 组：公共材质库开关与审核，以及服务端预览渲染参数。"
 ---
 
+大多数部署只需要决定两个开关：公共库开不开（`texture_library_enabled`）、发布要不要审核（`texture_library_review_required`）。预览渲染参数全部有默认值，不调也能用。
+
 ## 公共材质库（texture_library 组）
 
 ```text

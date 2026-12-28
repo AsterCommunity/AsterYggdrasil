@@ -4,7 +4,7 @@ description: AsterYggdrasil user capability ban guide covering scoped restrictio
 ---
 
 :::tip[What this page covers]
-This page is for site administrators. Capability bans restrict what a user can do in specific product areas. They do not disable the whole account and they do not target a single Minecraft profile.
+This page is for site administrators. Capability bans restrict what a user can do in specific product areas. They do not disable the whole account and they do not target a single Minecraft profile; see [When To Use Them](#when-to-use-them) for where that line sits.
 :::
 
 A capability ban is enforced by **user + scope**. One ban record can contain multiple scopes, such as texture upload and profile management together. Public texture library browsing is not blocked by capability bans; even restricted users can still browse published textures.

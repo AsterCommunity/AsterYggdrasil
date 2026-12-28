@@ -3,7 +3,11 @@ title: "Audit and Background Tasks"
 description: "AsterYggdrasil writes audit logs for admin operations and important protocol actions. Periodic maintenance uses the runtime task record and presentation system…"
 ---
 
-AsterYggdrasil writes audit logs for admin operations and important protocol actions. Periodic maintenance uses the runtime task record and presentation system instead of a separate worker stack.
+:::tip[What this page covers]
+Read this when you need to confirm whether an admin action or protocol behavior was recorded, check on the periodic maintenance tasks, or find out how long audit and task data is kept.
+:::
+
+AsterYggdrasil writes audit logs for admin operations and important Yggdrasil protocol actions. Periodic maintenance uses the runtime task record and presentation system instead of a separate worker stack.
 
 ## Audit Scope
 
@@ -24,6 +28,8 @@ Audit details are generated from structured types, and sensitive values are not 
 - serverId is recorded as a hash.
 
 ## Admin API
+
+APIs for audit queries, CSV export and task management:
 
 ```text
 GET /api/v1/admin/audit-logs

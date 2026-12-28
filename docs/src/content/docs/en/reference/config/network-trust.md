@@ -3,6 +3,8 @@ title: "Network Trust"
 description: "[network_trust] declares trusted upstream proxies, deciding which X-Forwarded-* headers are honored to recover the real client IP."
 ---
 
+If the service faces the internet directly, leave this section empty. It only needs filling when the service sits behind a reverse proxy or CDN: list every hop's address, or every player will share the proxy's IP.
+
 ## [network_trust]
 
 ```toml

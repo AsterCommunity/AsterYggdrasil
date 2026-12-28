@@ -4,30 +4,30 @@ description: Launcher setup guide for players and server owners covering API add
 ---
 
 :::tip[What this covers]
-This page explains what address to put into launchers and servers. For protocol details, read [Launcher Login](/en/integration/launcher-login/) and [Yggdrasil API](/en/integration/yggdrasil-api/).
+This page only covers what address to put into launchers and servers, and how to confirm sign-in works afterwards. Whatever the launcher UI calls this field, it all comes down to the same protocol root. For protocol field details, read [Launcher Login](/en/integration/launcher-login/) and [Yggdrasil API](/en/integration/yggdrasil-api/).
 :::
 
 ## Get the Correct Address
 
-Administrators should give players a public site URL, for example:
+Administrators first give players a public site URL, for example:
 
 ```text
 https://skin.example.com
 ```
 
-The Yggdrasil API root is usually:
+The matching Yggdrasil API root usually appends `/api/yggdrasil` to the site URL:
 
 ```text
 https://skin.example.com/api/yggdrasil
 ```
 
-If the launcher supports API Location Indication, enter the site root. AsterYggdrasil serves this header from the homepage:
+There are only two ways to fill the field in, and one rule decides: if the launcher supports API Location Indication, enter the site root. AsterYggdrasil serves this header from the homepage:
 
 ```text
 X-Authlib-Injector-API-Location: /api/yggdrasil/
 ```
 
-If the launcher does not support ALI, enter the full `/api/yggdrasil` address.
+If the launcher does not support ALI, enter the full `/api/yggdrasil` address. Both forms share the same precondition: the address must be publicly reachable from the player's device. When a launcher reports it cannot find the auth server, work through [Troubleshooting](/en/integration/troubleshooting/#launcher-cannot-find-the-auth-server).
 
 ## Before Players Log In
 
@@ -37,7 +37,7 @@ Players need at least:
 - The site account password.
 - A Minecraft profile under that account.
 
-If the account has no Minecraft profile, launcher login may succeed but there is no usable `selectedProfile` for joining servers. Create a profile on the site first.
+A site account and a Minecraft profile are two different things: the account signs you in, and the profile is your identity on servers. If the account has no Minecraft profile, launcher login may succeed but there is no usable `selectedProfile` for joining servers. Create a profile on the site first.
 
 ## Quick Launcher Reference
 
@@ -48,7 +48,7 @@ If the account has no Minecraft profile, launcher login may succeed but there is
 | Needs account identifier | Site account username or email |
 | Allows profile-name login | Only after admin enables `yggdrasil_allow_profile_name_login` |
 
-Launcher UI labels vary. Common names include "auth server", "Yggdrasil API", "third-party login", or "authlib-injector server". They all point to the same protocol root.
+Launchers name the same field differently. Common labels include "auth server", "Yggdrasil API", "third-party login", and "authlib-injector server". Whatever the label says, the field points at the same protocol root; the only difference is whether the launcher can discover `/api/yggdrasil` on its own through ALI.
 
 ## javaagent Form
 

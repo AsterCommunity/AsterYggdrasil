@@ -3,6 +3,8 @@ title: "Mail"
 description: "The runtime mail group: SMTP settings, the configured test, and the ten mail templates."
 ---
 
+Not planning to send mail? This page owes you one fact: registration activation and email-code login depend on mail delivery, and the admin API refuses to enable them until delivery is configured. To send mail, set the `mail_smtp_host` and `mail_from_address` keys first — both together count as configured.
+
 ## SMTP settings
 
 | Key | Default | Meaning |

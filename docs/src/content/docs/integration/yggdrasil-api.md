@@ -1,7 +1,11 @@
 ---
 title: "Yggdrasil API"
-description: "AsterYggdrasil 的协议 API 根路径是："
+description: "AsterYggdrasil 的 Yggdrasil/authlib-injector 协议端点参考：metadata、authserver、sessionserver、profile 查询、材质 API 和协议错误格式。"
 ---
+
+:::tip[这一篇讲什么]
+这页是协议参考，不是接入教程：逐个列出 Yggdrasil/authlib-injector 端点的路径和行为，供启动器作者和服务端集成者查用。要填地址登录，去 [启动器填写](/integration/launcher-setup/)；要理解登录流程，去 [启动器登录](/integration/launcher-login/)。
+:::
 
 AsterYggdrasil 的协议 API 根路径是：
 

@@ -3,6 +3,8 @@ title: "网络信任"
 description: "[network_trust] 声明信任的上游代理，决定哪些 X-Forwarded-* 头会被采信以还原真实客户端 IP。"
 ---
 
+服务直接面向公网，这一节留空即可。只有挂在反向代理或 CDN 后面才需要填：把每一跳代理的地址列全，否则所有玩家会共享代理的 IP。
+
 ## [network_trust]
 
 ```toml

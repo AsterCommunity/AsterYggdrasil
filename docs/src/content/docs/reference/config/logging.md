@@ -3,6 +3,8 @@ title: "日志"
 description: "[logging] 的全局级别、模块 targets 和 console/file 输出配置，含轮转与保留。"
 ---
 
+默认只有一个 text 控制台输出。大多数部署在这里只做两件事：调全局级别，或者加一个 file 输出把日志落盘。
+
 ## [logging]
 
 ```toml

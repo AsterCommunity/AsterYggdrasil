@@ -3,6 +3,8 @@ title: "站点与跨域"
 description: "运行时配置的 site、branding 和 cors 组：公开站点地址、站点标题与品牌、Gravatar 镜像、运行时 CORS。"
 ---
 
+这一组里生产部署真正必须配的只有 `public_site_url`；branding 是装饰，CORS 默认关闭。改完全部即时生效，不用重启。
+
 ## 站点公开地址（site 组）
 
 | 键 | 默认值 | 作用 |

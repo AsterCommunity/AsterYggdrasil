@@ -3,7 +3,7 @@ title: "Start"
 description: "AsterYggdrasil start section: try the demo, run it locally, or go straight to production."
 ---
 
-This section takes a new deployer from zero to the first real sign-in.
+This section is for first-time deployers: the goal is to get from zero to your first real sign-in. If you already know what you need, jump straight to that row in the table; if not, work down from the top.
 
 ## Section guide
 

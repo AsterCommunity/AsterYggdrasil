@@ -3,10 +3,10 @@ title: "配置参考"
 description: "AsterYggdrasil 的配置分成静态配置（config.toml）和运行时配置（system_config）。本页是两类配置的心智模型与字段页索引。"
 ---
 
-AsterYggdrasil 的配置分成静态配置和运行时配置。
+改配置前先分清你要动哪一边，两边的心智模型完全不同：
 
-- 静态配置在 `data/config.toml`，决定服务怎么启动：部署形态、监听地址、数据库、缓存、对象存储、日志、限流等。修改后需要重启进程。
-- 运行时配置在 `system_config` 表，是服务启动后通过管理端调整的全站规则：Yggdrasil 策略、公开 URL、上传开关、token 策略和签名 key。保存即生效（热更），不需要重启。
+- 静态配置在 `data/config.toml`，决定服务怎么启动：部署形态、监听地址、数据库、缓存、对象存储、日志、限流等。改完要重启进程。
+- 运行时配置在 `system_config` 表，是服务启动后通过管理端调整的全站规则：Yggdrasil 策略、公开 URL、上传开关、token 策略和签名 key。保存即生效（热更），不用重启。
 
 ## 两类配置去哪改
 
@@ -21,7 +21,7 @@ AsterYggdrasil 的配置分成静态配置和运行时配置。
 | 自定义前端或落地页 | [自定义前端配置](/reference/config/frontend/)与[自定义前端](/admin/custom-frontend/) |
 | 多实例部署共享状态 | [部署形态](/reference/config/deployment/)与[Docker 部署](/deploy/docker/) |
 
-判断规则：服务启动前就必须知道的东西写 `config.toml`；服务已经能打开后才调整的规则走管理后台或 Admin Config API。
+判断规则很简单：服务启动前就必须知道的东西写 `config.toml`；服务已经能打开后才调整的规则走管理后台或 Admin Config API。拿不准时想一下"这个值在进程不存在时是否也要成立"。
 
 ## 配置文件
 
@@ -59,7 +59,7 @@ url = "sqlite://asteryggdrasil.db?mode=rwc"
 backend = "memory"
 ```
 
-静态段索引：
+静态段索引（每段一张字段表，改哪段进哪页）：
 
 | 段 | 页面 |
 | --- | --- |

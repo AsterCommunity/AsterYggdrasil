@@ -3,11 +3,15 @@ title: "Texture Library Administration"
 description: "Administering the public texture library in AsterYggdrasil: review rounds, the report queue, tag management, and unpublishing behavior."
 ---
 
-The public texture library is the publishing layer on top of the wardrobe. Users upload textures to their own wardrobe first, then submit them to the library; submission itself is the intent to publish, there is no separate "public" switch, and publication is decided by the review outcome.
+:::tip[What this page covers]
+Read this when you are administering the public texture library (review, reports, tags, unpublishing); the player-side submission and copying flow is in [Textures and Wardrobe](/en/players/textures/).
+:::
+
+The public texture library is the publishing layer on top of the wardrobe: users upload textures to their own wardrobe first, then submit them to the library. Submission itself is the intent to publish — there is no separate "public" switch, and publication is decided by the review outcome.
 
 ## Admin pages
 
-The admin backend currently has several related pages:
+The admin backend currently has these library pages:
 
 - All textures: inspect textures users uploaded to the system, filtered by library status, publication, type and tags.
 - Review queue: process submitted textures awaiting review.
@@ -25,7 +29,7 @@ A texture's library state is the `library_status` field. Current values:
 
 Every library submission creates a review round record. Review decisions attach to rounds, not to the texture: when a texture is submitted multiple times, each submission carries its own independent review outcome.
 
-Admins process submissions by round in the library backend:
+Process submissions by review round in the library backend:
 
 ```text
 GET  /api/v1/admin/texture-library/textures
@@ -47,7 +51,7 @@ Reports have their own status, separate from the texture's `library_status`:
 - `accepted`: the report was upheld.
 - `rejected`: the report was dismissed.
 
-Admins uphold or dismiss reports in the queue:
+Uphold or dismiss reports in the report queue:
 
 ```text
 GET  /api/v1/admin/texture-library/reports
@@ -61,6 +65,8 @@ Upholding a report unpublishes the texture from the library, releases all of its
 If an admin unpublishes a published texture directly from the texture management page instead of through the report queue, the system also marks that texture's pending reports as `accepted`, reusing the unpublish note as the report handling note. This keeps the report queue free of pending records that were already handled directly.
 
 ## Tag management
+
+Management API for library tags:
 
 ```text
 GET    /api/v1/admin/texture-library/tags

@@ -3,7 +3,7 @@ title: "Reference"
 description: "AsterYggdrasil reference section: configuration fields, texture processing mechanics, FAQ, about, and the docs contributing guide."
 ---
 
-This section holds cross-role reference material. Scenario guides live in their own sections; this one carries field tables, mechanism boundaries, and quick lookups.
+The reference section is not meant to be read cover to cover — it is meant to be looked up: field tables, mechanism boundaries, and quick-reference entries, each solving one specific problem. Scenario guides live in their own sections. Jump straight to the question at hand:
 
 ## Section guide
 

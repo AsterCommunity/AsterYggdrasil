@@ -3,7 +3,7 @@ title: "材质处理机制"
 description: AsterYggdrasil 材质处理机制参考：上传校验、Cape 22x17 兼容、重编码与 hash、Public URL 和 skinDomains、存储与维护。
 ---
 
-这一页是材质处理的行为参考。玩家任务视角见[材质与衣柜](/players/textures/)。
+这一页是材质处理机制的行为参考：上传校验、重编码、公开 URL 和存储维护在服务端是怎么发生的。你要做的是传皮肤、管衣柜，去[材质与衣柜](/players/textures/)；要判断的是服务端行为（为什么 404、hash 怎么算出来的、CDN 直链有什么代价），留在这页。
 
 ## 上传校验
 
@@ -14,7 +14,7 @@ description: AsterYggdrasil 材质处理机制参考：上传校验、Cape 22x17
 - skin: `64x32` 的整数倍，或 `64x64` 的整数倍。
 - cape: `64x32` 的整数倍，或 `22x17` 的整数倍。
 
-不符合尺寸的文件会返回 Yggdrasil 协议错误，错误类型为 `IllegalArgumentException`。
+不符合尺寸的文件会返回 Yggdrasil 协议错误，错误类型为 `IllegalArgumentException`。cape 的 `22x17` 是这组规则里的历史特例，单独一节说。
 
 ## Cape 22x17 兼容
 
@@ -25,7 +25,7 @@ authlib-injector 文档允许旧式 cape 使用 `22x17` 的整数倍，但它不
 - 原图像素从左上角开始保留。
 - 新增区域填充完全透明像素。
 
-这个归一化发生在存储前，所以后续 metadata、公开读取、hash、引用计数和孤儿清理都基于处理后的 PNG。客户端拿到的 URL 永远指向已经重编码后的安全 PNG。
+这个归一化发生在存储前，所以后续 metadata、公开读取、hash、引用计数和孤儿清理都基于处理后的 PNG。客户端拿到的 URL 永远指向已经重编码后的安全 PNG。cape 补透明只是处理链的一个分支，所有上传接下来都要过同一步：重编码。
 
 ## 重编码和 Hash
 
@@ -37,7 +37,7 @@ authlib-injector 文档允许旧式 cape 使用 `22x17` 的整数倍，但它不
 /api/yggdrasil/textures/{hash}
 ```
 
-Minecraft/authlib-injector 客户端会把 URL 文件名当作材质标识缓存，所以同一张处理后图片会稳定命中同一个 hash。
+Minecraft/authlib-injector 客户端会把 URL 文件名当作材质标识缓存，所以同一张处理后图片会稳定命中同一个 hash。这个 URL 从哪来、客户端凭什么信任它，是下一节的事。
 
 ## Public URL 和 skinDomains
 
@@ -46,6 +46,8 @@ Minecraft/authlib-injector 客户端会把 URL 文件名当作材质标识缓存
 配置 `yggdrasil_texture_public_base_url` 后，管理前端和用户前端的材质预览也会直接加载该对象存储/CDN URL。桶或 CDN 必须允许对外服务站点来源的匿名 `GET`/`HEAD` CORS 读取。上传不需要浏览器 CORS，AsterYggdrasil 始终由服务端 streaming 上传。
 
 authlib-injector 会校验材质 URL 的域名是否在 metadata 的 `skinDomains` 中。metadata 会自动包含 Mojang 官方域名 `.minecraft.net`、`.mojang.com`，以及当前有效 texture URL 的 host。`yggdrasil_skin_domains` 只用于额外允许 CDN 或外部材质域名。
+
+以上解决的是客户端怎么读到材质；文件本身放在哪、失效后怎么清理，看最后一节。
 
 ## 存储和维护
 

@@ -8,7 +8,7 @@ AsterYggdrasil supports two metrics exports, independent of each other and usabl
 - **Prometheus** (pull): the service exposes a scrape endpoint at `/health/metrics`, pulled by a Prometheus server.
 - **OTLP metrics** (push): the service pushes metrics over OTLP HTTP to a collector on a fixed interval.
 
-Both are controlled by the static `[observability]` section; changes take effect at restart.
+Both are controlled by the static `[observability]` section; changes take effect at restart. If you are not wiring up monitoring, skip this page entirely. If you are, read the feature gating below first — a section enabled in config but not compiled into the build is ignored wholesale, leaving only a startup `warning`.
 
 ## Feature gating
 

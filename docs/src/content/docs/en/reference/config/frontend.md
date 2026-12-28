@@ -3,7 +3,7 @@ title: "Frontend Config"
 description: "[frontend] replaces the embedded app, picks a landing mode (builtin/dir/disabled/redirect), and sets the landing CSP."
 ---
 
-The site splits by first path segment: `/app/**` is the player/admin app, and every other non-API path belongs to the landing side. Both can be replaced without recompiling.
+The site splits by first path segment: `/app/**` is the player/admin app, and every other non-API path belongs to the landing side. Both can be replaced without recompiling. If you are not replacing either side, skip this section entirely.
 
 ```toml
 [frontend]

@@ -3,9 +3,9 @@ title: "材质与衣柜"
 description: 玩家视角的材质使用：上传到衣柜、绑定到 profile、直接用启动器上传，以及使用公共材质库。
 ---
 
-AsterYggdrasil 有两套材质入口。
+材质有两条入口，按你用的工具选：**启动器和 authlib-injector 兼容工具走 Yggdrasil 上传接口**，材质直接写到目标 profile；**网页端管理走 wardrobe 和绑定接口**，先上传到 wardrobe，再绑定到 profile。
 
-面向启动器和 authlib-injector 兼容工具的是 Yggdrasil 上传接口：
+启动器和 authlib-injector 兼容工具用的 Yggdrasil 上传接口：
 
 ```text
 PUT    /api/yggdrasil/api/user/profile/{uuid}/{skin|cape}
@@ -13,7 +13,7 @@ DELETE /api/yggdrasil/api/user/profile/{uuid}/{skin|cape}
 GET    /api/yggdrasil/textures/{hash}
 ```
 
-面向站点用户的是 wardrobe 和 profile 绑定接口：
+网页端用的 wardrobe 和 profile 绑定接口：
 
 ```text
 GET    /api/v1/me/wardrobe/textures
@@ -56,7 +56,7 @@ DELETE /api/v1/me/wardrobe/textures/{texture_id}/library-submission
 
 公共材质库只展示已经发布的材质。未提交过的材质、待审核材质、被打回材质和已下架材质不会出现在公共列表或公共详情里。
 
-如果你的材质被打回或下架，wardrobe 中会显示公共库状态和审核/处理意见。材质文件本身仍保留在自己的 wardrobe，除非用户主动删除。被下架的材质需要重新提交审核，通过后才能再次绑定到 profile。
+如果你的材质被打回或下架，wardrobe 中会显示公共库状态和审核/处理意见。材质文件本身仍留在你的 wardrobe，除非你自己删掉。被下架的材质需要重新提交审核，通过后才能再次绑定到 profile。
 
 ## 上传要求
 
@@ -65,7 +65,7 @@ DELETE /api/v1/me/wardrobe/textures/{texture_id}/library-submission
 - skin: `64x32` 的整数倍，或 `64x64` 的整数倍。
 - cape: `64x32` 的整数倍，或 `22x17` 的整数倍。
 
-旧式 `22x17` cape 会在存储前补透明到标准画布。服务端只保存重编码后的 PNG，不长期保存原始上传文件。上传校验、重编码和 hash 的机制细节见[材质处理机制](/reference/textures/)。
+旧式 `22x17` cape 会在存储前补透明到标准画布；服务端只保存重编码后的 PNG，不长期保存原始上传文件——这是有意设计，不是上传出了问题。上传校验、重编码和 hash 的机制细节见[材质处理机制](/reference/textures/)。
 
 ## 公开读取地址
 

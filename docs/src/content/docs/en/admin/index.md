@@ -4,12 +4,12 @@ description: "The AsterYggdrasil administrator task map: where users, profiles, 
 ---
 
 :::tip[What this page covers]
-This page is organized around day-to-day admin work and serves as the task map; it does not replace the specific pages. Configuration field details live in the [configuration reference](/en/reference/config/).
+You run an AsterYggdrasil site and want to know where a given admin task lives. This page is the task map: each object gets its entry point, boundary notes and common APIs, not the full walkthrough. Configuration field details live in the [configuration reference](/en/reference/config/).
 :::
 
 ## What admins maintain
 
-Admins maintain the following objects; each has its own authoritative page:
+These are the objects you maintain day to day. Find the object in the table, then follow its authoritative page; entries marked "on this page" are right below, everything else has its own page:
 
 | Object | What you care about | Authoritative page |
 | --- | --- | --- |
@@ -24,9 +24,11 @@ Admins maintain the following objects; each has its own authoritative page:
 | Audit and tasks | Admin actions, login protocol behavior, cleanup tasks and retries | [Audit and Tasks](/en/admin/audit-tasks/) |
 | Object storage | Where textures and avatars actually live, CORS, consistency | [Object Storage](/en/admin/object-storage/) |
 
+If the site does not have its first admin account yet, start with the setup in the next section.
+
 ## The first admin account
 
-On first run, the setup flow creates the first account:
+On first run, you create the first account through the setup flow:
 
 ```text
 POST /api/v1/auth/setup

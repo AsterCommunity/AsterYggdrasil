@@ -3,6 +3,8 @@ title: "认证与会话"
 description: "运行时配置的 auth 组与 auth_captcha_* 键：注册、激活、token 有效期、passkey、邮箱名单和图形验证码。"
 ---
 
+这组键全部有默认值，开箱即用。想收紧注册，只动 `auth_allow_user_registration` 和 `auth_register_activation_enabled` 两个键就够了；图形验证码默认只在总开关打开后生效，而总开关默认是关的。
+
 ## 公共认证与会话（auth 组）
 
 | 键 | 默认值 | 作用 |

@@ -3,6 +3,8 @@ title: "数据库"
 description: "[database] 连接 URL、连接池和启动重试；支持 SQLite、PostgreSQL 和 MySQL 8.0.19+。"
 ---
 
+大多数部署不用打开这页：省略 `url` 就是实例自己的 SQLite 文件。要接 PostgreSQL/MySQL 时，确认 `url` 的 scheme 和 `pool_size` 就够了。
+
 ## [database]
 
 ```toml

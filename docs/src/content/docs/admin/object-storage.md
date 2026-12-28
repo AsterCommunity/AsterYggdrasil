@@ -3,7 +3,11 @@ title: "对象存储"
 description: "AsterYggdrasil 通过 object storage backend 保存处理后的 PNG 材质和上传头像。上传原文件只作为临时输入，处理完成后不会持久保存。头像不再有单独的本地目录配置，会跟随同一个 objectstorage backend。"
 ---
 
-AsterYggdrasil 通过 object storage backend 保存处理后的 PNG 材质和上传头像。上传原文件只作为临时输入，处理完成后不会持久保存。头像不再有单独的本地目录配置，会跟随同一个 `object_storage` backend。
+:::tip[这一篇覆盖什么]
+你要选择或更换材质与头像的存储后端、给公开读取配 CORS，或排查 missing object 时，读这页。
+:::
+
+AsterYggdrasil 通过 object storage backend 保存处理后的 PNG 材质和上传头像。上传原文件只作为临时输入，处理完成后不会持久保存。头像不再有单独的本地目录配置，跟随同一个 `object_storage` backend。
 
 ## 本地存储
 

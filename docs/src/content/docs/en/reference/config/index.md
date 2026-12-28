@@ -3,7 +3,7 @@ title: "Configuration Reference"
 description: "AsterYggdrasil configuration splits into static config (config.toml) and runtime settings (system_config). This page is the mental model and field-page index."
 ---
 
-AsterYggdrasil configuration splits into two kinds.
+Before changing anything, work out which side you are touching — the two have completely different mental models:
 
 - Static config lives in `data/config.toml` and decides how the service starts: deployment shape, listen address, database, cache, object storage, logging, rate limiting, and so on. Changes require a process restart.
 - Runtime settings live in the `system_config` table: site-wide rules adjusted through the admin surface after startup — Yggdrasil policy, public URLs, upload switches, token policy, and signing keys. Saving takes effect immediately (hot reload), no restart.
@@ -21,7 +21,7 @@ AsterYggdrasil configuration splits into two kinds.
 | Custom frontend or landing page | [Frontend Config](/en/reference/config/frontend/) and [Custom Frontend](/en/admin/custom-frontend/) |
 | Multi-instance shared state | [Deployment and Config Sync](/en/reference/config/deployment/) and [Docker Deployment](/en/deploy/docker/) |
 
-Rule of thumb: things the service must know before it starts go into `config.toml`; rules adjusted once the service is up go through the admin console or the Admin Config API.
+Rule of thumb: things the service must know before it starts go into `config.toml`; rules adjusted once the service is up go through the admin console or the Admin Config API. When unsure, ask whether the value must still hold while no process exists.
 
 ## The config file
 
@@ -59,7 +59,7 @@ url = "sqlite://asteryggdrasil.db?mode=rwc"
 backend = "memory"
 ```
 
-Static section index:
+Static section index (one field table per section; enter the page for the section you are changing):
 
 | Section | Page |
 | --- | --- |

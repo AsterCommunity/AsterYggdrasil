@@ -3,6 +3,8 @@ title: "Tasks and Maintenance"
 description: "The runtime operations group: outbox and task dispatch intervals, concurrency cap, retention, and the maintenance sweep interval."
 ---
 
+These keys set the rhythm of the mail outbox, background task dispatch, and maintenance sweeps; all have defaults. Check the operational guidance in [Audit and Tasks](/en/admin/audit-tasks/) before tuning them.
+
 ## Background tasks and maintenance (operations group)
 
 | Key | Default | Meaning |

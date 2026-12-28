@@ -1,7 +1,11 @@
 ---
 title: "Yggdrasil API"
-description: "AsterYggdrasil's protocol API root is:"
+description: "Reference for the Yggdrasil/authlib-injector protocol endpoints: metadata, authserver, sessionserver, profile lookup, texture API, and protocol error bodies."
 ---
+
+:::tip[What this page covers]
+This is a protocol reference, not a setup guide: it lists each Yggdrasil/authlib-injector endpoint's path and behavior, for launcher authors and server integrators to look up. To fill in an address and sign in, go to [Launcher Setup](/en/integration/launcher-setup/); to understand the login flow, go to [Launcher Login](/en/integration/launcher-login/).
+:::
 
 AsterYggdrasil's protocol API root is:
 

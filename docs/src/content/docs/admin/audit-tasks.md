@@ -3,7 +3,11 @@ title: "审计与后台任务"
 description: "AsterYggdrasil 的管理员操作和协议关键行为会写入 audit log。周期维护工作使用 runtime task 记录和展示，不另起一套 worker。"
 ---
 
-AsterYggdrasil 的管理员操作和协议关键行为会写入 audit log。周期维护工作使用 runtime task 记录和展示，不另起一套 worker。
+:::tip[这一篇覆盖什么]
+你要确认某个管理操作或协议行为有没有留审计记录、查看周期维护任务的运行情况，或关心审计与任务数据的保留期时，读这页。
+:::
+
+管理员操作和 Yggdrasil 协议关键行为会写入 audit log。周期维护工作使用 runtime task 记录和展示，不另起一套 worker。
 
 ## 审计范围
 
@@ -24,6 +28,8 @@ AsterYggdrasil 的管理员操作和协议关键行为会写入 audit log。周�
 - serverId 会使用 hash 形式记录。
 
 ## 管理 API
+
+审计查询、CSV 导出和任务管理的 API：
 
 ```text
 GET /api/v1/admin/audit-logs
@@ -63,7 +69,7 @@ Yggdrasil 相关任务：
 
 ## 多实例边界
 
-周期维护任务、邮件 outbox、审计清理和材质一致性检查都带有全局副作用。`deployment.profile = "cluster"` 使用 Forge runtime lease/claim 协调这些任务，多个实例可以运行完整服务而不需要产品级主从分支。cluster 还要求共享 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO。
+周期维护任务、邮件 outbox、审计清理和材质一致性检查都带有全局副作用。`deployment.profile = "cluster"` 使用 Forge runtime lease/claim 协调这些任务，多个实例可以运行完整服务而不需要产品级主从分支。cluster 还要求共享 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO，且不允许 cache 降级。
 
 ## 运维建议
 

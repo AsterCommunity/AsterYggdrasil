@@ -3,6 +3,8 @@ title: "Auth and Sessions"
 description: "The runtime auth group and auth_captcha_* keys: registration, activation, token lifetimes, passkey, email lists and image captcha."
 ---
 
+Every key here has a default and works out of the box. To tighten registration, the two keys `auth_allow_user_registration` and `auth_register_activation_enabled` are usually all you need. The image captcha only applies once its master switch is on — and that switch defaults to off.
+
 ## Site auth and sessions (auth group)
 
 | Key | Default | Meaning |

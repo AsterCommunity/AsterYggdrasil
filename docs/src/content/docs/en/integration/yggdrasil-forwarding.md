@@ -4,10 +4,10 @@ description: Session forwarding guide for site owners and Minecraft server owner
 ---
 
 :::tip[What this page covers]
-This page is for site owners and Minecraft server administrators. It explains how to point a server at AsterYggdrasil while allowing players from AY, external skin sites, or Mojang to pass session checks.
+This page is for site owners and Minecraft server administrators: point the server at a single AY address while players from AY, Yggdrasil-compatible sites, or Mojang all pass session checks. It covers join verification and texture display; it does not change where players sign in.
 :::
 
-Yggdrasil forwarding only handles **sessionserver join verification**. It does not import external skin-site accounts into AY, and it does not proxy external authserver login.
+Yggdrasil forwarding only handles **sessionserver join verification**: it does not import external skin-site accounts into AY and does not proxy external authserver login; players keep signing in with the skin site they already use. One rule carries the whole page: the Minecraft server points at a single AY address, and the forwarding configuration decides which players can actually join.
 
 Common use cases:
 
@@ -29,7 +29,7 @@ Common use cases:
 
 ## Server Address
 
-The Minecraft server should still point to AY:
+No matter how many upstreams you plan to add, the Minecraft server itself always points to a single AY address:
 
 ```text
 https://skin.example.com/api/yggdrasil
@@ -185,6 +185,8 @@ CustomSkinLoader adds client-side texture source lookup, which helps bypass the 
 :::
 
 ## Troubleshooting
+
+When joining or texture display misbehaves, find your symptom in this table first; once matched, the mechanics behind it live in the earlier sections.
 
 | Symptom | Check |
 | --- | --- |

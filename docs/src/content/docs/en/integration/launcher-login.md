@@ -3,7 +3,9 @@ title: "Launcher Login"
 description: "Launcher login uses the Yggdrasil authserver protocol. AsterYggdrasil reuses site accounts as identities and exposes Minecraft profiles under each account for l…"
 ---
 
-Launcher login uses the Yggdrasil authserver protocol. AsterYggdrasil reuses site accounts as identities and exposes Minecraft profiles under each account for launchers.
+:::tip[What this page covers]
+Launcher login uses the Yggdrasil authserver protocol: AsterYggdrasil reuses site accounts as identities and exposes the Minecraft profiles under each account to launchers. This page explains how that protocol behaves on AsterYggdrasil: what `authenticate` returns, what role `clientToken` and `selectedProfile` play, when tokens expire, and what happens in `join`/`hasJoined` when joining a server. Players who only want to fill in an address and sign in do not need to read this page; [Launcher Setup](/en/integration/launcher-setup/) is enough. When login or joining fails, find your symptom in [Troubleshooting](/en/integration/troubleshooting/) first, then come back here for the mechanics.
+:::
 
 ## Login Flow
 
@@ -82,3 +84,5 @@ When disabled, `feature.non_email_login` reflects the policy, and launchers shou
 - clientToken mismatch: refresh with the same client configuration or log in again.
 - selected profile missing: create a profile or select an existing one.
 - profile deleted: related tokens are revoked; create a profile and log in again.
+
+The troubleshooting order for each of these failures lives in [Troubleshooting](/en/integration/troubleshooting/).

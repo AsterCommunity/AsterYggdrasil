@@ -3,6 +3,8 @@ title: "Yggdrasil Protocol"
 description: "The runtime yggdrasil group: protocol policy, upload switches, token policy, public URLs, skinDomains and signing-key rotation."
 ---
 
+The one thing production deployments must solve in this group is the public URL: configure `public_site_url` (site group) or `yggdrasil_public_base_url`, or profile textures responses will fail. Every other key's default works as-is; signing keys never go through the ordinary config API, only the rotate action.
+
 ## Fields
 
 Common keys:

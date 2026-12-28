@@ -3,13 +3,15 @@ title: "Minecraft Profiles"
 description: "A Minecraft profile is the player's identity in the Yggdrasil protocol. Site accounts handle login; profiles handle the player name, UUID, and texture propertie…"
 ---
 
-A Minecraft profile is the player's identity in the Yggdrasil protocol. Site accounts handle login; profiles handle the player name, UUID, and texture properties used by launchers and servers.
+This page covers managing the Minecraft profiles under your account: creating, renaming, deleting, and how profiles divide work with the wardrobe. The matching admin APIs are on this page too.
 
-AsterYggdrasil models profiles separately instead of mixing them into the user table. One site account can own multiple Minecraft profiles, and administrators can inspect the account-to-profile relationship clearly.
+A profile is your identity on the server: the player name, UUID, and texture properties all belong to it, while signing in stays with your site account. The two are not interchangeable.
+
+AsterYggdrasil models profiles separately instead of mixing them into the user table, so one site account can own multiple Minecraft profiles and administrators can inspect the account-to-profile relationship clearly.
 
 ## Create and List
 
-Current-user APIs:
+To manage the profiles under your own account, use the current-user APIs:
 
 ```text
 GET    /api/v1/me/minecraft-profiles
@@ -21,7 +23,7 @@ DELETE /api/v1/me/minecraft-profiles/{uuid}/textures/{skin|cape}
 DELETE /api/v1/me/minecraft-profiles/{uuid}
 ```
 
-Admin APIs:
+For the admin side (server-wide listing, per-user lookup, renaming, texture and profile deletion), use the admin APIs:
 
 ```text
 GET    /api/v1/admin/minecraft-profiles
@@ -38,7 +40,7 @@ The admin list supports filtering by name, uuid, and user-related conditions.
 
 ## Relation to Wardrobe
 
-Users can upload skin/cape files to their wardrobe first:
+To upload and reuse textures from the web, put skin/cape files into your wardrobe first:
 
 ```text
 GET    /api/v1/me/wardrobe/textures
@@ -46,15 +48,13 @@ POST   /api/v1/me/wardrobe/textures/{skin|cape}
 DELETE /api/v1/me/wardrobe/textures/{texture_id}
 ```
 
-Then they can bind one wardrobe texture to a profile's skin or cape slot.
+Then bind one of them to a profile's skin or cape slot.
 
-This does not conflict with direct Yggdrasil upload. Direct upload writes the processed texture to the target profile; wardrobe behaves more like a personal texture library for reuse and management.
+This does not conflict with direct Yggdrasil upload: direct upload writes the processed texture onto the target profile, which is the route launchers take; the wardrobe is your personal texture library, better suited to reuse and management.
 
 ## Name Rules
 
-Profile names support controlled renames through the API. Do not update them directly in the database; launcher caches, tokens, audit logs, server allowlists, and texture properties can all be affected.
-
-To change a name, use the user or administrator rename API:
+Profile names support controlled renames through the API. To change a name, use the user or administrator rename API — **not a direct database edit**: launcher caches, tokens, audit logs, server allowlists, and texture properties all carry the name, and a database edit leaves them stale.
 
 1. The server keeps the original profile UUID, texture bindings, and audit trail.
 2. Yggdrasil tokens bound to that profile are marked temporarily invalid.
@@ -64,7 +64,7 @@ There is no name history table in the current model.
 
 ## Deletion Semantics
 
-Deleting a profile:
+Deleting a profile is more than removing one row; all of the following happen:
 
 - Deletes the profile row.
 - Deletes texture rows linked to the profile.
@@ -76,6 +76,6 @@ If multiple profiles reference the same texture hash, deleting one profile does 
 
 ## Disable and Ban
 
-The current version intentionally does not provide a simple `profile.disabled` field. Disabling profiles affects login, join, hasJoined, texture reads, admin display, and audit policy; it should be defined by a future unified ban system.
+Want to take a profile out of use temporarily? The current version has no switch for that: there is no `profile.disabled` field. Disabling a profile touches login, join, hasJoined, texture reads, admin display, and audit policy, so it should be defined together with a future unified ban system.
 
-Do not add temporary disable fields or bypass the deletion flow before that system exists.
+Until that system lands, deletion is the only way to retire a profile: follow the full flow under Deletion Semantics above. Do not add temporary disable fields or bypass it.

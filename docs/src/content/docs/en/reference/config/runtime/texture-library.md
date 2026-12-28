@@ -3,6 +3,8 @@ title: "Library and Preview"
 description: "The runtime texture_library and texture_preview groups: the public library switch and review policy, and server-side preview rendering parameters."
 ---
 
+Most deployments only decide two switches: whether the public library is on (`texture_library_enabled`) and whether publishing needs review (`texture_library_review_required`). The preview rendering parameters all have defaults and work untuned.
+
 ## Public texture library (texture_library group)
 
 ```text

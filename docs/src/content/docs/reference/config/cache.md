@@ -3,6 +3,8 @@ title: "缓存"
 description: "[cache] 选择 memory 或 Redis 后端；限流的 GCRA 桶也放在这里。"
 ---
 
+默认 `memory` 后端单机直接用。只有多实例要共享缓存或限流配额时才切 `redis` 并填 `endpoint`。
+
 ## [cache]
 
 ```toml

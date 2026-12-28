@@ -3,6 +3,8 @@ title: "Server and Processes"
 description: "[server] listen address, port, workers and temp dir; [worker] graceful-drain and task-cancellation budgets."
 ---
 
+Most deployments only need to confirm two things: whether `host` should face outward (the default `127.0.0.1` binds loopback only — behind a reverse proxy that is all you need), and whether the disk holding `temp_dir` has enough room. `workers` and the `[worker]` shutdown budgets have sensible defaults and rarely need touching.
+
 ## [server]
 
 ```toml

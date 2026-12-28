@@ -3,9 +3,9 @@ title: "Textures and Wardrobe"
 description: "The player view of textures: uploading to the wardrobe, binding to a profile, direct launcher uploads, and using the public texture library."
 ---
 
-AsterYggdrasil has two texture entry points.
+Textures have two entry points; pick by the tool you use. **Launchers and authlib-injector-compatible tools go through the Yggdrasil upload interface**, which writes the texture straight onto the target profile. **Web management goes through the wardrobe and binding interfaces**: upload to your wardrobe first, then bind it to a profile.
 
-For launchers and authlib-injector-compatible tools, the Yggdrasil upload interface:
+The Yggdrasil upload interface, used by launchers and authlib-injector-compatible tools:
 
 ```text
 PUT    /api/yggdrasil/api/user/profile/{uuid}/{skin|cape}
@@ -13,7 +13,7 @@ DELETE /api/yggdrasil/api/user/profile/{uuid}/{skin|cape}
 GET    /api/yggdrasil/textures/{hash}
 ```
 
-For site users, the wardrobe and profile binding interface:
+The wardrobe and profile-binding interfaces, used on the web:
 
 ```text
 GET    /api/v1/me/wardrobe/textures
@@ -65,7 +65,7 @@ Uploads must be `image/png`. Allowed sizes:
 - skin: multiples of `64x32`, or multiples of `64x64`.
 - cape: multiples of `64x32`, or multiples of `22x17`.
 
-Legacy `22x17` capes are padded with transparency onto the standard canvas before storage. The server only keeps the re-encoded PNG; the original upload is not stored long-term. For the mechanics of validation, re-encoding and hashing, see [Texture Processing](/en/reference/textures/).
+Legacy `22x17` capes are padded with transparency onto the standard canvas before storage; the server keeps only the re-encoded PNG and does not retain the original upload — this is by design, not a failed upload. For the mechanics of validation, re-encoding and hashing, see [Texture Processing](/en/reference/textures/).
 
 ## Public read address
 

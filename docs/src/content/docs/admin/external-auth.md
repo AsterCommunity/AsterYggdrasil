@@ -3,13 +3,17 @@ title: "外部登录提供方"
 description: AsterYggdrasil 管理员的外部登录提供方管理：OIDC/OAuth2/GitHub/Google/Microsoft/QQ 配置、回调 URL、账号创建方式和信任边界。
 ---
 
-管理员在「管理 → 外部登录」配置提供方（OIDC、OAuth 2.0、GitHub、Google、Microsoft、QQ）。client secret 用 `secrets.master_key` 加密存储，保存后不再显示；不改该字段即保留原值。
+:::tip[这一篇覆盖什么]
+你在给站点接入或调整外部登录提供方（OIDC、OAuth 2.0、GitHub、Google、Microsoft、QQ）时读这页，配置入口在「管理 → 外部登录」。**只添加你信任的身份提供方：它们会参与登录流程。**
+:::
 
-请只添加你信任的身份提供方：它们会参与登录流程。
+client secret 用 `secrets.master_key` 加密存储，保存后不再显示；不改该字段即保留原值。
 
 ## 回调 URL
 
-所有提供方都回到同一个回调 URL，即公开站点 URL 下的 `/api/v1/auth/external-auth/callback`（例如 `https://ygg.example.com/api/v1/auth/external-auth/callback`）。把它登记为身份提供方处客户端的重定向 URI；提供方列表和提供方页面会显示它，并可一键复制。它依赖公开站点 URL：未设置前不显示回调 URL，通过提供方登录也会被拒绝。配置了多个公开站点 URL 时，用户在哪个来源登录，就为哪个来源登记回调 URL。
+所有提供方都回到同一个回调 URL：公开站点 URL 下的 `/api/v1/auth/external-auth/callback`（例如 `https://ygg.example.com/api/v1/auth/external-auth/callback`）。在身份提供方处把它登记为客户端的重定向 URI；提供方列表和提供方页面会显示它，并可一键复制。
+
+回调 URL 依赖公开站点 URL。公开站点 URL 还没设置时，提供方页面不显示回调 URL，通过提供方登录也会被拒绝；配置了多个公开站点 URL 时，用户在哪个来源登录，就为哪个来源登记回调 URL。
 
 ## 账号创建方式
 

@@ -3,7 +3,7 @@ title: "Texture Processing"
 description: "AsterYggdrasil texture mechanics reference: upload validation, cape 22x17 compatibility, re-encoding and hashing, public URLs and skinDomains, storage and maintenance."
 ---
 
-This page is the behavioral reference for texture processing. For the player-facing task view, see [Textures and Wardrobe](/en/players/textures/).
+This page is the behavioral reference for texture processing: how upload validation, re-encoding, public URLs, and storage maintenance happen on the server. If what you want is uploading skins or managing your wardrobe, go to [Textures and Wardrobe](/en/players/textures/); if you are judging server behavior (why a 404, how the hash is derived, what a CDN direct link costs you), stay here.
 
 ## Upload validation
 
@@ -14,7 +14,7 @@ Allowed sizes:
 - skin: multiples of `64x32`, or multiples of `64x64`.
 - cape: multiples of `64x32`, or multiples of `22x17`.
 
-Files that violate the size rules return the Yggdrasil protocol error `IllegalArgumentException`.
+Files that violate the size rules return the Yggdrasil protocol error `IllegalArgumentException`. The cape `22x17` is a historical exception inside these rules, and gets its own section below.
 
 ## Cape 22x17 compatibility
 
@@ -25,7 +25,7 @@ The authlib-injector docs allow legacy capes at `22x17` multiples, but that is n
 - Original pixels are kept from the top-left corner.
 - The added area is filled with fully transparent pixels.
 
-This normalization happens before storage, so metadata, public reads, hashes, reference counting and orphan cleanup all operate on the processed PNG. The URL a client receives always points at the re-encoded, safe PNG.
+This normalization happens before storage, so metadata, public reads, hashes, reference counting and orphan cleanup all operate on the processed PNG. The URL a client receives always points at the re-encoded, safe PNG. Cape padding is one branch of the processing chain; every upload then passes through the same next step: re-encoding.
 
 ## Re-encoding and hashing
 
@@ -37,7 +37,7 @@ The texture hash is computed over the processed PNG and forms the last segment o
 /api/yggdrasil/textures/{hash}
 ```
 
-Minecraft/authlib-injector clients treat the URL file name as the texture identity for caching, so the same processed image stably resolves to the same hash.
+Minecraft/authlib-injector clients treat the URL file name as the texture identity for caching, so the same processed image stably resolves to the same hash. Where that URL comes from, and why clients trust it, is the next section's subject.
 
 ## Public URLs and skinDomains
 
@@ -46,6 +46,8 @@ The URL inside the `textures` property must be an absolute URL reachable by clie
 With `yggdrasil_texture_public_base_url` configured, texture previews in the admin and user frontends also load the object store/CDN URL directly. The bucket or CDN must allow anonymous `GET`/`HEAD` CORS reads from the serving site origin. Uploads need no browser CORS — AsterYggdrasil always uploads from the server via streaming.
 
 authlib-injector validates that the texture URL's host is listed in the metadata's `skinDomains`. Metadata automatically includes the official Mojang domains `.minecraft.net` and `.mojang.com`, plus the hosts of currently valid texture URLs. `yggdrasil_skin_domains` only exists to allow extra CDN or external texture domains.
+
+The sections above cover how clients read textures; where the files themselves live and how they are cleaned up is the final section.
 
 ## Storage and maintenance
 

@@ -4,11 +4,13 @@ description: AsterYggdrasil deployment overview covering launch checks, public U
 ---
 
 :::tip[What this covers]
-This page helps you decide what to check before going live. For concrete Docker setup, read [Docker Deployment](/en/deploy/docker/).
-To see it running first, try the [live demo](https://demo.yggdrasil.astercosm.com/) (Railway-hosted demo instance, PostgreSQL + persistent volume).
+This page is the entry to the deployment section: pick your path from the routing table below, and work through "Check Before Launch" item by item before going live. The step-by-step pages are [Docker Deployment](/en/deploy/docker/), the [Operations CLI](/en/deploy/cli/), and [Upgrading to beta.3](/en/deploy/upgrade/); this page carries the routing and the launch checklist.
+Want to see it running first? Try the [live demo](https://demo.yggdrasil.astercosm.com/) (Railway-hosted demo instance, PostgreSQL + persistent volume).
 :::
 
 ## Quick Routing
+
+Start from what you want to do; every row leads to its page.
 
 | What you want to do | Where to go |
 | --- | --- |
@@ -23,7 +25,7 @@ To see it running first, try the [live demo](https://demo.yggdrasil.astercosm.co
 
 ## Check Before Launch
 
-Production deployment is not finished when the container starts. AsterYggdrasil must also be reachable by launchers, Minecraft clients, and servers, so public URLs must work from outside the host.
+A container that starts is not a site that is live. Launchers, Minecraft clients, and servers all reach AsterYggdrasil over the network, and every item below is a real promise: the site answers on its HTTPS domain, texture URLs resolve for clients, and data can be restored. Going live with an unchecked item means the gap surfaces when a player signs in or loads a skin.
 
 Before launch, verify:
 
@@ -59,13 +61,13 @@ Why: AsterForge relies on `CHECK` constraints, which MySQL enforces only from 8.
 
 ## Public URLs Matter Most
 
-Texture URLs are embedded in the Yggdrasil `textures` property. Clients must receive absolute URLs, for example:
+Texture URLs are written into the Yggdrasil `textures` property, and clients load skins from whatever address they receive, so it must be an absolute URL the client can reach, for example:
 
 ```text
 https://skin.example.com/api/yggdrasil/textures/{hash}
 ```
 
-If that address works only from the server host, launchers and Minecraft clients cannot load skins. In that case, check public URL and reverse proxy configuration first.
+If that address resolves only on the server host itself, launchers and Minecraft clients cannot load skins. When skins fail to load, check the public URL and reverse proxy configuration first.
 
 ## Multiple Instance Boundary
 
@@ -75,7 +77,7 @@ Use `[deployment].profile = "single"` (the default) for an instance-local deploy
 
 ## Offline Database Migration
 
-Default builds include `aster_yggdrasil database-migrate` for copying all database tables between SQLite, PostgreSQL, and MySQL. The full command reference — options, output formats, confirmation semantics, exit codes — is in the [Operations CLI](/en/deploy/cli/). Stop all API and worker instances, back up the source, and prepare an empty target database. Keep both database services reachable throughout migration and verification, while all API instances, workers, and other writers remain stopped.
+This section is the dense operating procedure for `aster_yggdrasil database-migrate`; read it end to end before running anything. The command ships in default builds and copies all database data between SQLite, PostgreSQL, and MySQL. The full command reference — options, output formats, confirmation semantics, exit codes — is in the [Operations CLI](/en/deploy/cli/). Stop all API and worker instances, back up the source, and prepare an empty target database. Keep both database services reachable throughout migration and verification, while all API instances, workers, and other writers remain stopped.
 
 Keep the source unchanged during interruptions as well, until resume and verification finish. Checkpoints compare schema and row counts, not a data snapshot or field-by-field fingerprint. If source writes resumed during an interruption, migrate again into a new empty target rather than resuming the old checkpoint.
 

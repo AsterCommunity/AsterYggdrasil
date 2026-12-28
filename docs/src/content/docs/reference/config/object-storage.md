@@ -3,6 +3,8 @@ title: "对象存储"
 description: "[object_storage] 选择 local/S3/MinIO 后端；材质和上传头像都走这个配置。"
 ---
 
+单机部署用默认 `local` 后端就行，文件落在实例目录里。要切 S3/MinIO 时改 `backend`，连接字段在[对象存储管理页](/admin/object-storage/)。
+
 ## [object_storage]
 
 ```toml

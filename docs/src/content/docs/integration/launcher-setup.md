@@ -4,30 +4,30 @@ description: 面向玩家和服主的启动器填写指南，说明 API 地址�
 ---
 
 :::tip[这一篇覆盖什么]
-这页只讲启动器和服务端该填什么地址。协议字段细节看 [启动器登录](/integration/launcher-login/) 和 [Yggdrasil API](/integration/yggdrasil-api/)。
+这页只讲启动器和服务端该填什么地址、填完怎么确认登录可用。不管启动器界面把这一栏叫什么，本质上都是填同一个协议根路径。协议字段细节看 [启动器登录](/integration/launcher-login/) 和 [Yggdrasil API](/integration/yggdrasil-api/)。
 :::
 
 ## 先拿到正确地址
 
-管理员应给玩家一个公开站点地址，例如：
+管理员先给玩家一个公开站点地址，例如：
 
 ```text
 https://skin.example.com
 ```
 
-Yggdrasil API 根路径通常是：
+对应的 Yggdrasil API 根路径通常是在站点地址后面补上 `/api/yggdrasil`：
 
 ```text
 https://skin.example.com/api/yggdrasil
 ```
 
-如果启动器支持 API Location Indication，可以填写站点根地址。AsterYggdrasil 首页会返回：
+填法只有两种，判断标准只有一条：启动器支持 API Location Indication（ALI）就填站点根地址。AsterYggdrasil 首页会返回：
 
 ```text
 X-Authlib-Injector-API-Location: /api/yggdrasil/
 ```
 
-不支持 ALI 的启动器就填写完整 `/api/yggdrasil` 地址。
+不支持 ALI 的启动器就填写完整 `/api/yggdrasil` 地址。两种填法的前提相同：地址必须是玩家设备能直接访问的公开地址。启动器报“找不到认证服务器”时，按 [故障排查](/integration/troubleshooting/#启动器找不到认证服务器) 的顺序检查。
 
 ## 玩家登录前要做什么
 
@@ -37,7 +37,7 @@ X-Authlib-Injector-API-Location: /api/yggdrasil/
 - 站点账号密码。
 - 账号下已经创建好的 Minecraft profile。
 
-如果账号下没有 Minecraft profile，启动器可能能登录账号，但没有能进服的 `selectedProfile`。先回站点创建 profile。
+账号和 Minecraft profile 是两个东西：账号管登录，profile 才是进服身份。如果账号下没有 Minecraft profile，启动器可能能登录账号，但没有能进服的 `selectedProfile`。先回站点创建 profile。
 
 ## 启动器填写速查
 
@@ -48,7 +48,7 @@ X-Authlib-Injector-API-Location: /api/yggdrasil/
 | 需要账号 | 填站点账号用户名或邮箱 |
 | 允许 profile name 登录 | 管理员开启 `yggdrasil_allow_profile_name_login` 后才可用 |
 
-不同启动器的界面名字可能不同，常见叫法包括“认证服务器”、“Yggdrasil API”、“第三方登录”、“authlib-injector 服务器”。本质上都是填同一个协议根路径。
+不同启动器对同一栏的叫法不同，常见叫法包括“认证服务器”、“Yggdrasil API”、“第三方登录”、“authlib-injector 服务器”。名字不影响本质：填的都是同一个协议根路径，区别只在于启动器能不能靠 ALI 自己补全 `/api/yggdrasil`。
 
 ## javaagent 写法
 

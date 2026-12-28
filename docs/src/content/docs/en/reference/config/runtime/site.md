@@ -3,6 +3,8 @@ title: "Site and CORS"
 description: "Runtime site, branding and cors groups: public site origins, site title and branding, Gravatar mirror, runtime CORS."
 ---
 
+The only key production deployments genuinely must set is `public_site_url`; branding is decoration and CORS is off by default. Everything here takes effect on save, no restart.
+
 ## Site origins (site group)
 
 | Key | Default | Meaning |

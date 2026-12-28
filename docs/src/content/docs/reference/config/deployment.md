@@ -3,6 +3,8 @@ title: "部署形态与配置同步"
 description: "[deployment] 选择 single/cluster 运行策略；[config_sync] 用 Redis pub/sub 在多实例间同步运行时配置 reload 信号。"
 ---
 
+单实例部署这两节都不用动：`single` + `disabled` 就是默认值。准备跑多实例时才需要改，而且 `cluster` 会逐条检查四个共享依赖是否就位，缺一个都拒绝启动。
+
 ## [deployment]
 
 ```toml

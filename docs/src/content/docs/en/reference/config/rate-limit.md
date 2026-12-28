@@ -3,6 +3,8 @@ title: "Rate Limiting"
 description: "[rate_limit] four tiers (auth, yggdrasil_auth, public, api) and the Redis eviction policy."
 ---
 
+Rate limiting is on by default and all four tiers ship with defaults; most deployments leave this section alone. The one entry worth a look is `redis_eviction`: on the Redis backend it demands, by default, that Redis must not evict rate-limit buckets.
+
 ## [rate_limit]
 
 ```toml

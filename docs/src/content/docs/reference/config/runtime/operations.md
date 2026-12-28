@@ -3,6 +3,8 @@ title: "后台任务与维护"
 description: "运行时配置的 operations 组：outbox 与任务派发间隔、并发上限、保留期和维护清扫间隔。"
 ---
 
+这一组的键控制邮件 outbox、后台任务派发和维护清扫的节律，全部有默认值。调整前先看[审计与后台任务](/admin/audit-tasks/)的运维建议。
+
 ## 后台任务与维护（operations 组）
 
 | 键 | 默认值 | 作用 |

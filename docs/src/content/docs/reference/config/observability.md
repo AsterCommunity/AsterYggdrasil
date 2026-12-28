@@ -8,7 +8,7 @@ AsterYggdrasil 支持两种 metrics 出口，相互独立、可以同时启用�
 - **Prometheus**（pull）：服务在 `/health/metrics` 暴露抓取端点，由 Prometheus 服务器来拉。
 - **OTLP metrics**（push）：服务按固定间隔把 metrics 通过 OTLP HTTP 推给 collector。
 
-两者都由 `[observability]` 静态配置段控制，修改后需要重启。
+两者都由 `[observability]` 静态配置段控制，修改后需要重启。不接监控就整页不用读；要接的话先看下面的 feature 门控——配置写了、构建没编译对应 feature，该段会被整体忽略，只在启动日志里留一条 warn。
 
 ## feature 门控
 

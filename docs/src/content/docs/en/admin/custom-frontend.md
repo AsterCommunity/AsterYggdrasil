@@ -3,6 +3,10 @@ title: Custom Frontend
 description: Configuration, path rules, cache and CSP behaviour for replacing the built-in app or landing page, disabling the landing page or pointing it at an external site, plus the public API a custom frontend can rely on.
 ---
 
+:::tip[What this page covers]
+Read this when you want to replace the built-in app or the landing page, point the landing at your own static site or an external address, find the public endpoints a custom landing can rely on, or migrate from `./frontend-override`.
+:::
+
 AsterYggdrasil splits the site by the **first path segment**:
 
 | Path | Owner |

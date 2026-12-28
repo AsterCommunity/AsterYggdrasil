@@ -4,10 +4,10 @@ description: 面向站点主和服主的 Yggdrasil session 转发指南，说明
 ---
 
 :::tip[这一篇覆盖什么]
-这页写给站点主和 Minecraft 服务器管理员。它说明如何让服务端统一接入 AsterYggdrasil，同时允许来自 AY、本地外部皮肤站或 Mojang 的玩家通过 session 验证。
+这页写给站点主和 Minecraft 服务器管理员：让服务端只配 AY 一条地址，同时让 AY、Yggdrasil 兼容站点或 Mojang 的玩家都通过 session 验证。它管进服验证和材质显示，不改变玩家在哪里登录。
 :::
 
-Yggdrasil 转发只处理 **sessionserver 的进服验证**。它不会把外部皮肤站账号导入 AY，也不会代理外部 authserver 登录。
+Yggdrasil 转发只处理 **sessionserver 的进服验证**：它不会把外部皮肤站账号导入 AY，也不会代理外部 authserver 登录，玩家仍然在自己登录的皮肤站完成登录。核心判断是：Minecraft 服务端只需要配 AY 一条 Yggdrasil API 地址；哪些玩家真的能进服，由 AY 的转发配置决定。
 
 典型用途：
 
@@ -29,7 +29,7 @@ Yggdrasil 转发只处理 **sessionserver 的进服验证**。它不会把外部
 
 ## 服务端应该填什么
 
-Minecraft 服务端仍然只配置 AY：
+无论打算接几个上游，Minecraft 服务端自己始终只配 AY 一条地址：
 
 ```text
 https://skin.example.com/api/yggdrasil
@@ -185,6 +185,8 @@ CustomSkinLoader 从客户端侧额外查询材质来源，可以绕开“单一
 :::
 
 ## 排障速查
+
+进服或材质显示不对时，先按现象查这张表；对上之后，机制细节回到前面对应小节。
 
 | 现象 | 重点检查 |
 | --- | --- |

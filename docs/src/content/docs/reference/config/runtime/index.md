@@ -3,7 +3,7 @@ title: "运行时配置总览"
 description: "运行时配置（system_config）按组管理，通过 Admin Config API 修改，保存即生效。本页是各组字段页的索引。"
 ---
 
-运行时配置存放在 `system_config` 表，是服务启动后通过管理端调整的全站规则，保存即生效（热更），不需要重启。
+运行时配置存放在 `system_config` 表，是服务启动后通过管理端调整的全站规则，保存即生效（热更），不需要重启。也就是说，这一分区里的所有键你都可以在服务跑着的时候改，不用安排停机。
 
 ## 修改入口
 
@@ -33,4 +33,4 @@ POST   /api/v1/admin/config/yggdrasil/action
 | texture_library、texture_preview | [材质库与预览](/reference/config/runtime/texture-library/) | 公共材质库开关与审核、预览渲染参数 |
 | operations | [后台任务与维护](/reference/config/runtime/operations/) | outbox 与任务派发、并发与保留、维护间隔 |
 
-区分：服务启动前就必须知道的走静态 `config.toml`（见[配置参考](/reference/config/)）；运行中调整的规则走本分区。
+和静态配置的分工：服务启动前就必须知道的走静态 `config.toml`（见[配置参考](/reference/config/)）；运行中调整的规则走本分区。

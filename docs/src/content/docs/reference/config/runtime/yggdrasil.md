@@ -3,6 +3,8 @@ title: "Yggdrasil 协议"
 description: "运行时配置的 yggdrasil 组：协议策略、上传开关、token 策略、公开 URL、skinDomains 和签名密钥轮换。"
 ---
 
+这一组里生产部署唯一必须解决的是公开 URL：配好 `public_site_url`（site 组）或 `yggdrasil_public_base_url`，否则 profile textures 响应会失败。其余键的默认值都能直接用；签名密钥不走普通配置接口，只走轮换 action。
+
 ## 字段表
 
 常用 key：

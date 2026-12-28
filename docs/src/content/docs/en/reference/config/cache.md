@@ -3,6 +3,8 @@ title: "Cache"
 description: "[cache] picks the memory or Redis backend; the rate limiter's GCRA buckets also live here."
 ---
 
+The default `memory` backend just works for a single instance. Switch to `redis` and fill in `endpoint` only when multiple instances need to share the cache or the rate-limit budget.
+
 ## [cache]
 
 ```toml

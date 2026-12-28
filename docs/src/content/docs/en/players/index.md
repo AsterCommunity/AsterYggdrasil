@@ -3,7 +3,7 @@ title: "Player Usage"
 description: "AsterYggdrasil player section overview: how site accounts relate to Minecraft profiles, the two texture routes, and entry points for common player tasks."
 ---
 
-This page is the entry to the player section. You do not need to read the whole Yggdrasil protocol first; understand where accounts, profile names, skins and launcher sign-in each fit, and the rest falls into place.
+This section is for you if you play Minecraft on AsterYggdrasil: signing up, creating a profile, uploading skins and capes, joining servers from your launcher — each page covers exactly one of these tasks. You do not need to read the Yggdrasil protocol first.
 
 If you are the deployer or a server owner, walk the normal user flow once anyway. Many integration issues trace back to a missing profile, a misconfigured public URL, or a launcher still holding old tokens.
 
@@ -18,7 +18,7 @@ Common cases:
 - Public registration is enabled: new users can register themselves.
 - Registration activation or password reset is enabled: mail delivery must be configured and working.
 
-A site account is not a Minecraft profile. One site account can own one or more Minecraft profiles, and the launcher sees those profiles after login.
+A site account is not a Minecraft profile: the account signs you in, while the player name and UUID used on servers live on the profile. One site account can own one or more profiles, and the launcher lists them after login.
 
 ## Two texture routes
 

@@ -3,7 +3,7 @@ title: "Upgrading to beta.3"
 description: "Upgrading from beta.2 and earlier to AsterYggdrasil beta.3: pre-upgrade checklist, user-facing and admin-facing changes, settings ranges and post-upgrade steps."
 ---
 
-beta.3 is the first release running on the Forge account kernel: accounts, sessions, mail, audit, configuration and background tasks now live on AsterForge's shared tables. The upgrade migrates the database in place at the first start. Read this page before you upgrade.
+beta.3 is the first release running on the Forge account kernel: accounts, sessions, mail, audit, configuration and background tasks move onto AsterForge's shared tables, and the first start migrates the database in place. This is not an upgrade you finish by swapping the image and restarting: the migration cannot be rolled back, a rollback means restoring your backup, everyone signs in again in the panel and in every launcher, and activation, reset and email-change links mailed before the upgrade stop working. Read this page end to end and confirm every item under "Before you upgrade" before you touch anything.
 
 > **AsterForge dependency.** This release depends on AsterForge through a git commit and switches back to crates.io once AsterForge 0.1.0-beta.1 is published. That changes nothing in the steps below. Upgrade production instances only with a published release; builds from the development branch are for testing.
 

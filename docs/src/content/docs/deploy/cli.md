@@ -4,8 +4,8 @@ description: "AsterYggdrasil 运维 CLI 参考：serve 启动角色、hash-passw
 ---
 
 :::tip[这一篇覆盖什么]
-`aster_yggdrasil` 可执行文件除了启动服务，还带一组运维子命令：`serve`（启动角色）、`hash-password`（离线生成密码哈希）、`version`（构建信息）、`database-migrate`（跨数据库迁移）。
-**日常改配置优先走管理后台**——这一篇适合的是"要把操作纳入脚本"、"要换数据库后端"、"要确认部署的二进制身份"这类场景。
+这是 `aster_yggdrasil` 运维子命令的参考页：`serve`（启动角色）、`hash-password`（离线生成密码哈希）、`version`（构建信息）、`database-migrate`（跨数据库迁移）。按命令查，不必从头读。
+**日常改配置优先走管理后台**；把操作纳入脚本、要换数据库后端、要确认部署的二进制身份，才需要这一篇。
 :::
 
 ## 一个可执行文件，两种用法

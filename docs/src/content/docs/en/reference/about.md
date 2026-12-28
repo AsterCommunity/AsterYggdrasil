@@ -1,21 +1,21 @@
 ---
 title: "About AsterYggdrasil"
-description: Why AsterYggdrasil exists, what it can do today, who it is for, and which limits the current version should not hide.
+description: What problem AsterYggdrasil solves, who it fits, who it does not, the licence and beta reality, and the boundaries to know before deploying.
 ---
 
 :::tip[This is not the integration guide]
-If you only want to run the service first, start with [Getting Started](/en/start/quick-start/).
+If you only want to run the service first, go straight to [Getting Started](/en/start/quick-start/) — this page won't help with that.
 
-If you want to know whether this project is the right fit for your Minecraft server or skin site, keep reading.
+If you want to judge whether this project can be handed your server today, and where it is still rough, keep reading.
 :::
 
 ## What It Solves
 
-AsterYggdrasil is a self-hosted Minecraft skin site and Yggdrasil/authlib-injector authentication server.
+To give players accounts, skins, and capes, a server owner usually faces two options: hand player identity to a third-party skin site, or assemble a PHP skin site plus a pile of temporary scripts. The first puts player data and texture files in someone else's hands; the second burns you out on maintenance sooner or later.
 
-In practical terms, it lets you host account login, Minecraft profiles, skin/cape textures, launcher authentication, and server join verification on your own service instead of relying on a third-party skin site or a pile of temporary scripts.
+AsterYggdrasil is the third option: a self-hosted Minecraft skin site and Yggdrasil/authlib-injector authentication server. Account login, Minecraft profiles, skin/cape textures, launcher authentication, and server join verification all live inside your own service: the database, the texture files, and the signing keys are yours.
 
-The current code already includes:
+It is not an empty shell. The current code actually ships:
 
 - Site account setup, registration, login, refresh, logout, and admin bootstrap.
 - The `/api/yggdrasil` protocol root with metadata, authserver, sessionserver, profile lookup, and public texture reads.
@@ -25,29 +25,31 @@ The current code already includes:
 - Scoped operators and visual captcha policy.
 - Runtime config, signing key rotation, audit logs, and periodic maintenance tasks.
 
-These are implemented backend capabilities, not roadmap promises. The docs should stay within that boundary and avoid presenting unfinished work as available functionality.
+These are implemented backend capabilities, not roadmap promises. The docs hold to that boundary too: unfinished work is never presented as available functionality.
+
+The licence, stated up front: dual-licensed under MIT / Apache-2.0. There is no paid tier and no feature wall — every capability ships with the open-source repository. To evaluate it, fork it and run it; to change it, change it.
 
 ## Who It Fits
 
-AsterYggdrasil is worth trying if you run a Minecraft server in the authlib-injector or offline-login ecosystem and want players to manage their own accounts, profile names, skins, and capes.
+If you run a Minecraft server in the authlib-injector or offline-login ecosystem and want players to manage their own accounts, profile names, skins, and capes, AsterYggdrasil is worth a try.
 
-It also fits deployments where you want to control the database, texture files, signing keys, and backups instead of handing that state to a hosted skin site.
+If you refuse to host player identity and textures on a platform you do not control, and want the database, texture files, signing keys, and backups in your own hands, this is built for you too.
 
-If you are building a custom launcher, skin site, or server panel, it can also be a Rust backend base for Yggdrasil protocol work.
+If you are building a custom launcher, skin site, or server panel and want a Rust backend base for Yggdrasil protocol work, start from it directly.
 
-It is also a good fit if you want a single-binary deployment model instead of maintaining a PHP runtime, web server modules, and a stack of extensions.
+If you want a single-binary deployment instead of maintaining a PHP runtime, web server modules, and a stack of extensions, the direction matches too.
 
 ## Who Should Wait
 
-If you need a finished commercial-grade operations panel and do not plan to validate it yourself before launch, the current version is not the right final product yet. The product frontend now covers core account, profile, wardrobe, public texture library, and admin workflows, but it is still beta.
+If you need a polished commercial-grade operations panel and do not plan to validate it yourself before launch, the current version is not a finished product yet. The product frontend covers core account, profile, wardrobe, public texture library, and admin workflows — but it is beta. That is the current state, not modesty.
 
-If you need multi-instance high availability, a mature ban system, or a finished commercial operations panel, wait or plan to build that work. Object storage supports local, S3, and MinIO; textures and uploaded avatars use the same backend. S3/MinIO uses server-side streaming uploads and does not support client presigned uploads.
+If you need multi-instance high availability, a mature ban system, or a full commercial operations panel, the current version cannot carry those scenarios. Object storage supports local, S3, and MinIO; textures and uploaded avatars use the same backend. S3/MinIO uses server-side streaming uploads and does not support client presigned uploads.
 
-If your target is Mojang official online mode, AsterYggdrasil is not designed for that scenario. It targets self-hosted Yggdrasil/authlib-injector integration.
+If your target is Mojang official online mode, this project is not built for that scenario: it only does self-hosted Yggdrasil/authlib-injector integration.
 
 ## Current Boundaries
 
-Minecraft profile names support controlled renames through the user or administrator APIs. A controlled rename keeps the UUID, texture bindings, and audit trail, then temporarily invalidates bound Yggdrasil tokens so launchers can refresh into the new name. Do not edit names directly in the database.
+Minecraft profile names support controlled renames through the user or administrator APIs. A controlled rename keeps the UUID, texture bindings, and audit trail, then temporarily invalidates bound Yggdrasil tokens. Do not edit names directly in the database — launcher caches, tokens, server whitelists, and texture signatures will drift out of sync.
 
 Texture uploads accept PNG only. The server re-encodes uploads into sanitized PNG files and hashes the processed bytes. Raw uploads are not kept.
 

@@ -3,7 +3,9 @@ title: "Integration"
 description: "AsterYggdrasil integration section: launcher setup, login protocol, the Yggdrasil API, session forwarding and troubleshooting."
 ---
 
-This section is for readers wiring AsterYggdrasil into a real environment: players, server owners, launcher authors, and service integrators.
+:::tip[What this section covers]
+This section is for readers wiring AsterYggdrasil into a real environment: players and server owners who need the right address in the launcher, launcher authors aligning with the login protocol, and server integrators unifying join verification. To get sign-in working as fast as possible, go straight to [Launcher Setup](/en/integration/launcher-setup/); if something is already broken, find your symptom in [Troubleshooting](/en/integration/troubleshooting/).
+:::
 
 ## Protocol root path
 
@@ -19,7 +21,11 @@ Launchers that support API Location Indication can also take just the site root;
 X-Authlib-Injector-API-Location: /api/yggdrasil/
 ```
 
+If you are not sure which form your launcher takes, check the quick table in [Launcher Setup](/en/integration/launcher-setup/).
+
 ## Section guide
+
+Route by task: match what you want to do and jump straight to that page; there is no need to read this section in order.
 
 | What you want to do | Where to go |
 | --- | --- |

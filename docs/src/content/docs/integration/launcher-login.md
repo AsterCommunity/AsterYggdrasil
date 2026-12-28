@@ -3,7 +3,9 @@ title: "启动器登录"
 description: "启动器登录走 Yggdrasil authserver 协议。AsterYggdrasil 复用站点账号作为登录身份，再把账号下的 Minecraft profiles 暴露给启动器选择。"
 ---
 
-启动器登录走 Yggdrasil authserver 协议。AsterYggdrasil 复用站点账号作为登录身份，再把账号下的 Minecraft profiles 暴露给启动器选择。
+:::tip[这一篇讲什么]
+启动器登录走 Yggdrasil authserver 协议：AsterYggdrasil 复用站点账号作为登录身份，再把账号下的 Minecraft profiles 暴露给启动器选择。这页解释这套协议在 AsterYggdrasil 里的实际行为：`authenticate` 换到什么、`clientToken` 和 `selectedProfile` 扮演什么角色、token 什么时候失效、进服时 `join` 和 `hasJoined` 发生什么。只想填地址登录的玩家不需要读完这页，[启动器填写](/integration/launcher-setup/) 就够用；登录或进服出了问题，先按现象查 [故障排查](/integration/troubleshooting/)，再回来对照这页的机制。
+:::
 
 ## 登录流程
 
@@ -82,3 +84,5 @@ GET /api/yggdrasil/sessionserver/session/minecraft/hasJoined
 - clientToken 不匹配：启动器应使用同一客户端配置刷新或重新登录。
 - selected profile 不存在：用户需要创建 profile，或选择仍存在的 profile。
 - profile 被删除：关联 token 会被吊销，需要重新创建 profile 并重新登录。
+
+这四类失败的具体排查顺序在 [故障排查](/integration/troubleshooting/)。
