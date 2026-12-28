@@ -7,46 +7,37 @@ This page is for people editing the AsterYggdrasil docs. Every page should help 
 
 ## Decide Where It Belongs
 
-| What are you writing? | Put it in | Examples |
-| --- | --- | --- |
-| First run, player actions, launcher setup | `guide/` | Getting Started, User Guide, Launcher Login |
-| Yggdrasil protocol and texture behavior | `guide/` | Yggdrasil API, Textures, Minecraft Profiles |
-| Admin config and runtime policy | `guide/` | Config and Keys, Object Storage, Audit and Tasks |
-| Deployment, reverse proxy, backups, launch checks | `deployment/` | Docker Deployment |
-| Project boundaries, contribution rules, routing help | `guide/` reference pages | About, Docs Contributing |
+The docs site is split into six sections by reader role; the URL prefix matches the sidebar group:
+
+| Section | Prefix | Readers | What goes here |
+| --- | --- | --- | --- |
+| Start | `/start/` | New deployers | Quick Start, deployment-shape chooser |
+| Players | `/players/` | Regular users | Player profiles, textures and wardrobe |
+| Integration | `/integration/` | Server owners, launcher authors | Launcher setup and login, Yggdrasil API, session forwarding, troubleshooting |
+| Admin | `/admin/` | Instance admins | Task map, external login, texture library, bans, audit, object storage |
+| Deploy | `/deploy/` | Deployers | Docker, operations CLI, upgrade paths |
+| Reference | `/reference/` | All roles | Configuration field pages, texture mechanics, FAQ, About, this guide |
 
 When unsure, ask: **what task is the reader trying to complete?**
 
-- "I need to run it first" -> `guide/getting-started`
-- "I want to use this feature" -> `guide/`
-- "I need launcher or server integration" -> `guide/launcher-login` or `guide/yggdrasil-api`
-- "I need production configuration" -> `guide/configuration` or `deployment/`
-- "I do not understand the project boundary" -> `guide/about`
+- "I need to run it first" -> `/start/`
+- "I want to use this feature" -> `/players/`
+- "I need launcher or server integration" -> `/integration/`
+- "I need production configuration" -> `/deploy/` or `/reference/config/`
+- "I do not understand the project boundary" -> `/reference/about/`
 
-## Be Careful With Top Navigation
+Rules: scenario guides carry task steps and link to reference pages; configuration reference pages carry fields, defaults and value ranges, not deployment flows; every concept has one authoritative page, and other pages summarize and link to it.
 
-The top navigation is for broad paths only:
-
-- Home
-- Getting Started
-- Guides
-- Integration
-- Deployment
-- About
-- Version
-
-Add new pages to the fixed sidebar first. Change the top navigation only when there is a new first-level reader task.
-
-## The Sidebar Is a Reading Flow
+## The Sidebar Order
 
 The sidebar is fixed for the whole docs site and is not sorted by filename. Default order:
 
 1. Start
-2. Player Usage
-3. Protocol Integration
-4. Admin Maintenance
-5. Deployment
-6. Project Reference
+2. Players
+3. Integration
+4. Admin
+5. Deploy
+6. Reference (with the configuration tree inside)
 
 Insert new pages where readers first need them.
 
