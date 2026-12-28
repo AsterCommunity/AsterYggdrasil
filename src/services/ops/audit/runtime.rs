@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use aster_forge_audit::{AuditComponent, AuditLogCreate, ServerLifecycle};
+use aster_forge_audit::{AuditComponent, AuditLogDraft, ServerLifecycle};
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
 use crate::runtime::SharedRuntimeState;
@@ -36,7 +36,7 @@ where
 fn lifecycle_audit_entry<S: SharedRuntimeState>(
     state: &S,
     event: ServerLifecycle,
-) -> Option<AuditLogCreate> {
+) -> Option<AuditLogDraft> {
     let action = match event {
         ServerLifecycle::Start => AuditAction::ServerStart,
         ServerLifecycle::Shutdown => AuditAction::ServerShutdown,
@@ -44,22 +44,14 @@ fn lifecycle_audit_entry<S: SharedRuntimeState>(
     if !super::should_record(state, action) {
         return None;
     }
-    super::manager::audit_log_request(
+    Some(super::manager::audit_log_request(
         &super::AuditContext::system(),
         action,
         AuditEntityType::System,
         None,
         Some("server"),
         None,
-    )
-    .inspect_err(|error| {
-        tracing::warn!(
-            ?error,
-            action = action.as_str(),
-            "lifecycle audit key refused"
-        );
-    })
-    .ok()
+    ))
 }
 
 #[cfg(test)]

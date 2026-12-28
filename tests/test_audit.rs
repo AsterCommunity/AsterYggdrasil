@@ -65,14 +65,20 @@ async fn queue_activation_mail(state: &AppState, key: &str, token: &str) -> i64 
     let txn = aster_forge_db::transaction::begin_write(state.writer_db())
         .await
         .expect("the test transaction should begin");
+    let mut wake = aster_forge_mail::MailOutboxWake::new(state.mail_outbox_wakeup().clone());
     let outcome = state
         .mail_outbox_store()
-        .create_in(&txn, request)
+        .create_in(&txn, request, &mut wake)
         .await
         .expect("the mail should queue");
     aster_forge_db::transaction::commit(txn)
         .await
         .expect("the test transaction should commit");
+    aster_forge_db::transaction::TransactionEffects::finish(
+        wake,
+        aster_forge_db::transaction::TransactionOutcome::Committed,
+    )
+    .await;
     outcome.entry().id
 }
 

@@ -10,7 +10,7 @@ use aster_forge_auth::accounts::lifecycle::invitation::State;
 use aster_forge_auth::accounts::{Invitation, InvitationId};
 use aster_forge_auth::flows::{InvitationAcceptance, InvitationIssue, InvitationRevoke};
 use aster_forge_auth::sessions::Actor;
-use aster_forge_db::transaction::with_transaction;
+use aster_forge_db::transaction::{with_transaction, with_transaction_effects};
 use aster_forge_utils::url::RequestOrigin;
 use aster_forge_validation::email::NormalizedEmail;
 use aster_yggdrasil_model::types::user::{UserInvitationStatus, UserRole};
@@ -24,7 +24,10 @@ use crate::db::repository::account_profile_repo::{self, NewAccountProfile};
 use crate::errors::{AsterError, Result};
 use crate::runtime::accounts::USERNAME_POLICY;
 use crate::runtime::{MailRuntimeState, SharedRuntimeState};
+use aster_forge_mail::MailOutboxWake;
+
 use crate::services::auth::local;
+use crate::services::commit_effects::{CommitEffects, CommitEffectsWithMailWake};
 use crate::services::ops::audit::AuditRequestInfo;
 
 #[derive(Debug, Clone, Serialize)]
@@ -157,21 +160,23 @@ where
         .check(email.as_str())?;
     let flows = state.accounts().flows();
     // An address with an account keeps the allowance slot its issue took, and a refusal keeps
-    // its audit: both commit before the answer.
-    let issued = with_transaction(
+    // its audit: both commit before the answer. The effects carry the mail wake: the invitation
+    // mails the invitation queues arm it, and the boundary notifies the dispatcher.
+    let issued = with_transaction_effects(
         &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<InvitationIssue> {
+        CommitEffectsWithMailWake {
+            effects: CommitEffects::new(state),
+            wake: MailOutboxWake::new(state.mail_outbox_wakeup().clone()),
+        },
+        async |auth, boundary| -> Result<InvitationIssue> {
             Ok(flows
-                .issue_invitation_in(auth, &actor, &email, origin, info)
+                .issue_invitation_in(auth, &actor, &email, origin, info, &mut boundary.wake)
                 .await?)
         },
     )
     .await?;
     match issued {
-        InvitationIssue::Issued(invitation) => {
-            state.mail_outbox_wakeup().notify();
-            Ok(AdminUserInvitationInfo::from(&invitation))
-        }
+        InvitationIssue::Issued(invitation) => Ok(AdminUserInvitationInfo::from(&invitation)),
         InvitationIssue::EmailTaken => Err(email_exists()),
         InvitationIssue::AllowanceUsedUp { retry_after } => Err(AsterError::rate_limited(format!(
             "this address received its invitation mails for now; retry in {} seconds",

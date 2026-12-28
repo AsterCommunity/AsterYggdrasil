@@ -1,7 +1,6 @@
 use super::context::AuditContext;
 use crate::runtime::{AuditRuntimeState, RuntimeConfigRuntimeState};
-use aster_forge_audit::AuditLogCreate;
-use aster_forge_utils::idempotency_key::{IdempotencyKey, IdempotencyKeyError};
+use aster_forge_audit::AuditLogDraft;
 use aster_yggdrasil_model::types::audit::{AuditAction, AuditEntityType};
 
 /// Checks the runtime configuration's audit recording allowlist for one
@@ -17,10 +16,10 @@ pub(super) fn audit_log_request(
     entity_id: Option<i64>,
     entity_name: Option<&str>,
     details: Option<serde_json::Value>,
-) -> Result<AuditLogCreate, IdempotencyKeyError> {
-    Ok(AuditLogCreate {
-        // One key per audited event: the writer retries a batch under the same key.
-        idempotency_key: IdempotencyKey::parse(&uuid::Uuid::new_v4().to_string())?,
+) -> AuditLogDraft {
+    // The writer mints one key per accepted event: a retry of `record` is a new
+    // event, so the product names no key at all.
+    AuditLogDraft {
         user_id: ctx.user_id,
         action: action.as_str().to_string(),
         entity_type: entity_type.as_str().to_string(),
@@ -29,7 +28,7 @@ pub(super) fn audit_log_request(
         details: details.map(|value| value.to_string()),
         ip_address: ctx.ip_address.clone(),
         user_agent: ctx.user_agent.clone(),
-    })
+    }
 }
 
 async fn record_prechecked<S: AuditRuntimeState>(
@@ -41,14 +40,7 @@ async fn record_prechecked<S: AuditRuntimeState>(
     entity_name: Option<&str>,
     details: Option<serde_json::Value>,
 ) {
-    let request = match audit_log_request(ctx, action, entity_type, entity_id, entity_name, details)
-    {
-        Ok(request) => request,
-        Err(error) => {
-            tracing::warn!(?error, action = action.as_str(), "audit record key refused");
-            return;
-        }
-    };
+    let request = audit_log_request(ctx, action, entity_type, entity_id, entity_name, details);
 
     // Admission is best-effort: overflow records fall back to direct writes inside
     // the writer, and the shutdown drain reconciles whatever remains queued.

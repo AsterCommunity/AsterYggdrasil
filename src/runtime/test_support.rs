@@ -406,8 +406,7 @@ pub async fn connect_in_memory_with_clock(clock: aster_forge_db::clock::Clock) -
 /// A started audit writer that cannot confirm its records: its table is gone, so the one record
 /// it holds stays unconfirmed past a flush deadline. For shutdown-tail and recovery tests.
 pub async fn failed_audit_writer() -> AuditWriter {
-    use aster_forge_audit::AuditLogCreate;
-    use aster_forge_utils::idempotency_key::IdempotencyKey;
+    use aster_forge_audit::AuditLogDraft;
     use aster_yggdrasil_model::types::audit::AuditEntityType;
 
     let database = connect_in_memory().await;
@@ -425,9 +424,7 @@ pub async fn failed_audit_writer() -> AuditWriter {
         .await
         .expect("the test audit writer should start");
     writer
-        .record(AuditLogCreate {
-            idempotency_key: IdempotencyKey::parse("failed-writer-record")
-                .expect("the test idempotency key should parse"),
+        .record(AuditLogDraft {
             user_id: 0,
             action: "server_shutdown".into(),
             entity_type: AuditEntityType::SystemConfig.as_str().into(),

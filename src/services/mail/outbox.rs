@@ -1,10 +1,12 @@
 //! The mail outbox: the product's side of Forge's outbox dispatcher.
 //!
 //! Business code queues a mail in its own transaction with
-//! [`MailTemplatePayload::outbox_create`] and `MailOutboxStore::create_in`, then notifies
-//! `AppState::mail_outbox_wakeup` after the commit. Forge's [`MailOutboxConsumer`] claims due
-//! rows and hands each to [`OutboxMailHandler`], which renders the template, sends it, and
-//! records the sent and failed audits.
+//! [`MailTemplatePayload::outbox_create`] and `MailOutboxStore::create_in`, passing the
+//! transaction's [`aster_forge_mail::MailOutboxWake`]: Forge arms it when the row is written
+//! and notifies the dispatcher at the transaction boundary, only for a commit that may have
+//! happened. Forge's [`MailOutboxConsumer`] claims due rows and hands each to
+//! [`OutboxMailHandler`], which renders the template, sends it, and records the sent and failed
+//! audits.
 
 use std::sync::Arc;
 use std::time::Duration;
