@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **authlib-injector metadata identity** — `meta.implementationVersion` is now the fixed implementation identifier `1.0.0` instead of `CARGO_PKG_VERSION`, so unauthenticated callers can no longer fingerprint the running release. `meta.implementationName` comes from the new runtime setting `yggdrasil_implementation_name` (default `AsterYggdrasil`, in the `yggdrasil.metadata` category with admin form label and description); deployments that omit it see the same value as before. The zh/en developer docs and docs site now describe `implementationVersion` as fixed rather than the service version and document the new setting. (#363)
+
 ## [v0.1.0-beta.5] - 2026-12-29
 
 ### Added

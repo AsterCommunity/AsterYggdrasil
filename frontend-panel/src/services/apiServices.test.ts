@@ -1330,7 +1330,7 @@ describe("yggdrasilService", () => {
 			meta: {
 				feature: { non_email_login: true },
 				implementationName: "AsterYggdrasil",
-				implementationVersion: "0.1.0",
+				implementationVersion: "1.0.0",
 				serverName: "Aster",
 			},
 			signaturePublickey: "public-key",

@@ -81,8 +81,8 @@ GET /api/yggdrasil
 响应是 authlib-injector metadata，不使用项目 API envelope。它应该包含：
 
 - `meta.serverName`
-- `meta.implementationName`
-- `meta.implementationVersion`
+- `meta.implementationName`（可由 `yggdrasil_implementation_name` 配置，默认 `AsterYggdrasil`）
+- `meta.implementationVersion`（固定的实现标识 `1.0.0`，不随部署版本变化）
 - `meta.feature.non_email_login`
 - `skinDomains`
 - `signaturePublickey`

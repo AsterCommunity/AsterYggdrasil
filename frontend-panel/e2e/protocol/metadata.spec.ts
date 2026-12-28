@@ -34,7 +34,7 @@ test.describe("authlib-injector service metadata", () => {
 
 		expect(meta.meta.serverName.length).toBeGreaterThan(0);
 		expect(meta.meta.implementationName).toBe("AsterYggdrasil");
-		expect(meta.meta.implementationVersion.length).toBeGreaterThan(0);
+		expect(meta.meta.implementationVersion).toBe("1.0.0");
 		// authlib-injector encodes feature flags as dotted keys inside `meta`,
 		// not nested objects.
 		expect(meta.meta["feature.non_email_login"]).toBe(true);

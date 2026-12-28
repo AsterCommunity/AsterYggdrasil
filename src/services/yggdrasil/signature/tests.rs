@@ -9,6 +9,7 @@ use rsa::signature::Verifier;
 fn policy_with_keys(public_key: &str, private_key: SealedSecret) -> RuntimeYggdrasilPolicy {
     RuntimeYggdrasilPolicy {
         server_name: "AsterYggdrasil".to_string(),
+        implementation_name: "AsterYggdrasil".to_string(),
         allow_profile_name_login: true,
         allow_skin_upload: true,
         allow_cape_upload: true,

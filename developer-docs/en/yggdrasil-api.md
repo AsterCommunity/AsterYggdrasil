@@ -52,8 +52,8 @@ Response DTO: `YggdrasilMetaResp`.
 Current fields:
 
 - `meta.serverName`: from `yggdrasil_server_name`.
-- `meta.implementationName`: always `AsterYggdrasil`.
-- `meta.implementationVersion`: current crate version.
+- `meta.implementationName`: from `yggdrasil_implementation_name`, default `AsterYggdrasil`; deployments may set their own implementation name.
+- `meta.implementationVersion`: the fixed implementation identifier `1.0.0`; it does not represent the deployment version.
 - `meta.links.homepage`: site root when `public_site_url` is configured.
 - `meta.links.register`: `/register` when user registration is enabled.
 - `meta.feature.non_email_login`: from `yggdrasil_allow_profile_name_login`.
@@ -311,8 +311,8 @@ If a profile has no bound skin, the current implementation adds an embedded defa
 | `YggdrasilMetaResp` | `skinDomains` | string[] | Domain allowlist for texture URLs. Supports plain hosts and leading-dot suffix domains. |
 | `YggdrasilMetaResp` | `signaturePublickey` | string | PEM RSA public key used to verify signed properties such as `textures` and `uploadableTextures`. |
 | `YggdrasilMeta` | `serverName` | string | Display name for the service. |
-| `YggdrasilMeta` | `implementationName` | string | Implementation name. Currently `AsterYggdrasil`. |
-| `YggdrasilMeta` | `implementationVersion` | string | Current service version. |
+| `YggdrasilMeta` | `implementationName` | string | Implementation name, from `yggdrasil_implementation_name`, default `AsterYggdrasil`. |
+| `YggdrasilMeta` | `implementationVersion` | string | Fixed implementation identifier `1.0.0`; it does not represent the deployment version. |
 | `YggdrasilMeta` | `links` | object? | Site links that authlib-injector can display. |
 | `YggdrasilMeta` | `feature.non_email_login` | bool | Whether non-email identifiers are supported. Currently tied to profile-name login. |
 | `YggdrasilMeta` | `feature.enable_profile_key` | bool | Whether the server handles the Minecraft profile key certificate endpoint. |
@@ -387,6 +387,7 @@ All keys belong to the three yggdrasil categories (`yggdrasil.metadata`, `yggdra
 | Key | Purpose |
 | --- | --- |
 | `yggdrasil_server_name` | metadata `meta.serverName`. |
+| `yggdrasil_implementation_name` | metadata `meta.implementationName`, default `AsterYggdrasil`. |
 | `yggdrasil_allow_profile_name_login` | Enables profile-name login and drives `feature.non_email_login`. |
 | `yggdrasil_allow_skin_upload` | Controls Yggdrasil skin upload and affects the `uploadableTextures` property. |
 | `yggdrasil_allow_cape_upload` | Controls Yggdrasil cape upload and affects the `uploadableTextures` property. |

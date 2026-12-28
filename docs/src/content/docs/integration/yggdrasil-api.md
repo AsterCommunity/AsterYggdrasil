@@ -54,8 +54,8 @@ GET /api/yggdrasil/
 metadata 包含：
 
 - `meta.serverName`: 服务显示名称。
-- `meta.implementationName`: 实现名称，当前为 `AsterYggdrasil`。
-- `meta.implementationVersion`: 当前服务版本。
+- `meta.implementationName`: 实现名称，来自 `yggdrasil_implementation_name`，默认 `AsterYggdrasil`。
+- `meta.implementationVersion`: 固定的实现标识 `1.0.0`，不代表部署版本。
 - `meta.feature.non_email_login`: 是否允许非邮箱标识登录，当前由 `yggdrasil_allow_profile_name_login` 控制。
 - `skinDomains`: 材质 URL 域名白名单。
 - `signaturePublickey`: 用于验证 profile properties 签名的 RSA 公钥。

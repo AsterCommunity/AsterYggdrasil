@@ -310,6 +310,8 @@
 	"settings_item_mail_template_sign_in_method_added_html_desc": "外部提供方的账号关联到账号时发送的 HTML 模板，不包含链接。",
 	"settings_item_yggdrasil_server_name_label": "Yggdrasil 服务名称",
 	"settings_item_yggdrasil_server_name_desc": "通过 authlib-injector metadata 暴露给启动器的服务名称。",
+	"settings_item_yggdrasil_implementation_name_label": "Yggdrasil 实现名称",
+	"settings_item_yggdrasil_implementation_name_desc": "通过 authlib-injector metadata 的 implementationName 暴露给启动器的实现名称，默认 AsterYggdrasil；implementationVersion 固定为 1.0.0，不代表部署版本。",
 	"settings_item_yggdrasil_allow_profile_name_login_label": "角色名登录",
 	"settings_item_yggdrasil_allow_profile_name_login_desc": "允许启动器使用 Minecraft 角色名登录。",
 	"settings_item_yggdrasil_allow_skin_upload_label": "皮肤上传",

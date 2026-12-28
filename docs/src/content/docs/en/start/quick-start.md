@@ -81,8 +81,8 @@ GET /api/yggdrasil
 The response is authlib-injector metadata, not the project API envelope. It should contain:
 
 - `meta.serverName`
-- `meta.implementationName`
-- `meta.implementationVersion`
+- `meta.implementationName` (configurable through `yggdrasil_implementation_name`, default `AsterYggdrasil`)
+- `meta.implementationVersion` (the fixed implementation identifier `1.0.0`, not the deployment version)
 - `meta.feature.non_email_login`
 - `skinDomains`
 - `signaturePublickey`
