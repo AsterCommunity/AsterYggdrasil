@@ -17,8 +17,8 @@ import { DateTimeText } from "@/components/common/DateTimeText";
 import { EmptyState } from "@/components/common/EmptyState";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
 import { AdminSurface } from "@/components/layout/AdminSurface";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
@@ -383,7 +383,7 @@ export default function AdminTasksPage() {
 	) : null;
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				title={t("admin.tasks.title")}
 				description={t("admin.tasks.description")}
@@ -508,6 +508,6 @@ export default function AdminTasksPage() {
 				submitDisabled={cleanupRequest == null || cleanupSubmitting}
 				submitting={cleanupSubmitting}
 			/>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }

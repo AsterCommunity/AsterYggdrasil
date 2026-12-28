@@ -25,7 +25,7 @@ export function ProfilesPageHeader() {
 	const { t } = useTranslation();
 
 	return (
-		<header className="mb-7 max-w-2xl">
+		<header className="max-w-2xl">
 			<h1 className="text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl">
 				{t("profiles.title")}
 			</h1>

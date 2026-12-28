@@ -5,8 +5,8 @@ import { ActivityTrendChart } from "@/components/admin/admin-overview-page/Overv
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { StatusIndicator } from "@/components/common/StatusIndicator";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
 import { AdminSurface } from "@/components/layout/AdminSurface";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { usePageTitle } from "@/hooks/usePageTitle";
@@ -87,7 +87,7 @@ export default function AdminOverviewPage() {
 	const summary = overview?.summary;
 
 	return (
-		<AdminPageShell className="gap-5">
+		<AppPageShell className="gap-5">
 			<div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
 				<div className="min-w-0 space-y-5">
 					<OverviewHero
@@ -125,7 +125,7 @@ export default function AdminOverviewPage() {
 					<SystemInfoPanel overview={overview} loading={loading} />
 				</aside>
 			</div>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }
 

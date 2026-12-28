@@ -7,7 +7,7 @@ import { AdminFilterToolbar } from "@/components/common/AdminFilterToolbar";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import {
@@ -121,7 +121,7 @@ export default function AdminTextureLibraryTexturesPage({
 
 	if (detailMode) {
 		return (
-			<AdminPageShell>
+			<AppPageShell>
 				<AdminTextureDetailContent
 					loading={detailLoading}
 					submitting={submittingTextureId === detailTexture?.id}
@@ -150,12 +150,12 @@ export default function AdminTextureLibraryTexturesPage({
 					onClose={closeDeleteDialog}
 					onConfirm={confirmDeleteTexture}
 				/>
-			</AdminPageShell>
+			</AppPageShell>
 		);
 	}
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				title={
 					mode === "reviews"
@@ -313,7 +313,7 @@ export default function AdminTextureLibraryTexturesPage({
 				onClose={closeDeleteDialog}
 				onConfirm={confirmDeleteTexture}
 			/>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }
 

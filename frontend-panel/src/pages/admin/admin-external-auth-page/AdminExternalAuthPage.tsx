@@ -5,7 +5,7 @@ import { AdminTableList } from "@/components/common/AdminTableList";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { DialogLifecycle } from "@/components/ui/dialog-lifecycle";
 import { Icon } from "@/components/ui/icon";
@@ -48,7 +48,7 @@ function AdminExternalAuthPageLayout({
 	} = controller;
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				title={t("admin.externalAuth.title")}
 				description={t("admin.externalAuth.description")}
@@ -101,7 +101,7 @@ function AdminExternalAuthPageLayout({
 				onSubmit={() => void actions.submitProvider()}
 				onTestConnection={() => void actions.testDraft()}
 			/>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }
 

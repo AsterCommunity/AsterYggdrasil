@@ -51,7 +51,7 @@ bun run test:e2e
 - 侧栏与其他表面一样使用主题 token（`--sidebar` 系列），不再使用固定深绿底色；遵循 AsterDrive 的 D9 borderless：默认不画边框不加阴影，靠 `background → card → secondary` 色阶分区。
 - `ShellTopbar` 只保留侧栏切换图标（`SidebarSimple`）和用户头像菜单；主题（Light/Dark/System）、语言偏好和“账户与安全”入口收在 `AuthUserMenu` 里，不单独铺顶部栏按钮。
 - `router/`: 路由守卫都在这里：`AuthenticatedGate`（登录）、`GuestOnlyGate`（未登录限定）、`AdminOnlyGate`（管理权限）、`InitGate`（初始化状态）、`RouteAccessState`（拒绝态提示）。不要新建别名或转发文件。
-- `components/layout/AdminPageShell.tsx`: 管理页页面级容器（配合 `AdminPageHeader.tsx`、`AdminSurface.tsx`）。管理区是固定 app shell：顶部栏静止、`<main>` 是唯一滚动容器、`AdminPageShell` 统一宽度与 padding，页面不要再自己套滚动容器。
+- `components/layout/AppPageShell.tsx`: 管理区和用户区共用的页面级容器（统一 `max-w-[96rem]`、`px-4 sm:px-6 lg:px-8`、`py-5 sm:py-6`、`gap-5`），配合 `AdminPageHeader.tsx`、`AdminSurface.tsx`。管理区是固定 app shell：顶部栏静止、`<main>` 是唯一滚动容器，页面不要再自己套滚动容器。
 - `components/layout/PublicEntryShell.tsx`: 公开入口和认证入口的共享壳。
 - `components/layout/AppLayout.tsx`: 现阶段仍是认证区 frame，后续应继续拆小，不要再加新业务逻辑。
 

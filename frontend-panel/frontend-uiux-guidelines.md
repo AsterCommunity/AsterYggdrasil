@@ -64,7 +64,7 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 - 在列表里塞一排输入框、下拉框、开关；能展示态 + 详情编辑解决的不做行内编辑
 - 交互元素数量失控；可点击区域做小逼用户点窄条
 
-管理区使用固定 app shell（对齐 AsterDrive）：顶部栏保持静止，`<main>` 是唯一页面滚动容器，`AdminPageShell` 只负责统一 `max-w-[96rem]` 宽度与 padding，禁止页面自己变成滚动容器。
+页面壳统一用 `AppPageShell`（管理区和用户区共用）：`max-w-[96rem]`、`px-4 sm:px-6 lg:px-8`、`py-5 sm:py-6`、`gap-5`，所有页面左右边距一致；管理区是固定 app shell（对齐 AsterDrive）：顶部栏保持静止，`<main>` 是唯一页面滚动容器，页面不要自己变成滚动容器。
 
 `/admin/about` 沿用 AsterDrive 关于页形态：品牌标识、定位文案和版本/通道徽章直接落在页面背景上，不加卡片或渐变装饰；构建信息用 quiet tiles（`bg-secondary/60`），项目资源用外链行；文档链接指向 `https://yggdrasil.docs.astercosm.com/`。
 
@@ -289,7 +289,7 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 
 ### 5.4 间距、密度、字体
 
-- 用户面页面内容宽度 1200–1360px（`max-w-[85rem]` 一类），区块间距 24–40px（`gap-6`～`gap-10`）
+- 管理区和用户区共用 `AppPageShell`：内容宽度 `max-w-[96rem]`，横向 padding `px-4 sm:px-6 lg:px-8`，纵向 `py-5 sm:py-6`，区块间距 20–40px（`gap-5`～`gap-10`）
 - 圆角 10–18px：面板/卡片用 `rounded-xl`，小控件 `rounded-lg`，头像和徽章可用全圆
 - D9 borderless：卡片、面板、侧栏默认不画边框、不加阴影，靠三级表面色阶和留白分区；只有输入框、浮层和必要 hairline 分隔保留边界（`border-border/60`），阴影基本不用，仅浮层和 sticky 控件
 - 横向安全边距统一；shell 层边距收口在 shell 组件，页面不各写一套 magic spacing

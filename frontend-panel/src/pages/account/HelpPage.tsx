@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import type { IconName } from "@/components/ui/icon";
 import { Icon } from "@/components/ui/icon";
@@ -33,8 +34,8 @@ export default function HelpPage() {
 	usePageTitle(t("help.title"));
 
 	return (
-		<div className="mx-auto w-full max-w-[85rem] px-4 py-6 sm:px-6 lg:px-8 xl:py-8">
-			<header className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+		<AppPageShell>
+			<header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
 				<div className="max-w-2xl">
 					<h1 className="text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl">
 						{t("help.title")}
@@ -105,6 +106,6 @@ export default function HelpPage() {
 					</div>
 				</section>
 			</div>
-		</div>
+		</AppPageShell>
 	);
 }

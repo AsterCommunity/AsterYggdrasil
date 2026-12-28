@@ -17,8 +17,8 @@ import { DateTimeText } from "@/components/common/DateTimeText";
 import { EmptyState } from "@/components/common/EmptyState";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
 import { AdminSurface } from "@/components/layout/AdminSurface";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -192,7 +192,7 @@ export default function AdminTextureLibraryPage() {
 	}));
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				title={t("admin.textureLibraryPage.title")}
 				description={t("admin.textureLibraryPage.description")}
@@ -424,7 +424,7 @@ export default function AdminTextureLibraryPage() {
 				onOpenChange={deleteTagDialog.dialogProps.onOpenChange}
 				onConfirm={deleteTagDialog.dialogProps.onConfirm}
 			/>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }
 

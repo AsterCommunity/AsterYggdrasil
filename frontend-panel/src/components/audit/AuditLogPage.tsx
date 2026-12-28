@@ -18,8 +18,8 @@ import { DateTimeText } from "@/components/common/DateTimeText";
 import { EmptyState } from "@/components/common/EmptyState";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
 import { AdminSurface } from "@/components/layout/AdminSurface";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -262,7 +262,7 @@ export function AuditLogPage({
 	);
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				title={t(`${translationPrefix}.title`)}
 				description={t(`${translationPrefix}.description`)}
@@ -308,7 +308,7 @@ export function AuditLogPage({
 				t={t}
 				translationPrefix={translationPrefix}
 			/>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }
 

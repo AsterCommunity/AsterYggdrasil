@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { useTextureWardrobePageController } from "./useTextureWardrobePageController";
@@ -86,7 +87,7 @@ export default function TextureWardrobePage() {
 	const { dispatch, draftTagIds, tags } = controller;
 
 	return (
-		<div className="mx-auto grid w-full max-w-[96rem] gap-4 px-4 py-5 sm:px-6 lg:px-7">
+		<AppPageShell className="gap-4">
 			<header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 				<div className="min-w-0">
 					<h1 className="text-3xl font-semibold tracking-normal">
@@ -256,6 +257,6 @@ export default function TextureWardrobePage() {
 				onConfirmDelete={() => void deleteWardrobeTexture()}
 				submitting={submitting}
 			/>
-		</div>
+		</AppPageShell>
 	);
 }

@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useAuthStore } from "@/stores/authStore";
 import { CapabilityRestrictionAlert } from "./account-overview-page/CapabilityRestrictionAlert";
@@ -23,22 +24,20 @@ export default function AccountOverviewPage() {
 	usePageTitle(t("account.title", { username: accountName }));
 
 	return (
-		<div className="mx-auto w-full max-w-[85rem] px-4 py-6 sm:px-6 lg:px-8 xl:py-8">
-			<div className="grid gap-6">
-				<CapabilityRestrictionAlert bans={data.activeBans} />
-				<OverviewHero displayName={accountName} />
-				<div className="grid items-stretch gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-					<IdentityCard data={data} />
-					<QuickActionsCard />
-				</div>
-				<div className="grid items-stretch gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-					<RecentLooksCard
-						loading={data.recentLoading}
-						textures={data.recentTextures}
-					/>
-					<HelpPromptCard />
-				</div>
+		<AppPageShell>
+			<CapabilityRestrictionAlert bans={data.activeBans} />
+			<OverviewHero displayName={accountName} />
+			<div className="grid items-stretch gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+				<IdentityCard data={data} />
+				<QuickActionsCard />
 			</div>
-		</div>
+			<div className="grid items-stretch gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+				<RecentLooksCard
+					loading={data.recentLoading}
+					textures={data.recentTextures}
+				/>
+				<HelpPromptCard />
+			</div>
+		</AppPageShell>
 	);
 }

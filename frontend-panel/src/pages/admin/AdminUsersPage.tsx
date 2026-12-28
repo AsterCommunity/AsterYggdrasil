@@ -29,7 +29,7 @@ import { AdminTableList } from "@/components/common/AdminTableList";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
@@ -520,11 +520,11 @@ function AdminUsersPageLayout({
 	controller: AdminUsersController;
 }) {
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminUsersPageHeader controller={controller} />
 			<AdminUsersTableSection controller={controller} />
 			<AdminUsersDialogs controller={controller} />
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }
 

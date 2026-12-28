@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { UserAvatarImage } from "@/components/common/UserAvatarImage";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { SecurityPasskeysSection } from "@/components/settings/SecurityPasskeysSection";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePageTitle } from "@/hooks/usePageTitle";
@@ -26,7 +27,7 @@ export default function AccountSettingsPage() {
 
 	if (!user) {
 		return (
-			<div className="mx-auto w-full max-w-[96rem] px-4 py-5 sm:px-6 lg:px-7">
+			<AppPageShell>
 				<div
 					className="rounded-lg border border-border/70 bg-card p-5 text-card-foreground shadow-sm dark:border-white/10 dark:bg-card/90 dark:shadow-none"
 					role="status"
@@ -44,7 +45,7 @@ export default function AccountSettingsPage() {
 						<Skeleton className="h-24 w-full rounded-lg" />
 					</div>
 				</div>
-			</div>
+			</AppPageShell>
 		);
 	}
 
@@ -52,8 +53,8 @@ export default function AccountSettingsPage() {
 	const userProfileKey = `${user.id}:${user.profile?.display_name ?? ""}`;
 
 	return (
-		<div className="@container/settings">
-			<div className="mx-auto grid w-full max-w-[104rem] gap-6 px-4 py-5 sm:px-6 lg:px-7 @min-[56rem]/settings:grid-cols-[minmax(0,1fr)_15rem]">
+		<AppPageShell className="@container/settings">
+			<div className="grid gap-6 @min-[56rem]/settings:grid-cols-[minmax(0,1fr)_15rem]">
 				<div className="min-w-0">
 					<div className="mb-5 border-b border-border/70 pb-5 dark:border-white/10">
 						<div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
@@ -123,6 +124,6 @@ export default function AccountSettingsPage() {
 					</div>
 				</aside>
 			</div>
-		</div>
+		</AppPageShell>
 	);
 }

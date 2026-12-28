@@ -19,8 +19,8 @@ import { DateTimeText } from "@/components/common/DateTimeText";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { UserAvatarImage } from "@/components/common/UserAvatarImage";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
 import { AdminSurface } from "@/components/layout/AdminSurface";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -305,7 +305,7 @@ export default function AdminMinecraftProfilePage() {
 
 	if (!uuid) {
 		return (
-			<AdminPageShell>
+			<AppPageShell>
 				<AdminSurface>
 					<div className="space-y-2">
 						<h1 className="text-lg font-semibold">
@@ -316,12 +316,12 @@ export default function AdminMinecraftProfilePage() {
 						</p>
 					</div>
 				</AdminSurface>
-			</AdminPageShell>
+			</AppPageShell>
 		);
 	}
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				title={profile?.name ?? t("admin.minecraftProfilePage.title")}
 				description={t("admin.minecraftProfilePage.description")}
@@ -451,7 +451,7 @@ export default function AdminMinecraftProfilePage() {
 				loading={deletingTexture}
 				onConfirm={() => void handleDeleteTexture()}
 			/>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }
 

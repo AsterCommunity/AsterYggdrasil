@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AsterYggdrasilWordmark } from "@/components/common/AsterYggdrasilWordmark";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import { Icon, type IconName } from "@/components/ui/icon";
@@ -165,7 +165,7 @@ export default function AdminAboutPage() {
 	];
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				className="px-0 md:px-0"
 				title={t("admin.aboutPage.title")}
@@ -282,6 +282,6 @@ export default function AdminAboutPage() {
 					))}
 				</div>
 			</section>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }

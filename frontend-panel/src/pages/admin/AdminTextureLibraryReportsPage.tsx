@@ -15,7 +15,7 @@ import { AdminTableList } from "@/components/common/AdminTableList";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -188,7 +188,7 @@ export default function AdminTextureLibraryReportsPage() {
 	}
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				title={t("admin.textureLibraryReportsPage.title")}
 				description={t("admin.textureLibraryReportsPage.description")}
@@ -285,7 +285,7 @@ export default function AdminTextureLibraryReportsPage() {
 				onNoteChange={setAdminNote}
 				onSubmit={submitReportAction}
 			/>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }
 

@@ -1,4 +1,5 @@
 import { useMinecraftProfilesPageController } from "@/components/account/profiles-page/useMinecraftProfilesPageController";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import {
 	ProfileDeleteDialog,
 	ProfileRenameDialog,
@@ -19,7 +20,7 @@ export default function MinecraftProfilesPage() {
 	const controller = useMinecraftProfilesPageController();
 
 	return (
-		<div className="mx-auto w-full max-w-[85rem] px-4 py-6 sm:px-6 lg:px-8 xl:py-8">
+		<AppPageShell>
 			<ProfilesPageHeader />
 			<div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
 				<ProfileListSection controller={controller} />
@@ -28,6 +29,6 @@ export default function MinecraftProfilesPage() {
 			<ProfileTextureDialogs controller={controller} />
 			<ProfileRenameDialog controller={controller} />
 			<ProfileDeleteDialog controller={controller} />
-		</div>
+		</AppPageShell>
 	);
 }
