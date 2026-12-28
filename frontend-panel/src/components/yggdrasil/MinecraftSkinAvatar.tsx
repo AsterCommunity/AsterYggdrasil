@@ -24,7 +24,7 @@ export function MinecraftSkinAvatar({
 		<span
 			aria-hidden="true"
 			className={cn(
-				"relative grid size-8 shrink-0 place-items-center overflow-hidden bg-muted/45 text-muted-foreground shadow-xs dark:bg-white/7",
+				"relative grid size-8 shrink-0 place-items-center overflow-hidden text-muted-foreground shadow-sm",
 				className,
 			)}
 			data-testid={testId}
