@@ -55,6 +55,10 @@ const sidebar = assertUniqueSidebarLinks([
 			{ label: "服务模块所有权", translations: { "en-US": "Service Module Ownership" }, link: "/architecture/service-ownership/" },
 			{ label: "配置模型", translations: { "en-US": "Configuration Model" }, link: "/architecture/config-model/" },
 			{ label: "认证模型", translations: { "en-US": "Authentication Model" }, link: "/architecture/auth-model/" },
+			{ label: "材质生命周期", translations: { "en-US": "Texture Lifecycle" }, link: "/architecture/texture-lifecycle/" },
+			{ label: "材质搜索", translations: { "en-US": "Texture Search" }, link: "/architecture/texture-search/" },
+			{ label: "缓存", translations: { "en-US": "Caching" }, link: "/architecture/caching/" },
+			{ label: "日志", translations: { "en-US": "Logging" }, link: "/architecture/logging/" },
 		],
 	},
 	{
@@ -62,9 +66,27 @@ const sidebar = assertUniqueSidebarLinks([
 		translations: { "en-US": "Implementation Guides" },
 		collapsed: true,
 		items: [
+			{
+				label: "管理 API 速查",
+				translations: { "en-US": "Admin API Quick Reference" },
+				link: "/api/",
+			},
 			{ label: "Yggdrasil API", translations: { "en-US": "Yggdrasil API" }, link: "/yggdrasil-api/" },
 			{ label: "用户能力封禁", translations: { "en-US": "User Capability Bans" }, link: "/user-bans/" },
 			{ label: "邮件运行时扩展", translations: { "en-US": "Mail Runtime Extension" }, link: "/mail-runtime/" },
+			{ label: "GitHub 自动化", translations: { "en-US": "GitHub Automation" }, link: "/contributing/github-automation/" },
+		],
+	},
+	{
+		label: "工作记录",
+		translations: { "en-US": "Records" },
+		collapsed: true,
+		items: [
+			{
+				label: "文档站 IA 重构迁移地图",
+				translations: { "en-US": "Docs IA Migration Map" },
+				link: "/records/docs-ia-migration-map/",
+			},
 		],
 	},
 	{

@@ -12,12 +12,16 @@
 </p>
 
 <p align="center">
+  <a href="https://railway.com/deploy/asteryggdrasil"><img src="https://railway.com/button.svg" alt="Deploy on Railway" height="42"></a>
+</p>
+
+<p align="center">
   <a href="https://yggdrasil.docs.astercosm.com/"><img alt="Documentation Site" src="https://img.shields.io/badge/docs-Astro-0F766E?style=for-the-badge&logo=astro&logoColor=white"></a>
   <a href="https://demo.yggdrasil.astercosm.com/"><img alt="Demo" src="https://img.shields.io/badge/demo-live-15803D?style=for-the-badge"></a>
   <a href="README.md"><img alt="English README" src="https://img.shields.io/badge/README-English-2563EB?style=for-the-badge"></a>
-  <a href="docs/src/content/docs/guide/getting-started.md"><img alt="Getting Started" src="https://img.shields.io/badge/%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-guide-2563EB?style=for-the-badge"></a>
-  <a href="docs/src/content/docs/guide/launcher-setup.md"><img alt="Launcher Setup" src="https://img.shields.io/badge/authlib--injector-%E6%8E%A5%E5%85%A5-0EA5E9?style=for-the-badge"></a>
-  <a href="docs/src/content/docs/deployment/docker.md"><img alt="Docker" src="https://img.shields.io/badge/docker-%E9%83%A8%E7%BD%B2-2496ED?style=for-the-badge&logo=docker&logoColor=white"></a>
+  <a href="docs/src/content/docs/start/quick-start.md"><img alt="Getting Started" src="https://img.shields.io/badge/%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-guide-2563EB?style=for-the-badge"></a>
+  <a href="docs/src/content/docs/integration/launcher-setup.md"><img alt="Launcher Setup" src="https://img.shields.io/badge/authlib--injector-%E6%8E%A5%E5%85%A5-0EA5E9?style=for-the-badge"></a>
+  <a href="docs/src/content/docs/deploy/docker.md"><img alt="Docker" src="https://img.shields.io/badge/docker-%E9%83%A8%E7%BD%B2-2496ED?style=for-the-badge&logo=docker&logoColor=white"></a>
   <a href="developer-docs/README.md"><img alt="Developer Docs" src="https://img.shields.io/badge/developer-docs-059669?style=for-the-badge"></a>
   <img alt="Rust 1.95+" src="https://img.shields.io/badge/rust-1.95%2B-B7410E?style=for-the-badge&logo=rust&logoColor=white">
   <img alt="License MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-0F172A?style=for-the-badge">
@@ -69,9 +73,17 @@ cargo run
 
 默认以 SQLite 和本地存储启动，写入默认配置并打印监听地址。内嵌前端由同一端口提供；Yggdrasil API 根路径在 `/api/yggdrasil`。
 
+### Railway
+
+使用托管模板一键部署（含 PostgreSQL 和持久卷）：
+
+<a href="https://railway.com/deploy/asteryggdrasil"><img src="https://railway.com/button.svg" alt="Deploy on Railway" height="36"></a>
+
+模板部署完成后，仍要按[部署总览](docs/src/content/docs/deploy/index.md)逐项确认上线前检查——公开 URL、skinDomains 和备份不会因为一键部署而自动配好。
+
 ### Docker
 
-容器部署与卷布局见 [Docker 部署](docs/src/content/docs/deployment/docker.md)。
+容器部署与卷布局见 [Docker 部署](docs/src/content/docs/deploy/docker.md)。
 
 ### 接入启动器
 
@@ -81,9 +93,9 @@ cargo run
 
 - [文档站](https://yggdrasil.docs.astercosm.com/) · 英文文档源码位于 `docs/src/content/docs/en/`
 - [在线 Demo](https://demo.yggdrasil.astercosm.com/) · Railway 托管的演示实例（PostgreSQL）
-- [快速开始](docs/src/content/docs/guide/getting-started.md) · [启动器接入](docs/src/content/docs/guide/launcher-setup.md) · [玩家档案](docs/src/content/docs/guide/profiles.md) · [配置说明](docs/src/content/docs/guide/configuration.md)
-- [管理员指南](docs/src/content/docs/guide/admin-guide.md) · [后台任务](docs/src/content/docs/guide/audit-tasks.md) · [用户封禁](docs/src/content/docs/guide/user-bans.md)
-- [Docker 部署](docs/src/content/docs/deployment/docker.md) · [配置示例](config.example.toml)
+- [快速开始](docs/src/content/docs/start/quick-start.md) · [启动器接入](docs/src/content/docs/integration/launcher-setup.md) · [玩家档案](docs/src/content/docs/players/profiles.md) · [配置参考](docs/src/content/docs/reference/config/index.md)
+- [管理后台](docs/src/content/docs/admin/index.md) · [后台任务](docs/src/content/docs/admin/audit-tasks.md) · [能力封禁](docs/src/content/docs/admin/user-bans.md)
+- [Docker 部署](docs/src/content/docs/deploy/docker.md) · [Railway 模板](https://railway.com/deploy/asteryggdrasil) · [配置示例](config.example.toml)
 - [开发者文档](developer-docs/README.md) · [OpenAPI 导出](tests/generate_openapi.rs)（`cargo nextest run --profile ci --features openapi --test generate_openapi`）
 
 ## 开发
