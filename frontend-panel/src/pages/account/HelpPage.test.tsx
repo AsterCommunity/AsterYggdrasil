@@ -35,7 +35,7 @@ describe("HelpPage", () => {
 			screen.getByRole("link", { name: /Browse the library/ }),
 		).toHaveAttribute("href", "/textures");
 		expect(
-			screen.getByRole("link", { name: /Open account settings/ }),
+			screen.getByRole("link", { name: /Open Account & security/ }),
 		).toHaveAttribute("href", "/app/account/settings#security");
 		expect(screen.getByRole("link", { name: /Player docs/ })).toHaveAttribute(
 			"href",

@@ -425,7 +425,7 @@ describe("UserDetailPanel", () => {
 
 		expect(
 			screen.getByText(
-				"密码需为 8-128 个可打印 ASCII 字符（字母、数字、空格和符号）。",
+				"密码需为 8-128 个可打印 ASCII 字符（字母、数字、空格和符号）",
 			),
 		).toBeInTheDocument();
 		expect(onUpdate).not.toHaveBeenCalled();
@@ -440,7 +440,7 @@ describe("UserDetailPanel", () => {
 
 		expect(
 			screen.getByText(
-				"密码需为 8-128 个可打印 ASCII 字符（字母、数字、空格和符号）。",
+				"密码需为 8-128 个可打印 ASCII 字符（字母、数字、空格和符号）",
 			),
 		).toBeInTheDocument();
 		expect(onUpdate).not.toHaveBeenCalled();
@@ -457,7 +457,7 @@ describe("UserDetailPanel", () => {
 		});
 		fireEvent.click(screen.getByRole("button", { name: "重置密码" }));
 
-		expect(screen.getByText("两次输入的密码不一致。")).toBeInTheDocument();
+		expect(screen.getByText("两次输入的密码不一致")).toBeInTheDocument();
 		expect(onUpdate).not.toHaveBeenCalled();
 	});
 

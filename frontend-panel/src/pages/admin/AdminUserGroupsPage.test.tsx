@@ -175,7 +175,7 @@ describe("AdminUserGroupsPage", () => {
 		);
 		const dialog = await screen.findByRole("dialog");
 		expect(
-			within(dialog).getByText("只有没有成员的用户组才能删除。"),
+			within(dialog).getByText("只有没有成员的用户组才能删除"),
 		).toBeInTheDocument();
 		fireEvent.click(within(dialog).getByRole("button", { name: "删除" }));
 

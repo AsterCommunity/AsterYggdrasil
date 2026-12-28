@@ -51,7 +51,7 @@ describe("OperatorScopeSelector", () => {
 		const OperatorScopeSelector = await loadSelector();
 		render(<OperatorScopeSelector value={[]} onChange={vi.fn()} />);
 
-		expect(await screen.findByText("权限列表加载失败。")).toBeInTheDocument();
+		expect(await screen.findByText("权限列表加载失败")).toBeInTheDocument();
 		expect(
 			screen.queryByRole("switch", { name: "材质库" }),
 		).not.toBeInTheDocument();
@@ -61,7 +61,7 @@ describe("OperatorScopeSelector", () => {
 		expect(
 			await screen.findByRole("switch", { name: "材质库" }),
 		).toBeInTheDocument();
-		expect(screen.queryByText("权限列表加载失败。")).not.toBeInTheDocument();
+		expect(screen.queryByText("权限列表加载失败")).not.toBeInTheDocument();
 	});
 
 	it("emits removals when a selected switch is toggled off", async () => {

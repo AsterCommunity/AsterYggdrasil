@@ -87,12 +87,12 @@ export function ProfilePreviewPanel({
 				<div className="grid gap-4 border-t border-border/60 p-5">
 					<div className="flex flex-wrap items-start justify-between gap-3">
 						<div className="min-w-0">
-							<p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-								{t("account.overview.identityType")}
-							</p>
-							<h2 className="mt-1 truncate text-2xl font-semibold tracking-normal text-foreground">
+							<h2 className="truncate text-2xl font-semibold tracking-normal text-foreground">
 								{selectedProfile.name}
 							</h2>
+							<p className="mt-0.5 text-xs text-muted-foreground">
+								{t("account.overview.identityType")}
+							</p>
 						</div>
 						<div className="flex flex-wrap gap-2">
 							<Button

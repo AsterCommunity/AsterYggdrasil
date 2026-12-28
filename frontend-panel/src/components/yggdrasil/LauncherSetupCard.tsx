@@ -26,6 +26,7 @@ export function LauncherSetupCard({
 	const yggdrasilConfig = useFrontendConfigStore((state) => state.yggdrasil);
 	const { copied: copiedDragUri, copy: writeClipboard } = useClipboard();
 	const [serverOwnerExpanded, setServerOwnerExpanded] = useState(false);
+	const [dragActive, setDragActive] = useState(false);
 	const apiRoot = yggdrasilApiRoot(yggdrasilConfig);
 	const addServerUri = yggdrasilAddServerUri(apiRoot);
 	const serverJvmArg = `-javaagent:authlib-injector.jar=${apiRoot}`;
@@ -37,6 +38,11 @@ export function LauncherSetupCard({
 		event.dataTransfer.setData("text/plain", addServerUri);
 		event.dataTransfer.dropEffect = "copy";
 		event.dataTransfer.effectAllowed = "copy";
+		setDragActive(true);
+	}
+
+	function handleDragEnd() {
+		setDragActive(false);
 	}
 
 	function copyAddServerUri() {
@@ -96,20 +102,35 @@ export function LauncherSetupCard({
 						type="button"
 						draggable
 						onDragStart={handleDragStart}
+						onDragEnd={handleDragEnd}
 						onClick={() => void copyAddServerUri()}
-						className="launcher-setup-card__drag-button group flex w-full cursor-grab select-none items-center justify-center gap-2 rounded-xl border border-dashed border-primary/45 bg-primary-soft/70 p-3 text-center text-sm font-semibold text-foreground transition-[border-color,background-color,transform] hover:-translate-y-0.5 hover:border-primary hover:bg-primary-soft active:cursor-grabbing focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none motion-reduce:transition-none"
+						className={cn(
+							"launcher-setup-card__drag-button group flex w-full cursor-grab select-none items-center justify-center gap-2 rounded-xl border border-dashed p-3 text-center text-sm font-semibold transition-[border-color,background-color,transform] hover:-translate-y-0.5 active:cursor-grabbing focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none motion-reduce:transition-none",
+							dragActive
+								? "-translate-y-0.5 rotate-1 border-primary bg-primary-soft pb-4 text-primary"
+								: "border-primary/45 bg-primary-soft/70 text-foreground hover:border-primary hover:bg-primary-soft",
+						)}
 					>
 						<Icon
-							name={copiedDragUri ? "Check" : "Monitor"}
-							className="launcher-setup-card__drag-icon size-5 shrink-0 text-primary transition-transform group-hover:scale-105"
+							name={
+								copiedDragUri ? "Check" : dragActive ? "ArrowUp" : "Monitor"
+							}
+							className={cn(
+								"launcher-setup-card__drag-icon size-5 shrink-0 text-primary transition-transform",
+								dragActive ? "scale-110" : "group-hover:scale-105",
+							)}
 						/>
 						<div className="font-semibold">
 							{copiedDragUri
 								? t("common.copied")
-								: t("launcher.dragToLauncher")}
+								: dragActive
+									? t("launcher.dragToLauncherActive")
+									: t("launcher.dragToLauncher")}
 						</div>
 						<p className="launcher-setup-card__drag-hint mx-auto max-w-52 text-xs leading-5 text-muted-foreground">
-							{t("launcher.dragHint")}
+							{dragActive
+								? t("launcher.dragHintActive")
+								: t("launcher.dragHint")}
 						</p>
 					</button>
 					<div className="mt-3 flex items-start gap-2 text-xs leading-5 text-muted-foreground">

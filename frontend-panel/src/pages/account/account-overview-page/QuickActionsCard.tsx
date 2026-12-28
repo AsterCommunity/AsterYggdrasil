@@ -43,17 +43,12 @@ export function QuickActionsCard() {
 			aria-labelledby="overview-quick-title"
 			className="flex min-w-0 flex-col rounded-2xl bg-card p-6"
 		>
-			<div className="flex items-end justify-between gap-3">
-				<h2
-					id="overview-quick-title"
-					className="text-xl font-semibold tracking-normal text-foreground"
-				>
-					{t("account.overview.quickTitle")}
-				</h2>
-				<span className="pb-0.5 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground/80 uppercase">
-					{t("account.overview.quickEyebrow")}
-				</span>
-			</div>
+			<h2
+				id="overview-quick-title"
+				className="text-xl font-semibold tracking-normal text-foreground"
+			>
+				{t("account.overview.quickTitle")}
+			</h2>
 
 			<div className="mt-5 grid flex-1 gap-3 sm:grid-cols-3">
 				{QUICK_ACTIONS.map((action) => (

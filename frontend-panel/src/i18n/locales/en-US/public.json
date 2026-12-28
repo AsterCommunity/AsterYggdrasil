@@ -261,7 +261,9 @@
 		"connectionTitle": "Authentication server",
 		"connectionDescription": "Players only need this address when their launcher cannot import it by drag-and-drop.",
 		"domainsTitle": "Texture URLs",
-		"domainsDescription": "Skin and cape URLs are resolved automatically after launcher login."
+		"domainsDescription": "Skin and cape URLs are resolved automatically after launcher login.",
+		"dragToLauncherActive": "Toss me into the launcher window (>^ω^<)",
+		"dragHintActive": "Let go. The launcher will catch me."
 	},
 	"init": {
 		"title": "Finish initial setup",

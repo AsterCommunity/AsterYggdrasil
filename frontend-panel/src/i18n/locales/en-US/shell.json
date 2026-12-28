@@ -106,7 +106,7 @@
 			"mine": "Personal",
 			"admin": "Admin"
 		},
-		"switchView": "Switch navigation area",
+		"switchView": "Switch sidebar view",
 		"preferences": {
 			"theme": "Theme",
 			"language": "Language",

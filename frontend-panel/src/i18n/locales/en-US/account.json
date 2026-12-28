@@ -97,7 +97,7 @@
 			"noDetail": "No additional detail"
 		},
 		"overview": {
-			"subtitle": "Want a fresh look for your Minecraft identity today?",
+			"subtitle": "Time for a new look?",
 			"identitiesEyebrow": "My identities",
 			"manageAll": "Manage all",
 			"manageIdentity": "Manage identity",
@@ -110,14 +110,13 @@
 			"createFirstIdentity": "Create identity",
 			"identityNoSkinTitle": "No skin bound yet",
 			"identityNoSkinDescription": "Upload and bind a skin to see your character here.",
-			"quickEyebrow": "Quick actions",
 			"quickTitle": "Quick start",
 			"actionCreateTitle": "Create identity",
-			"actionCreateDescription": "Have more characters",
+			"actionCreateDescription": "Pick a new player name",
 			"actionUploadTitle": "Upload skin",
-			"actionUploadDescription": "Dress up your world",
+			"actionUploadDescription": "PNG skin or cape",
 			"actionLibraryTitle": "Explore library",
-			"actionLibraryDescription": "Find something new",
+			"actionLibraryDescription": "See what others shared",
 			"recentTitle": "Recent looks",
 			"recentViewAll": "View wardrobe",
 			"recentAdd": "Add look",
@@ -125,16 +124,15 @@
 			"recentEmptyTitle": "No looks in the wardrobe yet",
 			"recentEmptyDescription": "Upload your first skin or cape and it will show up here.",
 			"helpTitle": "Need a hand?",
-			"helpDescription": "New to AsterYggdrasil? Learn how to connect a launcher, create identities and use skins.",
+			"helpDescription": "New to AsterYggdrasil? How to connect a launcher, create identities, upload skins, and keep your account safe",
 			"helpAction": "Read the quick start",
 			"capabilityRestrictedTitle": "Some account capabilities are restricted",
-			"capabilityRestrictedSummary": "{{count}} capability is currently restricted.",
-			"capabilityRestrictedEmpty": "No account capabilities are restricted."
+			"capabilityRestrictedSummary": "{{count}} capability is currently restricted."
 		}
 	},
 	"profiles": {
 		"title": "Player identities",
-		"description": "Create and manage your Minecraft identities, preview how they look, and bind a skin and cape to each one.",
+		"description": "Manage your Minecraft identities and the skins and capes they wear",
 		"directoryTitle": "Profile directory",
 		"directoryDescription": "Create, search, and select Minecraft profiles. The workbench only edits the selected profile.",
 		"workbenchTitle": "Selected profile workbench",
@@ -145,7 +143,7 @@
 		"listDescription": "Choose a profile to review or edit.",
 		"totalProfiles": "{{count}} profiles",
 		"createTitle": "Create identity",
-		"createDescription": "Names follow the Minecraft profile rules. The UUID stays stable after creation, and the name can still be changed later.",
+		"createDescription": "Player names follow Minecraft rules. The UUID stays the same after creation, and you can rename later.",
 		"createPlaceholder": "Player name",
 		"profileName": "Profile name",
 		"renameAction": "Rename {{name}}",
@@ -433,9 +431,9 @@
 	},
 	"help": {
 		"title": "Help & guide",
-		"description": "New to AsterYggdrasil? Everything from connecting a launcher to managing identities, skins and account security lives here.",
+		"description": "New to AsterYggdrasil? How to connect a launcher, create identities, upload skins, and keep your account safe",
 		"faqTitle": "Common questions",
-		"faqDescription": "The details players trip over most, answered quickly.",
+		"faqDescription": "Answers to the details players get stuck on.",
 		"faq": {
 			"identities": {
 				"title": "How do I create or rename a Minecraft identity?",
@@ -459,8 +457,8 @@
 			},
 			"security": {
 				"title": "How do I keep my account secure?",
-				"description": "Change your password, manage passkeys, link external sign-in and review signed-in devices from Account settings, and revoke sessions you no longer use.",
-				"action": "Open account settings"
+				"description": "Change your password, manage passkeys, link external sign-in and review signed-in devices from Account & security, and revoke sessions you no longer use.",
+				"action": "Open Account & security"
 			}
 		},
 		"playerDocs": "Player docs"

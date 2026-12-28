@@ -200,8 +200,17 @@ function ShellSidebarViewSwitch({
 		<div className="px-4 pb-3">
 			<fieldset
 				aria-label={t("shell.switchView")}
-				className="m-0 grid grid-cols-2 gap-1 rounded-xl bg-secondary p-1"
+				className="relative m-0 grid grid-cols-2 rounded-xl bg-secondary p-1"
 			>
+				{/* 滑块跟随当前分区平移，点击“我的 / 管理”时有明确的方向感 */}
+				<span
+					aria-hidden="true"
+					data-slot="sidebar-view-indicator"
+					className={cn(
+						"pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-card transition-transform duration-200 ease-out motion-reduce:transition-none dark:bg-primary-soft",
+						activeView === "admin" ? "translate-x-full" : "translate-x-0",
+					)}
+				/>
 				{items.map((item) => {
 					const active = activeView === item.id;
 					return (
@@ -211,9 +220,9 @@ function ShellSidebarViewSwitch({
 							aria-pressed={active}
 							onClick={() => onViewChange(item.id)}
 							className={cn(
-								"flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-sm transition-colors focus-visible:ring-3 focus-visible:ring-sidebar-ring/30 focus-visible:outline-none",
+								"relative z-10 flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-sm transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-sidebar-ring/30 focus-visible:outline-none motion-reduce:transition-none",
 								active
-									? "bg-card font-semibold text-foreground shadow-xs dark:bg-primary-soft dark:text-sidebar-accent-foreground"
+									? "font-semibold text-foreground dark:text-sidebar-accent-foreground"
 									: "font-medium text-muted-foreground hover:text-sidebar-foreground",
 							)}
 						>
