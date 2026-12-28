@@ -71,7 +71,7 @@ describe("ActivateAccountPage", () => {
 		expect(await screen.findByText("account home")).toBeInTheDocument();
 		expect(useAuthStore.getState().user?.username).toBe("alex");
 		expect(toastMock.success).toHaveBeenCalledWith(
-			"Account activated. Welcome!",
+			"Account activated. Sign in to continue.",
 		);
 	});
 

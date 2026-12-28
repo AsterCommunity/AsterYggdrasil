@@ -193,7 +193,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		expect(
 			await screen.findByRole("heading", { level: 1, name: "AdminNew" }),
 		).toBeInTheDocument();
-		expect(toastMock.success).toHaveBeenCalledWith("Profile renamed");
+		expect(toastMock.success).toHaveBeenCalledWith("Identity renamed");
 	});
 
 	it("uses the shared preview panel with bound skin and cape textures", async () => {
@@ -213,11 +213,11 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		renderPage();
 
 		const preview = await screen.findByTestId("minecraft-preview");
-		expect(preview).toHaveTextContent("Profile preview");
+		expect(preview).toHaveTextContent("Identity preview");
 		expect(preview).toHaveAttribute("data-player-name", "AdminOld");
 		expect(preview).toHaveAttribute("data-skin-url", "/textures/skin.png");
 		expect(preview).toHaveAttribute("data-cape-url", "/textures/cape.png");
-		expect(screen.getByText("Profile record")).toBeInTheDocument();
+		expect(screen.getByText("Identity record")).toBeInTheDocument();
 		expect(screen.getByText("Bound textures")).toBeInTheDocument();
 		expect(screen.getByText("Bound Skin")).toBeInTheDocument();
 		expect(screen.getByText("Bound Cape")).toBeInTheDocument();

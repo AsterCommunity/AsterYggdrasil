@@ -862,7 +862,7 @@ describe("AppLayout", () => {
 
 		await waitFor(() => {
 			expect(toastMock.warning).toHaveBeenCalledWith(
-				"Signed out locally, but the server session may not have been revoked and could still be active",
+				"Signed out, but we could not confirm the server ended this session. Refresh to retry.",
 			);
 		});
 		expect(toastMock.success).not.toHaveBeenCalled();

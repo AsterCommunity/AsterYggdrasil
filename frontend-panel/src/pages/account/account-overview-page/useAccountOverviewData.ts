@@ -11,7 +11,7 @@ import type {
 	YggdrasilProfile,
 } from "@/types/api";
 
-const IDENTITY_PREVIEW_LIMIT = 3;
+const IDENTITY_PREVIEW_LIMIT = 1;
 const RECENT_LOOKS_LIMIT = 3;
 const ACTIVE_BANS_LIMIT = 8;
 
@@ -32,11 +32,7 @@ const EMPTY_PRIMARY_TEXTURES: OverviewPrimaryTextures = {
  */
 export function useAccountOverviewData() {
 	const [profiles, setProfiles] = useState<YggdrasilProfile[]>([]);
-	const [profileTotal, setProfileTotal] = useState(0);
 	const [identitiesLoading, setIdentitiesLoading] = useState(true);
-	const [profileSkinUrls, setProfileSkinUrls] = useState<
-		Record<string, string | null>
-	>({});
 	const [primaryTextures, setPrimaryTextures] =
 		useState<OverviewPrimaryTextures>(EMPTY_PRIMARY_TEXTURES);
 	const [primaryModel, setPrimaryModel] =
@@ -57,13 +53,11 @@ export function useAccountOverviewData() {
 			.then((page) => {
 				if (cancelled) return;
 				setProfiles(page.items);
-				setProfileTotal(page.total);
 			})
 			.catch((error) => {
 				if (cancelled) return;
 				logger.warn("Failed to load overview identities", error);
 				setProfiles([]);
-				setProfileTotal(0);
 			})
 			.finally(() => {
 				if (!cancelled) setIdentitiesLoading(false);
@@ -81,7 +75,6 @@ export function useAccountOverviewData() {
 			setPrimaryTextures(EMPTY_PRIMARY_TEXTURES);
 			setPrimaryModel("default");
 			setPrimaryTexturesLoading(false);
-			setProfileSkinUrls({});
 			return;
 		}
 
@@ -119,31 +112,7 @@ export function useAccountOverviewData() {
 			}
 		};
 
-		const loadAvatarUrls = async () => {
-			try {
-				const entries = await Promise.all(
-					profiles.map(async (profile) => {
-						try {
-							const url = await profileTextureStore.getProfileSkinTextureUrl(
-								profile.id,
-								() => yggdrasilService.listProfileTextures(profile.id),
-							);
-							return [profile.id, url] as const;
-						} catch {
-							return [profile.id, null] as const;
-						}
-					}),
-				);
-				if (!cancelled) setProfileSkinUrls(Object.fromEntries(entries));
-			} catch (error) {
-				if (!cancelled) {
-					logger.warn("Failed to load overview profile avatars", error);
-				}
-			}
-		};
-
 		void loadPrimaryTextures();
-		void loadAvatarUrls();
 		return () => {
 			cancelled = true;
 		};
@@ -194,8 +163,6 @@ export function useAccountOverviewData() {
 		primaryModel: primaryTextures.skin?.texture_model ?? primaryModel,
 		primarySkinUrl: primaryTextures.skin?.url ?? null,
 		primaryTexturesLoading,
-		profileSkinUrls,
-		profileTotal,
 		profiles,
 		recentLoading,
 		recentTextures,

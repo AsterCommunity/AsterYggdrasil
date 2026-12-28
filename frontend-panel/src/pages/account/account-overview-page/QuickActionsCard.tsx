@@ -43,22 +43,25 @@ export function QuickActionsCard() {
 			aria-labelledby="overview-quick-title"
 			className="flex min-w-0 flex-col rounded-2xl bg-card p-6"
 		>
-			<h2
-				id="overview-quick-title"
-				className="text-xl font-semibold tracking-normal text-foreground"
-			>
-				{t("account.overview.quickTitle")}
-			</h2>
+			<div className="flex items-center gap-2">
+				<Icon name="Play" className="size-5 text-primary" />
+				<h2
+					id="overview-quick-title"
+					className="text-xl font-semibold tracking-normal text-foreground"
+				>
+					{t("account.overview.quickTitle")}
+				</h2>
+			</div>
 
-			<div className="mt-5 grid flex-1 gap-3 sm:grid-cols-3">
+			<div className="mt-4 grid flex-1 gap-3 sm:grid-cols-3">
 				{QUICK_ACTIONS.map((action) => (
 					<Link
 						key={action.id}
 						to={action.to}
 						reloadDocument={action.reloadDocument}
-						className="group flex flex-col items-center justify-center gap-2 rounded-2xl bg-secondary/50 px-3 py-5 text-center transition-[background-color,transform] duration-150 hover:-translate-y-0.5 hover:bg-primary-soft/70 focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+						className="group flex flex-col items-center justify-center gap-1.5 rounded-2xl bg-secondary/50 px-3 py-4 text-center transition-[background-color,transform] duration-150 hover:-translate-y-0.5 hover:bg-primary-soft/70 focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none motion-reduce:transition-none motion-reduce:hover:translate-y-0"
 					>
-						<span className="grid size-11 place-items-center rounded-xl bg-primary-soft text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+						<span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
 							<Icon name={action.icon} className="size-5" />
 						</span>
 						<span className="text-sm font-semibold text-foreground">

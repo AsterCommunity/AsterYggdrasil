@@ -178,16 +178,25 @@ describe("AccountOverviewPage", () => {
 		);
 	});
 
-	it("shows the primary identity with short UUID, copy action and manage link", async () => {
+	it("shows only the first identity without UUID details or type copy", async () => {
+		yggdrasilServiceMock.listProfiles.mockResolvedValueOnce(
+			profilePage([
+				primaryProfile,
+				profile("550e8400e29b41d4a716446655440001", "SecondName"),
+			]),
+		);
 		renderPage(baseUser);
 
 		expect(
 			await screen.findByRole("heading", { name: "OldName" }),
 		).toBeInTheDocument();
-		expect(screen.getByText("UUID · 550e8400…0000")).toBeInTheDocument();
+		expect(screen.getByText("My identities")).toBeInTheDocument();
+		expect(screen.queryByText(/UUID ·/)).not.toBeInTheDocument();
 		expect(
-			screen.getByRole("button", { name: "Copy UUID" }),
-		).toBeInTheDocument();
+			screen.queryByRole("button", { name: "Copy UUID" }),
+		).not.toBeInTheDocument();
+		expect(screen.getByText("Minecraft identity")).toBeInTheDocument();
+		expect(screen.queryByText("SecondName")).not.toBeInTheDocument();
 		expect(
 			screen.getByRole("link", { name: /Manage identity/ }),
 		).toHaveAttribute("href", "/app/account/profiles");
@@ -197,7 +206,7 @@ describe("AccountOverviewPage", () => {
 			);
 		});
 		expect(yggdrasilServiceMock.listProfiles).toHaveBeenCalledWith(
-			{ limit: 3 },
+			{ limit: 1 },
 			expect.any(AbortSignal),
 		);
 	});

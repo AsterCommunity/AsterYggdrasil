@@ -50,16 +50,16 @@ export function RecentLooksCard({
 
 			{loading ? (
 				<div
-					className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4"
+					className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4"
 					role="status"
 				>
 					<span className="sr-only">{t("account.overview.recentLoading")}</span>
 					{RECENT_LOOK_SKELETON_KEYS.map((key) => (
-						<Skeleton key={key} className="h-36 rounded-xl" />
+						<Skeleton key={key} className="h-32 rounded-xl" />
 					))}
 				</div>
 			) : textures.length === 0 ? (
-				<div className="mt-5 grid place-items-center rounded-xl bg-secondary/40 px-4 py-8 text-center">
+				<div className="mt-4 grid place-items-center rounded-xl bg-secondary/40 px-4 py-6 text-center">
 					<div className="text-sm font-semibold text-foreground">
 						{t("account.overview.recentEmptyTitle")}
 					</div>
@@ -78,7 +78,7 @@ export function RecentLooksCard({
 					</Link>
 				</div>
 			) : (
-				<div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+				<div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
 					{textures.map((texture) => (
 						<Link
 							key={texture.id}
@@ -89,6 +89,7 @@ export function RecentLooksCard({
 								<MinecraftTextureImagePreview
 									alt={texture.name}
 									aspect="portrait"
+									className="aspect-auto h-32"
 									previewUrl={texture.preview_url}
 									textureUrl={texture.url}
 								/>
@@ -105,7 +106,7 @@ export function RecentLooksCard({
 					))}
 					<Link
 						to={accountPaths.wardrobe}
-						className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-xl bg-secondary/45 px-3 text-center text-xs font-semibold text-muted-foreground transition-colors hover:bg-primary-soft hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+						className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl bg-secondary/45 px-3 text-center text-xs font-semibold text-muted-foreground transition-colors hover:bg-primary-soft hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
 					>
 						<Icon name="Plus" className="size-6" />
 						{t("account.overview.recentAdd")}
