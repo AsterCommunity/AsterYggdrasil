@@ -16,8 +16,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MinecraftTextureImagePreview } from "@/components/yggdrasil/MinecraftTextureImagePreview";
-import { TextureUploadForm } from "@/components/yggdrasil/TextureUploadForm";
 import { cn } from "@/lib/utils";
+import { WardrobeUploadDialog } from "@/pages/account/texture-wardrobe-page/WardrobeUploadDialog";
 import { accountPaths } from "@/router/routePaths";
 import type { MinecraftTextureMetadata } from "@/types/api";
 
@@ -285,54 +285,38 @@ export function ProfileTextureDialogs({
 				</DialogContent>
 			</Dialog>
 
-			<Dialog
+			<WardrobeUploadDialog
+				clearStateAfterClose={() => undefined}
+				dragActive={state.dragActive}
+				file={state.file}
+				model={model}
 				open={state.textureDialogOpen}
+				previewTexture={null}
+				textureType={state.uploadTextureType}
+				uploadName={state.uploadName}
+				submitting={loading}
+				onCancel={() => dispatch({ type: "textureDialogOpen", value: false })}
 				onOpenChange={(open) =>
 					dispatch({ type: "textureDialogOpen", value: open })
 				}
-			>
-				<DialogContent keepMounted className="sm:max-w-lg">
-					<TextureUploadForm
-						description={
-							selectedProfile
-								? t("profiles.uploadDialogDescription", {
-										name: selectedProfile.name,
-										type: t(`wardrobe.type.${state.uploadTextureType}`),
-									})
-								: t("profiles.workbenchEmptyHint")
-						}
-						dragActive={state.dragActive}
-						file={state.file}
-						fileInputId="profile-texture-file"
-						model={model}
-						submitDisabled={loading || !selectedUuid || !state.file}
-						submitLabel={t("profiles.uploadToWardrobeAction")}
-						submitting={loading}
-						submittingLabel={t("profiles.uploadToWardrobeAction")}
-						textureType={state.uploadTextureType}
-						textureTypeLocked
-						title={t("profiles.uploadDialogTitle", {
-							type: t(`wardrobe.type.${state.uploadTextureType}`),
-						})}
-						onCancel={() =>
-							dispatch({ type: "textureDialogOpen", value: false })
-						}
-						onDragEnter={onDragTextureFile}
-						onDragLeave={onLeaveTextureDropZone}
-						onDrop={onDropTextureFile}
-						onFileChange={onSelectTextureFile}
-						onModelChange={(nextModel) =>
-							dispatch({ type: "model", value: nextModel })
-						}
-						onSubmit={onUploadTexture}
-						onTextureTypeChange={(nextType) => {
-							dispatch({ type: "textureType", value: nextType });
-							dispatch({ type: "file", value: null });
-							dispatch({ type: "dragActive", value: false });
-						}}
-					/>
-				</DialogContent>
-			</Dialog>
+				onDragEnter={onDragTextureFile}
+				onDragLeave={onLeaveTextureDropZone}
+				onDrop={onDropTextureFile}
+				onFileChange={onSelectTextureFile}
+				onModelChange={(nextModel) =>
+					dispatch({ type: "model", value: nextModel })
+				}
+				onNameChange={(nextName) =>
+					dispatch({ type: "uploadName", value: nextName })
+				}
+				onSubmit={onUploadTexture}
+				onTextureTypeChange={(nextType) => {
+					dispatch({ type: "textureType", value: nextType });
+					dispatch({ type: "uploadTextureType", value: nextType });
+					dispatch({ type: "file", value: null });
+					dispatch({ type: "dragActive", value: false });
+				}}
+			/>
 
 			<Dialog
 				open={state.deleteDialogOpen}

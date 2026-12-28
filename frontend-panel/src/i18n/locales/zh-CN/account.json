@@ -190,8 +190,6 @@
 		"replaceTextureAction": "替换",
 		"unbindTextureAction": "解除绑定",
 		"uploadAndBindAction": "上传并绑定",
-		"uploadDialogTitle": "上传{{type}}到材质衣柜",
-		"uploadDialogDescription": "上传的{{type}}会先加入材质衣柜，在列表里选中它即可绑定到 {{name}}",
 		"deleteDialogTitle": "解除{{type}}绑定？",
 		"deleteDialogDescription": "只从 {{name}} 移除当前槽位绑定，不删除材质衣柜里的材质资产",
 		"fileHint": "选择文件后即可上传并绑定",

@@ -136,18 +136,16 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		const uploadDialog = await openUploadDialog(manager, "skin");
 
 		expect(
-			within(uploadDialog).queryByRole("radiogroup", {
-				hidden: true,
-				name: "profiles.textureType",
-			}),
-		).not.toBeInTheDocument();
+			within(uploadDialog).getByText("wardrobe.uploadTitle"),
+		).toBeInTheDocument();
 		expect(
-			within(uploadDialog).queryByText("home.textureTypeCape"),
-		).not.toBeInTheDocument();
+			within(uploadDialog).getByText("wardrobe.uploadDescription"),
+		).toBeInTheDocument();
 		expect(
-			within(uploadDialog).getByText(
-				'profiles.uploadDialogDescription {"name":"OldName","type":"wardrobe.type.skin"}',
-			),
+			within(uploadDialog).getByLabelText("wardrobe.textureName"),
+		).toBeInTheDocument();
+		expect(
+			within(uploadDialog).getByText("profiles.textureType"),
 		).toBeInTheDocument();
 
 		const file = pngFile();
@@ -155,9 +153,7 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 			target: { files: [file] },
 		});
 		await within(uploadDialog).findByText("profiles.selectedFileLabel");
-		fireEvent.click(
-			buttonByText(uploadDialog, "profiles.uploadToWardrobeAction"),
-		);
+		fireEvent.click(buttonByText(uploadDialog, "common.upload"));
 
 		await waitFor(() => {
 			expect(yggdrasilServiceMock.uploadWardrobeTexture).toHaveBeenCalledWith({
@@ -186,18 +182,14 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		const uploadDialog = await openUploadDialog(manager, "cape");
 
 		expect(
-			within(uploadDialog).getByText(
-				'profiles.uploadDialogDescription {"name":"OldName","type":"wardrobe.type.cape"}',
-			),
+			within(uploadDialog).getByText("wardrobe.uploadDescription"),
 		).toBeInTheDocument();
 		const file = pngFile(64, 32, "cape.png");
 		fireEvent.change(within(uploadDialog).getByLabelText("profiles.file"), {
 			target: { files: [file] },
 		});
 		await within(uploadDialog).findByText("profiles.selectedFileLabel");
-		fireEvent.click(
-			buttonByText(uploadDialog, "profiles.uploadToWardrobeAction"),
-		);
+		fireEvent.click(buttonByText(uploadDialog, "common.upload"));
 
 		await waitFor(() => {
 			expect(yggdrasilServiceMock.uploadWardrobeTexture).toHaveBeenCalledWith({
@@ -278,9 +270,7 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 			await within(uploadDialog).findByText("profiles.selectedFileLabel"),
 		).toBeInTheDocument();
 		expect(within(uploadDialog).getByText("skin.png")).toBeInTheDocument();
-		fireEvent.click(
-			buttonByText(uploadDialog, "profiles.uploadToWardrobeAction"),
-		);
+		fireEvent.click(buttonByText(uploadDialog, "common.upload"));
 
 		await waitFor(() => {
 			expect(yggdrasilServiceMock.uploadWardrobeTexture).toHaveBeenCalledWith({
@@ -296,9 +286,7 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		await renderPage();
 		const manager = await openTextureManager("profile-one");
 		const uploadDialog = await openUploadDialog(manager, "skin");
-		expect(
-			buttonByText(uploadDialog, "profiles.uploadToWardrobeAction"),
-		).toBeDisabled();
+		expect(buttonByText(uploadDialog, "common.upload")).toBeDisabled();
 		expect(yggdrasilServiceMock.uploadWardrobeTexture).not.toHaveBeenCalled();
 	});
 
@@ -315,9 +303,7 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 				'profiles.textureUploadInvalidDimensions {"width":63,"height":64,"type":"skin"}',
 			);
 		});
-		expect(
-			buttonByText(uploadDialog, "profiles.uploadToWardrobeAction"),
-		).toBeDisabled();
+		expect(buttonByText(uploadDialog, "common.upload")).toBeDisabled();
 		expect(yggdrasilServiceMock.uploadWardrobeTexture).not.toHaveBeenCalled();
 	});
 

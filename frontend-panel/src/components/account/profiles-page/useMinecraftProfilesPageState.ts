@@ -27,6 +27,7 @@ export type MinecraftProfilesPageState = {
 	textureDialogOpen: boolean;
 	textureManageDialogOpen: boolean;
 	textureType: MinecraftTextureType;
+	uploadName: string;
 	uploadTextureType: MinecraftTextureType;
 	wardrobeLoading: boolean;
 	wardrobeTextures: MinecraftWardrobeTextureMetadata[];
@@ -53,6 +54,7 @@ export type MinecraftProfilesPageAction =
 	| { type: "textureDialogOpen"; value: boolean }
 	| { type: "textureManageDialogOpen"; value: boolean }
 	| { type: "textureType"; value: MinecraftTextureType }
+	| { type: "uploadName"; value: string }
 	| { type: "uploadTextureType"; value: MinecraftTextureType }
 	| { type: "wardrobeLoading"; value: boolean }
 	| { type: "wardrobeTextures"; value: MinecraftWardrobeTextureMetadata[] };
@@ -78,6 +80,7 @@ const initialState: MinecraftProfilesPageState = {
 	textureDialogOpen: false,
 	textureManageDialogOpen: false,
 	textureType: "skin",
+	uploadName: "",
 	uploadTextureType: "skin",
 	wardrobeLoading: false,
 	wardrobeTextures: [],
@@ -108,6 +111,7 @@ function reducer(
 		case "textureDialogOpen":
 		case "textureManageDialogOpen":
 		case "textureType":
+		case "uploadName":
 		case "uploadTextureType":
 		case "wardrobeLoading":
 		case "wardrobeTextures":

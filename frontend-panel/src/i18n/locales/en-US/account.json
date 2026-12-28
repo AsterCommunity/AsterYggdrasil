@@ -193,8 +193,6 @@
 		"replaceTextureAction": "Replace",
 		"unbindTextureAction": "Unbind",
 		"uploadAndBindAction": "Upload and bind",
-		"uploadDialogTitle": "Upload {{type}} to wardrobe",
-		"uploadDialogDescription": "The {{type}} is added to your wardrobe first. Pick it from the list to bind it to {{name}}.",
 		"deleteDialogTitle": "Unbind {{type}}?",
 		"deleteDialogDescription": "This only removes the current slot binding from {{name}}. It does not delete the wardrobe asset.",
 		"fileHint": "Choose a file to upload and bind.",

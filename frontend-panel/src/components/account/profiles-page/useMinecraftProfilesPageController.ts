@@ -50,6 +50,7 @@ export function useMinecraftProfilesPageController() {
 		texturesLoading,
 		textureType,
 		textureManageDialogOpen,
+		uploadName,
 		uploadTextureType,
 		wardrobeLoading,
 		wardrobeTextures,
@@ -303,15 +304,19 @@ export function useMinecraftProfilesPageController() {
 		try {
 			// Uploading only adds the texture to the wardrobe; binding happens
 			// afterwards when the user picks it from the wardrobe list.
-			await yggdrasilService.uploadWardrobeTexture({
+			const trimmedName = uploadName.trim();
+			const uploaded = await yggdrasilService.uploadWardrobeTexture({
 				textureType: uploadTextureType,
 				file,
 				model,
+				...(trimmedName ? { name: trimmedName } : {}),
 			});
 			dispatch({ type: "textureDialogOpen", value: false });
 			dispatch({ type: "file", value: null });
+			dispatch({ type: "uploadName", value: "" });
+			dispatch({ type: "textureType", value: uploaded.texture_type });
 			toast.success(t("profiles.uploadToWardrobeToast"));
-			await loadWardrobeTextures(uploadTextureType);
+			await loadWardrobeTextures(uploaded.texture_type);
 		} catch (nextError) {
 			toast.error(formatUnknownError(nextError));
 		} finally {
@@ -409,6 +414,7 @@ export function useMinecraftProfilesPageController() {
 					: model,
 		});
 		dispatch({ type: "file", value: null });
+		dispatch({ type: "uploadName", value: "" });
 		dispatch({ type: "dragActive", value: false });
 		dispatch({ type: "textureDialogOpen", value: true });
 	}
