@@ -486,16 +486,13 @@ function HomeFooter({
 	return (
 		<footer className="mx-auto w-full max-w-[92rem] px-4 pb-8 sm:px-8 lg:px-12">
 			<div className="grid items-center gap-6 rounded-[2rem] bg-primary-soft/80 px-6 py-8 sm:px-10 lg:grid-cols-[minmax(0,1fr)_auto]">
-				<div className="flex min-w-0 items-center gap-4">
-					<BrandMark branding={branding} className="size-10 shrink-0" />
-					<div className="min-w-0">
-						<h2 className="text-xl font-semibold tracking-normal text-foreground sm:text-2xl">
-							{t("home.footerTitle")}
-						</h2>
-						<p className="mt-1 text-sm text-muted-foreground">
-							{t("home.footerDescription")}
-						</p>
-					</div>
+				<div className="min-w-0">
+					<h2 className="text-xl font-semibold tracking-normal text-foreground sm:text-2xl">
+						{t("home.footerTitle")}
+					</h2>
+					<p className="mt-1 text-sm text-muted-foreground">
+						{t("home.footerDescription")}
+					</p>
 				</div>
 				<Link
 					to={isAuthenticated ? accountPaths.home : publicPaths.login}
