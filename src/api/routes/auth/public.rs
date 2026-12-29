@@ -443,10 +443,12 @@ pub async fn accept_user_invitation(
     )
     .await?
     .ok_or_else(|| {
-        crate::errors::AsterError::record_not_found_code(
-            AsterErrorCode::UserNotFound,
-            format!("user #{user_id}"),
-        )
+        // Accepting the invitation created the account; losing its row right after is an
+        // invariant failure, not a missing resource a public caller may probe for.
+        tracing::error!(user_id, "accepted invitation left no account row");
+        crate::errors::AsterError::internal_error(format!(
+            "accepted invitation left no account row for user #{user_id}"
+        ))
     })?;
     let user_info = local::auth_user_info(state.get_ref(), &user).await?;
     Ok(HttpResponse::Created().json(ApiResponse::ok(user_info)))

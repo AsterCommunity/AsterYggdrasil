@@ -507,6 +507,8 @@ async fn auth_passkey_errors_keep_their_specific_codes() {
     let app = create_test_app!(state.clone());
     let _ = setup_admin!(app);
     let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
+    let (_softpasskey, passkey) = register_test_passkey(&app, &access, &csrf, "Laptop").await;
+    let admin_passkey_id = passkey["id"].as_i64().expect("passkey id should exist");
 
     // A missing login challenge answers its own expired code, not auth.token_invalid.
     let missing = passkey_login_finish(&app, "missing-flow", serde_json::json!({})).await;
@@ -551,6 +553,24 @@ async fn auth_passkey_errors_keep_their_specific_codes() {
     );
     let (other_access, _other_refresh, other_csrf) =
         login_session!(app, "passkey_other", "password1234");
+
+    // Another account's passkey answers the same passkey.not_found as a missing id.
+    let req = crate::common::request::delete()
+        .uri(&format!("/api/v1/auth/passkeys/{admin_passkey_id}"))
+        .insert_header(("Host", "localhost:8080"))
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
+        .insert_header(common::csrf_header(&other_csrf))
+        .insert_header((
+            "Cookie",
+            access_and_csrf_cookie_header(&other_access, &other_csrf),
+        ))
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::PasskeyNotFound.as_str());
+
     let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/register/finish")
         .insert_header(("Host", "localhost:8080"))
