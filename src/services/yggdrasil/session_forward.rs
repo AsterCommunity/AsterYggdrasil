@@ -157,14 +157,13 @@ pub async fn ensure_builtin_servers(
         Ok(inserted)
     })
     .await
-    .map(|inserted| {
+    .inspect(|&inserted| {
         if inserted > 0 {
             tracing::debug!(
                 inserted,
                 "seeded built-in yggdrasil session forward servers"
             );
         }
-        inserted
     })
 }
 
