@@ -57,7 +57,7 @@ export function UserDetailSecuritySection({
 	const proven = emailStanding === "proven";
 	const [confirmUnproveOpen, setConfirmUnproveOpen] = useState(false);
 	return (
-		<section className="rounded-lg bg-secondary/40 p-4">
+		<section>
 			<div className="mb-4">
 				<h3 className="font-medium text-foreground">
 					{t("admin.users.securitySection")}

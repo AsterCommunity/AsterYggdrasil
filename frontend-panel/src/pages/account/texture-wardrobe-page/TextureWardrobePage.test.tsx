@@ -654,6 +654,47 @@ describe("TextureWardrobePage", () => {
 		});
 	});
 
+	it("keeps the selected file and name when switching upload type manually", async () => {
+		detectTextureMock.mockResolvedValue({
+			model: "default",
+			textureType: "skin",
+		});
+		await renderPage();
+
+		fireEvent.click(screen.getByRole("button", { name: "wardrobe.uploadTab" }));
+		const dialog = topDialog();
+		const selectedFile = pngFile(64, 32, "cape-override.png");
+		fireEvent.change(within(dialog).getByLabelText("profiles.file"), {
+			target: { files: [selectedFile] },
+		});
+		await within(dialog).findAllByText("profiles.selectedFileLabel");
+		fireEvent.change(
+			within(dialog).getByPlaceholderText(
+				"wardrobe.textureNamePlaceholderFallback",
+			),
+			{ target: { value: "My Cape" } },
+		);
+
+		fireEvent.click(
+			within(dialog).getByRole("radio", { name: "home.textureTypeCape" }),
+		);
+		expect(
+			within(dialog).getByText("profiles.selectedFileLabel"),
+		).toBeInTheDocument();
+		fireEvent.click(
+			within(dialog).getByRole("button", { name: "common.upload" }),
+		);
+
+		await waitFor(() => {
+			expect(yggdrasilServiceMock.uploadWardrobeTexture).toHaveBeenCalledWith({
+				file: selectedFile,
+				model: "default",
+				name: "My Cape",
+				textureType: "cape",
+			});
+		});
+	});
+
 	it("uploads an optional texture name and shows backend fallback names", async () => {
 		await renderPage();
 

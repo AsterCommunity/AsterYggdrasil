@@ -58,7 +58,7 @@ export function UserDetailAccountSection({
 }) {
 	const { t } = useTranslation();
 	return (
-		<section className="rounded-lg bg-secondary/40 p-4">
+		<section>
 			<div className="mb-4">
 				<h3 className="font-medium text-foreground">
 					{t("admin.users.accountSection")}

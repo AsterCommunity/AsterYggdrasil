@@ -95,14 +95,17 @@ describe("AdminUserDetailPage", () => {
 		adminUserGroupServiceMock.list.mockResolvedValue([createUserGroup()]);
 	});
 
-	it("uses the account username in the page title", async () => {
+	it("uses the account display name in the page title", async () => {
 		renderPage();
 
 		expect(
-			await screen.findByRole("heading", { name: "用户 esap" }),
+			await screen.findByRole("heading", {
+				level: 1,
+				name: "AptS:1547",
+			}),
 		).toBeInTheDocument();
-		expect(screen.getByText("AptS:1547")).toBeInTheDocument();
-		expect(screen.getByText("@esap · esap@example.com")).toBeInTheDocument();
+		expect(screen.getByText("@esap")).toBeInTheDocument();
+		expect(screen.getByText("esap@example.com")).toBeInTheDocument();
 	});
 
 	it("shows when the address was proven beside the standing badge", async () => {
@@ -239,7 +242,10 @@ describe("AdminUserDetailPage", () => {
 		renderPage();
 
 		expect(
-			await screen.findByRole("heading", { name: "用户 esap" }),
+			await screen.findByRole("heading", {
+				level: 1,
+				name: "AptS:1547",
+			}),
 		).toBeInTheDocument();
 		expect(screen.getByText("邮箱默认可信")).toBeInTheDocument();
 		expect(screen.queryByText("邮箱确认时间")).not.toBeInTheDocument();

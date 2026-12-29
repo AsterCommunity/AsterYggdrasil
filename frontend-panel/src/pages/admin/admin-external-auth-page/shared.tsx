@@ -239,9 +239,9 @@ export function formFromProvider(
 		authorizationUrl: provider.authorization_url ?? "",
 		avatarUrlClaim: provider.avatar_url_claim ?? "",
 		clientId: provider.client_id,
-		clientSecret: provider.client_secret_configured
-			? REDACTED_SECRET
-			: (provider.client_secret ?? ""),
+		// The API only returns a redacted placeholder; keep the secret field
+		// blank so leaving it untouched preserves the stored secret.
+		clientSecret: "",
 		displayName: provider.display_name,
 		displayNameClaim: provider.display_name_claim ?? "",
 		emailClaim: provider.email_claim ?? "",
@@ -311,9 +311,9 @@ export function updatePayload(
 		authorization_url: updateConnectionValue(form, form.authorizationUrl, kind),
 		avatar_url_claim: emptyToNull(form.avatarUrlClaim),
 		client_id: emptyToUndefined(form.clientId),
-		...(isRedactedSecret(form.clientSecret)
-			? {}
-			: { client_secret: emptyToUndefined(form.clientSecret) }),
+		...(form.clientSecret.trim() && !isRedactedSecret(form.clientSecret)
+			? { client_secret: form.clientSecret.trim() }
+			: {}),
 		display_name: emptyToUndefined(form.displayName),
 		display_name_claim: emptyToNull(form.displayNameClaim),
 		email_claim: emptyToNull(form.emailClaim),

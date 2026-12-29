@@ -5,6 +5,7 @@ import AdminMinecraftProfilesPage from "@/pages/admin/AdminMinecraftProfilesPage
 
 const adminMinecraftProfileServiceMock = vi.hoisted(() => ({
 	list: vi.fn(),
+	listTextures: vi.fn(),
 }));
 
 const adminUserServiceMock = vi.hoisted(() => ({
@@ -102,12 +103,20 @@ describe("AdminMinecraftProfilesPage", () => {
 			total: 1,
 		});
 		adminUserServiceMock.get.mockResolvedValue(owner);
+		adminMinecraftProfileServiceMock.listTextures.mockResolvedValue([]);
 	});
 
 	it("loads identities with owning account links and texture badges", async () => {
 		renderPage();
 
 		expect(await screen.findByText("AdminOld")).toBeInTheDocument();
+		expect(
+			screen.getByRole("heading", {
+				level: 1,
+				name: "admin.minecraftProfilesPage.pageTitle",
+			}),
+		).toBeInTheDocument();
+		expect(document.title).toContain("admin.minecraftProfilesPage.pageTitle");
 		expect(screen.getByText("profile-uuid")).toBeInTheDocument();
 		expect(adminMinecraftProfileServiceMock.list).toHaveBeenCalledWith({
 			limit: 20,
@@ -123,6 +132,27 @@ describe("AdminMinecraftProfilesPage", () => {
 		expect(screen.getByText("default")).toBeInTheDocument();
 		expect(screen.getByText("wardrobe.type.skin")).toBeInTheDocument();
 		expect(screen.getByText("wardrobe.type.cape")).toBeInTheDocument();
+	});
+
+	it("loads the bound skin texture into the identity avatar", async () => {
+		adminMinecraftProfileServiceMock.listTextures.mockResolvedValue([
+			{
+				source: "bound",
+				texture_type: "skin",
+				url: "/api/v1/texture-images/bound-skin",
+			},
+		]);
+		renderPage();
+
+		await screen.findByText("AdminOld");
+		await waitFor(() => {
+			expect(
+				document.querySelector('img[src*="/api/v1/texture-images/bound-skin"]'),
+			).not.toBeNull();
+		});
+		expect(adminMinecraftProfileServiceMock.listTextures).toHaveBeenCalledWith(
+			"profile-uuid",
+		);
 	});
 
 	it("opens the identity detail page when the row is clicked", async () => {

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ListPagination } from "@/components/common/ListPagination";
@@ -10,6 +10,7 @@ import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { adminReturnToState } from "@/router/returnTo";
 import { adminExternalAuthProviderPath, adminPaths } from "@/router/routePaths";
 import {
 	ExternalAuthProvidersTableHeader,
@@ -21,6 +22,7 @@ import { useAdminExternalAuthPageController } from "./useAdminExternalAuthPageCo
 export default function AdminExternalAuthPage() {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
+	const location = useLocation();
 	const {
 		actions,
 		currentPage,
@@ -67,7 +69,11 @@ export default function AdminExternalAuthPage() {
 		<Button
 			type="button"
 			size="sm"
-			onClick={() => void navigate(adminPaths.externalAuthNew)}
+			onClick={() =>
+				void navigate(adminPaths.externalAuthNew, {
+					state: adminReturnToState(location),
+				})
+			}
 		>
 			<Icon name="Plus" className="mr-2 size-4" />
 			{t("admin.externalAuth.create")}
@@ -110,7 +116,9 @@ export default function AdminExternalAuthPage() {
 							deletingId={deletingProvider?.id ?? null}
 							testingId={testingId}
 							onEdit={() =>
-								void navigate(adminExternalAuthProviderPath(provider.id))
+								void navigate(adminExternalAuthProviderPath(provider.id), {
+									state: adminReturnToState(location),
+								})
 							}
 							onCopyCallbackUrl={(value) => void actions.copyCallback(value)}
 							onTestProvider={(item) => void actions.testProvider(item)}

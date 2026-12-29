@@ -1,5 +1,5 @@
 import type { FormEvent } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -31,8 +31,6 @@ type ForwardCursor = NonNullable<
 	AdminYggdrasilSessionForwardServerPage["next_cursor"]
 >;
 
-const DIALOG_EXIT_ANIMATION_MS = 160;
-
 export function useAdminYggdrasilForwardingPageController() {
 	const { t } = useTranslation();
 	const [searchParams, setSearchParams] = useSearchParams();
@@ -53,12 +51,6 @@ export function useAdminYggdrasilForwardingPageController() {
 	const [form, setForm] = useState<ForwardForm>(() => emptyForm());
 	const [submitting, setSubmitting] = useState(false);
 	const [updatingId, setUpdatingId] = useState<number | null>(null);
-	const editDialogCleanupRef = useRef<ReturnType<typeof setTimeout> | null>(
-		null,
-	);
-	const deleteDialogCleanupRef = useRef<ReturnType<typeof setTimeout> | null>(
-		null,
-	);
 	const sortOptions = useMemo(
 		() =>
 			SORT_OPTIONS.map((value) => ({
@@ -134,64 +126,29 @@ export function useAdminYggdrasilForwardingPageController() {
 		[pageSize, searchParams, setSearchParams, sort],
 	);
 
-	useEffect(
-		() => () => {
-			if (editDialogCleanupRef.current) {
-				clearTimeout(editDialogCleanupRef.current);
-			}
-			if (deleteDialogCleanupRef.current) {
-				clearTimeout(deleteDialogCleanupRef.current);
-			}
-		},
-		[],
-	);
-
-	function cancelEditDialogCleanup() {
-		if (!editDialogCleanupRef.current) return;
-		clearTimeout(editDialogCleanupRef.current);
-		editDialogCleanupRef.current = null;
-	}
-
-	function cancelDeleteDialogCleanup() {
-		if (!deleteDialogCleanupRef.current) return;
-		clearTimeout(deleteDialogCleanupRef.current);
-		deleteDialogCleanupRef.current = null;
-	}
-
 	function closeForwardServerDialog() {
 		setDialogOpen(false);
-		cancelEditDialogCleanup();
-		editDialogCleanupRef.current = setTimeout(() => {
-			setEditingServer(null);
-			editDialogCleanupRef.current = null;
-		}, DIALOG_EXIT_ANIMATION_MS);
+		setEditingServer(null);
 	}
 
 	function closeDeleteDialog() {
 		setDeleteDialogOpen(false);
-		cancelDeleteDialogCleanup();
-		deleteDialogCleanupRef.current = setTimeout(() => {
-			setDeletingServer(null);
-			deleteDialogCleanupRef.current = null;
-		}, DIALOG_EXIT_ANIMATION_MS);
+		setDeletingServer(null);
 	}
 
 	function openCreate() {
-		cancelEditDialogCleanup();
 		setEditingServer(null);
 		setForm(emptyForm());
 		setDialogOpen(true);
 	}
 
 	function openEdit(server: AdminYggdrasilSessionForwardServerInfo) {
-		cancelEditDialogCleanup();
 		setEditingServer(server);
 		setForm(formFromServer(server));
 		setDialogOpen(true);
 	}
 
 	function openDelete(server: AdminYggdrasilSessionForwardServerInfo) {
-		cancelDeleteDialogCleanup();
 		setDeletingServer(server);
 		setDeleteDialogOpen(true);
 	}
@@ -288,7 +245,6 @@ export function useAdminYggdrasilForwardingPageController() {
 		onSetField: setField,
 		onDialogOpenChange: (open: boolean) => {
 			if (open) {
-				cancelEditDialogCleanup();
 				setDialogOpen(true);
 			} else {
 				closeForwardServerDialog();
@@ -296,7 +252,6 @@ export function useAdminYggdrasilForwardingPageController() {
 		},
 		onDeleteDialogOpenChange: (open: boolean) => {
 			if (open) {
-				cancelDeleteDialogCleanup();
 				setDeleteDialogOpen(true);
 			} else {
 				closeDeleteDialog();

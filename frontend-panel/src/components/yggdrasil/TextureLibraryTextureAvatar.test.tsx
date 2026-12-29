@@ -71,13 +71,12 @@ describe("TextureLibraryTextureAvatar", () => {
 		});
 	});
 
-	it("renders cape textures as pixelated image previews fetched through the preview url", async () => {
+	it("renders cape textures through the top-left cape crop from the raw texture", async () => {
 		render(
 			<TextureLibraryTextureAvatar
 				texture={{
 					id: 13,
 					name: "Red Cape",
-					preview_url: "/textures/cape-preview.png",
 					texture_type: "cape",
 					url: "/textures/cape.png",
 				}}
@@ -92,12 +91,11 @@ describe("TextureLibraryTextureAvatar", () => {
 		);
 		const image = screen.getByTestId("texture-avatar-image");
 		expect(image).toHaveAttribute("src", "/textures/cape.png");
-		await waitFor(() => {
-			expect(image.getAttribute("src")).toMatch(/^blob:/);
-		});
-		expect(image).toHaveAttribute("crossorigin", "anonymous");
-		expect(screen.getByTestId("texture-avatar-image")).toHaveClass(
+		expect(image).toHaveClass(
+			"object-cover",
+			"object-left-top",
 			"[image-rendering:pixelated]",
 		);
+		expect(globalThis.fetch).not.toHaveBeenCalled();
 	});
 });

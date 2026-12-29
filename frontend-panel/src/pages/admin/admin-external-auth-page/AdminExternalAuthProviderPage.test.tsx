@@ -210,6 +210,9 @@ describe("AdminExternalAuthProviderPage", () => {
 	});
 
 	it("edits an existing provider on its own page", async () => {
+		adminExternalAuthServiceMock.get.mockResolvedValue(
+			provider({ client_secret: "***REDACTED***" }),
+		);
 		adminExternalAuthServiceMock.update.mockResolvedValue(
 			provider({ display_name: "Renamed OIDC" }),
 		);
@@ -218,11 +221,17 @@ describe("AdminExternalAuthProviderPage", () => {
 		expect(
 			await screen.findByDisplayValue("Corporate OIDC"),
 		).toBeInTheDocument();
+		expect(
+			screen.getByPlaceholderText("admin.externalAuth.secretKeepPlaceholder"),
+		).toHaveValue("");
 		fireEvent.click(screen.getByRole("button", { name: "common.save" }));
 
 		await waitFor(() => {
 			expect(adminExternalAuthServiceMock.update).toHaveBeenCalled();
 		});
+		const updatePayload =
+			adminExternalAuthServiceMock.update.mock.calls[0]?.[1];
+		expect(updatePayload).not.toHaveProperty("client_secret");
 		expect(toastMock.success).toHaveBeenCalledWith(
 			"admin.externalAuth.updated",
 		);

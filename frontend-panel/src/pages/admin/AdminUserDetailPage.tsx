@@ -3,13 +3,13 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { UserDetailPanel } from "@/components/admin/admin-users-page/UserDetailPanel";
 import { EmptyState } from "@/components/common/EmptyState";
-import { RefreshButton } from "@/components/common/RefreshButton";
-import { AdminDetailPageShell } from "@/components/layout/AdminDetailPageShell";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { getUserDisplayName } from "@/lib/user";
+import { adminReturnPathGuards, useAdminReturnTo } from "@/router/returnTo";
 import { adminPaths } from "@/router/routePaths";
 import { adminUserService } from "@/services/adminService";
 import { useAuthStore } from "@/stores/authStore";
@@ -33,14 +33,18 @@ export default function AdminUserDetailPage() {
 	const [user, setUser] = useState<AdminUserInfo | null>(null);
 	const [loading, setLoading] = useState(true);
 	const detailPageTitle = user
-		? t("admin.users.detailPageTitle", { username: user.username })
+		? getUserDisplayName(user)
 		: t("admin.users.detailTitle");
 
 	usePageTitle(detailPageTitle);
 
+	const { backPath } = useAdminReturnTo({
+		allowPath: adminReturnPathGuards.userDetail,
+		fallback: adminPaths.users,
+	});
 	const backToUsers = useCallback(() => {
-		void navigate(adminPaths.users);
-	}, [navigate]);
+		void navigate(backPath);
+	}, [backPath, navigate]);
 
 	const loadUser = useCallback(async () => {
 		if (userId == null) {
@@ -76,46 +80,33 @@ export default function AdminUserDetailPage() {
 
 	return (
 		<AppPageShell>
-			<AdminDetailPageShell
-				backLabel={t("admin.users.backToUsers")}
-				title={detailPageTitle}
-				description={t("admin.users.detailPageDescription")}
-				onBack={backToUsers}
-				actions={
-					<RefreshButton
-						loading={loading}
-						disabled={userId == null}
-						onClick={() => void loadUser()}
+			{loading ? (
+				<div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+					<Icon name="Spinner" className="size-4 animate-spin" />
+					{t("common.loading")}
+				</div>
+			) : user ? (
+				<UserDetailPanel
+					user={user}
+					onBack={backToUsers}
+					onRevokeSessions={revokeUserSessions}
+					onUpdate={updateUser}
+				/>
+			) : (
+				<div className="rounded-xl bg-card">
+					<EmptyState
+						icon={<Icon name="User" className="size-5" />}
+						title={t("admin.users.detailNotFoundTitle")}
+						description={t("admin.users.detailNotFoundDescription")}
+						action={
+							<Button type="button" variant="outline" onClick={backToUsers}>
+								<Icon name="ArrowLeft" className="mr-2 size-4" />
+								{t("admin.users.backToUsers")}
+							</Button>
+						}
 					/>
-				}
-			>
-				{loading ? (
-					<div className="rounded-xl bg-card p-8 text-sm text-muted-foreground">
-						{t("common.loading")}
-					</div>
-				) : user ? (
-					<UserDetailPanel
-						user={user}
-						onBack={backToUsers}
-						onRevokeSessions={revokeUserSessions}
-						onUpdate={updateUser}
-					/>
-				) : (
-					<div className="rounded-xl bg-card">
-						<EmptyState
-							icon={<Icon name="User" className="size-5" />}
-							title={t("admin.users.detailNotFoundTitle")}
-							description={t("admin.users.detailNotFoundDescription")}
-							action={
-								<Button type="button" variant="outline" onClick={backToUsers}>
-									<Icon name="ArrowLeft" className="mr-2 size-4" />
-									{t("admin.users.backToUsers")}
-								</Button>
-							}
-						/>
-					</div>
-				)}
-			</AdminDetailPageShell>
+				</div>
+			)}
 		</AppPageShell>
 	);
 }

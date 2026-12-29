@@ -197,6 +197,9 @@
 			"renameTitle": "重命名 Minecraft 玩家身份",
 			"renameDescription": "UUID 和材质绑定不变。使用该身份的启动器需要刷新登录状态才能继续使用",
 			"renameSuccess": "玩家身份已重命名",
+			"defaultTexture": "默认材质",
+			"modelDefault": "默认模型",
+			"modelSlim": "细胳膊模型",
 			"skin": "皮肤",
 			"cape": "披风",
 			"preview": "玩家身份预览",
@@ -349,6 +352,7 @@
 		"textureLibraryDetailPage": {
 			"title": "材质详情",
 			"description": "查看材质文件、上传者、公开库审核状态和预览效果",
+			"backToPrevious": "返回上一页",
 			"backToLibrary": "返回材质库",
 			"invalidId": "材质 ID 无效",
 			"notFoundTitle": "材质不可用",

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
@@ -26,13 +32,16 @@ vi.mock("recharts", () => ({
 	LineChart: ({
 		children,
 		data,
+		margin,
 	}: {
 		children: React.ReactNode;
 		data?: Array<{ date: string; label?: string; total_activity?: number }>;
+		margin?: { left?: number };
 	}) => (
 		<div>
 			<div>{`recharts-line-chart:${data?.map((point) => `${point.date}:${point.total_activity ?? ""}`).join(",") ?? ""}`}</div>
 			<div>{`recharts-line-chart-labels:${data?.map((point) => point.label ?? "").join(",") ?? ""}`}</div>
+			<div>{`recharts-line-chart-margin-left:${String(margin?.left ?? "")}`}</div>
 			{children}
 		</div>
 	),
@@ -64,7 +73,11 @@ vi.mock("recharts", () => ({
 			{`recharts-x-axis:${dataKey ?? ""}:${String(interval ?? "")}:${String(minTickGap ?? "")}:${String(padding?.left ?? "")}:${String(padding?.right ?? "")}`}
 		</div>
 	),
-	YAxis: () => <div>recharts-y-axis</div>,
+	YAxis: ({ tickMargin, width }: { tickMargin?: number; width?: number }) => (
+		<div>
+			{`recharts-y-axis:${String(width ?? "")}:${String(tickMargin ?? "")}`}
+		</div>
+	),
 }));
 
 const adminUser: AuthUserInfo = {
@@ -292,6 +305,10 @@ describe("AdminOverviewPage", () => {
 			screen.getByText("recharts-x-axis:label:0:0:12:12"),
 		).toBeInTheDocument();
 		expect(
+			screen.getByText("recharts-line-chart-margin-left:0"),
+		).toBeInTheDocument();
+		expect(screen.getByText("recharts-y-axis:44:8")).toBeInTheDocument();
+		expect(
 			screen.getByText("recharts-line:active_users:Active users"),
 		).toBeInTheDocument();
 		expect(
@@ -512,5 +529,24 @@ describe("AdminOverviewPage", () => {
 			await screen.findByRole("heading", { name: "Admin Overview" }),
 		).toBeInTheDocument();
 		expect(screen.queryByText("overview denied")).not.toBeInTheDocument();
+	});
+
+	it("advances the system uptime every second after loading", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			renderPage();
+
+			expect(
+				await screen.findByText("1 hour 2 minutes 3 seconds"),
+			).toBeInTheDocument();
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(1000);
+			});
+			expect(
+				screen.getByText("1 hour 2 minutes 4 seconds"),
+			).toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

@@ -61,7 +61,6 @@ export default function TextureWardrobePage() {
 		selectedTags,
 		selectTextureTypeFilter,
 		selectTextureFile,
-		setDragActive,
 		setDraftTagIds,
 		setEditTagQuery,
 		setTagFilterOpen,
@@ -206,9 +205,6 @@ export default function TextureWardrobePage() {
 				onSubmit={uploadTexture}
 				onTextureTypeChange={(nextType) => {
 					dispatch({ type: "textureType", value: nextType });
-					dispatch({ type: "file", value: null });
-					dispatch({ type: "uploadName", value: "" });
-					setDragActive(false);
 				}}
 				open={uploadDialogOpen}
 				submitting={submitting}

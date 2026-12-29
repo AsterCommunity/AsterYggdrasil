@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
+import { AdminReveal } from "@/components/layout/AdminReveal";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { SettingsCategoryContent } from "./SettingsCategoryContent";
@@ -31,7 +32,6 @@ function AdminSettingsPageLayout({
 		activeTemplateVariableGroupCode,
 		categories,
 		changedCount,
-		configs,
 		disabled,
 		dispatch,
 		drafts,
@@ -66,37 +66,37 @@ function AdminSettingsPageLayout({
 				}
 			/>
 			<div className="grid gap-5 xl:grid-cols-[16.5rem_minmax(0,1fr)]">
-				<SettingsCategoryNav
-					active={active}
-					categories={categories}
-					configs={configs}
-				/>
-				<SettingsCategoryContent
-					drafts={drafts}
-					empty={empty}
-					expandedTemplateGroups={expandedTemplateGroups}
-					groupedConfigs={groupedConfigs}
-					hasUnsavedChanges={controller.changedCount > 0}
-					loading={loading}
-					rotatingYggdrasilKey={rotatingYggdrasilKey}
-					schemaMap={schemaMap}
-					onChange={controller.onUpdateDraft}
-					onOpenTemplateVariables={(value) =>
-						dispatch({
-							type: "set_active_template_variable_group_code",
-							value,
-						})
-					}
-					onOpenTestEmail={() =>
-						dispatch({ type: "set_test_email_dialog_open", value: true })
-					}
-					onRotateYggdrasilSignatureKey={
-						controller.onRotateYggdrasilSignatureKey
-					}
-					onToggleTemplateGroup={(groupKey, open) =>
-						dispatch({ type: "toggle_template_group", groupKey, open })
-					}
-				/>
+				<AdminReveal>
+					<SettingsCategoryNav active={active} categories={categories} />
+				</AdminReveal>
+				<AdminReveal delay={75}>
+					<SettingsCategoryContent
+						drafts={drafts}
+						empty={empty}
+						expandedTemplateGroups={expandedTemplateGroups}
+						groupedConfigs={groupedConfigs}
+						hasUnsavedChanges={controller.changedCount > 0}
+						loading={loading}
+						rotatingYggdrasilKey={rotatingYggdrasilKey}
+						schemaMap={schemaMap}
+						onChange={controller.onUpdateDraft}
+						onOpenTemplateVariables={(value) =>
+							dispatch({
+								type: "set_active_template_variable_group_code",
+								value,
+							})
+						}
+						onOpenTestEmail={() =>
+							dispatch({ type: "set_test_email_dialog_open", value: true })
+						}
+						onRotateYggdrasilSignatureKey={
+							controller.onRotateYggdrasilSignatureKey
+						}
+						onToggleTemplateGroup={(groupKey, open) =>
+							dispatch({ type: "toggle_template_group", groupKey, open })
+						}
+					/>
+				</AdminReveal>
 			</div>
 			<SettingsSaveBar
 				changedCount={changedCount}

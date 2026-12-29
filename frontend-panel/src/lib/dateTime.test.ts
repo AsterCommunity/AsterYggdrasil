@@ -67,4 +67,13 @@ describe("dateTime helpers", () => {
 		);
 		expect(formatDurationSeconds(tFor("zh-CN"), 42, "未知")).toBe("42 秒");
 	});
+
+	it("can include every duration part including seconds", () => {
+		expect(
+			formatDurationSeconds(tFor("en-US"), 3723, "Unknown", undefined, 4),
+		).toBe("1 hour 2 minutes 3 seconds");
+		expect(
+			formatDurationSeconds(tFor("zh-CN"), 90061, "未知", undefined, 4),
+		).toBe("1 天 1 小时 1 分钟 1 秒");
+	});
 });

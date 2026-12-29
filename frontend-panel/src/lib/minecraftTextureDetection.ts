@@ -19,6 +19,13 @@ const CAPE_UNIT_HEIGHT = 17;
 const SKIN_UNIT_WIDTH = 64;
 const SKIN_UNIT_HEIGHT = 32;
 const SKIN_SQUARE_UNIT = 64;
+/**
+ * Legacy skins paint their body and limb faces through rows 20–31; capes
+ * only require the top-left 22×17 region and editors sometimes leave
+ * decorative pixels just below it (rows 17–21). Treat paint in rows 22+
+ * as the skin body signal so those cape canvases stay capes.
+ */
+const SKIN_BODY_EVIDENCE_UNIT_Y = 22;
 
 /**
  * Infers whether a Minecraft texture is a skin or a cape.
@@ -55,14 +62,14 @@ export function detectTextureTypeFromPixels(
 	if (!skinCanvas) return null;
 
 	const scale = width / SKIN_UNIT_WIDTH;
-	const capeBottom = CAPE_UNIT_HEIGHT * scale;
+	const skinBodyTop = SKIN_BODY_EVIDENCE_UNIT_Y * scale;
 	let hasPaintedPixel = false;
 	for (let y = 0; y < height; y += 1) {
 		for (let x = 0; x < width; x += 1) {
 			const alpha = data[(y * width + x) * 4 + 3] ?? 0;
 			if (alpha <= ALPHA_PAINTED_THRESHOLD) continue;
 			hasPaintedPixel = true;
-			if (y >= capeBottom) return "skin";
+			if (y >= skinBodyTop) return "skin";
 		}
 	}
 	return hasPaintedPixel ? "cape" : null;

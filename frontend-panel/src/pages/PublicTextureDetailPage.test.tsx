@@ -250,6 +250,10 @@ describe("PublicTextureDetailPage", () => {
 		);
 		expect(screen.getAllByText("Texture Artist").length).toBeGreaterThan(0);
 		expect(screen.getByText("Featured")).toBeInTheDocument();
+		expect(screen.queryByText("64x64")).not.toBeInTheDocument();
+		expect(screen.queryByText("2.0 KiB")).not.toBeInTheDocument();
+		expect(screen.queryByText("wardrobe.dimensions")).not.toBeInTheDocument();
+		expect(screen.queryByText("wardrobe.size")).not.toBeInTheDocument();
 		expect(
 			document.querySelector('img[src="/textures/shared-slim.png"]'),
 		).not.toBeInTheDocument();

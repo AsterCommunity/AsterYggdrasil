@@ -230,7 +230,7 @@ export function UserDetailBanSection({ userId }: { userId: number }) {
 	}
 
 	return (
-		<section className="overflow-hidden rounded-lg bg-secondary/40">
+		<section className="overflow-hidden rounded-xl bg-muted/30">
 			<div className="flex flex-col gap-3 border-b border-border/70 p-4 sm:flex-row sm:items-start sm:justify-between">
 				<div>
 					<div className="flex flex-wrap items-center gap-2">

@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { MinecraftPreviewPanel } from "@/components/yggdrasil/MinecraftPreviewPanel";
 import { TextureTagChips } from "@/components/yggdrasil/TextureTagList";
-import { formatBytes } from "@/lib/numberUnit";
 import { cn } from "@/lib/utils";
 import type { PublicTextureLibraryTextureMetadata } from "@/types/api";
 import { formatTextureKind } from "./textureKind";
@@ -49,16 +48,6 @@ export function PublicTextureDetail({
 					label={t("library.uploader")}
 					value={texture.uploader?.name ?? t("library.unknownUploader")}
 				/>
-				<div className="grid grid-cols-2 gap-2">
-					<DetailRow
-						label={t("wardrobe.dimensions")}
-						value={`${texture.width}x${texture.height}`}
-					/>
-					<DetailRow
-						label={t("wardrobe.size")}
-						value={formatBytes(texture.file_size)}
-					/>
-				</div>
 				<div className="grid gap-1.5">
 					<div className="text-xs font-medium text-muted-foreground">
 						{t("library.tags")}

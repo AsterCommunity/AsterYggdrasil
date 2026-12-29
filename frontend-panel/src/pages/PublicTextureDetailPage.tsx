@@ -30,7 +30,6 @@ import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions"
 import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
-import { formatBytes } from "@/lib/numberUnit";
 import { cn } from "@/lib/utils";
 import { PublicTextureCopyDialog } from "@/pages/public-texture-library/PublicTextureCopyDialog";
 import { PublicTextureDetail } from "@/pages/public-texture-library/PublicTextureDetail";
@@ -186,10 +185,6 @@ export default function PublicTextureDetailPage() {
 										<span>
 											{texture.uploader?.name ?? t("library.unknownUploader")}
 										</span>
-										<span>
-											{texture.width}x{texture.height}
-										</span>
-										<span>{formatBytes(texture.file_size)}</span>
 									</div>
 								</div>
 								<div className="flex flex-wrap items-center justify-start gap-2 lg:justify-end">

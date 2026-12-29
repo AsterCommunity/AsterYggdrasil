@@ -469,6 +469,35 @@ function ServiceStatusPanel({
 	);
 }
 
+/**
+ * Keeps a server-reported uptime ticking client-side. The server value is the
+ * anchor; elapsed wall-clock time is added on every tick so a throttled or
+ * resumed tab still catches up instead of drifting by the missed seconds.
+ */
+function useLiveUptimeSeconds(uptimeSeconds: number | null | undefined) {
+	const [liveSeconds, setLiveSeconds] = useState<number | null>(null);
+
+	useEffect(() => {
+		if (
+			uptimeSeconds == null ||
+			!Number.isFinite(uptimeSeconds) ||
+			uptimeSeconds < 0
+		) {
+			setLiveSeconds(null);
+			return;
+		}
+		const baseSeconds = Math.floor(uptimeSeconds);
+		const baseAt = Date.now();
+		setLiveSeconds(baseSeconds);
+		const timer = window.setInterval(() => {
+			setLiveSeconds(baseSeconds + Math.floor((Date.now() - baseAt) / 1000));
+		}, 1000);
+		return () => window.clearInterval(timer);
+	}, [uptimeSeconds]);
+
+	return liveSeconds;
+}
+
 function SystemInfoPanel({
 	loading,
 	overview,
@@ -477,6 +506,9 @@ function SystemInfoPanel({
 	overview: AdminOverview | null;
 }) {
 	const { i18n, t } = useTranslation();
+	const uptimeSeconds = useLiveUptimeSeconds(
+		overview?.system_info.uptime_seconds,
+	);
 	const rows = [
 		{
 			label: t("admin.overview.system.version"),
@@ -486,9 +518,10 @@ function SystemInfoPanel({
 			label: t("admin.overview.system.uptime"),
 			value: formatDurationSeconds(
 				t,
-				overview?.system_info.uptime_seconds,
+				uptimeSeconds,
 				loading ? "..." : t("admin.overview.system.unknown"),
 				i18n.language,
+				4,
 			),
 		},
 		{
@@ -513,7 +546,7 @@ function SystemInfoPanel({
 						className="flex items-center justify-between gap-4 text-sm"
 					>
 						<div className="text-muted-foreground">{row.label}</div>
-						<div className="min-w-0 truncate text-right font-medium">
+						<div className="min-w-0 break-words text-right font-medium tabular-nums">
 							{row.value}
 						</div>
 					</div>

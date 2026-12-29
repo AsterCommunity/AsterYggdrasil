@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RetainedDialog } from "@/components/ui/retained-dialog";
 import type { TemplateVariableGroup, TemplateVariableItem } from "@/types/api";
 import { translateOrFallback } from "./settingsCategories";
 import {
@@ -17,7 +18,32 @@ import {
 	formatTemplateVariableGroupLabel,
 } from "./settingsMailTemplates";
 
-export function MailTemplateVariablesDialog({
+export function MailTemplateVariablesDialog(props: {
+	activeGroup: TemplateVariableGroup | null;
+	activeGroupCode: string | null;
+	onOpenChange: (open: boolean) => void;
+}) {
+	return (
+		<RetainedDialog
+			open={props.activeGroupCode !== null}
+			target={props}
+			onOpenChange={props.onOpenChange}
+			contentProps={{
+				className:
+					"max-w-[calc(100%-1.5rem)] sm:max-w-[min(56rem,calc(100vw-2rem))]",
+			}}
+		>
+			{(target, control) => (
+				<MailTemplateVariablesDialogContent
+					{...target}
+					onOpenChange={control.onOpenChange}
+				/>
+			)}
+		</RetainedDialog>
+	);
+}
+
+function MailTemplateVariablesDialogContent({
 	activeGroup,
 	activeGroupCode,
 	onOpenChange,
@@ -29,47 +55,45 @@ export function MailTemplateVariablesDialog({
 	const { t } = useTranslation();
 
 	return (
-		<Dialog open={activeGroupCode !== null} onOpenChange={onOpenChange}>
-			<DialogContent className="max-w-[calc(100%-1.5rem)] sm:max-w-[min(56rem,calc(100vw-2rem))]">
-				<DialogHeader>
-					<DialogTitle>
-						{t("mail_template_variables_dialog_title", {
-							name: activeGroup
-								? formatTemplateVariableGroupLabel(activeGroup, t)
-								: formatMailTemplateGroupLabel(activeGroupCode ?? "", t),
-						})}
-					</DialogTitle>
-					<DialogDescription>
-						{t("mail_template_variables_dialog_desc")}
-					</DialogDescription>
-				</DialogHeader>
-				<div className="max-h-[min(70vh,38rem)] overflow-y-auto py-2 pr-1">
-					{activeGroup && activeGroup.variables.length > 0 ? (
-						<div className="grid gap-3 sm:grid-cols-2">
-							{activeGroup.variables.map((variable) => (
-								<TemplateVariableCard
-									key={`${activeGroup.template_code}:${variable.token}`}
-									variable={variable}
-								/>
-							))}
-						</div>
-					) : (
-						<p className="text-sm text-muted-foreground">
-							{t("mail_template_variables_dialog_empty")}
-						</p>
-					)}
-				</div>
-				<DialogFooter>
-					<Button
-						type="button"
-						variant="outline"
-						onClick={() => onOpenChange(false)}
-					>
-						{t("common.cancel")}
-					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+		<>
+			<DialogHeader>
+				<DialogTitle>
+					{t("mail_template_variables_dialog_title", {
+						name: activeGroup
+							? formatTemplateVariableGroupLabel(activeGroup, t)
+							: formatMailTemplateGroupLabel(activeGroupCode ?? "", t),
+					})}
+				</DialogTitle>
+				<DialogDescription>
+					{t("mail_template_variables_dialog_desc")}
+				</DialogDescription>
+			</DialogHeader>
+			<div className="max-h-[min(70vh,38rem)] overflow-y-auto py-2 pr-1">
+				{activeGroup && activeGroup.variables.length > 0 ? (
+					<div className="grid gap-3 sm:grid-cols-2">
+						{activeGroup.variables.map((variable) => (
+							<TemplateVariableCard
+								key={`${activeGroup.template_code}:${variable.token}`}
+								variable={variable}
+							/>
+						))}
+					</div>
+				) : (
+					<p className="text-sm text-muted-foreground">
+						{t("mail_template_variables_dialog_empty")}
+					</p>
+				)}
+			</div>
+			<DialogFooter>
+				<Button
+					type="button"
+					variant="outline"
+					onClick={() => onOpenChange(false)}
+				>
+					{t("common.cancel")}
+				</Button>
+			</DialogFooter>
+		</>
 	);
 }
 

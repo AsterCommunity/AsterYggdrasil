@@ -112,6 +112,46 @@ describe("AuthUserMenu", () => {
 			screen.queryByRole("link", { name: "nav.account" }),
 		).not.toBeInTheDocument();
 		const adminLink = screen.getByRole("link", { name: "nav.admin" });
-		expect(adminLink).toHaveAttribute("href", "/app/admin/settings");
+		expect(adminLink).toHaveAttribute("href", "/app/admin");
+	});
+
+	it("shows account settings and home on admin pages", () => {
+		renderMenu({ user: { ...baseUser, role: "admin" }, scope: "admin" });
+
+		expect(
+			screen.getByRole("link", { name: "nav.personalSettings" }),
+		).toHaveAttribute("href", "/app/account/settings");
+		expect(
+			screen.getByRole("link", { name: "common.backToHome" }),
+		).toHaveAttribute("href", "/");
+		expect(
+			screen.queryByRole("link", { name: "nav.admin" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("adds the admin entry on account pages for admins", () => {
+		renderMenu({ user: { ...baseUser, role: "admin" }, scope: "account" });
+
+		expect(
+			screen.getByRole("link", { name: "nav.personalSettings" }),
+		).toHaveAttribute("href", "/app/account/settings");
+		expect(
+			screen.getByRole("link", { name: "common.backToHome" }),
+		).toHaveAttribute("href", "/");
+		expect(screen.getByRole("link", { name: "nav.admin" })).toHaveAttribute(
+			"href",
+			"/app/admin",
+		);
+	});
+
+	it("does not show the admin entry on account pages for regular users", () => {
+		renderMenu({ user: { ...baseUser, role: "user" }, scope: "account" });
+
+		expect(
+			screen.getByRole("link", { name: "nav.personalSettings" }),
+		).toHaveAttribute("href", "/app/account/settings");
+		expect(
+			screen.queryByRole("link", { name: "nav.admin" }),
+		).not.toBeInTheDocument();
 	});
 });

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { FilterToolbar } from "@/components/common/FilterToolbar";
 import { ListPagination } from "@/components/common/ListPagination";
@@ -16,6 +16,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { adminReturnToState } from "@/router/returnTo";
 import { adminTextureLibraryPath } from "@/router/routePaths";
 import type {
 	MinecraftTextureLibraryStatus,
@@ -43,6 +44,7 @@ export default function AdminTextureLibraryTexturesPage({
 	const { t } = useTranslation();
 	const controller = useTextureLibraryTexturesController(mode);
 	const navigate = useNavigate();
+	const location = useLocation();
 	const {
 		activeFilterCount,
 		closeDeleteDialog,
@@ -275,7 +277,11 @@ export default function AdminTextureLibraryTexturesPage({
 						key={texture.id}
 						loading={submittingTextureId === texture.id}
 						texture={texture}
-						onOpen={() => navigate(adminTextureLibraryPath(texture.id))}
+						onOpen={() =>
+							navigate(adminTextureLibraryPath(texture.id), {
+								state: adminReturnToState(location),
+							})
+						}
 						onApprove={() => openReviewDialog("approve", texture)}
 						onDelete={() => setDeleteDialog({ texture })}
 						onReject={() => openReviewDialog("reject", texture)}

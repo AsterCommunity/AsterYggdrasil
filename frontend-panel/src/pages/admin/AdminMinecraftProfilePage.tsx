@@ -13,9 +13,9 @@ import { DateTimeText } from "@/components/common/DateTimeText";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { UserIdentity } from "@/components/common/UserIdentity";
 import { AdminDetailPageShell } from "@/components/layout/AdminDetailPageShell";
+import { AdminReveal } from "@/components/layout/AdminReveal";
 import { AdminSurface } from "@/components/layout/AdminSurface";
 import { AppPageShell } from "@/components/layout/AppPageShell";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -34,6 +34,11 @@ import { handleApiError } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { logger } from "@/lib/logger";
 import { getUserDisplayName } from "@/lib/user";
+import {
+	adminReturnPathGuards,
+	adminReturnToState,
+	useAdminReturnTo,
+} from "@/router/returnTo";
 import { adminPaths, adminUserPath } from "@/router/routePaths";
 import {
 	adminMinecraftProfileService,
@@ -44,22 +49,6 @@ import type { AdminUserInfo } from "@/types/api";
 function parseUuid(value: string | undefined) {
 	if (!value) return null;
 	return value.trim() || null;
-}
-
-function readReturnTo(value: unknown) {
-	if (
-		!value ||
-		typeof value !== "object" ||
-		!("returnTo" in value) ||
-		typeof value.returnTo !== "string"
-	) {
-		return null;
-	}
-
-	const returnTo = value.returnTo.trim();
-	return /^\/app\/admin\/(?:users\/[^/?#]+|minecraft-profiles)$/.test(returnTo)
-		? returnTo
-		: null;
 }
 
 type PageState = {
@@ -149,12 +138,13 @@ function pageReducer(state: PageState, action: PageAction): PageState {
 
 export default function AdminMinecraftProfilePage() {
 	const { t } = useTranslation();
-	const location = useLocation();
 	const navigate = useNavigate();
 	const params = useParams();
 	const uuid = parseUuid(params.uuid);
-	const returnTo = readReturnTo(location.state);
-	const backPath = returnTo ?? adminPaths.users;
+	const { returnPathname, backPath } = useAdminReturnTo({
+		allowPath: adminReturnPathGuards.minecraftProfileDetail,
+		fallback: adminPaths.users,
+	});
 	const [state, dispatch] = useReducer(pageReducer, initialPageState);
 	const {
 		deleteDialogOpen,
@@ -277,11 +267,12 @@ export default function AdminMinecraftProfilePage() {
 		}
 	};
 
-	const backLabel = returnTo?.startsWith("/app/admin/minecraft-profiles")
-		? t("admin.minecraftProfilePage.backToProfiles")
-		: returnTo
-			? t("admin.minecraftProfilePage.backToOwnerUser")
-			: t("admin.minecraftProfilePage.backToUsers");
+	const backLabel =
+		returnPathname === adminPaths.minecraftProfiles
+			? t("admin.minecraftProfilePage.backToProfiles")
+			: returnPathname
+				? t("admin.minecraftProfilePage.backToOwnerUser")
+				: t("admin.minecraftProfilePage.backToUsers");
 
 	if (!uuid) {
 		return (
@@ -312,36 +303,36 @@ export default function AdminMinecraftProfilePage() {
 				}
 			>
 				<div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.72fr)]">
-					<AdminSurface padded={false} className="min-w-0 overflow-hidden">
-						<ProfileIdentityHeader
-							profile={profile}
-							uuid={uuid}
-							onRename={openRenameDialog}
-						/>
-						<div className="grid gap-5 p-4 sm:p-5">
-							<ProfileRecordSection
-								ownerUser={ownerUser}
-								profile={profile}
-								uuid={uuid}
-							/>
-							<ProfileTextureList
-								deletingTexture={deletingTexture}
-								loading={loading}
-								textures={textures}
-								onRefresh={() => void load()}
-								onSelectDelete={(texture) =>
-									dispatch({ type: "textureToDelete", value: texture })
-								}
-							/>
-						</div>
-					</AdminSurface>
+					<AdminReveal className="min-w-0">
+						<AdminSurface padded={false} className="min-w-0 overflow-hidden">
+							<div className="grid gap-5 p-4 sm:p-5">
+								<ProfileRecordSection
+									deletingProfile={deletingProfile}
+									ownerUser={ownerUser}
+									profile={profile}
+									uuid={uuid}
+									onDeleteProfile={() =>
+										dispatch({ type: "deleteDialogOpen", value: true })
+									}
+									onRename={openRenameDialog}
+								/>
+								<ProfileTextureList
+									deletingTexture={deletingTexture}
+									loading={loading}
+									textures={textures}
+									onRefresh={() => void load()}
+									onSelectDelete={(texture) =>
+										dispatch({ type: "textureToDelete", value: texture })
+									}
+								/>
+							</div>
+						</AdminSurface>
+					</AdminReveal>
 
 					<ProfilePreviewSidebar
 						capeTexture={capeTexture}
-						deletingProfile={deletingProfile}
 						profile={profile}
 						skinTexture={skinTexture}
-						onDelete={() => dispatch({ type: "deleteDialogOpen", value: true })}
 					/>
 				</div>
 
@@ -444,23 +435,21 @@ export default function AdminMinecraftProfilePage() {
 
 function ProfilePreviewSidebar({
 	capeTexture,
-	deletingProfile,
-	onDelete,
 	profile,
 	skinTexture,
 }: {
 	capeTexture: MinecraftTextureMetadata | null;
-	deletingProfile: boolean;
-	onDelete: () => void;
 	profile: AdminMinecraftProfileInfo | null;
 	skinTexture: MinecraftTextureMetadata | null;
 }) {
 	const { t } = useTranslation();
-	const model =
-		skinTexture?.texture_model ?? profile?.texture_model ?? "default";
 
 	return (
-		<aside className="grid min-w-0 max-w-full gap-3 xl:sticky xl:top-6 xl:self-start">
+		<AdminReveal
+			as="aside"
+			className="min-w-0 max-w-full xl:sticky xl:top-6 xl:self-start"
+			delay={75}
+		>
 			<MinecraftPreviewPanel
 				label={t("admin.minecraftProfilePage.preview")}
 				playerName={profile?.name}
@@ -474,33 +463,55 @@ function ProfilePreviewSidebar({
 				frameClassName="h-[34rem]"
 				skeletonClassName="h-[38rem]"
 			/>
-			<div className="grid gap-3 rounded-xl bg-secondary/40 p-4">
-				<div className="rounded-lg bg-secondary/45 p-3 text-sm">
-					<div className="flex min-w-0 flex-wrap items-center gap-2">
-						<Badge variant="secondary" className="rounded-md">
-							{model}
-						</Badge>
-						<Badge variant="outline" className="rounded-md">
-							{t("admin.minecraftProfilePage.skin")}:{" "}
-							{skinTexture
-								? t("admin.minecraftProfilePage.boundTexture")
-								: t("admin.minecraftProfilePage.noTextureSlot")}
-						</Badge>
-						<Badge variant="outline" className="rounded-md">
-							{t("admin.minecraftProfilePage.cape")}:{" "}
-							{capeTexture
-								? t("admin.minecraftProfilePage.boundTexture")
-								: t("admin.minecraftProfilePage.noTextureSlot")}
-						</Badge>
-					</div>
+		</AdminReveal>
+	);
+}
+function ProfileRecordSection({
+	deletingProfile,
+	ownerUser,
+	profile,
+	uuid,
+	onDeleteProfile,
+	onRename,
+}: {
+	deletingProfile: boolean;
+	ownerUser: AdminUserInfo | null;
+	profile: AdminMinecraftProfileInfo | null;
+	uuid: string;
+	onDeleteProfile: () => void;
+	onRename: () => void;
+}) {
+	const { t } = useTranslation();
+	return (
+		<section className="grid gap-3">
+			<div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+				<div className="min-w-0">
+					<h3 className="text-base font-semibold text-foreground">
+						{t("admin.minecraftProfilePage.recordTitle")}
+					</h3>
+					<p className="mt-1 text-sm leading-6 text-muted-foreground">
+						{t("admin.minecraftProfilePage.recordDescription")}
+					</p>
 				</div>
-				<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+				<div className="flex shrink-0 flex-wrap gap-2">
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						className="w-full sm:w-auto"
+						disabled={!profile}
+						onClick={onRename}
+					>
+						<Icon name="PencilSimple" className="size-4" />
+						{t("admin.minecraftProfilePage.renameAction")}
+					</Button>
 					<Button
 						type="button"
 						variant="destructive"
+						size="sm"
 						className="w-full sm:w-auto"
 						disabled={!profile || deletingProfile}
-						onClick={onDelete}
+						onClick={onDeleteProfile}
 					>
 						<Icon
 							name={deletingProfile ? "Spinner" : "Trash"}
@@ -510,81 +521,11 @@ function ProfilePreviewSidebar({
 					</Button>
 				</div>
 			</div>
-		</aside>
-	);
-}
-
-function ProfileIdentityHeader({
-	onRename,
-	profile,
-	uuid,
-}: {
-	onRename: () => void;
-	profile: AdminMinecraftProfileInfo | null;
-	uuid: string;
-}) {
-	const { t } = useTranslation();
-	return (
-		<div className="border-b border-border/70 bg-muted/16 px-4 py-4 sm:px-5">
-			<div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-				<div className="min-w-0 max-w-full">
-					<div className="flex min-w-0 items-center gap-2">
-						<Icon name="User" className="size-5 shrink-0 text-primary" />
-						<h2 className="break-words text-lg font-semibold text-foreground">
-							{profile?.name ?? t("admin.minecraftProfilePage.title")}
-						</h2>
-					</div>
-					<p className="mt-1 break-all font-mono text-xs text-muted-foreground">
-						{profile?.uuid ?? uuid}
-					</p>
-				</div>
-				<Button
-					type="button"
-					variant="outline"
-					className="w-full sm:w-auto"
-					disabled={!profile}
-					onClick={onRename}
-				>
-					<Icon name="PencilSimple" className="size-4" />
-					{t("admin.minecraftProfilePage.renameAction")}
-				</Button>
-			</div>
-		</div>
-	);
-}
-
-function ProfileRecordSection({
-	ownerUser,
-	profile,
-	uuid,
-}: {
-	ownerUser: AdminUserInfo | null;
-	profile: AdminMinecraftProfileInfo | null;
-	uuid: string;
-}) {
-	const { t } = useTranslation();
-	return (
-		<section className="grid gap-3">
-			<div>
-				<h3 className="text-base font-semibold text-foreground">
-					{t("admin.minecraftProfilePage.recordTitle")}
-				</h3>
-				<p className="mt-1 text-sm leading-6 text-muted-foreground">
-					{t("admin.minecraftProfilePage.recordDescription")}
-				</p>
-			</div>
-			<div className="grid min-w-0 gap-3 md:grid-cols-2">
-				<CopyField
-					label={t("admin.minecraftProfilePage.profileUuid")}
-					value={profile?.uuid ?? uuid}
-					compact
-				/>
-				<CopyField
-					label={t("admin.minecraftProfilePage.profileName")}
-					value={profile?.name ?? "-"}
-					compact
-				/>
-			</div>
+			<CopyField
+				label={t("admin.minecraftProfilePage.profileUuid")}
+				value={profile?.uuid ?? uuid}
+				compact
+			/>
 			<div className="grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1.45fr)_repeat(3,minmax(0,1fr))]">
 				<OwnerUserTile ownerUser={ownerUser} userId={profile?.user_id} />
 				<InfoTile
@@ -613,6 +554,7 @@ function OwnerUserTile({
 	userId: number | null | undefined;
 }) {
 	const { t } = useTranslation();
+	const location = useLocation();
 	return (
 		<div className="min-w-0 rounded-lg bg-secondary/40 p-3">
 			<p className="text-xs uppercase tracking-wide text-muted-foreground">
@@ -621,6 +563,7 @@ function OwnerUserTile({
 			{ownerUser ? (
 				<Link
 					to={adminUserPath(ownerUser.id)}
+					state={adminReturnToState(location)}
 					className="mt-2 flex min-w-0 items-center rounded-md outline-none transition-colors hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/35"
 				>
 					<UserIdentity

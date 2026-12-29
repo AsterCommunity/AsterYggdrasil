@@ -6,16 +6,16 @@ import { DateTimeText } from "@/components/common/DateTimeText";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { UserIdentity } from "@/components/common/UserIdentity";
 import { AdminDetailPageShell } from "@/components/layout/AdminDetailPageShell";
+import { AdminReveal } from "@/components/layout/AdminReveal";
 import { AdminSurface } from "@/components/layout/AdminSurface";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MinecraftPreviewPanel } from "@/components/yggdrasil/MinecraftPreviewPanel";
-import { TextureLibraryTextureAvatar } from "@/components/yggdrasil/TextureLibraryTextureAvatar";
 import { TextureTagChips } from "@/components/yggdrasil/TextureTagList";
 import { formatBytes } from "@/lib/numberUnit";
 import { cn } from "@/lib/utils";
+import { adminReturnPathGuards, useAdminReturnTo } from "@/router/returnTo";
 import { adminPaths } from "@/router/routePaths";
 import type { LibraryTexture } from "./libraryTextureView";
 import { LibraryStatusBadge, textureDisplayName } from "./libraryTextureView";
@@ -43,6 +43,14 @@ export function AdminTextureDetailContent({
 }) {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
+	const { backPath, returnPathname } = useAdminReturnTo({
+		allowPath: adminReturnPathGuards.textureDetail,
+		fallback: adminPaths.textureLibrary,
+	});
+	const backLabel =
+		returnPathname && returnPathname !== adminPaths.textureLibrary
+			? t("admin.textureLibraryDetailPage.backToPrevious")
+			: t("admin.textureLibraryDetailPage.backToLibrary");
 
 	if (!validTextureId) {
 		return (
@@ -71,14 +79,14 @@ export function AdminTextureDetailContent({
 
 	return (
 		<AdminDetailPageShell
-			backLabel={t("admin.textureLibraryDetailPage.backToLibrary")}
+			backLabel={backLabel}
 			title={
 				texture
 					? textureDisplayName(texture)
 					: t("admin.textureLibraryDetailPage.title")
 			}
 			description={t("admin.textureLibraryDetailPage.description")}
-			onBack={() => void navigate(adminPaths.textureLibrary)}
+			onBack={() => void navigate(backPath)}
 			actions={<RefreshButton loading={loading} onClick={onRefresh} />}
 		>
 			{loading ? (
@@ -99,18 +107,23 @@ export function AdminTextureDetailContent({
 				</AdminSurface>
 			) : (
 				<div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.72fr)]">
-					<AdminSurface padded={false} className="min-w-0 overflow-hidden">
-						<TextureDetailHeader texture={texture} />
-						<div className="grid gap-5 p-4 sm:p-5">
-							<TextureRecordSection texture={texture} />
-							<TextureReviewSection texture={texture} />
-						</div>
-					</AdminSurface>
+					<AdminReveal className="min-w-0">
+						<AdminSurface padded={false} className="min-w-0 overflow-hidden">
+							<div className="grid gap-5 p-4 sm:p-5">
+								<TextureRecordSection texture={texture} />
+								<TextureReviewSection texture={texture} />
+							</div>
+						</AdminSurface>
+					</AdminReveal>
 
-					<aside className="grid min-w-0 max-w-full gap-3 xl:sticky xl:top-6 xl:self-start">
+					<AdminReveal
+						as="aside"
+						className="grid min-w-0 max-w-full gap-3 xl:sticky xl:top-6 xl:self-start"
+						delay={75}
+					>
 						<MinecraftPreviewPanel
 							label={t("admin.textureLibraryDetailPage.preview")}
-							playerName={textureDisplayName(texture)}
+							playerName={previewDescriptor(t, texture)}
 							skinUrl={texture.texture_type === "skin" ? texture.url : null}
 							capeUrl={texture.texture_type === "cape" ? texture.url : null}
 							emptyTitle={t("profiles.previewEmptyTitle")}
@@ -131,47 +144,10 @@ export function AdminTextureDetailContent({
 							onReject={onReject}
 							onUnpublish={onUnpublish}
 						/>
-					</aside>
+					</AdminReveal>
 				</div>
 			)}
 		</AdminDetailPageShell>
-	);
-}
-
-function TextureDetailHeader({ texture }: { texture: LibraryTexture }) {
-	const { t } = useTranslation();
-	return (
-		<div className="border-b border-border/70 bg-muted/16 px-4 py-4 sm:px-5">
-			<div className="flex min-w-0 items-start gap-3">
-				<TextureLibraryTextureAvatar
-					texture={texture}
-					className="size-12 rounded-lg"
-					testId={`admin-texture-detail-avatar-${texture.id}`}
-					imageTestId={`admin-texture-detail-avatar-image-${texture.id}`}
-				/>
-				<div className="min-w-0">
-					<div className="flex min-w-0 flex-wrap items-center gap-2">
-						<h2 className="break-words text-lg font-semibold text-foreground">
-							{textureDisplayName(texture)}
-						</h2>
-						<LibraryStatusBadge status={texture.library_status} />
-					</div>
-					<p className="mt-1 break-all font-mono text-xs text-muted-foreground">
-						{texture.hash}
-					</p>
-					<div className="mt-2 flex flex-wrap gap-1.5">
-						<Badge variant="outline" className="rounded-md">
-							{t(`wardrobe.type.${texture.texture_type}`)}
-						</Badge>
-						{texture.texture_type === "skin" ? (
-							<Badge variant="outline" className="rounded-md">
-								{texture.texture_model}
-							</Badge>
-						) : null}
-					</div>
-				</div>
-			</div>
-		</div>
 	);
 }
 
@@ -194,10 +170,22 @@ function TextureRecordSection({ texture }: { texture: LibraryTexture }) {
 					value={`#${texture.id}`}
 					mono
 				/>
+				{texture.name && texture.name !== textureDisplayName(texture) ? (
+					<TextureInfoTile
+						label={t("admin.textureLibraryDetailPage.textureName")}
+						value={texture.name}
+					/>
+				) : null}
 				<TextureInfoTile
-					label={t("admin.textureLibraryDetailPage.textureName")}
-					value={texture.name}
+					label={t("admin.textureLibraryTexturesPage.typeLabel")}
+					value={t(`wardrobe.type.${texture.texture_type}`)}
 				/>
+				{texture.texture_type === "skin" ? (
+					<TextureInfoTile
+						label={t("admin.minecraftProfilesPage.model")}
+						value={modelLabel(t, texture)}
+					/>
+				) : null}
 				<TextureInfoTile
 					label={t("admin.textureLibraryDetailPage.hash")}
 					value={texture.hash}
@@ -321,9 +309,6 @@ function TextureReviewActions({
 	const { t } = useTranslation();
 	return (
 		<div className="grid gap-3 rounded-xl bg-secondary/40 p-4">
-			<div className="flex min-w-0 flex-wrap items-center gap-2">
-				<LibraryStatusBadge status={texture.library_status} />
-			</div>
 			<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
 				<Button
 					type="button"
@@ -361,6 +346,28 @@ function TextureReviewActions({
 			</div>
 		</div>
 	);
+}
+
+function modelLabel(
+	t: ReturnType<typeof useTranslation>["t"],
+	texture: LibraryTexture,
+) {
+	return t(
+		texture.texture_model === "slim"
+			? "admin.minecraftProfilePage.modelSlim"
+			: "admin.minecraftProfilePage.modelDefault",
+	);
+}
+
+function previewDescriptor(
+	t: ReturnType<typeof useTranslation>["t"],
+	texture: LibraryTexture,
+) {
+	const parts = [`#${texture.id}`, t(`wardrobe.type.${texture.texture_type}`)];
+	if (texture.texture_type === "skin") {
+		parts.push(modelLabel(t, texture));
+	}
+	return parts.join(" · ");
 }
 
 function TextureInfoTile({

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+	Link,
+	useLocation,
+	useNavigate,
+	useSearchParams,
+} from "react-router-dom";
 import {
 	ADMIN_TABLE_MONO_TEXT_CLASS,
 	ADMIN_TABLE_MUTED_TEXT_CLASS,
@@ -20,7 +25,7 @@ import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { MinecraftSkinAvatar } from "@/components/yggdrasil/MinecraftSkinAvatar";
+import { MinecraftProfileAvatar } from "@/components/yggdrasil/MinecraftProfileAvatar";
 import { useAdminUsersByIds } from "@/hooks/useAdminUsersByIds";
 import { handleApiError } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
@@ -32,11 +37,8 @@ import {
 } from "@/hooks/useManagedListQueryState";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { getUserDisplayName } from "@/lib/user";
-import {
-	adminMinecraftProfilePath,
-	adminPaths,
-	adminUserPath,
-} from "@/router/routePaths";
+import { adminReturnToState } from "@/router/returnTo";
+import { adminMinecraftProfilePath, adminUserPath } from "@/router/routePaths";
 import { adminMinecraftProfileService } from "@/services/adminService";
 import type { AdminMinecraftProfileInfo, AdminUserInfo } from "@/types/api";
 
@@ -48,8 +50,9 @@ type ProfileCursor = { id: number };
 export default function AdminMinecraftProfilesPage() {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
+	const location = useLocation();
 	const [searchParams, setSearchParams] = useSearchParams();
-	usePageTitle(t("admin.minecraftProfilesPage.title"));
+	usePageTitle(t("admin.minecraftProfilesPage.pageTitle"));
 
 	const { query, setQuery } = useManagedListQueryState<{
 		query: string;
@@ -217,7 +220,7 @@ export default function AdminMinecraftProfilesPage() {
 						profile={profile}
 						onOpen={() =>
 							void navigate(adminMinecraftProfilePath(profile.uuid), {
-								state: { returnTo: adminPaths.minecraftProfiles },
+								state: adminReturnToState(location),
 							})
 						}
 					/>
@@ -237,6 +240,7 @@ function AdminMinecraftProfileRow({
 	profile: AdminMinecraftProfileInfo;
 }) {
 	const { t } = useTranslation();
+	const location = useLocation();
 	const uploadableTextures = profile.uploadable_textures
 		.split(",")
 		.map((value) => value.trim())
@@ -256,10 +260,10 @@ function AdminMinecraftProfileRow({
 		>
 			<AdminTableCell>
 				<div className="flex min-w-0 items-center gap-3">
-					<MinecraftSkinAvatar
+					<MinecraftProfileAvatar
 						name={profile.name}
-						skinUrl={null}
-						className="size-10 rounded-lg bg-secondary/60"
+						profileUuid={profile.uuid}
+						className="size-10"
 					/>
 					<div className="min-w-0">
 						<div className="truncate font-medium text-foreground">
@@ -273,6 +277,7 @@ function AdminMinecraftProfileRow({
 				{ownerUser ? (
 					<Link
 						to={adminUserPath(ownerUser.id)}
+						state={adminReturnToState(location)}
 						className="flex min-w-0 items-center rounded-md outline-none transition-colors hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/35"
 						onClick={(event) => event.stopPropagation()}
 						onKeyDown={(event) => event.stopPropagation()}

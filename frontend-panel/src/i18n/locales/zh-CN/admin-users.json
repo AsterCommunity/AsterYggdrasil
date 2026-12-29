@@ -67,6 +67,7 @@
 			"detailPageTitle": "用户 {{username}}",
 			"detailDescription": "管理账户资料、安全操作，以及该账户名下的 Minecraft 玩家身份和材质",
 			"detailPageDescription": "查看并维护单个账户的基础资料、权限状态、登录安全和 Minecraft 资产",
+			"detailFooterHint": "保存后修改会立即写入系统，请谨慎操作",
 			"detailNotFoundTitle": "找不到用户",
 			"detailNotFoundDescription": "这个用户不存在，或你当前没有权限查看",
 			"backToUsers": "返回用户列表",

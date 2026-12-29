@@ -29,7 +29,7 @@ export default function RechartsTrendPlot({
 		>
 			<LineChart
 				data={trendData}
-				margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
+				margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
 			>
 				<CartesianGrid
 					vertical={false}
@@ -51,8 +51,8 @@ export default function RechartsTrendPlot({
 					axisLine={false}
 					tickFormatter={formatCompactCount}
 					tickLine={false}
-					tickMargin={12}
-					width={38}
+					tickMargin={8}
+					width={44}
 					tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
 				/>
 				<Tooltip

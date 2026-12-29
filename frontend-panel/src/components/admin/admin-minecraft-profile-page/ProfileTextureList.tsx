@@ -1,9 +1,11 @@
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { TextureLibraryTextureAvatar } from "@/components/yggdrasil/TextureLibraryTextureAvatar";
+import { adminReturnToState } from "@/router/returnTo";
 import { adminTextureLibraryPath } from "@/router/routePaths";
 import type { MinecraftTextureMetadata } from "./types";
 
@@ -21,6 +23,7 @@ export function ProfileTextureList({
 	onSelectDelete: (texture: MinecraftTextureMetadata) => void;
 }) {
 	const { t } = useTranslation();
+	const location = useLocation();
 	return (
 		<>
 			<div className="flex min-w-0 flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -43,33 +46,55 @@ export function ProfileTextureList({
 				{textures.length ? (
 					textures.map((texture) => {
 						const isDefaultTexture = texture.source === "default";
-						const textureName = textureDisplayName(texture);
+						const typeLabel = t(
+							texture.texture_type === "skin"
+								? "admin.minecraftProfilePage.skin"
+								: "admin.minecraftProfilePage.cape",
+						);
+						const modelLabel = t(
+							texture.texture_model === "slim"
+								? "admin.minecraftProfilePage.modelSlim"
+								: "admin.minecraftProfilePage.modelDefault",
+						);
+						const textureName = isDefaultTexture
+							? t("admin.minecraftProfilePage.defaultTexture")
+							: textureDisplayName(texture);
 						return (
 							<div
 								key={`${texture.texture_type}-${texture.hash}`}
-								className="flex min-w-0 flex-col items-stretch gap-3 rounded-lg bg-secondary/45 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+								className="flex min-w-0 flex-col items-stretch gap-3 rounded-xl bg-secondary/40 p-3 sm:flex-row sm:items-center sm:justify-between"
 							>
-								<div className="min-w-0 max-w-full">
-									<div className="flex flex-wrap items-center gap-2">
-										<span className="min-w-0 truncate font-medium">
-											{textureName}
-										</span>
-										<Badge
-											variant="outline"
-											className="min-w-0 rounded-md break-all font-mono text-xs"
-										>
-											{texture.texture_model}
-										</Badge>
-										<Badge
-											variant="outline"
-											className="rounded-md font-mono text-xs"
-										>
-											{isDefaultTexture ? texture.source : null}
-										</Badge>
+								<div className="flex min-w-0 items-center gap-3">
+									<TextureLibraryTextureAvatar
+										texture={texture}
+										className="size-12"
+										testId={`admin-profile-texture-avatar-${texture.texture_type}-${texture.id}`}
+										imageTestId={`admin-profile-texture-avatar-image-${texture.texture_type}-${texture.id}`}
+									/>
+									<div className="min-w-0">
+										<div className="flex flex-wrap items-center gap-2">
+											<Badge
+												variant="outline"
+												className="rounded-md bg-primary-soft text-primary"
+											>
+												{typeLabel}
+											</Badge>
+											<span className="min-w-0 truncate font-medium">
+												{textureName}
+											</span>
+											{texture.texture_type === "skin" ? (
+												<Badge
+													variant="outline"
+													className="rounded-md bg-secondary text-muted-foreground"
+												>
+													{modelLabel}
+												</Badge>
+											) : null}
+										</div>
+										<p className="mt-1 break-all font-mono text-xs text-muted-foreground">
+											{texture.hash}
+										</p>
 									</div>
-									<p className="mt-1 break-all font-mono text-xs text-muted-foreground">
-										{texture.hash}
-									</p>
 								</div>
 								<div className="flex flex-wrap items-center gap-2 sm:justify-end">
 									<Button
@@ -87,6 +112,7 @@ export function ProfileTextureList({
 											) : (
 												<Link
 													to={adminTextureLibraryPath(texture.texture_id)}
+													state={adminReturnToState(location)}
 												/>
 											)
 										}

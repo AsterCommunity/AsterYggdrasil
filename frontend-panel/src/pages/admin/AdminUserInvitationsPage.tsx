@@ -28,6 +28,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingAction } from "@/hooks/usePendingAction";
 import { usePendingId } from "@/hooks/usePendingId";
 import { inviteUserSchema } from "@/lib/validation";
+import { adminReturnPathGuards, useAdminReturnTo } from "@/router/returnTo";
 import { adminPaths } from "@/router/routePaths";
 import { adminUserService } from "@/services/adminService";
 import type {
@@ -100,6 +101,10 @@ function initInviteState(): InviteState {
 export default function AdminUserInvitationsPage() {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
+	const { backPath } = useAdminReturnTo({
+		allowPath: adminReturnPathGuards.userInvitations,
+		fallback: adminPaths.users,
+	});
 	const [searchParams, setSearchParams] = useSearchParams();
 	const [inviteState, dispatchInvite] = useReducer(
 		inviteReducer,
@@ -247,10 +252,11 @@ export default function AdminUserInvitationsPage() {
 	return (
 		<AppPageShell>
 			<AdminDetailPageShell
+				animate={false}
 				backLabel={t("admin.users.backToUsers")}
 				title={t("admin.users.invitationsTitle")}
 				description={t("admin.users.invitationsDescription")}
-				onBack={() => void navigate(adminPaths.users)}
+				onBack={() => void navigate(backPath)}
 				actions={
 					<>
 						<Button

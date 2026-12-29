@@ -197,6 +197,9 @@
 			"renameTitle": "Rename Minecraft identity",
 			"renameDescription": "The UUID and texture bindings stay the same. Launchers using this identity need a refreshed sign-in before they work again",
 			"renameSuccess": "Identity renamed",
+			"defaultTexture": "Default texture",
+			"modelDefault": "Classic model",
+			"modelSlim": "Slim model",
 			"skin": "Skin",
 			"cape": "Cape",
 			"preview": "Identity preview",
@@ -349,6 +352,7 @@
 		"textureLibraryDetailPage": {
 			"title": "Texture Detail",
 			"description": "Review the texture file, uploader, public library moderation state, and preview.",
+			"backToPrevious": "Back to previous page",
 			"backToLibrary": "Back to library",
 			"invalidId": "Texture ID is invalid.",
 			"notFoundTitle": "Texture unavailable",

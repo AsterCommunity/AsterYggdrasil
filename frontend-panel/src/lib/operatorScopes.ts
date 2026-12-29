@@ -17,7 +17,10 @@ export const ADMIN_NAV_SCOPE_BY_PATH = {
 	[adminPaths.users]: "com.astercosm.yggdrasil.permission.admin.users",
 	[adminPaths.userInvitations]:
 		"com.astercosm.yggdrasil.permission.admin.users",
+	[adminPaths.userGroups]: "com.astercosm.yggdrasil.permission.admin.users",
 	[adminPaths.textureLibrary]:
+		"com.astercosm.yggdrasil.permission.admin.texture_library",
+	[adminPaths.textureLibraryDetail]:
 		"com.astercosm.yggdrasil.permission.admin.texture_library",
 	[adminPaths.textureLibraryReviews]:
 		"com.astercosm.yggdrasil.permission.admin.texture_library",
