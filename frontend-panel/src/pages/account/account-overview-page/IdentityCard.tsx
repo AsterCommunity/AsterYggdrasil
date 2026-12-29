@@ -18,23 +18,14 @@ export function IdentityCard({ data }: { data: AccountOverviewData }) {
 			aria-labelledby="overview-identity-title"
 			className="flex min-w-0 flex-col rounded-2xl bg-card p-6"
 		>
-			<div className="flex items-center justify-between gap-3">
-				<div className="flex items-center gap-2">
-					<Icon name="User" className="size-5 text-primary" />
-					<h2
-						id="overview-identity-title"
-						className="text-xl font-semibold tracking-normal text-foreground"
-					>
-						{t("account.overview.identitiesTitle")}
-					</h2>
-				</div>
-				<Link
-					to={accountPaths.profiles}
-					className="inline-flex items-center gap-1 rounded-sm text-xs font-semibold text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+			<div className="flex items-center gap-2">
+				<Icon name="User" className="size-5 text-primary" />
+				<h2
+					id="overview-identity-title"
+					className="text-xl font-semibold tracking-normal text-foreground"
 				>
-					{t("account.overview.manageAll")}
-					<Icon name="ArrowRight" className="size-3.5" />
-				</Link>
+					{t("account.overview.identitiesTitle")}
+				</h2>
 			</div>
 
 			{loading ? (
