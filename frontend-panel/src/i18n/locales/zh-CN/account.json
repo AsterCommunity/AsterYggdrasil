@@ -134,7 +134,7 @@
 		"workbenchDescription": "预览外观，并管理皮肤、披风槽位的上传、替换和解绑",
 		"workbenchEmptyHint": "先从左侧选择一个玩家身份",
 		"previewPanelTitle": "3D 材质预览",
-		"listTitle": "玩家玩家身份列表",
+		"listTitle": "玩家身份列表",
 		"listDescription": "选择要查看或编辑的玩家身份",
 		"totalProfiles": "{{count}} 个玩家身份",
 		"createTitle": "创建身份",

@@ -296,6 +296,15 @@ function indicatorStyle(rect: NavHighlightRect | null) {
 	};
 }
 
+function activeBarStyle(rect: NavHighlightRect | null) {
+	if (!rect) {
+		return { transform: "translate3d(0px, 0px, 0px)" };
+	}
+	return {
+		transform: `translate3d(${rect.left - 12}px, ${rect.top + rect.height / 2 - 10}px, 0px)`,
+	};
+}
+
 /**
  * Indicators must appear directly on their item the first time they show;
  * transitions are only enabled after the indicator has been placed once, so
@@ -415,6 +424,21 @@ export function ShellSidebarNavigation({
 					)}
 					style={indicatorStyle(activeRect)}
 				/>
+				{/* 选中项左侧长条：与高亮块共用测量结果，同步平滑移动 */}
+				{!collapsed ? (
+					<span
+						aria-hidden="true"
+						data-slot="sidebar-active-bar"
+						className={cn(
+							"pointer-events-none absolute top-0 left-0 h-5 w-1 rounded-full bg-primary duration-200 ease-out motion-reduce:transition-none",
+							activeRect && activeTransitionEnabled
+								? "transition-[transform,opacity]"
+								: "transition-none",
+							activeRect ? "opacity-100" : "opacity-0",
+						)}
+						style={activeBarStyle(activeRect)}
+					/>
+				) : null}
 				{navSections.map((section) => (
 					<div
 						key={section.id}
@@ -492,29 +516,19 @@ export function ShellSidebarNavLink({
 				)
 			}
 		>
-			{({ isActive }) => (
-				<>
-					{isActive && !collapsed ? (
-						<span
-							aria-hidden="true"
-							className="absolute top-1/2 -left-3 h-5 w-1 -translate-y-1/2 rounded-full bg-primary"
-						/>
-					) : null}
-					<span className="grid size-5 shrink-0 place-items-center">
-						<Icon name={item.icon} className="block size-full" />
-					</span>
-					<span
-						className={cn(
-							"min-w-0 truncate transition-[opacity,translate] duration-150 ease-out motion-reduce:transition-none",
-							collapsed
-								? "pointer-events-none w-0 overflow-hidden -translate-x-1 opacity-0"
-								: "translate-x-0 opacity-100",
-						)}
-					>
-						{label}
-					</span>
-				</>
-			)}
+			<span className="grid size-5 shrink-0 place-items-center">
+				<Icon name={item.icon} className="block size-full" />
+			</span>
+			<span
+				className={cn(
+					"min-w-0 truncate transition-[opacity,translate] duration-150 ease-out motion-reduce:transition-none",
+					collapsed
+						? "pointer-events-none w-0 overflow-hidden -translate-x-1 opacity-0"
+						: "translate-x-0 opacity-100",
+				)}
+			>
+				{label}
+			</span>
 		</NavLink>
 	);
 

@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { AdminFilterToolbar } from "@/components/common/AdminFilterToolbar";
 import {
 	ADMIN_TABLE_MONO_TEXT_CLASS,
 	ADMIN_TABLE_MUTED_TEXT_CLASS,
@@ -24,6 +23,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
+import {
+	Popover,
+	PopoverContent,
+	PopoverTrigger,
+} from "@/components/ui/popover";
 import {
 	Select,
 	SelectContent,
@@ -324,14 +328,11 @@ function AuditFilterToolbar({
 	translationPrefix: AuditLogPageProps["translationPrefix"];
 }) {
 	const { t } = useTranslation();
+	const [filterOpen, setFilterOpen] = useState(false);
 
 	return (
-		<AdminFilterToolbar
-			activeFilterCount={activeFilterCount}
-			inline
-			onResetFilters={onResetFilters}
-		>
-			<div className="relative min-w-[14rem] flex-1 md:max-w-sm">
+		<div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+			<div className="relative ml-auto min-w-[14rem] flex-1 sm:max-w-sm">
 				<Icon
 					name="MagnifyingGlass"
 					className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
@@ -343,26 +344,69 @@ function AuditFilterToolbar({
 					className="pl-9"
 				/>
 			</div>
-			<Select
-				items={entityTypeOptions}
-				value={entityTypeFilter}
-				onValueChange={onEntityTypeFilterChange}
-			>
-				<SelectTrigger
-					width="compact"
-					aria-label={t(`${translationPrefix}.entity`)}
+			<Popover open={filterOpen} onOpenChange={setFilterOpen}>
+				<PopoverTrigger
+					render={
+						<Button
+							type="button"
+							variant={
+								filterOpen || activeFilterCount > 0 ? "secondary" : "outline"
+							}
+							size="sm"
+							className="h-8 shrink-0 gap-1.5"
+						/>
+					}
 				>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent align="start">
-					{entityTypeOptions.map((option) => (
-						<SelectItem key={option.value} value={option.value}>
-							{option.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</AdminFilterToolbar>
+					<Icon name="Filter" className="size-4" />
+					{t("admin.showFilters")}
+					{activeFilterCount > 0 ? (
+						<span className="rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-medium text-primary-foreground">
+							{activeFilterCount}
+						</span>
+					) : null}
+				</PopoverTrigger>
+				<PopoverContent align="end" className="grid gap-3">
+					<div className="grid gap-1.5">
+						<div className="text-xs font-medium text-muted-foreground">
+							{t(`${translationPrefix}.entity`)}
+						</div>
+						<Select
+							items={entityTypeOptions}
+							value={entityTypeFilter}
+							onValueChange={onEntityTypeFilterChange}
+						>
+							<SelectTrigger
+								width="full"
+								aria-label={t(`${translationPrefix}.entity`)}
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent align="start">
+								{entityTypeOptions.map((option) => (
+									<SelectItem key={option.value} value={option.value}>
+										{option.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
+					{activeFilterCount > 0 ? (
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							className="justify-start px-2 text-xs"
+							onClick={() => {
+								onResetFilters();
+								setFilterOpen(false);
+							}}
+						>
+							{t("admin.clearFilters")}
+						</Button>
+					) : null}
+				</PopoverContent>
+			</Popover>
+		</div>
 	);
 }
 
