@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { MinecraftPreviewPanel } from "@/components/yggdrasil/MinecraftPreviewPanel";
 import { TextureTagChips } from "@/components/yggdrasil/TextureTagList";
+import { resolveRootUrl } from "@/config/app";
 import { cn } from "@/lib/utils";
 import type { PublicTextureLibraryTextureMetadata } from "@/types/api";
 import { formatTextureKind } from "./textureKind";
@@ -11,8 +12,10 @@ export function PublicTextureDetail({
 	texture: PublicTextureLibraryTextureMetadata;
 }) {
 	const { t } = useTranslation();
-	const skinUrl = texture.texture_type === "skin" ? texture.url : null;
-	const capeUrl = texture.texture_type === "cape" ? texture.url : null;
+	const skinUrl =
+		texture.texture_type === "skin" ? resolveRootUrl(texture.url) : null;
+	const capeUrl =
+		texture.texture_type === "cape" ? resolveRootUrl(texture.url) : null;
 
 	return (
 		<div className="grid gap-4 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1fr)]">

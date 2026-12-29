@@ -62,6 +62,33 @@ landing_csp = ""            # dir/redirect 模式首页的 Content-Security-Poli
 - `/app/assets/**` 缺失时返回 404；其他 `/app/**` 路径一律返回 `index.html`，由 app 自己的路由决定渲染什么（未知路由回到 `/app`）。
 - `static/` 子目录通过 `/static/**` 提供。
 
+## 运行时后端端点
+
+构建后的 app 在页面加载时从 `index.html` 的 `<meta>` 标签解析后端端点（内置 app、独立部署的 `frontend-panel/dist` 或 `app_dir` 构建产物都适用）。直接修改 HTML 就能让同一份构建指向另一个后端源，不需要重新构建。
+
+| meta 名称 | 构建期回退 | 默认值 |
+| --- | --- | --- |
+| `asteryggdrasil-api-base-url` | `VITE_API_BASE_URL` | `/api/v1` |
+| `asteryggdrasil-root-base-url` | `VITE_ROOT_BASE_URL` | 同源（空） |
+
+```html
+<meta name="asteryggdrasil-api-base-url" content="https://api.example.com/api/v1" />
+<meta name="asteryggdrasil-root-base-url" content="https://api.example.com" />
+```
+
+优先级为 meta > Vite 环境变量 > 默认值。取值必须是绝对 `http(s)://` URL 或以单个 `/` 开头的根相对路径；带 query/fragment、包含凭据、含空白或控制字符、以及 `//` 协议相对 URL 都视为无效。末尾斜杠会被归一化去掉。缺失、空内容、仍未替换的 `%ASTERYGGDRASIL_*%` 占位符和无效值都会忽略并继续回退到下一来源。只读取页面 meta，不提供 query 参数或 localStorage 覆盖入口。
+
+API 根地址用于 `/api/v1/...` 请求以及用户头像等根相对 API 资源；站点根地址用于 `/health`、Yggdrasil metadata 与会话调用，以及材质图片、材质预览图这类根相对后端媒体地址。前端 bundle 和静态 UI 资源仍留在前端源。CSRF 名称不属于端点 meta：`X-CSRF-Token` 固定，cookie 名称由 `GET /api/v1/pub/frontend-config` 按请求的源和协议返回（`csrf_cookie_name`）。
+
+### 前后端分离部署
+
+- 把两个源都写进 `public_site_url`（前端源用于浏览器 CSRF 来源校验，第一项用于外部链接和邮件），例如 `["https://panel.example.com", "https://api.example.com"]`。
+- 启用运行时 CORS（`cors_enabled = true`），把前端源加入 `cors_allowed_origins`，并设置 `cors_allow_credentials = true`；`*` 不能与凭据同时使用。后端已放行 `X-CSRF-Token` 请求头。
+- 前端通过 `withCredentials: true` 发送 cookie。后端 cookie 使用 `Path=/`、`SameSite=Lax`，HTTPS 下带 `Secure` 和 `__Host-` 前缀，没有跨域 `Domain` 配置。请把前后端放在同一个站点（例如同一注册域名的不同子域）或同一源的反向代理后面；真正跨站（不同注册域名）的前端在 XHR 中收不到 `SameSite=Lax` cookie，也会受到浏览器第三方 cookie 拦截影响。
+- 内置 app 从 `document.cookie` 读取 CSRF token，而 `document.cookie` 只暴露前端源自己的 cookie；前后端不同源时页面读不到后端 host-only 的 CSRF cookie，登录后的 cookie 鉴权写请求（刷新会话、登出、改资料/密码、上传等）会报 `auth.csrf_missing`。只配置两个端点 meta 时，跨源登录（登录请求本身不需要已有会话）、GET 读取和公开 Yggdrasil 调用可用；如果要跨源完成写操作和会话刷新，请通过前端源反向代理 `/api`，或把内置 app 与后端放回同源，直到后端向其他源提供 CSRF token 交接。
+- 内置 app 的 CSP 已允许 `http:`/`https:` 连接和图片；自行托管前端静态页面时，需要把 API 源加入自定义 CSP 的 `connect-src`，把图片源加入 `img-src`。
+- PWA Service Worker 的 scope 是 `/app/`，导航回退只匹配 `/app/...`，运行时缓存只匹配 `/app/assets/...`，跨源 API 请求不会被拦截或缓存。
+
 ## 缓存、安全头和 ALI
 
 | 内容 | Cache-Control |

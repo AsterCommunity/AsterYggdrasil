@@ -26,4 +26,4 @@ landing_csp = ""
 When `frontend.app_dir` is unset, the old working-directory path `./frontend-override` is still read once (with a deprecation warning). That compatibility is removed in v0.1.0-beta.4; use `frontend.app_dir`.
 :::
 
-For the full customization walkthrough, see [Custom Frontend](/en/admin/custom-frontend/).
+For the full customization walkthrough, see [Custom Frontend](/en/admin/custom-frontend/). Runtime backend endpoint overrides (`asteryggdrasil-api-base-url`, `asteryggdrasil-root-base-url`) live in the app HTML rather than `config.toml`; see [Runtime backend endpoints](/en/admin/custom-frontend/#runtime-backend-endpoints).

@@ -1347,7 +1347,7 @@ describe("yggdrasilService", () => {
 		const { yggdrasilService } = await import("./yggdrasilService");
 
 		await expect(yggdrasilService.metadata()).resolves.toEqual(metadata);
-		expect(apiMock.rootClientGet).toHaveBeenCalledWith("/", {
+		expect(apiMock.rootClientGet).toHaveBeenCalledWith("/api/yggdrasil", {
 			signal: undefined,
 		});
 	});
@@ -1370,7 +1370,7 @@ describe("yggdrasilService", () => {
 				data: expect.any(FormData),
 				headers: { Authorization: "Bearer token-1" },
 				method: "put",
-				url: "/api/user/profile/profile-uuid/skin",
+				url: "/api/yggdrasil/api/user/profile/profile-uuid/skin",
 			}),
 		);
 		const request = apiMock.rootClientRequest.mock.calls[0]?.[0] as {

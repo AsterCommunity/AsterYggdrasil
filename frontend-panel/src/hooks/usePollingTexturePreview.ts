@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { resolveRootUrl } from "@/config/app";
 import { isRequestCanceled } from "@/services/http";
 
 /**
@@ -60,13 +61,15 @@ export function usePollingTexturePreview(
 	textureUrl: string,
 	options: UsePollingTexturePreviewOptions = {},
 ): PollingPreviewState {
+	const resolvedPreviewUrl = previewUrl ? resolveRootUrl(previewUrl) : null;
+	const resolvedTextureUrl = resolveRootUrl(textureUrl);
 	const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
 	const maxTotalAttempts =
 		options.maxTotalAttempts ?? DEFAULT_MAX_TOTAL_ATTEMPTS;
 	const [refreshTick, setRefreshTick] = useState(0);
 	const [state, setState] = useState<PollingPreviewState>(() => ({
 		kind: "source",
-		src: textureUrl,
+		src: resolvedTextureUrl,
 	}));
 	// Shared across refresh rounds: the budget belongs to the preview URL,
 	// not to a single round, so a never-ending 202 stream still terminates.
@@ -75,21 +78,21 @@ export function usePollingTexturePreview(
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: refreshTick is an intentional re-fetch trigger
 	useEffect(() => {
-		if (!previewUrl) {
+		if (!resolvedPreviewUrl) {
 			attemptedUrlRef.current = null;
 			totalAttemptsRef.current = 0;
-			setState({ kind: "source", src: textureUrl });
+			setState({ kind: "source", src: resolvedTextureUrl });
 			return;
 		}
-		if (attemptedUrlRef.current !== previewUrl) {
+		if (attemptedUrlRef.current !== resolvedPreviewUrl) {
 			// New preview URL: the budget restarts with it.
-			attemptedUrlRef.current = previewUrl;
+			attemptedUrlRef.current = resolvedPreviewUrl;
 			totalAttemptsRef.current = 0;
 		}
 
 		// A texture switch must not keep showing the previous texture's
 		// preview (which this effect's cleanup is about to revoke).
-		setState({ kind: "source", src: textureUrl });
+		setState({ kind: "source", src: resolvedTextureUrl });
 
 		const controller = new AbortController();
 		let cancelled = false;
@@ -99,7 +102,7 @@ export function usePollingTexturePreview(
 		const attempt = async (round: number): Promise<void> => {
 			try {
 				totalAttemptsRef.current += 1;
-				const response = await fetch(previewUrl, {
+				const response = await fetch(resolvedPreviewUrl, {
 					signal: controller.signal,
 					headers: { Accept: "image/png" },
 				});
@@ -121,7 +124,7 @@ export function usePollingTexturePreview(
 					if (totalAttemptsRef.current >= maxTotalAttempts) {
 						// Cross-round budget exhausted: stop polling and keep
 						// the raw texture (issue #40 retry ceiling).
-						setState({ kind: "source", src: textureUrl });
+						setState({ kind: "source", src: resolvedTextureUrl });
 						return;
 					}
 					if (round >= maxAttempts) {
@@ -131,7 +134,7 @@ export function usePollingTexturePreview(
 						timer = setTimeout(() => {
 							if (!cancelled) setRefreshTick((tick) => tick + 1);
 						}, delay);
-						setState({ kind: "source", src: textureUrl });
+						setState({ kind: "source", src: resolvedTextureUrl });
 						return;
 					}
 					timer = setTimeout(() => {
@@ -142,7 +145,7 @@ export function usePollingTexturePreview(
 
 				// 404 (unknown hash / failed generation / stale variant) and any
 				// other non-200 are terminal for this preview URL.
-				setState({ kind: "source", src: textureUrl });
+				setState({ kind: "source", src: resolvedTextureUrl });
 			} catch (error) {
 				// Our own abort: nothing to recover.
 				if (cancelled || isRequestCanceled(error)) return;
@@ -150,7 +153,7 @@ export function usePollingTexturePreview(
 				// a flaky connection does not hide a preview that already
 				// rendered (issue #40 limited retry).
 				if (totalAttemptsRef.current >= maxTotalAttempts) {
-					setState({ kind: "source", src: textureUrl });
+					setState({ kind: "source", src: resolvedTextureUrl });
 					return;
 				}
 				timer = setTimeout(() => {
@@ -168,7 +171,13 @@ export function usePollingTexturePreview(
 			if (timer !== undefined) clearTimeout(timer);
 			if (objectUrl !== undefined) URL.revokeObjectURL(objectUrl);
 		};
-	}, [previewUrl, textureUrl, maxAttempts, maxTotalAttempts, refreshTick]);
+	}, [
+		resolvedPreviewUrl,
+		resolvedTextureUrl,
+		maxAttempts,
+		maxTotalAttempts,
+		refreshTick,
+	]);
 
 	return state;
 }
