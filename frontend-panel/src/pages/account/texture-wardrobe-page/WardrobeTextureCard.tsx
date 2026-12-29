@@ -57,15 +57,14 @@ export function WardrobeTextureCard({
 								<span className="rounded-md bg-background/80 px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground">
 									{t(`wardrobe.type.${texture.texture_type}`)}
 								</span>
-								<LibraryStatusBadge status={texture.library_status} compact />
+								{texture.library_status !== "private" ? (
+									<LibraryStatusBadge status={texture.library_status} compact />
+								) : null}
 							</div>
 						</div>
-						<div className="flex flex-wrap gap-x-2 gap-y-1 text-[0.6875rem] text-muted-foreground">
-							<span>
-								{texture.width}x{texture.height}
-							</span>
+						<div className="flex items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground">
 							<span>{formatBytes(texture.file_size)}</span>
-							<span>{date}</span>
+							<span className="text-right">{date}</span>
 						</div>
 						<TextureTagChips tags={texture.tags} />
 					</div>

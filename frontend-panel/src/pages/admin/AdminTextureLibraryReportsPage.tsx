@@ -462,7 +462,11 @@ function ReportActionDialog({
 							? t(`admin.textureLibraryReportsPage.${dialog.action}Title`)
 							: t("admin.textureLibraryReportsPage.reviewTitle")}
 					</DialogTitle>
-					<DialogDescription>
+					<DialogDescription
+						className={
+							dialog?.action === "accept" ? "text-destructive" : undefined
+						}
+					>
 						{dialog?.action === "accept"
 							? t("admin.textureLibraryReportsPage.acceptDescription")
 							: t("admin.textureLibraryReportsPage.rejectDescription")}

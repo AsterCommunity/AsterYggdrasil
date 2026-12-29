@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { usePendingAction } from "@/hooks/usePendingAction";
 import { useRecentSignIn } from "@/hooks/useRecentSignIn";
@@ -18,7 +19,6 @@ import {
 	WebAuthnUnsupportedError,
 } from "@/lib/webauthn";
 import { authService, type PasskeyInfo } from "@/services/authService";
-import { formatUnknownError } from "@/services/http";
 
 const PASSKEY_PAGE_SIZE = 20;
 
@@ -97,7 +97,7 @@ export function SecurityPasskeysSection() {
 	const list = useCursorList<PasskeyInfo, { id: number; value: string }>({
 		deps: [],
 		loadPage: loadPasskeyPage,
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 	});
 
 	async function createPasskey() {
@@ -130,7 +130,7 @@ export function SecurityPasskeysSection() {
 					toast.error(t("personalSettings.passkeysCancelled"));
 					return;
 				}
-				toast.error(formatUnknownError(error));
+				toast.error(getApiErrorMessage(error));
 			}
 		});
 	}
@@ -149,7 +149,7 @@ export function SecurityPasskeysSection() {
 			dispatch({ type: "cancel_edit" });
 			toast.success(t("personalSettings.passkeysRenamed"));
 		} catch (error) {
-			toast.error(formatUnknownError(error));
+			toast.error(getApiErrorMessage(error));
 		} finally {
 			dispatch({ type: "set_busy", id, value: false });
 		}
@@ -162,7 +162,7 @@ export function SecurityPasskeysSection() {
 			toast.success(t("personalSettings.passkeysDeleted"));
 			await list.reload();
 		} catch (error) {
-			toast.error(formatUnknownError(error));
+			toast.error(getApiErrorMessage(error));
 		} finally {
 			dispatch({ type: "set_busy", id, value: false });
 		}

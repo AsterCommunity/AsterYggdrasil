@@ -14,6 +14,7 @@ import { LoginEntryFooter } from "@/components/auth/LoginEntryFooter";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { readLinkToken } from "@/lib/linkToken";
 import {
@@ -23,7 +24,7 @@ import {
 } from "@/lib/validation";
 import { accountPaths, publicPaths } from "@/router/routePaths";
 import { authService } from "@/services/authService";
-import { ApiError, formatUnknownError } from "@/services/http";
+import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
@@ -215,7 +216,7 @@ export default function ResetPasswordPage() {
 			toast.success(t("login.passwordResetRequested"));
 			navigate(publicPaths.login, { replace: true });
 		} catch (error) {
-			toast.error(formatUnknownError(error));
+			toast.error(getApiErrorMessage(error));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -262,7 +263,7 @@ export default function ResetPasswordPage() {
 				dispatch({ type: "status", value: "invalid" });
 				return;
 			}
-			toast.error(formatUnknownError(error));
+			toast.error(getApiErrorMessage(error));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -323,7 +324,7 @@ export default function ResetPasswordPage() {
 							{removesCredentials ? (
 								<p
 									role="note"
-									className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-6 text-amber-800 dark:text-amber-100"
+									className="rounded-md bg-destructive/10 p-3 text-sm leading-6 text-destructive"
 								>
 									{t("login.resetPasswordRemovesCredentials")}
 								</p>

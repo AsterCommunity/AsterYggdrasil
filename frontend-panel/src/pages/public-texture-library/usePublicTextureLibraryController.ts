@@ -7,10 +7,10 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useTextureTagPager } from "@/hooks/useTextureTagPager";
-import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { textureTagStore } from "@/stores/textureTagStore";
@@ -54,7 +54,7 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 			textureTagStore.getPublicTextureTagPage(params, () =>
 				yggdrasilService.listPublicTextureLibraryTags(params),
 			),
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 		retainedTagIds: draftTagIds,
 	});
 	const {
@@ -102,7 +102,7 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 		],
 		enabled: textureLibraryEnabled,
 		loadPage: loadTexturePage,
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 	});
 	const { loading, total } = list;
 	const textures = list.items;

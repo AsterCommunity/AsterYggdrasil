@@ -6,11 +6,11 @@ import { RefreshButton } from "@/components/common/RefreshButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { externalAuthKindIconPath } from "@/lib/externalAuthProviders";
 import { cn } from "@/lib/utils";
 import { externalAuthService } from "@/services/externalAuthService";
-import { formatUnknownError } from "@/services/http";
 import type { DateTimeIdCursor, ExternalAuthLinkInfo } from "@/types/api";
 
 const EXTERNAL_AUTH_LINK_PAGE_SIZE = 20;
@@ -74,7 +74,7 @@ export function ExternalAuthLinksSection() {
 	const list = useCursorList<ExternalAuthLinkInfo, DateTimeIdCursor>({
 		deps: [],
 		loadPage: loadLinkPage,
-		onError: (error: unknown) => toast.error(formatUnknownError(error)),
+		onError: (error: unknown) => toast.error(getApiErrorMessage(error)),
 	});
 	const { loading, total: linkTotal } = list;
 	const links = list.items;
@@ -86,7 +86,7 @@ export function ExternalAuthLinksSection() {
 			await list.reload();
 			toast.success(t("personalSettings.externalAuthUnlinked"));
 		} catch (error) {
-			toast.error(formatUnknownError(error));
+			toast.error(getApiErrorMessage(error));
 		} finally {
 			dispatch({ type: "clear_busy_id", value: link.id });
 		}

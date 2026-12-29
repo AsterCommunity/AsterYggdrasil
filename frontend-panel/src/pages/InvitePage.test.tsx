@@ -243,7 +243,9 @@ describe("InvitePage", () => {
 
 		renderInvitePage();
 
-		expect(await screen.findByText("invitation not found")).toBeInTheDocument();
+		expect(
+			await screen.findByText("The requested resource was not found."),
+		).toBeInTheDocument();
 		expect(authServiceMock.acceptInvitation).not.toHaveBeenCalled();
 	});
 

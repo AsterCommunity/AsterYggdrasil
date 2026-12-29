@@ -27,6 +27,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { PublicTextureHeaderActions } from "@/components/yggdrasil/PublicTextureHeaderActions";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
 import { formatBytes } from "@/lib/numberUnit";
@@ -36,7 +37,6 @@ import { PublicTextureDetail } from "@/pages/public-texture-library/PublicTextur
 import { TextureLibraryDisabledPanel } from "@/pages/public-texture-library/TextureLibraryDisabledPanel";
 import { formatTextureKind } from "@/pages/public-texture-library/textureKind";
 import { loginPathWithReturn, publicPaths } from "@/router/routePaths";
-import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type {
@@ -100,7 +100,7 @@ export default function PublicTextureDetailPage() {
 			);
 		} catch (nextError) {
 			setTexture(null);
-			setError(formatUnknownError(nextError));
+			setError(getApiErrorMessage(nextError));
 		} finally {
 			setLoading(false);
 		}
@@ -276,7 +276,7 @@ function PublicTextureReportDialog({
 			toast.success(t("library.reportSuccess"));
 			onOpenChange(false);
 		} catch (error) {
-			toast.error(formatUnknownError(error));
+			toast.error(getApiErrorMessage(error));
 		} finally {
 			setSubmitting(false);
 		}

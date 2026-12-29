@@ -121,7 +121,7 @@ export function TextureTagFilterPopover({
 					<PopoverPrimitive.Popup
 						data-testid={testId}
 						data-theme-surface="overlay"
-						className="z-50 grid max-h-(--available-height) w-[min(22rem,calc(100vw-2rem))] origin-(--transform-origin) gap-2 overflow-y-auto rounded-lg border border-border/70 bg-popover p-3 text-popover-foreground shadow-xl duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:duration-0"
+						className="relative z-50 flex max-h-[min(34rem,calc(100dvh-2rem))] w-[min(22rem,calc(100vw-2rem))] origin-(--transform-origin) flex-col gap-2 overflow-hidden rounded-xl border border-border/70 bg-popover p-3 text-sm text-popover-foreground shadow-xl shadow-black/8 ring-1 ring-foreground/5 outline-none duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:duration-0 dark:shadow-none"
 					>
 						<div className="flex items-center justify-between gap-2">
 							<div className="text-sm font-medium">
@@ -207,7 +207,7 @@ export function TextureTagFilterPopover({
 							/>
 						</div>
 						<TextureTagPickerList
-							className="min-h-0 max-h-[18rem]"
+							className="min-h-0 max-h-[min(14rem,28vh)]"
 							emptyLabel={
 								debouncedQuery
 									? t("wardrobe.noTagSearchResults")

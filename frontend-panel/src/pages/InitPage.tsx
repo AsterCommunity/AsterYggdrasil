@@ -13,6 +13,7 @@ import {
 } from "@/components/auth/InitFormCard";
 import { InitHero } from "@/components/auth/InitHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { getPasswordScore, passwordStrengthKey } from "@/lib/passwordStrength";
 import {
@@ -22,7 +23,6 @@ import {
 	usernameSchema,
 } from "@/lib/validation";
 import { accountPaths } from "@/router/routePaths";
-import { formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { useInitStatusStore } from "@/stores/initStatusStore";
@@ -235,7 +235,7 @@ export default function InitPage() {
 			toast.success(t("init.setupComplete"));
 			navigate(accountPaths.home, { replace: true });
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "loading", value: false });
 		}

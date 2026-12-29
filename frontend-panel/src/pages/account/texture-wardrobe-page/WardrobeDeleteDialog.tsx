@@ -34,7 +34,9 @@ export function WardrobeDeleteDialog({
 			<DialogContent keepMounted onAnimationEnd={clearStateAfterClose}>
 				<DialogHeader>
 					<DialogTitle>{t("wardrobe.deleteDialogTitle")}</DialogTitle>
-					<DialogDescription>
+					<DialogDescription
+						className={deleteTexture ? "text-destructive" : undefined}
+					>
 						{deleteTexture
 							? t("wardrobe.deleteDialogDescription", {
 									type: t(`wardrobe.type.${deleteTexture.texture_type}`),

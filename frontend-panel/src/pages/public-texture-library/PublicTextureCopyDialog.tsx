@@ -13,8 +13,9 @@ import {
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { cn } from "@/lib/utils";
-import { ApiError, formatUnknownError } from "@/services/http";
+import { ApiError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useAuthStore } from "@/stores/authStore";
 import type { PublicTextureLibraryTextureMetadata } from "@/types/api";
@@ -78,7 +79,7 @@ export function PublicTextureCopyDialog({
 			) {
 				setCopyError(t("library.copyNameTaken"));
 			} else {
-				toast.error(formatUnknownError(error));
+				toast.error(getApiErrorMessage(error));
 			}
 		} finally {
 			setCopying(false);

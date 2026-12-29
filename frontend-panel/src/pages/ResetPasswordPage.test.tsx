@@ -113,7 +113,9 @@ describe("ResetPasswordPage", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Send reset email" }));
 
 		await waitFor(() =>
-			expect(toastMock.error).toHaveBeenCalledWith("too many requests"),
+			expect(toastMock.error).toHaveBeenCalledWith(
+				"Too many requests. Please try again shortly.",
+			),
 		);
 		expect(screen.queryByText("login route")).not.toBeInTheDocument();
 	});

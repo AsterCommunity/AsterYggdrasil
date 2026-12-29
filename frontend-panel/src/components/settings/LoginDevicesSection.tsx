@@ -9,11 +9,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { formatUserAgentLabel } from "@/lib/userAgent";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/authService";
-import { formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import type { AuthSessionInfo, DateTimeStringCursor } from "@/types/api";
 
@@ -81,7 +81,7 @@ export function LoginDevicesSection() {
 	const list = useCursorList<AuthSessionInfo, DateTimeStringCursor>({
 		deps: [pageSize],
 		loadPage: loadSessionPage,
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 	});
 	const { loading, total: sessionTotal } = list;
 	const sessions = list.items;
@@ -115,7 +115,7 @@ export function LoginDevicesSection() {
 				await list.reload();
 				toast.success(t("sessions.sessionRevoked"));
 			} catch (nextError: unknown) {
-				toast.error(formatUnknownError(nextError));
+				toast.error(getApiErrorMessage(nextError));
 			} finally {
 				dispatch({ type: "set_revoke_busy_id", value: null });
 			}
@@ -129,7 +129,7 @@ export function LoginDevicesSection() {
 			toast.success(t("sessions.otherSessionsRevoked"));
 			await list.reloadFirstPage();
 		} catch (nextError: unknown) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "set_revoke_others_busy", value: false });
 		}

@@ -1024,9 +1024,11 @@ describe("TextureWardrobePage", () => {
 			).toHaveBeenCalledWith(7);
 		});
 		await waitFor(() => {
+			const card = screen.getByTestId("wardrobe-texture-card-7");
 			expect(
-				screen.getAllByText("wardrobe.libraryStatus.private").length,
-			).toBeGreaterThan(0);
+				within(card).queryByText("wardrobe.libraryStatus.private"),
+			).not.toBeInTheDocument();
+			expect(within(card).queryByText("64x64")).not.toBeInTheDocument();
 		});
 		expect(toastMock.success).toHaveBeenCalledWith(
 			"wardrobe.libraryWithdrawSuccess",
@@ -1101,6 +1103,9 @@ describe("TextureWardrobePage", () => {
 		expect(
 			within(dialog).getByText("wardrobe.deleteDialogTitle"),
 		).toBeInTheDocument();
+		expect(
+			within(dialog).getByText(/^wardrobe\.deleteDialogDescription/),
+		).toHaveClass("text-destructive");
 	});
 
 	it("shows remaining texture quota inside the upload dialog and blocks upload at the limit", async () => {

@@ -9,6 +9,7 @@ import { AdminSurface } from "@/components/layout/AdminSurface";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { Icon, type IconName } from "@/components/ui/icon";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import {
 	formatAuditDetail,
@@ -19,7 +20,6 @@ import { formatDurationSeconds } from "@/lib/dateTime";
 import { cn } from "@/lib/utils";
 import { adminPaths } from "@/router/routePaths";
 import { adminOverviewService } from "@/services/adminService";
-import { formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import type {
 	AdminOverview,
@@ -72,7 +72,7 @@ export default function AdminOverviewPage() {
 			const nextOverview = await adminOverviewService.get();
 			setOverview(nextOverview);
 		} catch (nextError) {
-			setError(formatUnknownError(nextError));
+			setError(getApiErrorMessage(nextError));
 		} finally {
 			setLoading(false);
 		}

@@ -9,11 +9,11 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useTextureTagPager } from "@/hooks/useTextureTagPager";
 import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
-import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
@@ -269,7 +269,7 @@ export function useTextureWardrobePageController() {
 			const nextProfiles = await yggdrasilService.listProfiles();
 			dispatch({ type: "profilesSuccess", profiles: nextProfiles.items });
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		}
 	}, []);
 
@@ -301,7 +301,7 @@ export function useTextureWardrobePageController() {
 			textureTagStore.getTextureTagPage(params, () =>
 				yggdrasilService.listTextureLibraryTagsPage(params),
 			),
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 		retainedTagIds: [...draftTagIds, ...editTagIds],
 	});
 	const {
@@ -375,7 +375,7 @@ export function useTextureWardrobePageController() {
 			uploadRefreshKey,
 		],
 		loadPage: loadTexturePage,
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 	});
 	const { setItems: setTextureItems } = textureList;
 
@@ -457,7 +457,7 @@ export function useTextureWardrobePageController() {
 			setDragActive(false);
 			setUploadRefreshKey((current) => current + 1);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -537,7 +537,7 @@ export function useTextureWardrobePageController() {
 			);
 			dispatch({ type: "dialogOpen", value: false });
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -643,10 +643,10 @@ export function useTextureWardrobePageController() {
 			} catch (tagError) {
 				// Metadata is saved; keep the dialog open with the tag draft
 				// intact so the retry only completes the tag write.
-				toast.error(formatUnknownError(tagError));
+				toast.error(getApiErrorMessage(tagError));
 			}
 		} catch (metadataError) {
-			toast.error(formatUnknownError(metadataError));
+			toast.error(getApiErrorMessage(metadataError));
 		} finally {
 			dispatch({ type: "edit_save_settled", session });
 		}
@@ -665,7 +665,7 @@ export function useTextureWardrobePageController() {
 			dispatch({ type: "deleteDialogOpen", value: false });
 			await textureList.reload();
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -693,7 +693,7 @@ export function useTextureWardrobePageController() {
 					: t("wardrobe.librarySubmitSuccessPending"),
 			);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -710,7 +710,7 @@ export function useTextureWardrobePageController() {
 			replaceTextureEverywhere(updated);
 			toast.success(t("wardrobe.libraryWithdrawSuccess"));
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}

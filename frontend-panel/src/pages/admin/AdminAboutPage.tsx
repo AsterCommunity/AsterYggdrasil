@@ -8,10 +8,10 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { config } from "@/config/app";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { cn } from "@/lib/utils";
 import { adminSystemService } from "@/services/adminService";
-import { formatUnknownError } from "@/services/http";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { SystemInfoResponse } from "@/types/api";
 
@@ -75,7 +75,7 @@ export default function AdminAboutPage() {
 			setSystemInfo(nextInfo);
 		} catch (nextError) {
 			setSystemInfo(null);
-			setError(formatUnknownError(nextError));
+			setError(getApiErrorMessage(nextError));
 		} finally {
 			setLoading(false);
 		}

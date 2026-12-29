@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import {
 	type CrossTabSessionFacts,
 	runWithCrossTabRefreshLock,
@@ -20,7 +21,6 @@ import { externalAuthService } from "@/services/externalAuthService";
 import {
 	type ApiClientErrorCode,
 	ApiError,
-	formatUnknownError,
 	isApiConnectionError,
 	isTokenAuthError,
 	isTransientApiFailure,
@@ -513,7 +513,7 @@ async function syncIdentityAfterRefresh(
 		set({
 			...authStateFromUser(null),
 			checking: true,
-			error: formatUnknownError(error),
+			error: getApiErrorMessage(error),
 			errorCode: apiErrorCode(error),
 			expiresAt,
 			isAuthStale: true,
@@ -603,7 +603,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 						set({
 							...authStateFromUser(currentUser),
 							checking: false,
-							error: formatUnknownError(error),
+							error: getApiErrorMessage(error),
 							errorCode,
 							expiresAt: get().expiresAt ?? readStoredExpiresAt(),
 							isAuthStale: true,
@@ -613,7 +613,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 					set({
 						...authStateFromUser(null),
 						checking: false,
-						error: formatUnknownError(error),
+						error: getApiErrorMessage(error),
 						errorCode,
 						expiresAt: null,
 						isAuthStale: false,
@@ -626,7 +626,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 				set({
 					...authStateFromUser(null),
 					checking: false,
-					error: formatUnknownError(error),
+					error: getApiErrorMessage(error),
 					errorCode,
 					expiresAt: null,
 					isAuthStale: false,

@@ -256,6 +256,9 @@ describe("MinecraftProfilesPage", () => {
 			screen.getByRole("button", { name: "profiles.copyUuid" }),
 		).toBeInTheDocument();
 		expect(screen.getByText("profiles.dangerZoneTitle")).toBeInTheDocument();
+		expect(screen.getByText("profiles.dangerZoneDescription")).toHaveClass(
+			"text-destructive",
+		);
 
 		const secondRow = rowFor("SecondName");
 		expect(
@@ -565,6 +568,9 @@ describe("MinecraftProfilesPage", () => {
 				'profiles.deleteProfileDescription {"name":"OldName"}',
 			),
 		).toBeInTheDocument();
+		expect(
+			within(dialog).getByText("profiles.deleteProfileImpact"),
+		).toHaveClass("text-destructive");
 		fireEvent.click(
 			within(dialog).getByRole("button", {
 				name: /profiles.deleteProfileAction/,

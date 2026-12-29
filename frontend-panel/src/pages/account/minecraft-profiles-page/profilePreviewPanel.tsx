@@ -142,7 +142,7 @@ export function ProfilePreviewPanel({
 						<div className="text-sm font-semibold text-destructive">
 							{t("profiles.dangerZoneTitle")}
 						</div>
-						<p className="mt-1 text-xs leading-5 text-muted-foreground">
+						<p className="mt-1 text-xs leading-5 text-destructive">
 							{t("profiles.dangerZoneDescription")}
 						</p>
 						<Button

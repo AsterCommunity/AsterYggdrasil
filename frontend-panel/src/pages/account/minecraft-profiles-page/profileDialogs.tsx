@@ -498,7 +498,7 @@ export function ProfileDeleteDialog({
 					</DialogDescription>
 				</DialogHeader>
 				{selectedProfile ? (
-					<div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+					<div className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
 						{t("profiles.deleteProfileImpact")}
 					</div>
 				) : null}

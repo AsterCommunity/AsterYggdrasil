@@ -434,7 +434,7 @@ describe("authStore persistence", () => {
 
 		expect(useAuthStore.getState()).toMatchObject({
 			checking: false,
-			error: "Network error",
+			error: "Could not reach the server. Check your connection and try again.",
 			errorCode: "network_error",
 			isAdmin: true,
 			isAuthenticated: true,
@@ -460,7 +460,7 @@ describe("authStore persistence", () => {
 
 		expect(useAuthStore.getState()).toMatchObject({
 			checking: false,
-			error: "Network error",
+			error: "Could not reach the server. Check your connection and try again.",
 			errorCode: "network_error",
 			isAuthenticated: false,
 			// Without a cached user there is no session to fall back on, so
@@ -560,7 +560,7 @@ describe("authStore persistence", () => {
 
 		expect(useAuthStore.getState()).toMatchObject({
 			checking: false,
-			error: "token invalid",
+			error: "Your session is invalid. Sign in again.",
 			errorCode: "auth.token_invalid",
 			isAuthenticated: false,
 			isAuthStale: false,

@@ -94,7 +94,7 @@ export function AdminTaskCleanupDialog({
 							</SelectContent>
 						</Select>
 					</div>
-					<div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs leading-5 text-muted-foreground dark:border-white/10 dark:bg-muted/10">
+					<div className="rounded-lg bg-destructive/10 px-3 py-2 text-xs leading-5 text-destructive">
 						{description}
 					</div>
 					<DialogFooter>

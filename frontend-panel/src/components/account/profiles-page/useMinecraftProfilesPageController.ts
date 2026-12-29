@@ -8,13 +8,13 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingId } from "@/hooks/usePendingId";
 import { logger } from "@/lib/logger";
 import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
-import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
@@ -96,7 +96,7 @@ export function useMinecraftProfilesPageController() {
 	const list = useCursorList<YggdrasilProfile, IdCursor>({
 		deps: [debouncedQuery, profilePageSize],
 		loadPage: loadProfilePage,
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 	});
 	const profiles = list.items;
 	const profileTotal = list.total;
@@ -141,7 +141,7 @@ export function useMinecraftProfilesPageController() {
 				dispatch({ type: "texturesLoading", value: false });
 			} catch (nextError) {
 				if (generation !== textureLoadGeneration.current) return;
-				toast.error(formatUnknownError(nextError));
+				toast.error(getApiErrorMessage(nextError));
 				dispatch({ type: "textures", value: [] });
 				dispatch({ type: "texturesLoading", value: false });
 			}
@@ -202,7 +202,7 @@ export function useMinecraftProfilesPageController() {
 				dispatch({ type: "wardrobeLoading", value: false });
 			} catch (nextError) {
 				if (generation !== wardrobeLoadGeneration.current) return;
-				toast.error(formatUnknownError(nextError));
+				toast.error(getApiErrorMessage(nextError));
 				dispatch({ type: "wardrobeTextures", value: [] });
 				dispatch({ type: "wardrobeLoading", value: false });
 			}
@@ -254,7 +254,7 @@ export function useMinecraftProfilesPageController() {
 			}
 			void refreshQuotas().catch(() => undefined);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "loading", value: false });
 		}
@@ -284,7 +284,7 @@ export function useMinecraftProfilesPageController() {
 			}
 			toast.success(t("profiles.renameToast"));
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "renaming", value: false });
 		}
@@ -301,7 +301,7 @@ export function useMinecraftProfilesPageController() {
 			toast.success(t("profiles.deleteProfileToast"));
 			void refreshQuotas().catch(() => undefined);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "deletingProfile", value: false });
 		}
@@ -334,7 +334,7 @@ export function useMinecraftProfilesPageController() {
 			void refreshQuotas().catch(() => undefined);
 			await loadWardrobeTextures(uploaded.texture_type);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "loading", value: false });
 		}
@@ -360,7 +360,7 @@ export function useMinecraftProfilesPageController() {
 				await loadProfileSkinUrls(profiles, { force: true });
 			}
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		}
 	}
 
@@ -413,7 +413,7 @@ export function useMinecraftProfilesPageController() {
 				await loadProfileSkinUrls(profiles, { force: true });
 			}
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "loading", value: false });
 		}

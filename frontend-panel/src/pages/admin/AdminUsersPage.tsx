@@ -697,6 +697,7 @@ function AdminUsersDialogs({
 				cancelLabel={t("common.cancel")}
 				confirmLabel={t("admin.users.revokeSessions")}
 				loading={revokingId != null}
+				variant="destructive"
 				onConfirm={revokeDialog.dialogProps.onConfirm}
 			/>
 			<ConfirmDialog

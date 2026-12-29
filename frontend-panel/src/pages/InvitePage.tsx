@@ -19,6 +19,7 @@ import { DateTimeText } from "@/components/common/DateTimeText";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCaptchaChallenge } from "@/hooks/useCaptchaChallenge";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { readLinkToken } from "@/lib/linkToken";
@@ -30,7 +31,6 @@ import {
 } from "@/lib/validation";
 import { publicPaths } from "@/router/routePaths";
 import { authService } from "@/services/authService";
-import { formatUnknownError } from "@/services/http";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { PublicUserInvitationInfo } from "@/types/api";
 
@@ -198,7 +198,7 @@ export default function InvitePage() {
 			})
 			.catch((error) => {
 				if (active) {
-					dispatch({ type: "error", message: formatUnknownError(error) });
+					dispatch({ type: "error", message: getApiErrorMessage(error) });
 				}
 			});
 		return () => {
@@ -236,7 +236,7 @@ export default function InvitePage() {
 			toast.success(t("invite.accepted"));
 			navigate(publicPaths.login);
 		} catch (error) {
-			toast.error(formatUnknownError(error));
+			toast.error(getApiErrorMessage(error));
 			if (captchaRequired) void captcha.refresh();
 		} finally {
 			dispatch({ type: "submitting", value: false });

@@ -280,12 +280,6 @@ function suppressHeader(request: InternalAxiosRequestConfig, name: string) {
 	request.headers.set(name, false);
 }
 
-export function formatUnknownError(error: unknown): string {
-	if (error instanceof Error && error.message) return error.message;
-	if (typeof error === "string" && error.trim()) return error;
-	return "Request failed";
-}
-
 async function unwrap<T>(
 	promise: Promise<AxiosResponse<ApiResponse<T>>>,
 ): Promise<T> {

@@ -210,7 +210,7 @@ describe("LoginPage", () => {
 		expect(toastMock.success).not.toHaveBeenCalled();
 	});
 
-	it("keeps the server's message for other sign-in refusals", async () => {
+	it("localizes other sign-in refusals through the shared error formatter", async () => {
 		authServiceMock.login.mockRejectedValue(
 			new ApiError("auth.credentials_failed", "invalid credentials"),
 		);
@@ -225,7 +225,9 @@ describe("LoginPage", () => {
 		fireEvent.click(screen.getByRole("button", { name: "nav.login" }));
 
 		await waitFor(() =>
-			expect(toastMock.error).toHaveBeenCalledWith("invalid credentials"),
+			expect(toastMock.error).toHaveBeenCalledWith(
+				"message:auth.credentials_failed",
+			),
 		);
 	});
 
