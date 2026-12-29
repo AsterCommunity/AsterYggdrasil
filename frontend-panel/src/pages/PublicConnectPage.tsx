@@ -178,11 +178,7 @@ export default function PublicConnectPage() {
 			}
 		>
 			<main className="min-w-0 flex-1">
-				<HomeHero
-					heroCopy={heroCopy}
-					isAuthenticated={isAuthenticated}
-					showcaseItem={showcaseItems[0]}
-				/>
+				<HomeHero heroCopy={heroCopy} isAuthenticated={isAuthenticated} />
 
 				<section
 					id="about"
@@ -191,12 +187,9 @@ export default function PublicConnectPage() {
 				>
 					<div className="grid items-center gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)]">
 						<div className="min-w-0">
-							<div className="text-xs font-semibold tracking-[0.16em] text-primary uppercase">
-								{t("home.valueEyebrow")}
-							</div>
 							<h2
 								id="home-value-title"
-								className="mt-3 max-w-sm text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
+								className="max-w-sm text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
 							>
 								{t("home.valueTitle")}
 							</h2>
@@ -263,11 +256,9 @@ export default function PublicConnectPage() {
 function HomeHero({
 	heroCopy,
 	isAuthenticated,
-	showcaseItem,
 }: {
 	heroCopy: string;
 	isAuthenticated: boolean;
-	showcaseItem?: ShowcaseItem;
 }) {
 	const { t } = useTranslation();
 	const primaryHref = isAuthenticated ? accountPaths.home : publicPaths.login;
@@ -276,23 +267,25 @@ function HomeHero({
 		: t("home.primaryAction");
 
 	return (
-		<section className="relative overflow-hidden">
-			<div
-				aria-hidden="true"
-				className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[34rem] bg-gradient-to-b from-primary-soft/80 via-primary-soft/20 to-transparent"
-			/>
-			<div className="relative mx-auto grid w-full max-w-[92rem] items-center gap-10 px-4 pt-6 pb-14 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:px-12 lg:pt-10 lg:pb-20">
+		<section className="relative -mt-20 overflow-hidden">
+			<div aria-hidden="true" className="absolute inset-0">
+				<img
+					src="/static/images/home-hero.webp"
+					alt=""
+					className="size-full object-cover object-center dark:brightness-[.72] dark:saturate-[.9]"
+				/>
+				<div className="absolute inset-0 bg-gradient-to-r from-background via-background/80 to-transparent dark:via-background/75 dark:to-background/15" />
+				<div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent" />
+			</div>
+
+			<div className="relative mx-auto grid min-h-[34rem] w-full max-w-[92rem] items-center gap-10 px-4 pt-28 pb-12 sm:px-8 lg:min-h-[40rem] lg:grid-cols-[minmax(0,1fr)] lg:px-12 lg:pt-36 lg:pb-16">
 				<div className="public-home-enter min-w-0">
-					<span className="inline-flex items-center gap-2 rounded-full bg-card/80 px-3 py-1.5 text-xs font-semibold tracking-[0.12em] text-primary uppercase backdrop-blur">
-						<Icon name="Grid" className="size-3.5" />
-						{t("home.heroBadge")}
-					</span>
-					<h1 className="mt-5 max-w-2xl text-balance text-4xl font-semibold leading-[1.08] tracking-normal text-foreground sm:text-6xl">
+					<h1 className="max-w-2xl text-balance text-4xl font-semibold leading-[1.08] tracking-normal text-foreground sm:text-6xl">
 						{t("home.heroTitlePrefix")}
 						<br />
 						<span className="text-primary">{t("home.heroTitleAccent")}</span>
 					</h1>
-					<p className="mt-5 max-w-xl text-sm leading-6 text-foreground/75 sm:text-base sm:leading-7">
+					<p className="mt-5 max-w-xl text-sm leading-6 text-foreground/80 sm:text-base sm:leading-7">
 						{heroCopy}
 					</p>
 					<div className="mt-8 flex flex-wrap items-center gap-3">
@@ -317,100 +310,8 @@ function HomeHero({
 						</a>
 					</div>
 				</div>
-
-				<HomeHeroScene showcaseItem={showcaseItem} />
 			</div>
 		</section>
-	);
-}
-
-function HomeHeroScene({ showcaseItem }: { showcaseItem?: ShowcaseItem }) {
-	const { t } = useTranslation();
-	const previewUrl = showcaseItem?.previewUrl ?? FALLBACK_SKIN_URL;
-	const skinName = showcaseItem?.name ?? t("home.panelDefaultName");
-	const capeName = showcaseItem?.capeUrl
-		? t("home.panelCapeSet")
-		: t("home.panelCapeNone");
-
-	return (
-		<div className="public-home-enter relative min-h-[24rem] overflow-hidden rounded-[2rem] bg-gradient-to-b from-primary-soft via-card to-secondary/70 sm:min-h-[28rem] lg:min-h-[32rem]">
-			<div
-				aria-hidden="true"
-				className="pointer-events-none absolute -top-12 -right-12 size-56 rounded-full bg-primary/20 blur-3xl"
-			/>
-			<div
-				aria-hidden="true"
-				className="pointer-events-none absolute top-16 left-8 h-8 w-28 rounded-full bg-card/80 blur-[1px]"
-			/>
-			<div
-				aria-hidden="true"
-				className="pointer-events-none absolute top-28 left-24 h-6 w-20 rounded-full bg-card/70 blur-[1px]"
-			/>
-			<div
-				aria-hidden="true"
-				className="pointer-events-none absolute top-20 right-28 h-6 w-24 rounded-full bg-card/70 blur-[1px]"
-			/>
-
-			<div className="relative grid size-full min-h-[24rem] items-end sm:min-h-[28rem] lg:min-h-[32rem] lg:grid-cols-[minmax(0,1fr)_minmax(0,13rem)]">
-				<div className="relative flex min-h-[20rem] items-end justify-center pb-8 sm:min-h-[24rem]">
-					{/* 方块浮岛占位：不引入新插画，先用几何色块承接角色展示 */}
-					<div
-						aria-hidden="true"
-						className="absolute bottom-4 left-1/2 h-8 w-64 -translate-x-1/2 rounded-[999px] bg-primary/10 blur-xl"
-					/>
-					<div className="relative">
-						<div className="mx-auto grid size-44 place-items-center rounded-3xl bg-card/80 p-3 backdrop-blur sm:size-52">
-							<img
-								src={previewUrl}
-								alt={skinName}
-								crossOrigin="anonymous"
-								draggable={false}
-								className="max-h-full max-w-full object-contain [image-rendering:pixelated]"
-							/>
-						</div>
-						<div
-							aria-hidden="true"
-							className="mx-auto -mt-3 grid w-52 grid-cols-6 gap-0.5 sm:w-60"
-						>
-							<span className="col-span-6 h-3 rounded-sm bg-success/45" />
-							<span className="col-span-6 h-4 bg-warm-accent/55" />
-							<span className="col-span-5 col-start-2 h-3 bg-warm-accent/40" />
-							<span className="col-span-4 col-start-3 h-2 bg-warm-accent/30" />
-						</div>
-					</div>
-				</div>
-
-				<aside className="m-3 rounded-2xl bg-card/95 p-4 backdrop-blur sm:m-5 lg:m-4 lg:self-center">
-					<div className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-						{t("home.identityPanelTitle")}
-					</div>
-					<dl className="mt-3 grid gap-2.5 text-xs">
-						<div className="flex items-center justify-between gap-2">
-							<dt className="text-muted-foreground">{t("home.panelPlayer")}</dt>
-							<dd className="max-w-[9rem] truncate font-semibold text-foreground">
-								{skinName}
-							</dd>
-						</div>
-						<div className="flex items-center justify-between gap-2">
-							<dt className="text-muted-foreground">{t("home.panelUuid")}</dt>
-							<dd className="font-mono font-medium text-foreground">
-								df1ea4a2…3dda
-							</dd>
-						</div>
-						<div className="flex items-center justify-between gap-2">
-							<dt className="text-muted-foreground">{t("home.panelSkin")}</dt>
-							<dd className="max-w-[9rem] truncate font-semibold text-foreground">
-								{skinName}
-							</dd>
-						</div>
-						<div className="flex items-center justify-between gap-2">
-							<dt className="text-muted-foreground">{t("home.panelCape")}</dt>
-							<dd className="font-semibold text-foreground">{capeName}</dd>
-						</div>
-					</dl>
-				</aside>
-			</div>
-		</div>
 	);
 }
 
@@ -455,12 +356,9 @@ function HomeShowcase({
 		>
 			<div className="grid items-center gap-8 rounded-[2rem] bg-card/70 p-5 sm:p-8 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.2fr)_minmax(0,0.85fr)]">
 				<div className="min-w-0">
-					<div className="text-xs font-semibold tracking-[0.16em] text-primary uppercase">
-						{t("home.showcaseEyebrow")}
-					</div>
 					<h2
 						id="home-showcase-title"
-						className="mt-3 text-3xl font-semibold leading-tight tracking-normal text-foreground"
+						className="text-3xl font-semibold leading-tight tracking-normal text-foreground"
 					>
 						{t("home.showcaseTitle")}
 					</h2>
@@ -617,12 +515,9 @@ function HomeAuthSection({ fallbackSkinUrl }: { fallbackSkinUrl: string }) {
 				</div>
 
 				<div className="min-w-0">
-					<div className="text-xs font-semibold tracking-[0.16em] text-primary uppercase">
-						{t("home.authEyebrow")}
-					</div>
 					<h2
 						id="home-auth-title"
-						className="mt-3 max-w-lg text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
+						className="max-w-lg text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
 					>
 						{t("home.authTitle")}
 					</h2>
@@ -691,12 +586,9 @@ function HomeCommunityWall({
 		>
 			<div className="grid gap-8 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.5fr)] lg:items-center">
 				<div className="min-w-0">
-					<div className="text-xs font-semibold tracking-[0.16em] text-primary uppercase">
-						{t("home.communityEyebrow")}
-					</div>
 					<h2
 						id="home-community-title"
-						className="mt-3 text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
+						className="text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
 					>
 						{t("home.communityTitle")}
 					</h2>

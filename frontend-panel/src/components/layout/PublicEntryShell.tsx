@@ -37,7 +37,7 @@ export function PublicEntryShell({
 			<div className="relative z-10 flex min-h-dvh flex-col">
 				<header
 					data-theme-surface="chrome"
-					className="mx-auto flex h-20 w-full min-w-0 max-w-[92rem] items-center justify-between gap-4 px-4 sm:px-8 lg:px-12"
+					className="relative z-20 mx-auto flex h-20 w-full min-w-0 max-w-[92rem] items-center justify-between gap-4 px-4 sm:px-8 lg:px-12"
 				>
 					<Link
 						reloadDocument
