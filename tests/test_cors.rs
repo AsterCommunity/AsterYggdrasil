@@ -105,11 +105,14 @@ async fn runtime_cors_hot_reload_updates_whitelist_and_max_age() {
         app,
         token,
         "cors_allowed_origins",
-        "https://app.example.com/",
+        serde_json::json!(["https://app.example.com/"]),
     );
     assert_eq!(resp.status(), 200);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["data"]["config"]["value"], "https://app.example.com");
+    assert_eq!(
+        body["data"]["config"]["value"],
+        serde_json::json!(["https://app.example.com"])
+    );
 
     let req = crate::common::request::default()
         .method(actix_web::http::Method::OPTIONS)
@@ -141,7 +144,7 @@ async fn runtime_cors_hot_reload_updates_whitelist_and_max_age() {
         app,
         token,
         "cors_allowed_origins",
-        "https://dashboard.example.com",
+        serde_json::json!(["https://dashboard.example.com"]),
     );
     assert_eq!(resp.status(), 200);
 
@@ -194,7 +197,7 @@ async fn runtime_cors_credentials_require_explicit_origin_list() {
     let app = create_test_app!(state);
     let token = setup_admin!(app);
 
-    let resp = set_config!(app, token, "cors_allowed_origins", "*");
+    let resp = set_config!(app, token, "cors_allowed_origins", serde_json::json!(["*"]),);
     assert_eq!(resp.status(), 200);
 
     let resp = set_config!(app, token, "cors_allow_credentials", "true");
@@ -214,7 +217,7 @@ async fn runtime_cors_adds_credentials_header_for_allowed_origin() {
         app,
         token,
         "cors_allowed_origins",
-        "https://panel.example.com",
+        serde_json::json!(["https://panel.example.com"]),
     );
     assert_eq!(resp.status(), 200);
 
@@ -260,7 +263,7 @@ async fn runtime_cors_wildcard_allows_any_origin_without_credentials() {
     let token = setup_admin!(app);
     enable_cors!(app, token);
 
-    let resp = set_config!(app, token, "cors_allowed_origins", "*");
+    let resp = set_config!(app, token, "cors_allowed_origins", serde_json::json!(["*"]),);
     assert_eq!(resp.status(), 200);
 
     let req = crate::common::request::default()
@@ -298,7 +301,7 @@ async fn runtime_cors_rejects_unknown_requested_header() {
         app,
         token,
         "cors_allowed_origins",
-        "https://panel.example.com",
+        serde_json::json!(["https://panel.example.com"]),
     );
     assert_eq!(resp.status(), 200);
 
@@ -324,7 +327,7 @@ async fn runtime_cors_preflight_lists_expected_methods_and_headers() {
         app,
         token,
         "cors_allowed_origins",
-        "https://panel.example.com",
+        serde_json::json!(["https://panel.example.com"]),
     );
     assert_eq!(resp.status(), 200);
 
@@ -362,7 +365,7 @@ async fn runtime_cors_preflight_accepts_current_csrf_header_name() {
         app,
         token,
         "cors_allowed_origins",
-        "https://panel.example.com",
+        serde_json::json!(["https://panel.example.com"]),
     );
     assert_eq!(resp.status(), 200);
 
@@ -397,7 +400,7 @@ async fn runtime_cors_invalid_origin_header_answers_specific_code() {
         app,
         token,
         "cors_allowed_origins",
-        "https://panel.example.com"
+        serde_json::json!(["https://panel.example.com"]),
     );
     assert_eq!(resp.status(), 200);
 
@@ -418,4 +421,44 @@ async fn runtime_cors_invalid_origin_header_answers_specific_code() {
         .expect("the refusal body should read");
     let body: Value = serde_json::from_slice(&bytes).expect("the refusal body should be JSON");
     assert_eq!(body["code"], "validation.request_origin_invalid");
+}
+
+#[actix_web::test]
+async fn runtime_cors_allows_configured_browser_extension_origins() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let token = setup_admin!(app);
+    enable_cors!(app, token);
+
+    let origins = [
+        "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
+        "moz-extension://11111111-1111-1111-1111-111111111111",
+        "safari-web-extension://example-extension-id",
+    ];
+    let resp = set_config!(
+        app,
+        token,
+        "cors_allowed_origins",
+        serde_json::json!(origins),
+    );
+    assert_eq!(resp.status(), 200);
+
+    for origin in origins {
+        let req = crate::common::request::default()
+            .method(actix_web::http::Method::OPTIONS)
+            .uri("/health")
+            .insert_header((header::ORIGIN, origin))
+            .insert_header((header::ACCESS_CONTROL_REQUEST_METHOD, "GET"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 204);
+        assert_eq!(
+            resp.headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            origin
+        );
+    }
 }

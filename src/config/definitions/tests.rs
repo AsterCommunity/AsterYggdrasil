@@ -95,7 +95,7 @@ fn the_seeded_defaults_keep_their_stored_form() {
         (AUTH_USER_INVITATION_TTL_SECS.key(), "604800"),
         (AUTH_CAPTCHA_PRESET.key(), "balanced"),
         (AUTH_LOCAL_EMAIL_ALLOWLIST.key(), "[]"),
-        (CORS_ALLOWED_ORIGINS.key(), ""),
+        (CORS_ALLOWED_ORIGINS.key(), "[]"),
         (MAIL_SMTP_PORT.key(), "587"),
         (MAIL_FROM_NAME.key(), "AsterYggdrasil"),
         (
@@ -141,7 +141,15 @@ fn secrets_are_sealed() {
 /// The product's own setting types store what they read back.
 #[test]
 fn the_product_setting_types_round_trip() {
-    assert_setting_round_trips(&CORS_ALLOWED_ORIGINS, &["", "*", "https://a.example.com"]);
+    assert_setting_round_trips(
+        &CORS_ALLOWED_ORIGINS,
+        &[
+            "[]",
+            r#"["*"]"#,
+            r#"["https://a.example.com"]"#,
+            r#"["chrome-extension://abcdefghijklmnopabcdefghijklmnop"]"#,
+        ],
+    );
     assert_setting_round_trips(&AUTH_CAPTCHA_PRESET, &["readable", "hardened"]);
     assert_setting_round_trips(&AUDIT_LOG_RECORDED_ACTIONS, &[r#"["config_update"]"#]);
     assert_setting_round_trips(&YGGDRASIL_SKIN_DOMAINS, &[r#"["example.com"]"#]);

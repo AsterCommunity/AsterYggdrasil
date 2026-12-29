@@ -27,7 +27,7 @@ The only key production deployments genuinely must set is `public_site_url`; bra
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `cors_enabled` | `false` | Enable runtime CORS handling |
-| `cors_allowed_origins` | empty | Allowed origins, comma-separated http(s) origins; a lone `*` means every origin; stored lowercased, sorted, deduplicated |
+| `cors_allowed_origins` | `[]` | JSON array of allowed origins: http(s) origins or `chrome-extension`, `moz-extension`, and `safari-web-extension` origins; a lone `"*"` entry means every origin; stored lowercased, sorted, deduplicated |
 | `cors_allow_credentials` | `false` | Whether responses carry `Access-Control-Allow-Credentials` |
 | `cors_max_age_secs` | `3600` | Preflight cache duration (seconds) |
 

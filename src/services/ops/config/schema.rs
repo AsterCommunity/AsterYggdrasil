@@ -79,7 +79,7 @@ fn config_schema_options(key: &str) -> Vec<ConfigSchemaOption> {
             .iter()
             .map(|action| ConfigSchemaOption {
                 value: action.as_str().to_string(),
-                label_i18n_key: format!("audit_action_{}", action.as_str()),
+                label_i18n_key: format!("admin.audit.action.{}", action.as_str()),
                 group: action.group().to_string(),
             })
             .collect(),
@@ -132,7 +132,7 @@ mod tests {
             assert_eq!(option.value, action.as_str());
             assert_eq!(
                 option.label_i18n_key,
-                format!("audit_action_{}", action.as_str())
+                format!("admin.audit.action.{}", action.as_str())
             );
             assert_eq!(option.group, action.group());
         }

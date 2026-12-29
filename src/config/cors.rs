@@ -8,17 +8,22 @@ use std::str::FromStr;
 use aster_forge_config::ConfigCoreError;
 use aster_forge_config::ConfigValueProblem;
 use aster_forge_config::system::{
-    ConfigReadError, ConfigValueLookup, ConfigValueType, SettingValue, SyncConfigSnapshot,
+    ConfigReadError, ConfigValueLookup, ConfigValueType, SettingValue, StringList,
+    SyncConfigSnapshot,
 };
 use aster_forge_middleware::cors::{
     CorsAllowedOrigins, CorsCredentials, CorsGrant, RuntimeCorsPolicy,
 };
 use aster_forge_utils::setting::{Bounded, NonNegative};
-use aster_forge_utils::url::OriginWildcard;
+use aster_forge_utils::url::{OriginWildcard, normalize_origin_with_additional_schemes};
 
 use crate::config::definitions::{CONFIG_CATEGORY_NETWORK_CORS, Product};
 use crate::config::setting_error::{SettingValueError, SettingValueProblem};
 use crate::config::site_url::PUBLIC_SITE_URL;
+
+/// Browser extension origins CORS accepts besides HTTP(S) sites.
+pub(crate) const BROWSER_EXTENSION_ORIGIN_SCHEMES: &[&str] =
+    &["chrome-extension", "moz-extension", "safari-web-extension"];
 
 aster_forge_config::define_config_group! {
     /// The CORS settings.
@@ -28,11 +33,11 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_cors_enabled_label", "settings_item_cors_enabled_desc")
         .in_category(CONFIG_CATEGORY_NETWORK_CORS)
         .described("Enable runtime CORS handling for cross-origin browser requests");
-    /// Comma-separated CORS origin whitelist.
+    /// JSON array of allowed CORS origins.
     pub const CORS_ALLOWED_ORIGINS: CorsOrigins = ("cors_allowed_origins", CorsOrigins::default)
         .i18n("settings_item_cors_allowed_origins_label", "settings_item_cors_allowed_origins_desc")
         .in_category(CONFIG_CATEGORY_NETWORK_CORS)
-        .described("Comma-separated CORS origin whitelist")
+        .described("JSON array of allowed CORS origins")
         .validated_with(check_origins_against_credentials);
     /// Whether CORS responses include Access-Control-Allow-Credentials.
     pub const CORS_ALLOW_CREDENTIALS: bool = ("cors_allow_credentials", || false)
@@ -50,8 +55,9 @@ aster_forge_config::define_config_group! {
 /// The name of `cors_allowed_origins` in a refusal.
 const ORIGINS_SETTING: &str = "cors_allowed_origins";
 
-/// The origins CORS admits: a comma-separated list of http(s) origins, `*` alone for every
-/// origin, or empty for none. Stored normalized: origins lower-cased, sorted and deduplicated.
+/// The origins CORS admits: a JSON array of http(s) or browser extension origins, `["*"]` for
+/// every origin, or `[]` for none. Stored normalized: origins lower-cased, sorted and
+/// deduplicated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CorsOrigins(CorsAllowedOrigins);
 
@@ -74,15 +80,23 @@ impl FromStr for CorsOrigins {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let refuse = |problem| SettingValueError::new(ORIGINS_SETTING, problem);
+        let entries = value
+            .parse::<StringList>()
+            .map_err(|problem| refuse(SettingValueProblem::Shape(problem)))?
+            .0;
         let mut origins = BTreeSet::new();
         let mut wildcard = false;
-        for (index, origin) in value.split(',').map(str::trim).enumerate() {
+        for (index, entry) in entries.iter().enumerate() {
+            let origin = entry.trim();
             if origin.is_empty() {
                 continue;
             }
-            let normalized =
-                aster_forge_utils::url::normalize_origin(origin, OriginWildcard::Allowed)
-                    .map_err(|_| refuse(SettingValueProblem::InvalidOrigin { index }))?;
+            let normalized = normalize_origin_with_additional_schemes(
+                origin,
+                OriginWildcard::Allowed,
+                BROWSER_EXTENSION_ORIGIN_SCHEMES,
+            )
+            .map_err(|_| refuse(SettingValueProblem::InvalidOrigin { index }))?;
             if normalized == "*" {
                 wildcard = true;
             } else {
@@ -102,16 +116,18 @@ impl FromStr for CorsOrigins {
 
 impl fmt::Display for CorsOrigins {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0 {
-            CorsAllowedOrigins::None => Ok(()),
-            CorsAllowedOrigins::Any => formatter.write_str("*"),
-            CorsAllowedOrigins::List(origins) => formatter.write_str(&origins.join(",")),
-        }
+        let origins: Vec<&str> = match &self.0 {
+            CorsAllowedOrigins::None => Vec::new(),
+            CorsAllowedOrigins::Any => vec!["*"],
+            CorsAllowedOrigins::List(origins) => origins.iter().map(String::as_str).collect(),
+        };
+        let json = serde_json::to_string(&origins).map_err(|_| fmt::Error)?;
+        formatter.write_str(&json)
     }
 }
 
 impl SettingValue for CorsOrigins {
-    const VALUE_TYPE: ConfigValueType = ConfigValueType::String;
+    const VALUE_TYPE: ConfigValueType = ConfigValueType::StringArray;
 }
 
 /// The write checks of `cors_allowed_origins` and `cors_allow_credentials`: the
