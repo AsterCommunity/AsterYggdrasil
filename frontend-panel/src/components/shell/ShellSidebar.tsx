@@ -222,8 +222,7 @@ export function ShellSidebarBrand({
 			)}
 		>
 			<Link
-				reloadDocument
-				to="/"
+				to={accountPaths.home}
 				className={cn(
 					"group flex min-w-0 items-center gap-3",
 					collapsed && "justify-center gap-0",
