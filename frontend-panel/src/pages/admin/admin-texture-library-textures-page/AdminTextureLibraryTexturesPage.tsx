@@ -2,14 +2,13 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { TextureLibrarySectionNav } from "@/components/admin/TextureLibrarySectionNav";
-import { AdminFilterToolbar } from "@/components/common/AdminFilterToolbar";
 import { AdminTableList } from "@/components/common/AdminTableList";
+import { FilterToolbar } from "@/components/common/FilterToolbar";
 import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Icon } from "@/components/ui/icon";
-import { Input } from "@/components/ui/input";
 import {
 	Select,
 	SelectContent,
@@ -205,87 +204,90 @@ export default function AdminTextureLibraryTexturesPage({
 				)}
 				rows={8}
 				toolbar={
-					<AdminFilterToolbar
+					<FilterToolbar
 						activeFilterCount={activeFilterCount}
-						inline
 						onResetFilters={resetFilters}
+						search={{
+							value: keyword,
+							onChange: (value) => setFilters({ keyword: value }),
+							placeholder: t(
+								"admin.textureLibraryTexturesPage.searchPlaceholder",
+							),
+						}}
 					>
-						<div className="relative min-w-[220px] flex-1 md:max-w-sm">
-							<Icon
-								name="MagnifyingGlass"
-								className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-							/>
-							<Input
-								value={keyword}
-								onChange={(event) =>
+						<div className="grid gap-1.5">
+							<div className="text-xs font-medium text-muted-foreground">
+								{t("admin.textureLibraryTexturesPage.typeLabel")}
+							</div>
+							<TextureSelect
+								ariaLabel={t("admin.textureLibraryTexturesPage.typeLabel")}
+								value={textureType}
+								options={[
+									{
+										label: t("admin.textureLibraryTexturesPage.allTypes"),
+										value: ALL_VALUE,
+									},
+									{ label: t("wardrobe.type.skin"), value: "skin" },
+									{ label: t("wardrobe.type.cape"), value: "cape" },
+								]}
+								onChange={(value) =>
 									setFilters({
-										keyword: event.currentTarget.value,
+										textureType: value as FilterValue<MinecraftTextureType>,
 									})
 								}
-								placeholder={t(
-									"admin.textureLibraryTexturesPage.searchPlaceholder",
-								)}
-								className="pl-9"
 							/>
 						</div>
-						<TextureSelect
-							ariaLabel={t("admin.textureLibraryTexturesPage.typeLabel")}
-							value={textureType}
-							options={[
-								{
-									label: t("admin.textureLibraryTexturesPage.allTypes"),
-									value: ALL_VALUE,
-								},
-								{ label: t("wardrobe.type.skin"), value: "skin" },
-								{ label: t("wardrobe.type.cape"), value: "cape" },
-							]}
-							onChange={(value) =>
-								setFilters({
-									textureType: value as FilterValue<MinecraftTextureType>,
-								})
-							}
-						/>
-						<TextureSelect
-							ariaLabel={t("admin.textureLibraryTexturesPage.statusLabel")}
-							value={libraryStatus}
-							options={[
-								{
-									label: t("admin.textureLibraryTexturesPage.allStatuses"),
-									value: ALL_VALUE,
-								},
-								...libraryStatusOptions(t),
-							]}
-							onChange={(value) =>
-								setFilters({
-									libraryStatus:
-										value as FilterValue<MinecraftTextureLibraryStatus>,
-								})
-							}
-						/>
-						<TextureSelect
-							ariaLabel={t("admin.textureLibraryTexturesPage.publishedLabel")}
-							value={published}
-							options={[
-								{
-									label: t("admin.textureLibraryTexturesPage.allPublished"),
-									value: ALL_VALUE,
-								},
-								{
-									label: t("admin.textureLibraryTexturesPage.publishedOnly"),
-									value: "published",
-								},
-								{
-									label: t("admin.textureLibraryTexturesPage.notPublished"),
-									value: "not_published",
-								},
-							]}
-							onChange={(value) =>
-								setFilters({
-									published: value as PublishedFilter,
-								})
-							}
-						/>
-					</AdminFilterToolbar>
+						<div className="grid gap-1.5">
+							<div className="text-xs font-medium text-muted-foreground">
+								{t("admin.textureLibraryTexturesPage.statusLabel")}
+							</div>
+							<TextureSelect
+								ariaLabel={t("admin.textureLibraryTexturesPage.statusLabel")}
+								value={libraryStatus}
+								options={[
+									{
+										label: t("admin.textureLibraryTexturesPage.allStatuses"),
+										value: ALL_VALUE,
+									},
+									...libraryStatusOptions(t),
+								]}
+								onChange={(value) =>
+									setFilters({
+										libraryStatus:
+											value as FilterValue<MinecraftTextureLibraryStatus>,
+									})
+								}
+							/>
+						</div>
+						<div className="grid gap-1.5">
+							<div className="text-xs font-medium text-muted-foreground">
+								{t("admin.textureLibraryTexturesPage.publishedLabel")}
+							</div>
+							<TextureSelect
+								ariaLabel={t("admin.textureLibraryTexturesPage.publishedLabel")}
+								value={published}
+								options={[
+									{
+										label: t("admin.textureLibraryTexturesPage.allPublished"),
+										value: ALL_VALUE,
+									},
+									{
+										label: t("admin.textureLibraryTexturesPage.publishedOnly"),
+										value: "published",
+									},
+									{
+										label: t("admin.textureLibraryTexturesPage.notPublished"),
+										value: "not_published",
+									},
+								]}
+								onChange={(value) =>
+									setFilters({
+										published: value as PublishedFilter,
+									})
+								}
+							/>
+						</div>
+					</FilterToolbar>
 				}
 			/>
 
@@ -329,7 +331,7 @@ export function TextureSelect({
 				if (nextValue) onChange(nextValue);
 			}}
 		>
-			<SelectTrigger width="compact" aria-label={ariaLabel}>
+			<SelectTrigger width="full" aria-label={ariaLabel}>
 				<SelectValue />
 			</SelectTrigger>
 			<SelectContent align="start">

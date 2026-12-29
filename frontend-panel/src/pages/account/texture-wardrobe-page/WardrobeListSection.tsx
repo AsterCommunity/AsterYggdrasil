@@ -1,13 +1,11 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { DateTimeText } from "@/components/common/DateTimeText";
+import { FilterToolbar } from "@/components/common/FilterToolbar";
 import { ListPagination } from "@/components/common/ListPagination";
 import { Button } from "@/components/ui/button";
-import { Icon } from "@/components/ui/icon";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TextureTagFilterPopover } from "@/components/yggdrasil/TextureTagFilterPopover";
-import { cn } from "@/lib/utils";
+import { TextureTagFilterPanel } from "@/components/yggdrasil/TextureTagFilterPanel";
 import type {
 	MinecraftTextureTagInfo,
 	MinecraftWardrobeTextureMetadata,
@@ -98,63 +96,62 @@ export function WardrobeListSection({
 
 	return (
 		<section className="min-w-0 self-start overflow-hidden rounded-lg border border-border/70 bg-card shadow-xs">
-			<div className="flex flex-wrap items-center gap-2 border-b border-border/70 bg-muted/35 p-3">
-				<div className="relative min-w-40 flex-1">
-					<Icon
-						name={searchBusy ? "Spinner" : "MagnifyingGlass"}
-						aria-hidden="true"
-						data-testid={
-							searchBusy ? "wardrobe-search-spinner" : "wardrobe-search-icon"
-						}
-						className={cn(
-							"absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground",
-							searchBusy && "animate-spin text-emerald-500",
-						)}
-					/>
-					<Input
-						value={query}
-						placeholder={t("wardrobe.searchPlaceholder")}
-						className="pl-8"
-						onChange={(event) => onQueryChange(event.currentTarget.value)}
-					/>
-				</div>
-				<TextureTagFilterPopover
+			<div className="border-b border-border/70 bg-muted/35 p-3">
+				<FilterToolbar
+					activeFilterCount={
+						selectedTags.length + (textureTypeFilter !== "all" ? 1 : 0)
+					}
 					open={tagFilterOpen}
-					selectedIds={draftTagIds}
-					selectedTags={selectedTags}
-					searchMethod={tagSearchMethod}
-					hasMore={hasMoreTags}
-					loading={tagLoading}
-					tags={tags}
-					textureType={textureTypeFilter}
-					testId="wardrobe-tag-filter-popover"
-					onClear={onClearTagFilter}
-					onLoadMore={onLoadMoreTags}
 					onOpenChange={onOpenTagFilter}
-					onSearchQueryChange={onSearchQueryChange}
-					onSearchMethodChange={onChangeTagSearchMethod}
-					onSelectedIdsChange={onSelectedTagIdsChange}
-					onTextureTypeChange={onTextureTypeChange}
-				/>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					className="shrink-0"
-					onClick={onReload}
-					disabled={loading || uploading}
+					onResetFilters={onClearTagFilter}
+					search={{
+						value: query,
+						onChange: onQueryChange,
+						placeholder: t("wardrobe.searchPlaceholder"),
+						busy: searchBusy,
+						testId: "wardrobe-search",
+					}}
+					contentClassName="flex max-h-[min(34rem,calc(100dvh-2rem))] w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 overflow-hidden"
+					contentTestId="wardrobe-tag-filter-popover"
+					actions={
+						<>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								className="shrink-0"
+								onClick={onReload}
+								disabled={loading || uploading}
+							>
+								{loading ? t("common.loading") : t("common.refresh")}
+							</Button>
+							<Button
+								type="button"
+								size="sm"
+								className="shrink-0"
+								onClick={onUpload}
+								disabled={uploading}
+							>
+								{t("wardrobe.uploadTab")}
+							</Button>
+						</>
+					}
 				>
-					{loading ? t("common.loading") : t("common.refresh")}
-				</Button>
-				<Button
-					type="button"
-					size="sm"
-					className="shrink-0"
-					onClick={onUpload}
-					disabled={uploading}
-				>
-					{t("wardrobe.uploadTab")}
-				</Button>
+					<TextureTagFilterPanel
+						hasMore={hasMoreTags}
+						loading={tagLoading}
+						searchMethod={tagSearchMethod}
+						selectedIds={draftTagIds}
+						selectedTags={selectedTags}
+						tags={tags}
+						textureType={textureTypeFilter}
+						onLoadMore={onLoadMoreTags}
+						onSearchMethodChange={onChangeTagSearchMethod}
+						onSearchQueryChange={onSearchQueryChange}
+						onSelectedIdsChange={onSelectedTagIdsChange}
+						onTextureTypeChange={onTextureTypeChange}
+					/>
+				</FilterToolbar>
 			</div>
 
 			<div className="max-h-[min(42rem,calc(100dvh-18rem))] min-h-[24rem] overflow-y-auto p-3">

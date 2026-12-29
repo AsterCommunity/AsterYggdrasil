@@ -2,6 +2,7 @@ import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { MinecraftProfilesPageController } from "@/components/account/profiles-page/useMinecraftProfilesPageController";
 import { PROFILE_PAGE_SIZE_OPTIONS } from "@/components/account/profiles-page/useMinecraftProfilesPageController";
+import { FilterToolbar } from "@/components/common/FilterToolbar";
 import { ListPagination } from "@/components/common/ListPagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -79,27 +80,17 @@ export function ProfileListSection({
 					<Icon name="User" className="size-4 text-primary" />
 					{t("profiles.directoryTitle")}
 				</div>
-				<div className="relative sm:w-64">
-					<Icon
-						name={searchBusy ? "Spinner" : "MagnifyingGlass"}
-						aria-hidden="true"
-						data-testid={
-							searchBusy ? "profile-search-spinner" : "profile-search-icon"
-						}
-						className={cn(
-							"absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground",
-							searchBusy && "animate-spin text-primary",
-						)}
-					/>
-					<Input
-						value={query}
-						placeholder={t("profiles.searchPlaceholder")}
-						className="rounded-xl pl-9"
-						onChange={(event) =>
-							dispatch({ type: "query", value: event.currentTarget.value })
-						}
-					/>
-				</div>
+				<FilterToolbar
+					className="sm:w-72"
+					search={{
+						value: query,
+						onChange: (value) => dispatch({ type: "query", value }),
+						placeholder: t("profiles.searchPlaceholder"),
+						busy: searchBusy,
+						inputClassName: "rounded-xl",
+						testId: "profile-search",
+					}}
+				/>
 			</div>
 
 			<div className="mt-5 grid gap-4">

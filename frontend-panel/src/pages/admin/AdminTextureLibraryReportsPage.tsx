@@ -2,7 +2,6 @@ import { type FormEvent, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { TextureLibrarySectionNav } from "@/components/admin/TextureLibrarySectionNav";
-import { AdminFilterToolbar } from "@/components/common/AdminFilterToolbar";
 import {
 	ADMIN_TABLE_MUTED_TEXT_CLASS,
 	AdminTableCell,
@@ -12,6 +11,7 @@ import {
 } from "@/components/common/AdminTable";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { DateTimeText } from "@/components/common/DateTimeText";
+import { FilterToolbar } from "@/components/common/FilterToolbar";
 import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
@@ -33,6 +33,7 @@ import {
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
+	SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TextureLibraryTextureAvatar } from "@/components/yggdrasil/TextureLibraryTextureAvatar";
@@ -224,49 +225,62 @@ export default function AdminTextureLibraryReportsPage() {
 				)}
 				rows={8}
 				toolbar={
-					<AdminFilterToolbar
+					<FilterToolbar
 						activeFilterCount={activeFilterCount}
-						inline
 						onResetFilters={() => {
 							setStatus("pending");
 							setReason(ALL_VALUE);
 						}}
 					>
-						<ReportSelect
-							ariaLabel={t("admin.textureLibraryReportsPage.statusLabel")}
-							value={status}
-							options={[
-								{
-									label: t("admin.textureLibraryReportsPage.statusAll"),
-									value: ALL_VALUE,
-								},
-								...REPORT_STATUSES.map((status) => ({
-									label: t(`admin.textureLibraryReportsPage.status.${status}`),
-									value: status,
-								})),
-							]}
-							onChange={(value) => {
-								setStatus(value as FilterValue<MinecraftTextureReportStatus>);
-							}}
-						/>
-						<ReportSelect
-							ariaLabel={t("admin.textureLibraryReportsPage.reasonLabel")}
-							value={reason}
-							options={[
-								{
-									label: t("admin.textureLibraryReportsPage.reasonAll"),
-									value: ALL_VALUE,
-								},
-								...REPORT_REASONS.map((reason) => ({
-									label: t(`admin.textureLibraryReportsPage.reason.${reason}`),
-									value: reason,
-								})),
-							]}
-							onChange={(value) => {
-								setReason(value as FilterValue<MinecraftTextureReportReason>);
-							}}
-						/>
-					</AdminFilterToolbar>
+						<div className="grid gap-1.5">
+							<div className="text-xs font-medium text-muted-foreground">
+								{t("admin.textureLibraryReportsPage.statusLabel")}
+							</div>
+							<ReportSelect
+								ariaLabel={t("admin.textureLibraryReportsPage.statusLabel")}
+								value={status}
+								options={[
+									{
+										label: t("admin.textureLibraryReportsPage.statusAll"),
+										value: ALL_VALUE,
+									},
+									...REPORT_STATUSES.map((status) => ({
+										label: t(
+											`admin.textureLibraryReportsPage.status.${status}`,
+										),
+										value: status,
+									})),
+								]}
+								onChange={(value) => {
+									setStatus(value as FilterValue<MinecraftTextureReportStatus>);
+								}}
+							/>
+						</div>
+						<div className="grid gap-1.5">
+							<div className="text-xs font-medium text-muted-foreground">
+								{t("admin.textureLibraryReportsPage.reasonLabel")}
+							</div>
+							<ReportSelect
+								ariaLabel={t("admin.textureLibraryReportsPage.reasonLabel")}
+								value={reason}
+								options={[
+									{
+										label: t("admin.textureLibraryReportsPage.reasonAll"),
+										value: ALL_VALUE,
+									},
+									...REPORT_REASONS.map((reason) => ({
+										label: t(
+											`admin.textureLibraryReportsPage.reason.${reason}`,
+										),
+										value: reason,
+									})),
+								]}
+								onChange={(value) => {
+									setReason(value as FilterValue<MinecraftTextureReportReason>);
+								}}
+							/>
+						</div>
+					</FilterToolbar>
 				}
 			/>
 
@@ -545,17 +559,16 @@ function ReportSelect({
 }) {
 	return (
 		<Select
+			items={options}
 			value={value}
 			onValueChange={(nextValue) => {
 				if (nextValue !== null) onChange(nextValue);
 			}}
 		>
-			<SelectTrigger className="w-44" aria-label={ariaLabel}>
-				<span data-slot="select-value">
-					{options.find((option) => option.value === value)?.label ?? value}
-				</span>
+			<SelectTrigger width="full" aria-label={ariaLabel}>
+				<SelectValue />
 			</SelectTrigger>
-			<SelectContent>
+			<SelectContent align="start">
 				{options.map((option) => (
 					<SelectItem key={option.value} value={option.value}>
 						{option.label}

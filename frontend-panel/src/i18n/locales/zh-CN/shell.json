@@ -128,6 +128,8 @@
 			"pageSizeOption": "{{count}} 条/页",
 			"previous": "上一页",
 			"previousDisabled": "已经是第一页"
-		}
+		},
+		"showFilters": "筛选",
+		"clearFilters": "清空"
 	}
 }

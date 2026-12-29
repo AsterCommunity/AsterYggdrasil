@@ -194,9 +194,7 @@ async function renderPage() {
 }
 
 async function selectWardrobeType(value: "skin" | "cape") {
-	fireEvent.click(
-		screen.getByRole("button", { name: "wardrobe.tagFilterButton" }),
-	);
+	fireEvent.click(screen.getByRole("button", { name: "admin.showFilters" }));
 	fireEvent.click(
 		await screen.findByRole("button", { name: `wardrobe.type.${value}` }),
 	);
@@ -387,9 +385,7 @@ describe("TextureWardrobePage", () => {
 			]),
 		);
 
-		fireEvent.click(
-			screen.getByRole("button", { name: "wardrobe.tagFilterButton" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "admin.showFilters" }));
 		expect(
 			screen.getByTestId("wardrobe-tag-filter-popover"),
 		).toBeInTheDocument();
@@ -437,9 +433,7 @@ describe("TextureWardrobePage", () => {
 			.mockResolvedValueOnce(tagPage([rareTextureTag()], 1));
 		await renderPage();
 
-		fireEvent.click(
-			screen.getByRole("button", { name: "wardrobe.tagFilterButton" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "admin.showFilters" }));
 		expect(
 			screen.getByTestId("wardrobe-tag-filter-popover"),
 		).toBeInTheDocument();
@@ -483,13 +477,11 @@ describe("TextureWardrobePage", () => {
 			).not.toBeInTheDocument();
 		});
 
-		fireEvent.click(
-			screen.getByRole("button", { name: "wardrobe.tagFilterButton" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "admin.showFilters" }));
 		expect(
 			screen.getByTestId("wardrobe-tag-filter-popover"),
 		).toBeInTheDocument();
-		fireEvent.pointerDown(document.body);
+		fireEvent.click(document.body);
 		await waitFor(() => {
 			expect(
 				screen.queryByTestId("wardrobe-tag-filter-popover"),

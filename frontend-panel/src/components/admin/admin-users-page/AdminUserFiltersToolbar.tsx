@@ -1,7 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { AdminFilterToolbar } from "@/components/common/AdminFilterToolbar";
-import { Icon } from "@/components/ui/icon";
-import { Input } from "@/components/ui/input";
+import { FilterToolbar } from "@/components/common/FilterToolbar";
 import {
 	Select,
 	SelectContent,
@@ -47,73 +45,77 @@ export function AdminUserFiltersToolbar({
 	const { t } = useTranslation();
 
 	return (
-		<AdminFilterToolbar
+		<FilterToolbar
 			activeFilterCount={activeFilterCount}
-			inline
 			onResetFilters={onResetFilters}
+			search={{
+				value: keyword,
+				onChange: onKeywordChange,
+				placeholder: t("admin.users.searchPlaceholder"),
+			}}
 		>
-			<div className="relative min-w-[240px] flex-1 md:max-w-sm">
-				<Icon
-					name="MagnifyingGlass"
-					className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-				/>
-				<Input
-					value={keyword}
-					onChange={(event) => onKeywordChange(event.target.value)}
-					placeholder={t("admin.users.searchPlaceholder")}
-					className="pl-9"
-				/>
+			<div className="grid gap-1.5">
+				<div className="text-xs font-medium text-muted-foreground">
+					{t("admin.users.roleLabel")}
+				</div>
+				<Select items={roleOptions} value={role} onValueChange={onRoleChange}>
+					<SelectTrigger width="full" aria-label={t("admin.users.roleLabel")}>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent align="start">
+						{roleOptions.map((option) => (
+							<SelectItem key={option.value} value={option.value}>
+								{option.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
 			</div>
-			<Select items={roleOptions} value={role} onValueChange={onRoleChange}>
-				<SelectTrigger width="compact" aria-label={t("admin.users.roleLabel")}>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent align="start">
-					{roleOptions.map((option) => (
-						<SelectItem key={option.value} value={option.value}>
-							{option.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-			<Select
-				items={statusOptions}
-				value={status}
-				onValueChange={onStatusChange}
-			>
-				<SelectTrigger
-					width="compact"
-					aria-label={t("admin.users.statusLabel")}
+			<div className="grid gap-1.5">
+				<div className="text-xs font-medium text-muted-foreground">
+					{t("admin.users.statusLabel")}
+				</div>
+				<Select
+					items={statusOptions}
+					value={status}
+					onValueChange={onStatusChange}
 				>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent align="start">
-					{statusOptions.map((option) => (
-						<SelectItem key={option.value} value={option.value}>
-							{option.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-			<Select
-				items={standingOptions}
-				value={standing}
-				onValueChange={onStandingChange}
-			>
-				<SelectTrigger
-					width="compact"
-					aria-label={t("admin.users.emailStandingFilterLabel")}
+					<SelectTrigger width="full" aria-label={t("admin.users.statusLabel")}>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent align="start">
+						{statusOptions.map((option) => (
+							<SelectItem key={option.value} value={option.value}>
+								{option.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+			<div className="grid gap-1.5">
+				<div className="text-xs font-medium text-muted-foreground">
+					{t("admin.users.emailStandingFilterLabel")}
+				</div>
+				<Select
+					items={standingOptions}
+					value={standing}
+					onValueChange={onStandingChange}
 				>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent align="start">
-					{standingOptions.map((option) => (
-						<SelectItem key={option.value} value={option.value}>
-							{option.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</AdminFilterToolbar>
+					<SelectTrigger
+						width="full"
+						aria-label={t("admin.users.emailStandingFilterLabel")}
+					>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent align="start">
+						{standingOptions.map((option) => (
+							<SelectItem key={option.value} value={option.value}>
+								{option.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+		</FilterToolbar>
 	);
 }

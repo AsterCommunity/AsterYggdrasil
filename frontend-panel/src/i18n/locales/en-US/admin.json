@@ -111,10 +111,6 @@
 				"noSummary": "The latest health check reported an issue without component details."
 			}
 		},
-		"showFilters": "Filters",
-		"hideFilters": "Hide filters",
-		"filtersActive": "Filters active",
-		"clearFilters": "Clear",
 		"common": {
 			"any": "Any",
 			"asc": "Ascending",

@@ -1,15 +1,15 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { FilterToolbar } from "@/components/common/FilterToolbar";
 import { ListPagination } from "@/components/common/ListPagination";
 import { AppFooter } from "@/components/layout/AppFooter";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PublicTextureHeaderActions } from "@/components/yggdrasil/PublicTextureHeaderActions";
-import { TextureTagFilterPopover } from "@/components/yggdrasil/TextureTagFilterPopover";
+import { TextureTagFilterPanel } from "@/components/yggdrasil/TextureTagFilterPanel";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
 import { cn } from "@/lib/utils";
@@ -115,50 +115,49 @@ export default function PublicTextureLibraryPage() {
 										{t("wardrobe.type.cape")}
 									</LibraryTypeButton>
 								</div>
-								<form
-									className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center"
-									onSubmit={submitSearch}
-								>
-									<div className="relative sm:w-80">
-										<Icon
-											name="MagnifyingGlass"
-											aria-hidden="true"
-											className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-										/>
-										<Input
-											value={query}
-											placeholder={t("library.searchPlaceholder")}
-											className="bg-white/82 pl-8 dark:bg-white/8"
-											onChange={(event) => setQuery(event.currentTarget.value)}
-										/>
-									</div>
-									<TextureTagFilterPopover
+								<form className="min-w-0 flex-1" onSubmit={submitSearch}>
+									<FilterToolbar
+										activeFilterCount={selectedTags.length}
 										open={tagFilterOpen}
-										searchMethod={tagSearchMethod}
-										selectedIds={draftTagIds}
-										selectedTags={selectedTags}
-										hasMore={hasMoreTags}
-										loading={tagLoading}
-										tags={tags}
-										testId="library-tag-filter-popover"
-										onClear={clearTagFilter}
-										onLoadMore={loadMoreTags}
 										onOpenChange={setTagFilterOpen}
-										onSearchQueryChange={searchTags}
-										onSearchMethodChange={changeTagSearchMethod}
-										onSelectedIdsChange={setDraftTagIds}
-									/>
-									<Button type="submit" variant="outline" size="sm">
-										{t("library.searchAction")}
-									</Button>
-									<Button
-										type="button"
-										size="sm"
-										disabled={loading}
-										onClick={() => void list.reload()}
+										onResetFilters={clearTagFilter}
+										search={{
+											value: query,
+											onChange: setQuery,
+											placeholder: t("library.searchPlaceholder"),
+											inputClassName: "bg-white/82 dark:bg-white/8",
+										}}
+										contentClassName="flex max-h-[min(34rem,calc(100dvh-2rem))] w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 overflow-hidden"
+										contentTestId="library-tag-filter-popover"
+										actions={
+											<>
+												<Button type="submit" variant="outline" size="sm">
+													{t("library.searchAction")}
+												</Button>
+												<Button
+													type="button"
+													size="sm"
+													disabled={loading}
+													onClick={() => void list.reload()}
+												>
+													{loading ? t("common.loading") : t("common.refresh")}
+												</Button>
+											</>
+										}
 									>
-										{loading ? t("common.loading") : t("common.refresh")}
-									</Button>
+										<TextureTagFilterPanel
+											hasMore={hasMoreTags}
+											loading={tagLoading}
+											searchMethod={tagSearchMethod}
+											selectedIds={draftTagIds}
+											selectedTags={selectedTags}
+											tags={tags}
+											onLoadMore={loadMoreTags}
+											onSearchMethodChange={changeTagSearchMethod}
+											onSearchQueryChange={searchTags}
+											onSelectedIdsChange={setDraftTagIds}
+										/>
+									</FilterToolbar>
 								</form>
 							</div>
 

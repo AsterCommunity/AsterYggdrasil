@@ -111,10 +111,6 @@
 				"noSummary": "最近一次健康检查报告了异常，但没有组件详情"
 			}
 		},
-		"showFilters": "筛选",
-		"hideFilters": "收起筛选",
-		"filtersActive": "筛选条件已生效",
-		"clearFilters": "清空",
 		"common": {
 			"any": "任意",
 			"asc": "升序",

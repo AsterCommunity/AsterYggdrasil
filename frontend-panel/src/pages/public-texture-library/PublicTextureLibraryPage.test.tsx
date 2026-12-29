@@ -315,9 +315,7 @@ describe("PublicTextureLibraryPage", () => {
 	it("filters public textures by administrator tag", async () => {
 		await renderPage();
 
-		fireEvent.click(
-			screen.getByRole("button", { name: "wardrobe.tagFilterButton" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "admin.showFilters" }));
 		expect(
 			screen.getByTestId("library-tag-filter-popover"),
 		).toBeInTheDocument();

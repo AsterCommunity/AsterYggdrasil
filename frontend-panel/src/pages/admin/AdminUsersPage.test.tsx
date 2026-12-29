@@ -118,16 +118,18 @@ describe("AdminUsersPage", () => {
 		).toHaveAttribute("href", "/app/admin/users/invitations");
 	});
 
-	it("adopts a restored URL keyword as the filter on mount", async () => {
+	it("adopts a restored URL keyword as the always-visible filter on mount", async () => {
 		renderPage({ initialEntries: ["/app/admin/users?keyword=deep-link"] });
 
-		// The filter panel starts collapsed; the input mounts on expand.
-		// A restored keyword shows as a count badge in the toggle name.
-		fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
+		// The search field stays visible; a restored keyword shows as a count
+		// badge on the filter trigger.
 		const input = await screen.findByPlaceholderText(
 			"Search username or email",
 		);
 		expect(input).toHaveValue("deep-link");
+		expect(screen.getByRole("button", { name: /^Filters/ })).toHaveTextContent(
+			"1",
+		);
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ keyword: "deep-link" }),
@@ -138,8 +140,9 @@ describe("AdminUsersPage", () => {
 	it("pushes a restored URL standing into the listing on mount", async () => {
 		renderPage({ initialEntries: ["/app/admin/users?standing=proven"] });
 
-		fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
-
+		expect(screen.getByRole("button", { name: /^Filters/ })).toHaveTextContent(
+			"1",
+		);
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ standing: "proven" }),
@@ -147,7 +150,7 @@ describe("AdminUsersPage", () => {
 		});
 	});
 
-	it("commits a standing choice to the listing from the filter panel", async () => {
+	it("commits a standing choice to the listing from the filter popover", async () => {
 		renderPage();
 
 		// Base UI's SelectItem commits only a pointer-down-backed click (its
@@ -180,7 +183,9 @@ describe("AdminUsersPage", () => {
 	it("commits typed keywords to the URL after the debounce", async () => {
 		renderPage();
 
-		fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
+		expect(
+			await screen.findByRole("button", { name: "Filters" }),
+		).toBeInTheDocument();
 		const input = await screen.findByPlaceholderText(
 			"Search username or email",
 		);
@@ -197,7 +202,6 @@ describe("AdminUsersPage", () => {
 	it("retires the user draft when navigation changes the URL keyword", async () => {
 		renderPage({ withExternalNavigateProbe: true });
 
-		fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
 		const input = await screen.findByPlaceholderText(
 			"Search username or email",
 		);
@@ -221,7 +225,6 @@ describe("AdminUsersPage", () => {
 	it("lets external navigation win over a debounce that has not settled yet", async () => {
 		renderPage({ withExternalNavigateProbe: true });
 
-		fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
 		const input = await screen.findByPlaceholderText(
 			"Search username or email",
 		);
@@ -255,7 +258,6 @@ describe("AdminUsersPage", () => {
 	it("keeps the raw draft when a trailing-space commit serializes trimmed", async () => {
 		renderPage();
 
-		fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
 		const input = await screen.findByPlaceholderText(
 			"Search username or email",
 		);
@@ -282,8 +284,10 @@ describe("AdminUsersPage", () => {
 			withExternalNavigateProbe: true,
 		});
 
-		// A restored keyword shows as a count badge in the toggle name.
-		fireEvent.click(await screen.findByRole("button", { name: /^Filters/ }));
+		// A restored keyword shows as a count badge on the filter trigger.
+		expect(screen.getByRole("button", { name: /^Filters/ })).toHaveTextContent(
+			"1",
+		);
 		const input = await screen.findByPlaceholderText(
 			"Search username or email",
 		);

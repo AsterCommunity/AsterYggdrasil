@@ -289,11 +289,7 @@
 		"size": "Size",
 		"created": "Created",
 		"tagFilterAll": "All tags",
-		"tagFilterButton": "Filter",
-		"filterTitle": "Filters",
 		"filterTypeAll": "All",
-		"filterSelected": "{{count}} selected",
-		"tagFilterClear": "Clear",
 		"tagSearchMethod": {
 			"all": "Match all",
 			"any": "Match any"
