@@ -8,7 +8,7 @@ use aster_forge_cache::CacheBackend;
 use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
 use aster_forge_db::clock::Clock;
 use aster_forge_mail::{MailOutboxStore, MailSender};
-use aster_forge_metrics::SharedMetricsRecorder;
+use aster_yggdrasil_metrics::SharedMetricsRecorder;
 use sea_orm::DatabaseConnection;
 
 use super::state::AppState;

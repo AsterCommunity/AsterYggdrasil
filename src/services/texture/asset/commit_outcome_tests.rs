@@ -84,8 +84,14 @@ async fn postgres_state_and_owner() -> (
         },
         ..Default::default()
     });
+    let handles = aster_forge_db::DbHandles::single(db.clone());
     let state = crate::runtime::test_support::setup_state_with_config(
-        crate::runtime::test_support::TestDatabase { db, ready, clock },
+        crate::runtime::test_support::TestDatabase {
+            db,
+            handles,
+            ready,
+            clock,
+        },
         config,
     )
     .await;

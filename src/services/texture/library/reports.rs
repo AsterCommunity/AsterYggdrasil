@@ -36,7 +36,10 @@ pub async fn create_texture_library_report<S>(
     message: Option<String>,
 ) -> Result<TextureReportInfo>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
+    S: DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
+        + crate::runtime::AccountRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(

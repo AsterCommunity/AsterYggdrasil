@@ -77,13 +77,16 @@ pub async fn ready(
     tracing::debug!("serving readiness probe");
     if role.as_ref().is_some_and(|role| !role.ready()) {
         tracing::debug!("readiness probe rejected: process role is not ready");
+        state.metrics().role_readiness(false);
         return HttpResponse::ServiceUnavailable().json(ApiResponse::<()>::error_body(
             AsterErrorCode::RuntimeUnavailable,
             READY_ROLE_NOT_READY_MESSAGE,
             Some(true),
         ));
     }
-    match health::check_ready(state.get_ref()).await {
+    let result = health::check_ready(state.get_ref()).await;
+    state.metrics().role_readiness(result.is_ok());
+    match result {
         Ok(_) => {
             tracing::debug!("readiness probe succeeded");
             HttpResponse::Ok().json(ApiResponse::ok(status_response("ready")))

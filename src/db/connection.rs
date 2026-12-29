@@ -2,7 +2,7 @@
 
 use crate::errors::{AsterError, Result};
 use aster_forge_db::{DatabaseConfig, DbWriter};
-use aster_forge_metrics::SharedMetricsRecorder;
+use aster_yggdrasil_metrics::SharedMetricsRecorder;
 
 /// Opens the writer for `config`, recording DB client metrics when the shared
 /// recorder has a provider. The reader attaches after the migrations
@@ -13,7 +13,7 @@ use aster_forge_metrics::SharedMetricsRecorder;
 /// unsupported server version, classified by Forge ([`aster_forge_db::DbOpenError`]).
 pub async fn open(config: &DatabaseConfig, metrics: &SharedMetricsRecorder) -> Result<DbWriter> {
     let mut opener = config.opener();
-    if let Some(provider) = metrics.provider() {
+    if let Some(provider) = metrics.forge_recorder().provider() {
         let db_metrics = aster_forge_metrics::DbClientMetrics::new(&provider)
             .map_err(|error| AsterError::config_error(error.to_string()))?;
         opener = opener.metrics(std::sync::Arc::new(db_metrics));
@@ -27,6 +27,6 @@ pub async fn open(config: &DatabaseConfig, metrics: &SharedMetricsRecorder) -> R
 pub(crate) async fn open_test_writer(
     config: &DatabaseConfig,
 ) -> Result<sea_orm::DatabaseConnection> {
-    let writer = open(config, &aster_forge_metrics::NoopMetrics::arc()).await?;
+    let writer = open(config, &aster_yggdrasil_metrics::NoopMetrics::arc()).await?;
     Ok(writer.writer().clone())
 }

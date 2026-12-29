@@ -19,7 +19,7 @@ use utoipa::ToSchema;
 
 use crate::api::error_code::AsterErrorCode;
 use crate::errors::{AsterError, Result};
-use crate::runtime::{CaptchaRuntimeState, RuntimeConfigRuntimeState};
+use crate::runtime::{CaptchaRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState};
 
 pub use aster_forge_auth::captcha::CaptchaRequirement;
 
@@ -72,24 +72,43 @@ pub struct CaptchaChallengeResponse {
 ///
 /// [`AsterError`] mapped from the kernel: a render failure answers
 /// `503 auth.captcha_unavailable`.
-pub async fn issue_challenge(state: &impl CaptchaRuntimeState) -> Result<CaptchaChallengeResponse> {
-    match state.captcha().challenge().await.map_err(captcha_error)? {
+pub async fn issue_challenge<S>(state: &S) -> Result<CaptchaChallengeResponse>
+where
+    S: CaptchaRuntimeState + MetricsRuntimeState,
+{
+    let challenge = state.captcha().challenge().await.map_err(captcha_error);
+    let challenge = match challenge {
+        Ok(challenge) => challenge,
+        Err(error) => {
+            state
+                .metrics()
+                .record_captcha_event("challenge", captcha_failure_status(&error));
+            return Err(error);
+        }
+    };
+    match challenge {
         CaptchaChallenge::Image {
             challenge_id,
             image_data_uri,
             mime,
             expires_in,
-        } => Ok(CaptchaChallengeResponse {
-            challenge_id,
-            image_base64: image_data_uri,
-            mime: mime.to_owned(),
-            expires_in,
-        }),
+        } => {
+            state.metrics().record_captcha_event("challenge", "issued");
+            Ok(CaptchaChallengeResponse {
+                challenge_id,
+                image_base64: image_data_uri,
+                mime: mime.to_owned(),
+                expires_in,
+            })
+        }
         // The kernel is built with the image provider; a widget provider has no challenge
         // route here to serve.
-        CaptchaChallenge::Widget { .. } => Err(AsterError::internal_error(
-            "the captcha provider is a widget, but the challenge route serves images",
-        )),
+        CaptchaChallenge::Widget { .. } => {
+            state.metrics().record_captcha_event("challenge", "failed");
+            Err(AsterError::internal_error(
+                "the captcha provider is a widget, but the challenge route serves images",
+            ))
+        }
     }
 }
 
@@ -99,18 +118,41 @@ pub async fn issue_challenge(state: &impl CaptchaRuntimeState) -> Result<Captcha
 /// # Errors
 ///
 /// [`AsterError`] mapped from the kernel (see [`captcha_error`]).
-pub async fn verify_if_required(
-    state: &impl CaptchaRuntimeState,
+pub async fn verify_if_required<S>(
+    state: &S,
     requirement: CaptchaRequirement,
     challenge_id: Option<&str>,
     answer: Option<&str>,
-) -> Result<()> {
+) -> Result<()>
+where
+    S: CaptchaRuntimeState + MetricsRuntimeState,
+{
     let proof = CaptchaProof::challenge(challenge_id, answer);
-    state
+    let result = state
         .captcha()
         .verify_if_required(requirement, proof)
         .await
-        .map_err(captcha_error)
+        .map_err(captcha_error);
+    let status = match &result {
+        Ok(()) => "passed",
+        Err(error) => captcha_failure_status(error),
+    };
+    state.metrics().record_captcha_event("verify", status);
+    result
+}
+
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only the four CAPTCHA refusal codes have dedicated labels; every other error is generic"
+)]
+fn captcha_failure_status(error: &AsterError) -> &'static str {
+    match error.api_error_code() {
+        AsterErrorCode::AuthCaptchaRequired => "required",
+        AsterErrorCode::AuthCaptchaInvalid => "invalid",
+        AsterErrorCode::AuthCaptchaExpired => "expired",
+        AsterErrorCode::AuthCaptchaUnavailable => "unavailable",
+        _ => "error",
+    }
 }
 
 /// Renders a throwaway captcha image for an administrator's preview of `policy` (their unsaved
@@ -174,5 +216,40 @@ fn captcha_error(error: CaptchaError) -> AsterError {
             )
         }
         CaptchaError::Clock => AsterError::internal_error("captcha clock is before the unix epoch"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::captcha_failure_status;
+    use crate::api::error_code::AsterErrorCode;
+    use crate::errors::AsterError;
+
+    #[test]
+    fn failure_status_maps_every_captcha_code_and_falls_back_to_error() {
+        for (error, expected) in [
+            (
+                AsterError::validation_error_code(AsterErrorCode::AuthCaptchaRequired, "required"),
+                "required",
+            ),
+            (
+                AsterError::validation_error_code(AsterErrorCode::AuthCaptchaInvalid, "invalid"),
+                "invalid",
+            ),
+            (
+                AsterError::validation_error_code(AsterErrorCode::AuthCaptchaExpired, "expired"),
+                "expired",
+            ),
+            (
+                AsterError::service_unavailable_code(
+                    AsterErrorCode::AuthCaptchaUnavailable,
+                    "unavailable",
+                ),
+                "unavailable",
+            ),
+            (AsterError::internal_error("unexpected"), "error"),
+        ] {
+            assert_eq!(captcha_failure_status(&error), expected);
+        }
     }
 }

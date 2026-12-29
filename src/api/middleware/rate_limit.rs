@@ -17,7 +17,6 @@ use std::sync::Arc;
 use actix_web::HttpResponse;
 use actix_web::middleware::Condition;
 use aster_forge_cache::{CacheBackend, GcraFallback, GcraLimiter};
-use aster_forge_metrics::SharedMetricsRecorder;
 use aster_forge_middleware::rate_limit::actix::{
     ClientAddressKeyExtractor, RateLimit, RateLimitTierHandle, RateLimits,
 };
@@ -27,6 +26,7 @@ use aster_forge_middleware::rate_limit::{
 };
 use aster_forge_utils::reverse_dns::ReverseDns;
 use aster_forge_utils::time::TimeSource;
+use aster_yggdrasil_metrics::SharedMetricsRecorder;
 
 use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
@@ -243,7 +243,7 @@ pub async fn start_rate_limiter(
 ///
 /// The provider refused the instruments (registered twice).
 pub fn rate_limit_metrics(recorder: &SharedMetricsRecorder) -> Result<RateLimitMetrics> {
-    Ok(match recorder.provider() {
+    Ok(match recorder.forge_recorder().provider() {
         Some(provider) => RateLimitMetrics::new(Arc::new(
             RateLimitClientMetrics::new(&provider)
                 .map_err(|error| AsterError::config_error(error.to_string()))?,

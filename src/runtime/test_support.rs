@@ -63,6 +63,8 @@ pub async fn default_ip_rate_limits() -> IpRateLimits {
 pub struct TestDatabase {
     /// The migrated writer connection.
     pub db: sea_orm::DatabaseConnection,
+    /// The writer/reader handles the state is built from; may carry DB metrics.
+    pub handles: aster_forge_db::DbHandles,
     /// Forge's proof that its tables were migrated and verified on `db`.
     pub ready: ForgeReady,
     /// The clock the stores connected from `ready` read.
@@ -88,7 +90,27 @@ pub async fn setup_state_with_mailbox(
     config: Arc<Config>,
     mailbox: MemoryMailSender,
 ) -> AppState {
-    let (state, flow_worker) = state_and_flow_worker(database, config, mailbox).await;
+    let (state, flow_worker) = state_and_flow_worker(
+        database,
+        config,
+        mailbox,
+        aster_yggdrasil_metrics::NoopMetrics::arc(),
+    )
+    .await;
+    tokio::spawn(flow_worker.run(std::future::pending()));
+    state
+}
+
+/// [`setup_state_with_mailbox`] with an explicit metrics recorder, for tests that
+/// assert on recorded product and Forge instruments.
+#[cfg(feature = "metrics")]
+pub async fn setup_state_with_metrics(
+    database: TestDatabase,
+    config: Arc<Config>,
+    metrics: aster_yggdrasil_metrics::SharedMetricsRecorder,
+) -> AppState {
+    let (state, flow_worker) =
+        state_and_flow_worker(database, config, MemoryMailSender::default(), metrics).await;
     tokio::spawn(flow_worker.run(std::future::pending()));
     state
 }
@@ -99,15 +121,27 @@ pub async fn setup_state_and_flow_worker(
     database: TestDatabase,
     config: Arc<Config>,
 ) -> (AppState, FlowWorker) {
-    state_and_flow_worker(database, config, MemoryMailSender::default()).await
+    state_and_flow_worker(
+        database,
+        config,
+        MemoryMailSender::default(),
+        aster_yggdrasil_metrics::NoopMetrics::arc(),
+    )
+    .await
 }
 
 async fn state_and_flow_worker(
     database: TestDatabase,
     config: Arc<Config>,
     mailbox: MemoryMailSender,
+    metrics: aster_yggdrasil_metrics::SharedMetricsRecorder,
 ) -> (AppState, FlowWorker) {
-    let TestDatabase { db, ready, clock } = database;
+    let TestDatabase {
+        db: _,
+        handles: db_handles,
+        ready,
+        clock,
+    } = database;
     let system_config = system_config_store(&ready);
     let mail_outbox_store = MailOutboxStore::connect(&ready, RuntimeId::generate())
         .expect("the test mail outbox store should connect");
@@ -116,7 +150,6 @@ async fn state_and_flow_worker(
             .expect("the test task store should connect"),
         PRODUCT_NAMESPACE,
     );
-    let db_handles = aster_forge_db::DbHandles::single(db);
     let audit_store = AuditLogStore::connect(&ready, db_handles.clone())
         .expect("the test audit store should connect");
     crate::services::ops::config::ensure_defaults(&system_config)
@@ -173,10 +206,12 @@ async fn state_and_flow_worker(
             mail_sender: Arc::clone(&mail_sender),
             audit_writer: Arc::clone(&audit_writer),
             audit_store: audit_store.clone(),
+            metrics: metrics.clone(),
         }),
     );
-    let texture_storage = crate::texture_storage::create_texture_store(&config.texture_storage)
-        .expect("test object storage should initialize");
+    let texture_storage =
+        crate::texture_storage::create_texture_store(&config.texture_storage, &metrics)
+            .expect("test object storage should initialize");
     let (accounts, flow_worker) = AccountKernel::connect(
         &ready,
         AccountKernelInputs {
@@ -210,7 +245,7 @@ async fn state_and_flow_worker(
         texture_storage,
         mail_sender,
         config_sync: ConfigSyncRuntime::disabled_for(PRODUCT_NAMESPACE),
-        metrics: aster_forge_metrics::NoopMetrics::arc(),
+        metrics,
         audit_writer,
         audit_store,
         system_config,
@@ -400,7 +435,41 @@ pub async fn connect_in_memory_with_clock(clock: aster_forge_db::clock::Clock) -
     let ready = aster_yggdrasil_migration::Migrator::run(&db, clock.clone(), &secret_keys())
         .await
         .expect("test database migration should run");
-    TestDatabase { db, ready, clock }
+    let handles = aster_forge_db::DbHandles::single(db.clone());
+    TestDatabase {
+        db,
+        handles,
+        ready,
+        clock,
+    }
+}
+
+/// [`connect_in_memory`] opened through the product's database connection path
+/// with `metrics` attached, so query and pool instrumentation is live.
+#[cfg(feature = "metrics")]
+pub async fn connect_in_memory_with_metrics(
+    metrics: &aster_yggdrasil_metrics::SharedMetricsRecorder,
+) -> TestDatabase {
+    let clock = crate::runtime::clock::system_clock();
+    let prepared = crate::db::runtime::prepare_database(
+        &DatabaseConfig {
+            url: "sqlite::memory:".into(),
+            pool_size: 1,
+            retry_count: 0,
+        },
+        metrics,
+        clock.clone(),
+        &secret_keys(),
+    )
+    .await
+    .expect("test database should connect with metrics");
+    let db = prepared.handles.writer().clone();
+    TestDatabase {
+        db,
+        handles: prepared.handles,
+        ready: prepared.ready,
+        clock,
+    }
 }
 
 /// A started audit writer that cannot confirm its records: its table is gone, so the one record

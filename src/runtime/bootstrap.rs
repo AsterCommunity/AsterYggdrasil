@@ -23,6 +23,7 @@ pub struct BootstrappedRuntime {
 
 /// Installs process hooks, loads configuration, initializes logging, and prepares runtime state.
 pub async fn bootstrap(
+    role: crate::runtime::role::ServeRole,
     location: &crate::config::loader::ConfigLocation,
 ) -> crate::errors::Result<BootstrappedRuntime> {
     // Crash reports follow the instance data directory, not the working directory.
@@ -45,7 +46,7 @@ pub async fn bootstrap(
     };
 
     let prepared =
-        crate::runtime::startup::common::prepare_common_state(config, logging_health).await?;
+        crate::runtime::startup::common::prepare_common_state(config, logging_health, role).await?;
 
     Ok(BootstrappedRuntime {
         state: prepared.state,

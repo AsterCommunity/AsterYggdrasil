@@ -11,7 +11,7 @@ use aster_forge_config::system::{ConfigSyncRuntime, SystemConfigStore};
 use aster_forge_db::DbHandles;
 use aster_forge_db::clock::Clock;
 use aster_forge_mail::{MailOutboxStore, MailSender};
-use aster_forge_metrics::SharedMetricsRecorder;
+use aster_yggdrasil_metrics::SharedMetricsRecorder;
 use sea_orm::DatabaseConnection;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

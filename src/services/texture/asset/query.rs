@@ -7,7 +7,9 @@ use tokio::io::AsyncReadExt;
 
 use crate::db::repository::minecraft_texture_repo;
 use crate::errors::{AsterError, Result};
-use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
+use crate::runtime::{
+    CacheRuntimeState, DatabaseRuntimeState, MetricsRuntimeState, TextureStorageRuntimeState,
+};
 use crate::services::texture::{TextureBlob, TextureBlobBytes, is_valid_texture_hash};
 
 /// Looks up a wardrobe texture asset by its SHA-256 hash; `None` for invalid
@@ -42,7 +44,7 @@ pub async fn texture_by_hash<S: DatabaseRuntimeState>(
 /// is caught by the next hit's validation.
 pub async fn texture_blob_by_hash<S>(state: &S, hash: &str) -> Result<Option<TextureBlob>>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + MetricsRuntimeState,
 {
     if !is_valid_texture_hash(hash) {
         tracing::debug!(hash, "texture blob lookup skipped invalid hash");
@@ -58,15 +60,25 @@ where
         )
         .await?
         {
+            state
+                .metrics()
+                .record_cache_event("texture_blob_lookup", "hit");
             tracing::debug!(hash, "texture blob lookup cache hit");
             return Ok(Some(cached));
         }
+        state
+            .metrics()
+            .record_cache_event("texture_blob_lookup", "stale");
         tracing::debug!(
             hash,
             cached_storage_key = %cached.storage_key,
             "texture blob lookup cache entry is stale; refreshing"
         );
         crate::services::texture::cache::lookup::invalidate_texture_blob_lookup(state, hash).await;
+    } else {
+        state
+            .metrics()
+            .record_cache_event("texture_blob_lookup", "miss");
     }
     let blob = minecraft_texture_repo::find_by_hash(state.reader_db(), hash)
         .await?
@@ -129,7 +141,7 @@ async fn texture_serving_granted<C: sea_orm::ConnectionTrait>(db: &C, hash: &str
 /// (the caller answers 404 without cacheable headers).
 pub async fn serving_texture_blob_by_hash<S>(state: &S, hash: &str) -> Result<Option<TextureBlob>>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + MetricsRuntimeState,
 {
     let Some(blob) = texture_blob_by_hash(state, hash).await? else {
         return Ok(None);
@@ -182,15 +194,21 @@ pub async fn read_texture_blob_bytes<S>(
     texture: &TextureBlob,
 ) -> Result<TextureBlobBytes>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState + MetricsRuntimeState,
 {
     if let Some(cached) = crate::services::texture::cache::bytes::get_texture_bytes(hash) {
+        state
+            .metrics()
+            .record_cache_event("texture_blob_bytes", "hit");
         tracing::debug!(hash, "texture blob bytes cache hit");
         return Ok(TextureBlobBytes {
             bytes: cached.bytes,
             content_type: cached.content_type,
         });
     }
+    state
+        .metrics()
+        .record_cache_event("texture_blob_bytes", "miss");
 
     let (bytes, content_type) = match read_texture_object(state, &texture.storage_key).await {
         Ok(object) => object,

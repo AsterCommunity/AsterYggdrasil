@@ -451,7 +451,8 @@ macro_rules! create_test_app {
         use actix_web::{test, web};
 
         let state = $state;
-        let metrics = state.metrics.clone();
+        let metrics =
+            aster_yggdrasil_metrics::MetricsRecorder::forge_recorder(state.metrics.as_ref());
         let rate_limits = state.ip_rate_limits.clone();
         let trusted_proxies = state.config.network_trust.trusted_proxies.clone();
 

@@ -5,7 +5,7 @@ use aster_forge_db::DbHandles;
 use aster_forge_db::clock::Clock;
 use aster_forge_db::schema::ForgeReady;
 use aster_forge_db_migration::ForgeMigrationsErrorKind;
-use aster_forge_metrics::SharedMetricsRecorder;
+use aster_yggdrasil_metrics::SharedMetricsRecorder;
 use aster_yggdrasil_migration::MigrateError;
 use aster_yggdrasil_migration::secrets::{SealStagedSecretsError, SecretKeys};
 
@@ -218,7 +218,7 @@ mod tests {
 
         let db_handles = prepare_database(
             &config,
-            &aster_forge_metrics::NoopMetrics::arc(),
+            &aster_yggdrasil_metrics::NoopMetrics::arc(),
             crate::runtime::clock::system_clock(),
             &crate::runtime::test_support::secret_keys(),
         )
@@ -245,7 +245,7 @@ mod tests {
         };
         let handles = prepare_database(
             &config,
-            &aster_forge_metrics::NoopMetrics::arc(),
+            &aster_yggdrasil_metrics::NoopMetrics::arc(),
             crate::runtime::clock::system_clock(),
             &crate::runtime::test_support::secret_keys(),
         )
@@ -261,7 +261,7 @@ mod tests {
 
         let error = prepare_database(
             &config,
-            &aster_forge_metrics::NoopMetrics::arc(),
+            &aster_yggdrasil_metrics::NoopMetrics::arc(),
             crate::runtime::clock::system_clock(),
             &crate::runtime::test_support::secret_keys(),
         )
@@ -286,7 +286,7 @@ mod tests {
                 pool_size: 1,
                 retry_count: 0,
             },
-            &aster_forge_metrics::NoopMetrics::arc(),
+            &aster_yggdrasil_metrics::NoopMetrics::arc(),
         )
         .await
         .map(|writer| writer.writer().clone())
@@ -312,7 +312,7 @@ mod tests {
                 pool_size: 1,
                 retry_count: 0,
             },
-            &aster_forge_metrics::NoopMetrics::arc(),
+            &aster_yggdrasil_metrics::NoopMetrics::arc(),
         )
         .await
         .map(|writer| writer.writer().clone())

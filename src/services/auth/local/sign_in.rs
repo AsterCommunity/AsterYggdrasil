@@ -249,13 +249,44 @@ pub(crate) async fn password_factor<S: SharedRuntimeState>(
 }
 
 /// Signs in with a username (or address) and password, and issues a panel session on the request
-/// whose source was `checked`.
+/// whose source was `checked`. Records the `login` auth event from the outcome.
 ///
 /// # Errors
 ///
 /// [`AsterError::auth_invalid_credentials`] for every refusal, and the database or hash
 /// worker's error.
 pub async fn sign_in_with_password<S: SharedRuntimeState>(
+    state: &S,
+    identifier: &str,
+    password: &str,
+    checked: SourceChecked,
+    req: &HttpRequest,
+) -> Result<PasswordSignIn> {
+    let result = sign_in_with_password_inner(state, identifier, password, checked, req).await;
+    let (status, reason) = match &result {
+        Ok(PasswordSignIn::SignedIn(_)) => ("success", "ok"),
+        Ok(PasswordSignIn::Backoff { .. }) => ("failure", "backoff"),
+        Err(error) => ("failure", login_failure_reason(error)),
+    };
+    state.metrics().record_auth_event("login", status, reason);
+    result
+}
+
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "unclassified login errors share the generic error label"
+)]
+fn login_failure_reason(error: &AsterError) -> &'static str {
+    match error.api_error_code() {
+        AsterErrorCode::AuthCredentialsFailed => "invalid_credentials",
+        AsterErrorCode::AuthAccessReviewPending => "access_review_pending",
+        AsterErrorCode::RateLimited => "rate_limited",
+        _ => "error",
+    }
+}
+
+/// Inner body without the auth-event recording.
+async fn sign_in_with_password_inner<S: SharedRuntimeState>(
     state: &S,
     identifier: &str,
     password: &str,
@@ -384,12 +415,43 @@ pub enum PanelRefresh {
 }
 
 /// Rotates the session of the request's refresh cookie into a new pair (Forge reads only the
-/// cookie, after the source and CSRF checks), and records the refresh on the session's extras.
+/// cookie, after the source and CSRF checks), records the refresh on the session's extras and
+/// the `refresh` auth event from the outcome.
 ///
 /// # Errors
 ///
 /// The CSRF and forbidden answers of a forged request (nothing changed), and the database error.
 pub async fn refresh<S: SharedRuntimeState>(state: &S, req: &HttpRequest) -> Result<PanelRefresh> {
+    let result = refresh_inner(state, req).await;
+    let (status, reason) = match &result {
+        Ok(PanelRefresh::Rotated(_)) => ("success", "ok"),
+        Ok(PanelRefresh::Refused(_)) => ("failure", "refused"),
+        Err(error) => ("failure", refresh_failure_reason(error)),
+    };
+    state.metrics().record_auth_event("refresh", status, reason);
+    result
+}
+
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "unclassified refresh errors share the generic error label"
+)]
+fn refresh_failure_reason(error: &AsterError) -> &'static str {
+    match error.api_error_code() {
+        AsterErrorCode::AuthCsrfMissing
+        | AsterErrorCode::AuthCsrfInvalid
+        | AsterErrorCode::AuthRequestSourceUntrusted => "forbidden",
+        AsterErrorCode::AuthTokenInvalid | AsterErrorCode::AuthTokenExpired => "invalid",
+        AsterErrorCode::RateLimited => "rate_limited",
+        _ => "error",
+    }
+}
+
+/// Inner body without the auth-event recording.
+async fn refresh_inner<S: SharedRuntimeState>(
+    state: &S,
+    req: &HttpRequest,
+) -> Result<PanelRefresh> {
     let lifetimes = token_lifetimes(state.runtime_config())?;
     let headers = BrowserHeaders::from_actix(req)?;
     let browser = state.accounts().browser(state.runtime_config());
@@ -495,5 +557,52 @@ pub(crate) fn credential_error(error: CredentialError<AccountStoreError>) -> Ast
     match error {
         CredentialError::Lookup(error) => AsterError::from(error),
         other => AsterError::internal_error(format!("password verification: {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{login_failure_reason, refresh_failure_reason};
+    use crate::api::error_code::AsterErrorCode;
+    use crate::errors::AsterError;
+
+    #[test]
+    fn login_and_refresh_failure_reasons_map_every_auth_code() {
+        for (error, expected) in [
+            (
+                AsterError::auth_invalid_credentials("wrong"),
+                "invalid_credentials",
+            ),
+            (
+                AsterError::auth_forbidden_code(AsterErrorCode::AuthAccessReviewPending, "review"),
+                "access_review_pending",
+            ),
+            (AsterError::rate_limited("slow down"), "rate_limited"),
+            (AsterError::internal_error("boom"), "error"),
+        ] {
+            assert_eq!(login_failure_reason(&error), expected);
+        }
+        for (error, expected) in [
+            (
+                AsterError::validation_error_code(AsterErrorCode::AuthCsrfMissing, "csrf"),
+                "forbidden",
+            ),
+            (
+                AsterError::validation_error_code(AsterErrorCode::AuthCsrfInvalid, "csrf"),
+                "forbidden",
+            ),
+            (
+                AsterError::auth_forbidden_code(
+                    AsterErrorCode::AuthRequestSourceUntrusted,
+                    "source",
+                ),
+                "forbidden",
+            ),
+            (AsterError::auth_token_invalid("token"), "invalid"),
+            (AsterError::rate_limited("slow down"), "rate_limited"),
+            (AsterError::internal_error("boom"), "error"),
+        ] {
+            assert_eq!(refresh_failure_reason(&error), expected);
+        }
     }
 }

@@ -26,6 +26,7 @@ use crate::config::RuntimeConfig;
 use crate::config::mail::MailTemplate;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{AuditRuntimeState, RuntimeConfigRuntimeState};
+use aster_yggdrasil_metrics::SharedMetricsRecorder;
 
 const MAIL_OUTBOX_BATCH_SIZE: u64 = 20;
 const MAIL_OUTBOX_MAX_ATTEMPTS: i32 = 6;
@@ -103,6 +104,7 @@ pub struct OutboxMailHandler {
     mail_sender: Arc<dyn MailSender>,
     audit_writer: Arc<AuditWriter>,
     audit_store: AuditLogStore,
+    metrics: SharedMetricsRecorder,
 }
 
 /// The runtime parts an [`OutboxMailHandler`] is built from.
@@ -117,6 +119,8 @@ pub struct OutboxMailHandlerParts {
     pub audit_writer: Arc<AuditWriter>,
     /// The audit store the writer writes to.
     pub audit_store: AuditLogStore,
+    /// Product metrics recorder for external delivery operations.
+    pub metrics: SharedMetricsRecorder,
 }
 
 impl OutboxMailHandler {
@@ -129,6 +133,7 @@ impl OutboxMailHandler {
             mail_sender: parts.mail_sender,
             audit_writer: parts.audit_writer,
             audit_store: parts.audit_store,
+            metrics: parts.metrics,
         }
     }
 
@@ -201,7 +206,15 @@ impl MailOutboxHandler for OutboxMailHandler {
             "delivering one mail outbox row"
         );
         let settings = self.runtime_config.mail_settings();
-        match delivery.send(settings.sender(), rendered).await {
+        let started = std::time::Instant::now();
+        let result = delivery.send(settings.sender(), rendered).await;
+        self.metrics.record_external_operation(
+            "smtp",
+            "outbox_deliver",
+            if result.is_ok() { "success" } else { "failure" },
+            started.elapsed().as_secs_f64(),
+        );
+        match result {
             Ok(()) => {
                 tracing::debug!(
                     mail_outbox_id = outbox_id,

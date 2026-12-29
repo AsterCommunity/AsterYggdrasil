@@ -63,7 +63,10 @@ pub async fn submit_texture_library_review<S>(
     texture_id: i64,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
+    S: DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
+        + AccountRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
@@ -185,7 +188,10 @@ pub async fn withdraw_texture_library_submission<S>(
     texture_id: i64,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + AccountRuntimeState,
+    S: DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
+        + AccountRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)
