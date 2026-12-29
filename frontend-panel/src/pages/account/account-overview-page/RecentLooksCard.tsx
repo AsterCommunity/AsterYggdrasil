@@ -70,7 +70,7 @@ export function RecentLooksCard({
 						to={accountPaths.wardrobe}
 						className={cn(
 							buttonVariants({ variant: "outline", size: "sm" }),
-							"mt-4 h-9 rounded-full px-4 transition-[background-color,border-color,color,box-shadow,translate] duration-150 ease-out hover:-translate-y-0.5 motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+							"mt-4 h-9 rounded-full px-4",
 						)}
 					>
 						<Icon name="Upload" className="size-4" />
@@ -106,10 +106,12 @@ export function RecentLooksCard({
 					))}
 					<Link
 						to={accountPaths.wardrobe}
-						className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-xl bg-secondary/45 px-3 text-center text-xs font-semibold text-muted-foreground transition-[background-color,color,translate] duration-200 ease-out hover:-translate-y-0.5 hover:bg-primary-soft hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+						className="group block min-h-40 rounded-xl focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
 					>
-						<Icon name="Plus" className="size-6" />
-						{t("account.overview.recentAdd")}
+						<div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 rounded-xl bg-secondary/45 px-3 text-center text-xs font-semibold text-muted-foreground transition-[background-color,color,translate] duration-200 ease-out group-hover:-translate-y-0.5 group-hover:bg-primary-soft group-hover:text-primary motion-reduce:transition-none motion-reduce:group-hover:translate-y-0">
+							<Icon name="Plus" className="size-6" />
+							{t("account.overview.recentAdd")}
+						</div>
 					</Link>
 				</div>
 			)}

@@ -59,17 +59,19 @@ export function QuickActionsCard() {
 						key={action.id}
 						to={action.to}
 						reloadDocument={action.reloadDocument}
-						className="group flex flex-col items-center justify-center gap-1.5 rounded-2xl bg-secondary/50 px-3 py-4 text-center transition-[background-color,translate] duration-200 ease-out hover:-translate-y-0.5 hover:bg-primary-soft/70 focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+						className="group block h-full rounded-2xl focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
 					>
-						<span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary transition-colors duration-200 ease-out group-hover:bg-primary group-hover:text-primary-foreground">
-							<Icon name={action.icon} className="size-5" />
-						</span>
-						<span className="text-sm font-semibold text-foreground">
-							{t(action.titleKey)}
-						</span>
-						<span className="text-xs leading-5 text-muted-foreground">
-							{t(action.descriptionKey)}
-						</span>
+						<div className="flex h-full flex-col items-center justify-center gap-1.5 rounded-2xl bg-secondary/50 px-3 py-4 text-center transition-[background-color,translate] duration-200 ease-out group-hover:-translate-y-0.5 group-hover:bg-primary-soft/70 motion-reduce:transition-none motion-reduce:group-hover:translate-y-0">
+							<span className="grid size-10 place-items-center rounded-xl bg-primary-soft text-primary transition-colors duration-200 ease-out group-hover:bg-primary group-hover:text-primary-foreground">
+								<Icon name={action.icon} className="size-5" />
+							</span>
+							<span className="text-sm font-semibold text-foreground">
+								{t(action.titleKey)}
+							</span>
+							<span className="text-xs leading-5 text-muted-foreground">
+								{t(action.descriptionKey)}
+							</span>
+						</div>
 					</Link>
 				))}
 			</div>
