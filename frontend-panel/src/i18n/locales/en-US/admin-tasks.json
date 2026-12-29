@@ -71,10 +71,12 @@
 				"canceled": "Canceled"
 			},
 			"kind": {
-				"texture_preview_generate": "Texture preview generation"
+				"texture_preview_generate": "Texture preview generation",
+				"account_purge": "Account purge"
 			},
 			"presentation": {
 				"texture_preview_generate_hash": "Texture preview generation",
+				"account_purge": "Account purge #{{account_id}}",
 				"status_text_failed": "Failed: {{error}}",
 				"status_text_quiet": "No changes",
 				"status_text_succeeded": "Succeeded"

@@ -3078,6 +3078,22 @@ export interface components {
             /** @description Recent audit log entries covering the user's own activity. */
             recent_activity: components["schemas"]["AuditLogEntry"][];
         };
+        /** @description Payload of Forge's account purge task: the deleted account it purges. */
+        AccountPurgeTaskPayload: {
+            /**
+             * Format: int64
+             * @description The deleted account's id.
+             */
+            account_id: number;
+        };
+        /** @description Result stored by a finished Forge account purge task. */
+        AccountPurgeTaskResult: {
+            /**
+             * Format: int32
+             * @description Batches the last attempt ran.
+             */
+            batches: number;
+        };
         /** @description Ban record as visible to the banned user. */
         AccountUserBanInfo: {
             /** @description When the ban record was created. */
@@ -3964,7 +3980,7 @@ export interface components {
          *     is listed as undecodable.
          * @enum {string}
          */
-        BackgroundTaskKind: "texture_preview_generate";
+        BackgroundTaskKind: "texture_preview_generate" | "account_purge";
         /**
          * @description A task's lifecycle status, as the admin API lists and filters it.
          * @enum {string}
@@ -7282,10 +7298,13 @@ export interface components {
             updated_at: string;
         };
         /** @description A task's payload, tagged by its kind. */
-        TaskPayload: components["schemas"]["TexturePreviewGenerateTaskPayload"] & {
+        TaskPayload: (components["schemas"]["TexturePreviewGenerateTaskPayload"] & {
             /** @enum {string} */
             kind: "texture_preview_generate";
-        };
+        }) | (components["schemas"]["AccountPurgeTaskPayload"] & {
+            /** @enum {string} */
+            kind: "account_purge";
+        });
         /**
          * @description Localized title/status lines for a task, so the admin UI can render
          *     human-readable task entries without knowing task internals.
@@ -7299,7 +7318,7 @@ export interface components {
          *     wire values must not drift once a frontend ships against them.
          * @enum {string}
          */
-        TaskPresentationCode: "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "texture_preview_generate_hash";
+        TaskPresentationCode: "status_text_failed" | "status_text_quiet" | "status_text_succeeded" | "texture_preview_generate_hash" | "account_purge";
         /**
          * @description Localizable display message for one task line: a presentation code plus
          *     the parameters the client substitutes into the translated template.
@@ -7313,10 +7332,13 @@ export interface components {
             };
         };
         /** @description A finished task's result; variants mirror [`TaskPayload`]. */
-        TaskResult: components["schemas"]["TexturePreviewGenerateTaskResult"] & {
+        TaskResult: (components["schemas"]["TexturePreviewGenerateTaskResult"] & {
             /** @enum {string} */
             kind: "texture_preview_generate";
-        };
+        }) | (components["schemas"]["AccountPurgeTaskResult"] & {
+            /** @enum {string} */
+            kind: "account_purge";
+        });
         /** @description Serialized task step shown in task APIs. */
         TaskStepInfo: {
             /** @description Optional detail text. */

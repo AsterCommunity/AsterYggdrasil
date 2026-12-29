@@ -29,6 +29,10 @@ fn title_message(payload: &TaskPayload) -> TaskPresentationMessage {
                 Value::String(payload.texture_hash.clone()),
             )]),
         ),
+        TaskPayload::AccountPurge(payload) => message(
+            TaskPresentationCode::AccountPurge,
+            BTreeMap::from([("account_id".to_string(), Value::from(payload.account_id))]),
+        ),
     }
 }
 
@@ -70,7 +74,9 @@ fn message(code: TaskPresentationCode, params: BTreeMap<String, Value>) -> TaskP
 )]
 mod tests {
     use super::*;
-    use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
+    use crate::services::ops::task::types::{
+        AccountPurgeTaskPayload, TexturePreviewGenerateTaskPayload,
+    };
 
     fn payload() -> TaskPayload {
         TaskPayload::TexturePreviewGenerate(TexturePreviewGenerateTaskPayload {
@@ -90,6 +96,26 @@ mod tests {
             Some("a".repeat(64).as_str())
         );
         assert!(presentation.status.is_none());
+    }
+
+    #[test]
+    fn account_purge_task_gets_stable_title_code_with_account_param() {
+        let presentation = build_task_presentation(
+            &TaskPayload::AccountPurge(AccountPurgeTaskPayload { account_id: 3 }),
+            BackgroundTaskStatus::Succeeded,
+            None,
+        );
+
+        let title = presentation.title.expect("title should be present");
+        assert_eq!(title.code, TaskPresentationCode::AccountPurge);
+        assert_eq!(
+            title.params.get("account_id").and_then(|v| v.as_i64()),
+            Some(3)
+        );
+        let status = presentation
+            .status
+            .expect("a finished purge has a status line");
+        assert_eq!(status.code, TaskPresentationCode::StatusTextSucceeded);
     }
 
     #[test]

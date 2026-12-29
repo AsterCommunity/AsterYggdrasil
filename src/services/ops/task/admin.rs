@@ -17,8 +17,8 @@ use sea_orm::DatabaseConnection;
 use super::presentation::build_task_presentation;
 use super::texture_preview::TexturePreview;
 use super::types::{
-    AdminTaskEntry, BackgroundTaskKind, BackgroundTaskStatus, TaskCreatorSummary, TaskInfo,
-    TaskPayload, TaskResult,
+    AccountPurgeTask, AdminTaskEntry, BackgroundTaskKind, BackgroundTaskStatus, TaskCreatorSummary,
+    TaskInfo, TaskPayload, TaskResult,
 };
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
@@ -245,6 +245,16 @@ fn task_entry(task: &TaskView) -> AdminTaskEntry {
                     payload.map(TaskPayload::TexturePreviewGenerate),
                     output.map(TaskResult::TexturePreviewGenerate),
                     TexturePreview::MAX_ATTEMPTS.get(),
+                )
+            }),
+        BackgroundTaskKind::AccountPurge => task
+            .payload::<AccountPurgeTask>()
+            .and_then(|payload| Ok((payload, task.output::<AccountPurgeTask>()?)))
+            .map(|(payload, output)| {
+                (
+                    payload.map(|payload| TaskPayload::AccountPurge(payload.into())),
+                    output.map(|output| TaskResult::AccountPurge(output.into())),
+                    AccountPurgeTask::MAX_ATTEMPTS.get(),
                 )
             }),
     };

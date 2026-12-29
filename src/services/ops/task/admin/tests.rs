@@ -10,7 +10,10 @@ use super::*;
 use crate::runtime::AppState;
 use crate::services::ops::task::test_support::{MISSING_TEXTURE_HASH, STEVE_HASH, run_due, tasks};
 use crate::services::ops::task::texture_preview::ensure_texture_preview_task;
-use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
+use crate::services::ops::task::types::{
+    AccountPurgeTaskPayload, AccountPurgeTaskResult, TaskPresentationCode,
+    TexturePreviewGenerateTaskPayload,
+};
 
 async fn state() -> AppState {
     let root = std::env::temp_dir().join(format!("ygg-admin-task-{}", uuid::Uuid::new_v4()));
@@ -109,6 +112,108 @@ async fn the_list_pages_filters_and_keeps_undecodable_rows() {
         page.items[1],
         AdminTaskEntry::Undecodable { id } if id == ids[1]
     ));
+}
+
+/// Forge's account purge, queued by a deletion, is listed as a task of its own kind with its
+/// account and result, not as undecodable.
+#[tokio::test]
+async fn the_list_reads_forge_account_purge_tasks() {
+    use aster_yggdrasil_model::types::user::UserRole;
+
+    use crate::runtime::test_support::create_account;
+    use crate::services::ops::audit::AuditRequestInfo;
+    use crate::services::user::admin::delete_user;
+
+    let state = state().await;
+    let leaver = create_account(&state, "leaver", "leaver@example.test", UserRole::User)
+        .await
+        .id();
+    delete_user(
+        &state,
+        aster_forge_auth::sessions::Actor::Offline,
+        leaver,
+        &AuditRequestInfo {
+            ip_address: None,
+            user_agent: None,
+        },
+    )
+    .await
+    .expect("the user is deleted");
+    let queue = tasks(&state).await;
+    let purge = queue
+        .iter()
+        .find(|task| task.is::<AccountPurgeTask>())
+        .expect("the deletion queues Forge's account purge");
+    assert_eq!(purge.status(), TaskStatus::Pending);
+    assert_eq!(
+        purge
+            .payload::<AccountPurgeTask>()
+            .unwrap()
+            .expect("a purge task carries its payload")
+            .account_id,
+        leaver
+    );
+    let page = list_tasks_paginated_for_admin(
+        &state,
+        PageLimit::new(20, 100),
+        AdminTaskListFilters::default(),
+        None,
+    )
+    .await
+    .unwrap();
+    let [AdminTaskEntry::Task(task)] = page.items.as_slice() else {
+        panic!("the purge task decodes: {:?}", page.items);
+    };
+    assert_eq!(task.id, purge.id());
+    assert_eq!(task.kind, BackgroundTaskKind::AccountPurge);
+    assert_eq!(task.status, BackgroundTaskStatus::Pending);
+    assert_eq!(
+        run_due(&state).await,
+        1,
+        "the purge runs on the maintenance lane"
+    );
+
+    let page = list_tasks_paginated_for_admin(
+        &state,
+        PageLimit::new(20, 100),
+        AdminTaskListFilters {
+            kind: Some(BackgroundTaskKind::AccountPurge),
+            status: Some(BackgroundTaskStatus::Succeeded),
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    let [AdminTaskEntry::Task(task)] = page.items.as_slice() else {
+        panic!("the purge task decodes: {:?}", page.items);
+    };
+    assert_eq!(task.id, purge.id());
+    assert_eq!(task.kind, BackgroundTaskKind::AccountPurge);
+    assert_eq!(task.status, BackgroundTaskStatus::Succeeded);
+    assert_eq!(task.max_attempts, 5);
+    assert_eq!(
+        task.payload,
+        TaskPayload::AccountPurge(AccountPurgeTaskPayload { account_id: leaver })
+    );
+    assert_eq!(
+        task.result,
+        Some(TaskResult::AccountPurge(AccountPurgeTaskResult {
+            batches: 1
+        }))
+    );
+    let title = task
+        .presentation
+        .as_ref()
+        .and_then(|presentation| presentation.title.as_ref())
+        .expect("a purge task has a title");
+    assert_eq!(title.code, TaskPresentationCode::AccountPurge);
+    assert_eq!(
+        title
+            .params
+            .get("account_id")
+            .and_then(|value| value.as_i64()),
+        Some(leaver)
+    );
 }
 
 /// A task's `user:<id>` subject is its creator.
