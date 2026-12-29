@@ -132,7 +132,7 @@ export default function PublicTextureDetailPage() {
 						<div>
 							<Link
 								to={publicPaths.textureLibrary}
-								className="inline-flex items-center gap-2 rounded-md text-sm font-medium text-slate-700 transition hover:text-[#102118] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/35 dark:text-slate-300 dark:hover:text-white"
+								className="inline-flex items-center gap-2 rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/35"
 							>
 								<Icon name="ArrowLeft" className="size-4" />
 								{t("library.backToLibrary")}
@@ -148,7 +148,7 @@ export default function PublicTextureDetailPage() {
 					) : !textureLibraryEnabled ? (
 						<TextureLibraryDisabledPanel />
 					) : error || !texture ? (
-						<section className="grid min-h-[24rem] place-items-center rounded-xl border border-black/10 bg-white/76 px-4 text-center shadow-2xl shadow-emerald-950/10 backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.07] dark:shadow-black/25">
+						<section className="grid min-h-[24rem] place-items-center rounded-2xl bg-card px-4 text-center">
 							<div className="max-w-md">
 								<h1 className="text-xl font-semibold tracking-normal">
 									{t("library.detailUnavailableTitle")}
@@ -175,14 +175,14 @@ export default function PublicTextureDetailPage() {
 						<>
 							<header className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
 								<div className="min-w-0">
-									<Badge className="rounded-full border-emerald-700/20 bg-emerald-600/12 px-3 py-1 text-emerald-800 shadow-lg shadow-black/10 dark:border-emerald-300/24 dark:bg-emerald-400/14 dark:text-emerald-100">
+									<Badge variant="secondary" className="rounded-md px-2.5 py-1">
 										<Icon name="FileImage" className="size-3.5" />
 										{formatTextureKind(texture, t)}
 									</Badge>
-									<h1 className="mt-4 max-w-4xl text-balance font-black text-4xl leading-none tracking-normal text-[#102118] sm:text-6xl dark:text-white">
+									<h1 className="mt-4 max-w-4xl text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl">
 										{texture.name}
 									</h1>
-									<div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-700 dark:text-slate-300">
+									<div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
 										<span>
 											{texture.uploader?.name ?? t("library.unknownUploader")}
 										</span>
@@ -219,7 +219,7 @@ export default function PublicTextureDetailPage() {
 							</header>
 
 							<section>
-								<div className="rounded-xl border border-black/10 bg-white/76 p-4 shadow-2xl shadow-emerald-950/10 backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.07] dark:shadow-black/25">
+								<div className="rounded-2xl bg-card p-4">
 									<PublicTextureDetail texture={texture} />
 								</div>
 							</section>

@@ -125,8 +125,11 @@ describe("PublicConnectPage", () => {
 		expect(brandLink.querySelector("img")).toHaveClass("size-10");
 
 		expect(
+			document.querySelector('[data-theme-surface="public-shell"]'),
+		).toHaveClass("app-shell", "bg-background");
+		expect(
 			document.querySelector('[data-slot="public-entry-backdrop-image"]'),
-		).toHaveClass("fixed", "inset-0", "bg-cover", "bg-center");
+		).toBeNull();
 		expect(screen.getByLabelText("Language")).toHaveClass("size-10");
 		expect(document.querySelector(".public-home-enter")).toBeInTheDocument();
 		expect(

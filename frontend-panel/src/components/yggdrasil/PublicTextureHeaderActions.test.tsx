@@ -66,15 +66,13 @@ describe("PublicTextureHeaderActions", () => {
 		).toHaveAttribute("href", "/app/login");
 	});
 
-	it("renders the workbench link alongside the user menu when signed in", () => {
+	it("renders only the app-style user menu when signed in", () => {
 		renderActions();
 
-		const workbenchLink = screen.getByRole("link", {
-			name: "nav.backToAccount",
-		});
-		expect(workbenchLink).toHaveAttribute("href", "/app/account");
-		expect(workbenchLink).toHaveAttribute("aria-label", "nav.backToAccount");
 		expect(screen.getByTestId("auth-user-menu")).toBeInTheDocument();
+		expect(
+			screen.queryByRole("link", { name: "nav.backToAccount" }),
+		).not.toBeInTheDocument();
 		expect(
 			screen.queryByRole("link", { name: "home.loginRegister" }),
 		).not.toBeInTheDocument();

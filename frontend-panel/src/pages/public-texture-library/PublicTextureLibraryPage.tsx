@@ -1,18 +1,14 @@
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { FilterToolbar } from "@/components/common/FilterToolbar";
 import { ListPagination } from "@/components/common/ListPagination";
 import { AppFooter } from "@/components/layout/AppFooter";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Icon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PublicTextureHeaderActions } from "@/components/yggdrasil/PublicTextureHeaderActions";
 import { TextureTagFilterPanel } from "@/components/yggdrasil/TextureTagFilterPanel";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
-import { cn } from "@/lib/utils";
 import { PublicTextureCard } from "./PublicTextureCard";
 import { TextureLibraryDisabledPanel } from "./TextureLibraryDisabledPanel";
 import { usePublicTextureLibraryController } from "./usePublicTextureLibraryController";
@@ -32,13 +28,14 @@ export default function PublicTextureLibraryPage() {
 	const {
 		changePageSize,
 		changeTagSearchMethod,
-		clearTagFilter,
+		clearFilters,
 		currentPage,
 		hasMoreTags,
 		list,
 		loading,
 		pageSize,
 		query,
+		searchBusy,
 		searchTags,
 		selectedTags,
 		serverName,
@@ -46,7 +43,6 @@ export default function PublicTextureLibraryPage() {
 		setQuery,
 		setTagFilterOpen,
 		setTextureType,
-		submitSearch,
 		tagFilterOpen,
 		tagLoading,
 		tagSearchMethod,
@@ -75,104 +71,77 @@ export default function PublicTextureLibraryPage() {
 		>
 			<main className="relative z-10 min-w-0 flex-1">
 				<div className="mx-auto grid w-full max-w-[92rem] gap-5 px-4 pt-6 pb-10 sm:px-8 lg:px-12">
-					<header className="py-3">
-						<div className="min-w-0">
-							<Badge className="rounded-full border-emerald-700/20 bg-emerald-600/12 px-3 py-1 text-emerald-800 shadow-lg shadow-black/10 dark:border-emerald-300/24 dark:bg-emerald-400/14 dark:text-emerald-100">
-								<Icon name="Images" className="size-3.5" />
-								{t("library.eyebrow")}
-							</Badge>
-							<h1 className="mt-5 max-w-4xl text-balance font-black text-4xl leading-none tracking-normal text-[#102118] sm:text-6xl dark:text-white">
-								{t("library.title")}
-							</h1>
-							<p className="mt-4 max-w-3xl text-sm leading-6 text-slate-700 sm:text-base dark:text-slate-300">
-								{t("library.description")}
-							</p>
-						</div>
+					<header className="min-w-0">
+						<h1 className="text-3xl font-semibold tracking-normal text-foreground sm:text-4xl">
+							{t("library.title")}
+						</h1>
+						<p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
+							{t("library.description")}
+						</p>
 					</header>
 
 					{textureLibraryEnabled ? null : <TextureLibraryDisabledPanel />}
 
 					{textureLibraryEnabled ? (
-						<section className="overflow-hidden rounded-xl border border-black/10 bg-white/76 shadow-2xl shadow-emerald-950/10 backdrop-blur-xl dark:border-white/10 dark:bg-white/[0.07] dark:shadow-black/25">
-							<div className="flex flex-col gap-3 border-black/10 border-b bg-white/54 p-3 dark:border-white/10 dark:bg-white/[0.04] lg:flex-row lg:items-center lg:justify-between">
-								<div className="flex min-w-0 flex-wrap items-center gap-1">
-									<LibraryTypeButton
-										active={textureType === "all"}
-										onClick={() => setTextureType("all")}
-									>
-										{t("library.type.all")}
-									</LibraryTypeButton>
-									<LibraryTypeButton
-										active={textureType === "skin"}
-										onClick={() => setTextureType("skin")}
-									>
-										{t("wardrobe.type.skin")}
-									</LibraryTypeButton>
-									<LibraryTypeButton
-										active={textureType === "cape"}
-										onClick={() => setTextureType("cape")}
-									>
-										{t("wardrobe.type.cape")}
-									</LibraryTypeButton>
-								</div>
-								<form className="min-w-0 flex-1" onSubmit={submitSearch}>
-									<FilterToolbar
-										activeFilterCount={selectedTags.length}
-										open={tagFilterOpen}
-										onOpenChange={setTagFilterOpen}
-										onResetFilters={clearTagFilter}
-										search={{
-											value: query,
-											onChange: setQuery,
-											placeholder: t("library.searchPlaceholder"),
-											inputClassName: "bg-white/82 dark:bg-white/8",
-										}}
-										contentClassName="flex max-h-[min(34rem,calc(100dvh-2rem))] w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 overflow-hidden"
-										contentTestId="library-tag-filter-popover"
-										actions={
-											<>
-												<Button type="submit" variant="outline" size="sm">
-													{t("library.searchAction")}
-												</Button>
-												<Button
-													type="button"
-													size="sm"
-													disabled={loading}
-													onClick={() => void list.reload()}
-												>
-													{loading ? t("common.loading") : t("common.refresh")}
-												</Button>
-											</>
-										}
-									>
-										<TextureTagFilterPanel
-											hasMore={hasMoreTags}
-											loading={tagLoading}
-											searchMethod={tagSearchMethod}
-											selectedIds={draftTagIds}
-											selectedTags={selectedTags}
-											tags={tags}
-											onLoadMore={loadMoreTags}
-											onSearchMethodChange={changeTagSearchMethod}
-											onSearchQueryChange={searchTags}
-											onSelectedIdsChange={setDraftTagIds}
-										/>
-									</FilterToolbar>
-								</form>
+						<section className="min-w-0 overflow-hidden rounded-2xl bg-card">
+							<div className="border-b border-border/70 bg-muted/35 p-3">
+								<FilterToolbar
+									activeFilterCount={
+										selectedTags.length + (textureType !== "all" ? 1 : 0)
+									}
+									open={tagFilterOpen}
+									onOpenChange={setTagFilterOpen}
+									onResetFilters={clearFilters}
+									search={{
+										value: query,
+										onChange: setQuery,
+										placeholder: t("library.searchPlaceholder"),
+										busy: searchBusy,
+									}}
+									contentClassName="flex max-h-[min(34rem,calc(100dvh-2rem))] w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 overflow-hidden"
+									contentTestId="library-tag-filter-popover"
+									actions={
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											className="shrink-0"
+											disabled={loading}
+											onClick={() => void list.reload()}
+										>
+											{loading ? t("common.loading") : t("common.refresh")}
+										</Button>
+									}
+								>
+									<TextureTagFilterPanel
+										hasMore={hasMoreTags}
+										loading={tagLoading}
+										searchMethod={tagSearchMethod}
+										selectedIds={draftTagIds}
+										selectedTags={selectedTags}
+										tags={tags}
+										textureType={textureType}
+										onLoadMore={loadMoreTags}
+										onSearchMethodChange={changeTagSearchMethod}
+										onSearchQueryChange={searchTags}
+										onSelectedIdsChange={setDraftTagIds}
+										onTextureTypeChange={setTextureType}
+									/>
+								</FilterToolbar>
 							</div>
 
-							<div className="min-h-[28rem] p-3">
+							<div className="min-h-[24rem] p-3">
 								{loading ? (
 									<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
 										{Array.from(
 											{ length: 8 },
 											(_, index) => `texture-library-skeleton-${index}`,
 										).map((key) => (
-											<Skeleton key={key} className="h-72 rounded-lg" />
+											<Skeleton key={key} className="h-56 rounded-xl" />
 										))}
 									</div>
 								) : textures.length === 0 ? (
-									<div className="grid min-h-[24rem] place-items-center rounded-lg border border-dashed border-black/15 bg-white/45 px-4 text-center dark:border-white/15 dark:bg-white/[0.04]">
+									<div className="grid min-h-[24rem] place-items-center rounded-xl bg-secondary/40 px-4 text-center">
 										<div className="max-w-md">
 											<h2 className="text-lg font-semibold tracking-normal">
 												{t("library.emptyTitle")}
@@ -192,7 +161,6 @@ export default function PublicTextureLibraryPage() {
 							</div>
 
 							<ListPagination
-								className="border-t border-black/10 bg-white/45 px-4 py-3 dark:border-white/10 dark:bg-white/[0.035]"
 								currentPage={currentPage}
 								nextDisabled={list.nextPageDisabled}
 								onNext={list.goNext}
@@ -209,29 +177,5 @@ export default function PublicTextureLibraryPage() {
 				</div>
 			</main>
 		</PublicEntryShell>
-	);
-}
-
-function LibraryTypeButton({
-	active,
-	children,
-	onClick,
-}: {
-	active: boolean;
-	children: ReactNode;
-	onClick: () => void;
-}) {
-	return (
-		<Button
-			type="button"
-			variant={active ? "default" : "ghost"}
-			className={cn(
-				"rounded-md px-4",
-				active ? "bg-primary text-primary-foreground" : "text-muted-foreground",
-			)}
-			onClick={onClick}
-		>
-			{children}
-		</Button>
 	);
 }

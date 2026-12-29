@@ -249,9 +249,6 @@ describe("PublicTextureLibraryPage", () => {
 		fireEvent.change(screen.getByPlaceholderText("library.searchPlaceholder"), {
 			target: { value: "nj" },
 		});
-		fireEvent.click(
-			screen.getByRole("button", { name: "library.searchAction" }),
-		);
 
 		await waitFor(() => {
 			expect(
@@ -284,9 +281,6 @@ describe("PublicTextureLibraryPage", () => {
 		fireEvent.change(screen.getByPlaceholderText("library.searchPlaceholder"), {
 			target: { value: "  slim  " },
 		});
-		fireEvent.click(
-			screen.getByRole("button", { name: "library.searchAction" }),
-		);
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listPublicTextureLibraryTextures,
@@ -363,6 +357,26 @@ describe("PublicTextureLibraryPage", () => {
 				tag_search_method: "any",
 				texture_type: undefined,
 			});
+		});
+	});
+
+	it("filters public textures by type inside the unified filter popover", async () => {
+		await renderPage();
+
+		expect(
+			screen.queryByRole("button", { name: "wardrobe.type.cape" }),
+		).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "admin.showFilters" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "wardrobe.type.cape" }),
+		);
+
+		await waitFor(() => {
+			expect(
+				yggdrasilServiceMock.listPublicTextureLibraryTextures,
+			).toHaveBeenLastCalledWith(
+				expect.objectContaining({ texture_type: "cape" }),
+			);
 		});
 	});
 

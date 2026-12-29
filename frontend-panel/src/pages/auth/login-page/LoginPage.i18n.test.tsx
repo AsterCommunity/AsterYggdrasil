@@ -74,8 +74,11 @@ describe("LoginPage rendered locale", () => {
 		expect(brandLink.querySelector("img")).toHaveClass("size-10");
 
 		expect(
+			document.querySelector('[data-theme-surface="public-shell"]'),
+		).toHaveClass("app-shell", "bg-background");
+		expect(
 			document.querySelector('[data-slot="public-entry-backdrop-image"]'),
-		).toHaveClass("fixed", "inset-0", "bg-cover", "bg-center");
+		).toBeNull();
 		const languageSelect = screen.getByLabelText("Language");
 		expect(languageSelect).toHaveClass("h-10");
 		expect(languageSelect).not.toHaveClass("hidden");
