@@ -3,10 +3,9 @@ import { adminPaths } from "@/router/routePaths";
 import { getShellNavSections } from "./shellNavigation";
 
 function adminLinks(isAdmin: boolean, operatorScopes: string[]) {
-	const admin = getShellNavSections({ isAdmin, operatorScopes }).find(
-		(section) => section.id === "admin",
-	);
-	return admin?.items.map((item) => item.to) ?? [];
+	return getShellNavSections({ isAdmin, operatorScopes })
+		.filter((section) => section.view === "admin")
+		.flatMap((section) => section.items.map((item) => item.to));
 }
 
 describe("account navigation", () => {
@@ -59,10 +58,38 @@ describe("admin navigation", () => {
 		expect(links).not.toContain(adminPaths.yggdrasilForwarding);
 	});
 
-	it("shows administrators both", () => {
-		const links = adminLinks(true, []);
+	it("shows administrators every grouped admin section", () => {
+		const sections = getShellNavSections({ isAdmin: true, operatorScopes: [] });
+		const links = sections
+			.filter((section) => section.view === "admin")
+			.flatMap((section) => section.items.map((item) => item.to));
 
+		expect(sections.map((section) => section.id)).toEqual([
+			"workspace",
+			"personal",
+			"admin",
+			"admin-access",
+			"admin-content",
+			"admin-system",
+		]);
 		expect(links).toContain(adminPaths.settings);
 		expect(links).toContain(adminPaths.yggdrasilForwarding);
+		expect(links).toEqual(
+			expect.arrayContaining([
+				adminPaths.users,
+				adminPaths.userGroups,
+				adminPaths.minecraftProfiles,
+				adminPaths.externalAuth,
+				adminPaths.textureLibrary,
+				adminPaths.textureLibraryReviews,
+				adminPaths.textureLibraryReports,
+				adminPaths.textureLibraryTags,
+				adminPaths.tasks,
+				adminPaths.audit,
+				adminPaths.about,
+			]),
+		);
+		// Invitations live under Users, like Drive, instead of a separate nav entry.
+		expect(links).not.toContain(adminPaths.userInvitations);
 	});
 });

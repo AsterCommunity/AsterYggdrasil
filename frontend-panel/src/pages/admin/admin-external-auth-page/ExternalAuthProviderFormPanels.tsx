@@ -67,7 +67,7 @@ export function ProviderKindPanel({
 					)}
 				>
 					<div className="flex items-start gap-4">
-						<div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-black/5">
+						<div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-card ring-1 ring-border/60">
 							<ExternalAuthProviderIcon
 								kind={kind.kind}
 								className="max-h-9 max-w-9"
@@ -133,7 +133,7 @@ export function ProviderFormFields({
 	];
 
 	return (
-		<section className="rounded-lg border border-border/70 bg-background/70 p-5">
+		<section className="rounded-lg bg-secondary/40 p-5">
 			<div className="space-y-1">
 				<h3 className="text-sm font-semibold">
 					{t("admin.externalAuth.dialog.connectionTitle")}
@@ -246,7 +246,7 @@ export function ProviderFormFields({
 					</p>
 				</Field>
 				{fixedConnection ? (
-					<div className="rounded-lg border border-border/70 bg-muted/25 p-4 md:col-span-2">
+					<div className="rounded-lg bg-secondary/45 p-4 md:col-span-2">
 						<p className="text-sm font-medium">
 							{t("admin.externalAuth.fixedConnection.title")}
 						</p>
@@ -449,9 +449,7 @@ export function ProviderFormFields({
 						{t("admin.externalAuth.test")}
 					</Button>
 					{testResult ? (
-						<p className="min-w-0 flex-1 text-sm text-emerald-700 dark:text-emerald-300">
-							{testResult}
-						</p>
+						<p className="min-w-0 flex-1 text-sm text-success">{testResult}</p>
 					) : (
 						<p className="min-w-0 flex-1 text-sm text-muted-foreground">
 							{t("admin.externalAuth.testHint")}
@@ -476,7 +474,7 @@ export function AccessPanel({
 	);
 
 	return (
-		<section className="rounded-lg border border-border/70 bg-background/70 p-5">
+		<section className="rounded-lg bg-secondary/40 p-5">
 			<h3 className="text-sm font-semibold">
 				{t("admin.externalAuth.dialog.accessTitle")}
 			</h3>
@@ -591,7 +589,7 @@ export function ProviderSummaryPanel({
 			t("admin.externalAuth.table.noEndpoint");
 
 	return (
-		<aside className="h-fit rounded-lg border border-border/70 bg-muted/20 p-5">
+		<aside className="h-fit rounded-lg bg-secondary/45 p-5">
 			<h3 className="text-sm font-semibold">
 				{t("admin.externalAuth.dialog.summaryTitle")}
 			</h3>

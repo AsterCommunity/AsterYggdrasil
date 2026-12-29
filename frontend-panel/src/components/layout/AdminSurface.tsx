@@ -13,7 +13,7 @@ export function AdminSurface({
 	return (
 		<div
 			className={cn(
-				"min-w-0 rounded-lg border border-border/70 bg-card text-card-foreground shadow-xs dark:border-white/10 dark:bg-card/90 dark:shadow-none",
+				"min-w-0 rounded-xl bg-card text-card-foreground",
 				padded && "p-4",
 				className,
 			)}

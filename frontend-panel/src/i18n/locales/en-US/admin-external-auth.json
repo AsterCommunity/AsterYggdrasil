@@ -140,7 +140,13 @@
 				"noEndpoint": "No endpoint configured",
 				"updatedAt": "Updated {{value}}",
 				"updatedAtPrefix": "Updated"
-			}
+			},
+			"backToProviders": "Back to providers",
+			"notFoundTitle": "External auth provider not found",
+			"notFoundDescription": "This provider does not exist, or you do not have permission to view it.",
+			"discardTitle": "Discard unsaved changes?",
+			"discardDescription": "Leaving this page will discard the provider you have started configuring.",
+			"discardConfirm": "Discard changes"
 		}
 	}
 }

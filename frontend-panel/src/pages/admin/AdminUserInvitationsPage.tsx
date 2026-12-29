@@ -1,22 +1,22 @@
 import type { FormEvent } from "react";
 import { useCallback, useMemo, useReducer } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { InviteUserDialog } from "@/components/admin/admin-users-page/InviteUserDialog";
 import {
 	UserInvitationsTableHeader,
 	UserInvitationsTableRow,
 } from "@/components/admin/admin-users-page/UserInvitationsTable";
-import { UsersSectionNav } from "@/components/admin/UsersSectionNav";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
-import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
+import { AdminDetailPageShell } from "@/components/layout/AdminDetailPageShell";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { handleApiError } from "@/hooks/useApiError";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { useCursorList } from "@/hooks/useCursorList";
@@ -28,6 +28,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingAction } from "@/hooks/usePendingAction";
 import { usePendingId } from "@/hooks/usePendingId";
 import { inviteUserSchema } from "@/lib/validation";
+import { adminPaths } from "@/router/routePaths";
 import { adminUserService } from "@/services/adminService";
 import type {
 	AdminUserInvitationInfo,
@@ -98,6 +99,7 @@ function initInviteState(): InviteState {
 
 export default function AdminUserInvitationsPage() {
 	const { t } = useTranslation();
+	const navigate = useNavigate();
 	const [searchParams, setSearchParams] = useSearchParams();
 	const [inviteState, dispatchInvite] = useReducer(
 		inviteReducer,
@@ -244,12 +246,13 @@ export default function AdminUserInvitationsPage() {
 
 	return (
 		<AppPageShell>
-			<AdminPageHeader
+			<AdminDetailPageShell
+				backLabel={t("admin.users.backToUsers")}
 				title={t("admin.users.invitationsTitle")}
 				description={t("admin.users.invitationsDescription")}
+				onBack={() => void navigate(adminPaths.users)}
 				actions={
 					<>
-						<UsersSectionNav active="invitations" />
 						<Button
 							type="button"
 							size="sm"
@@ -266,56 +269,59 @@ export default function AdminUserInvitationsPage() {
 						/>
 					</>
 				}
-			/>
-			<AdminTableList
-				loading={loading}
-				items={invitations}
-				columns={6}
-				rows={6}
-				emptyIcon={invitationsEmptyIcon}
-				emptyTitle={t("admin.users.noInvitationsTitle")}
-				emptyDescription={t("admin.users.noInvitationsDescription")}
-				emptyAction={invitationsEmptyAction}
-				headerRow={invitationsHeaderRow}
-				pagination={pagination}
-				renderRow={(invitation) => (
-					<UserInvitationsTableRow
-						key={invitation.id}
-						invitation={invitation}
-						revokingInvitationId={revokingInvitationId}
-						onRevokeInvitation={revokeDialog.requestConfirm}
+			>
+				<TooltipProvider delay={100}>
+					<AdminTableList
+						loading={loading}
+						items={invitations}
+						columns={6}
+						rows={6}
+						emptyIcon={invitationsEmptyIcon}
+						emptyTitle={t("admin.users.noInvitationsTitle")}
+						emptyDescription={t("admin.users.noInvitationsDescription")}
+						emptyAction={invitationsEmptyAction}
+						headerRow={invitationsHeaderRow}
+						pagination={pagination}
+						renderRow={(invitation) => (
+							<UserInvitationsTableRow
+								key={invitation.id}
+								invitation={invitation}
+								revokingInvitationId={revokingInvitationId}
+								onRevokeInvitation={revokeDialog.requestConfirm}
+							/>
+						)}
 					/>
-				)}
-			/>
-			<InviteUserDialog
-				open={inviteState.inviteDialogOpen}
-				form={inviteState.form}
-				error={inviteState.emailError}
-				inviting={inviting}
-				createdInvitation={inviteState.createdInvitation}
-				onFieldChange={(value) => dispatchInvite({ type: "email", value })}
-				onSubmit={(event) => void createInvitation(event)}
-				onOpenChange={(open) => {
-					if (open) {
-						dispatchInvite({ type: "openDialog", value: true });
-					} else {
-						dispatchInvite({ type: "closeDialog" });
-					}
-				}}
-			/>
-			<ConfirmDialog
-				open={revokeDialog.dialogProps.open}
-				onOpenChange={revokeDialog.dialogProps.onOpenChange}
-				title={t("admin.users.revokeInvitation")}
-				description={t("admin.users.confirmRevokeInvitation", {
-					email: revokeDialog.confirmTarget?.email ?? "",
-				})}
-				cancelLabel={t("common.cancel")}
-				confirmLabel={t("admin.users.revokeInvitation")}
-				loading={revokingInvitationId != null}
-				variant="destructive"
-				onConfirm={revokeDialog.dialogProps.onConfirm}
-			/>
+				</TooltipProvider>
+				<InviteUserDialog
+					open={inviteState.inviteDialogOpen}
+					form={inviteState.form}
+					error={inviteState.emailError}
+					inviting={inviting}
+					createdInvitation={inviteState.createdInvitation}
+					onFieldChange={(value) => dispatchInvite({ type: "email", value })}
+					onSubmit={(event) => void createInvitation(event)}
+					onOpenChange={(open) => {
+						if (open) {
+							dispatchInvite({ type: "openDialog", value: true });
+						} else {
+							dispatchInvite({ type: "closeDialog" });
+						}
+					}}
+				/>
+				<ConfirmDialog
+					open={revokeDialog.dialogProps.open}
+					onOpenChange={revokeDialog.dialogProps.onOpenChange}
+					title={t("admin.users.revokeInvitation")}
+					description={t("admin.users.confirmRevokeInvitation", {
+						email: revokeDialog.confirmTarget?.email ?? "",
+					})}
+					cancelLabel={t("common.cancel")}
+					confirmLabel={t("admin.users.revokeInvitation")}
+					loading={revokingInvitationId != null}
+					variant="destructive"
+					onConfirm={revokeDialog.dialogProps.onConfirm}
+				/>
+			</AdminDetailPageShell>
 		</AppPageShell>
 	);
 }

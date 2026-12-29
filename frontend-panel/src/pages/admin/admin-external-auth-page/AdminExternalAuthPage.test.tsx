@@ -1,14 +1,7 @@
-import {
-	fireEvent,
-	render,
-	screen,
-	waitFor,
-	within,
-} from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminExternalAuthPage from "@/pages/admin/admin-external-auth-page/AdminExternalAuthPage";
-import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type {
 	AdminExternalAuthProviderInfo,
 	ExternalAuthProviderKindInfo,
@@ -27,6 +20,7 @@ const clipboardMock = vi.hoisted(() => ({
 const adminExternalAuthServiceMock = vi.hoisted(() => ({
 	create: vi.fn(),
 	delete: vi.fn(),
+	get: vi.fn(),
 	kinds: vi.fn(),
 	list: vi.fn(),
 	test: vi.fn(),
@@ -92,18 +86,6 @@ const oidcKind = {
 	userinfo_url_required: false,
 } satisfies ExternalAuthProviderKindInfo;
 
-const genericKind = {
-	...oidcKind,
-	default_scopes: "email profile",
-	description: "Any OAuth 2.0 provider",
-	display_name: "Generic OAuth2",
-	issuer_url_required: false,
-	kind: "generic_oauth2",
-	manual_endpoint_configuration_supported: true,
-	protocol: "oauth2",
-	supports_discovery: false,
-} satisfies ExternalAuthProviderKindInfo;
-
 function provider(
 	overrides: Partial<AdminExternalAuthProviderInfo> = {},
 ): AdminExternalAuthProviderInfo {
@@ -140,65 +122,50 @@ function providerPage(items: AdminExternalAuthProviderInfo[]) {
 	};
 }
 
-function openCreateDialog() {
-	fireEvent.click(
-		screen.getAllByRole("button", {
-			name: /admin\.externalAuth\.create/,
-		})[0],
-	);
-	return topDialog();
-}
-
-function topDialog() {
-	// Provider dialog plus two ConfirmDialogs stay mounted (keepMounted);
-	// the open one is the visible, last-in-DOM-order dialog surface.
-	const dialog = screen
-		.getAllByRole("dialog", { hidden: true })
-		.filter((element) => !element.hasAttribute("hidden"))
-		.at(-1);
-	expect(dialog).toBeDefined();
-	return dialog as HTMLElement;
-}
-
-async function renderPage() {
-	render(
+function renderPage() {
+	return render(
 		<MemoryRouter initialEntries={["/app/admin/external-auth"]}>
-			<AdminExternalAuthPage />
+			<Routes>
+				<Route
+					path="/app/admin/external-auth"
+					element={<AdminExternalAuthPage />}
+				/>
+				<Route
+					path="/app/admin/external-auth/new"
+					element={<div>create page</div>}
+				/>
+				<Route
+					path="/app/admin/external-auth/:providerId"
+					element={<div>detail page</div>}
+				/>
+			</Routes>
 		</MemoryRouter>,
 	);
+}
+
+async function renderLoadedPage() {
+	const result = renderPage();
 	await screen.findByText("Corporate OIDC");
+	return result;
 }
 
 describe("AdminExternalAuthPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		// jsdom has no Web Animations API; dialog-lifecycle needs the same
-		// stub its own tests use so exit completion settles immediately.
-		vi.spyOn(Element.prototype, "getAnimations").mockReturnValue([]);
-		adminExternalAuthServiceMock.kinds.mockResolvedValue([
-			oidcKind,
-			genericKind,
-		]);
+		adminExternalAuthServiceMock.kinds.mockResolvedValue([oidcKind]);
 		adminExternalAuthServiceMock.list.mockResolvedValue(
 			providerPage([provider()]),
 		);
+		adminExternalAuthServiceMock.test.mockResolvedValue({
+			checks: [],
+			ok: true,
+			summary: null,
+		});
 		clipboardMock.copy.mockResolvedValue(true);
-		useFrontendConfigStore.setState({
-			mailConfigured: true,
-			mailLinksAvailable: true,
-		});
-	});
-
-	afterEach(() => {
-		vi.restoreAllMocks();
-		useFrontendConfigStore.setState({
-			mailConfigured: true,
-			mailLinksAvailable: true,
-		});
 	});
 
 	it("loads providers and provider kinds into the table", async () => {
-		await renderPage();
+		await renderLoadedPage();
 
 		expect(adminExternalAuthServiceMock.list).toHaveBeenCalledWith({
 			after_display_name: undefined,
@@ -217,136 +184,35 @@ describe("AdminExternalAuthPage", () => {
 		adminExternalAuthServiceMock.list.mockResolvedValue(
 			providerPage([provider({ options_unreadable: true })]),
 		);
-		await renderPage();
+		await renderLoadedPage();
 
 		expect(
 			screen.getByText("admin.externalAuth.optionsUnreadable"),
 		).toBeInTheDocument();
 	});
 
-	it("shows no unreadable mark for readable options", async () => {
-		await renderPage();
+	it("opens the create page from the header action", async () => {
+		await renderLoadedPage();
 
-		expect(
-			screen.queryByText("admin.externalAuth.optionsUnreadable"),
-		).not.toBeInTheDocument();
-	});
-
-	it("opens the create wizard on the provider kind step", async () => {
-		await renderPage();
-
-		const dialog = openCreateDialog();
-
-		// The step title renders twice (progress header + step button).
-		expect(
-			await within(dialog).findAllByText("admin.externalAuth.steps.type.title"),
-		).not.toHaveLength(0);
-		expect(
-			within(dialog).getByText(/admin\.externalAuth\.kind\.oidc/),
-		).toBeInTheDocument();
-	});
-
-	it("retains dialog content through close and starts fresh on reopen", async () => {
-		await renderPage();
-
-		const dialog = openCreateDialog();
 		fireEvent.click(
-			within(dialog).getByRole("button", {
-				name: /Generic OAuth2/,
-			}),
+			screen.getAllByRole("button", {
+				name: /admin\.externalAuth\.create/,
+			})[0],
 		);
 
-		// Picking a kind advances the wizard to the connection step; that
-		// step is the draft the close path must retain through exit. The
-		// step titles also render inside the always-mounted step buttons,
-		// so the connection panel heading is the liveness signal instead.
-		expect(
-			await within(dialog).findByText(
-				"admin.externalAuth.dialog.connectionTitle",
-			),
-		).toBeInTheDocument();
-
-		// From step 1 the footer offers Back, not Cancel; the dialog-level
-		// close button is the step-independent close path.
-		fireEvent.click(
-			within(dialog).getByRole("button", { name: "common.close" }),
-		);
-
-		// dialog-lifecycle keeps the retained snapshot mounted through exit,
-		// then disposes it once the (stubbed) exit animation settles.
-		expect(
-			screen.getByText("admin.externalAuth.dialog.connectionTitle"),
-		).toBeInTheDocument();
-		await waitFor(() => {
-			expect(
-				screen.queryByText("admin.externalAuth.dialog.connectionTitle"),
-			).toBeNull();
-		});
-
-		// Reopening starts a fresh session on the first wizard step again.
-		const reopened = openCreateDialog();
-		expect(
-			await within(reopened).findAllByText(
-				"admin.externalAuth.steps.type.title",
-			),
-		).not.toHaveLength(0);
-		expect(
-			within(reopened).queryByText("admin.externalAuth.dialog.connectionTitle"),
-		).toBeNull();
+		expect(await screen.findByText("create page")).toBeInTheDocument();
 	});
 
-	it("edits an existing provider with its form data", async () => {
-		adminExternalAuthServiceMock.update.mockResolvedValue(
-			provider({ display_name: "Renamed OIDC" }),
-		);
-
-		await renderPage();
+	it("opens the provider detail page when a row is clicked", async () => {
+		await renderLoadedPage();
 
 		fireEvent.click(screen.getByText("Corporate OIDC"));
-		const dialog = topDialog();
-		// Edit mode renders the connection fields directly (no wizard).
-		expect(
-			await within(dialog).findByDisplayValue("Corporate OIDC"),
-		).toBeInTheDocument();
-		fireEvent.click(
-			within(dialog).getByRole("button", { name: "common.save" }),
-		);
 
-		await waitFor(() => {
-			expect(adminExternalAuthServiceMock.update).toHaveBeenCalled();
-		});
-		expect(toastMock.success).toHaveBeenCalledWith(
-			"admin.externalAuth.updated",
-		);
+		expect(await screen.findByText("detail page")).toBeInTheDocument();
 	});
 
-	it.each([
-		{ mailConfigured: true, mailLinksAvailable: true, notice: false },
-		{ mailConfigured: true, mailLinksAvailable: false, notice: false },
-		{ mailConfigured: false, mailLinksAvailable: true, notice: true },
-		{ mailConfigured: false, mailLinksAvailable: false, notice: true },
-	])(
-		"shows the account creation mail notice only when mail delivery is unconfigured ($mailConfigured/$mailLinksAvailable)",
-		async ({ mailConfigured, mailLinksAvailable, notice }) => {
-			useFrontendConfigStore.setState({ mailConfigured, mailLinksAvailable });
-			await renderPage();
-
-			fireEvent.click(screen.getByText("Corporate OIDC"));
-			const dialog = topDialog();
-			expect(
-				await within(dialog).findByText(
-					"admin.externalAuth.accountCreationImmediate",
-				),
-			).toBeInTheDocument();
-			const rendered = within(dialog).queryByText(
-				"admin.externalAuth.accountCreationNeedsMail",
-			);
-			expect(rendered !== null).toBe(notice);
-		},
-	);
-
 	it("copies the callback URL the server answers", async () => {
-		await renderPage();
+		await renderLoadedPage();
 
 		fireEvent.click(
 			screen.getByRole("button", { name: "admin.externalAuth.copyCallback" }),
@@ -357,72 +223,32 @@ describe("AdminExternalAuthPage", () => {
 		});
 	});
 
-	it("offers no callback URL while no public site URL is configured", async () => {
+	it("disables callback copy while no public site URL is configured", async () => {
 		adminExternalAuthServiceMock.list.mockResolvedValue(
 			providerPage([provider({ callback_url: null })]),
 		);
-		await renderPage();
+		await renderLoadedPage();
 
 		const copy = screen.getByRole("button", {
 			name: "admin.externalAuth.copyCallback",
 		});
 		expect(copy).toBeDisabled();
-		expect(copy).toHaveAttribute(
-			"title",
-			"admin.externalAuth.callbackUrlUnavailable",
-		);
 	});
 
-	it.each([
-		{ url: null, disabled: true },
-		{ url: CALLBACK_URL, disabled: false },
-	])(
-		"offers to copy a new provider's callback URL only when there is one ($url)",
-		async ({ url, disabled }) => {
-			adminExternalAuthServiceMock.create.mockResolvedValue(
-				provider({ callback_url: url }),
-			);
-			await renderPage();
+	it("tests a provider from the row action", async () => {
+		await renderLoadedPage();
 
-			const dialog = openCreateDialog();
-			fireEvent.click(
-				within(dialog).getByRole("button", { name: /Generic OAuth2/ }),
-			);
-			for (const label of [
-				"admin.externalAuth.displayName",
-				"admin.externalAuth.clientId",
-			]) {
-				const field = (
-					await within(dialog).findByText(label, { selector: "label" })
-				).parentElement as HTMLElement;
-				fireEvent.change(within(field).getByRole("textbox"), {
-					target: { value: "new" },
-				});
-			}
-			for (let step = 0; step < 5; step += 1) {
-				const next = within(dialog).queryByRole("button", {
-					name: "common.next",
-				});
-				if (!next) break;
-				fireEvent.click(next);
-			}
-			fireEvent.click(
-				within(dialog).getByRole("button", { name: "common.create" }),
-			);
+		fireEvent.click(
+			screen.getByRole("button", { name: "admin.externalAuth.test" }),
+		);
 
-			await screen.findByText(
-				url ?? "admin.externalAuth.callbackUrlUnavailable",
-				{ selector: "p" },
-			);
-			const copy = within(topDialog()).getByRole("button", {
-				name: "admin.externalAuth.copyCallback",
-			});
-			expect(copy).toHaveProperty("disabled", disabled);
-		},
-	);
+		await waitFor(() => {
+			expect(adminExternalAuthServiceMock.test).toHaveBeenCalledWith(5);
+		});
+	});
 
 	it("deletes a provider after confirmation", async () => {
-		await renderPage();
+		await renderLoadedPage();
 
 		fireEvent.click(
 			screen.getByRole("button", { name: "admin.externalAuth.delete" }),

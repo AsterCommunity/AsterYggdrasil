@@ -8,6 +8,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { AnimateMeasuredHeight } from "@/components/auth/authAnimations";
 import { Button } from "@/components/ui/button";
 import {
 	DialogDescription,
@@ -163,116 +164,125 @@ export function TextureUploadForm({
 						) : null}
 					</div>
 				)}
-				{textureType === "skin" ? (
-					<div className="grid gap-1.5">
-						<SegmentedChoiceField
-							label={t("profiles.model")}
-							value={model}
-							onChange={(next) => onModelChange(next as MinecraftTextureModel)}
-							options={[
-								{ label: t("profiles.defaultModel"), value: "default" },
-								{ label: t("profiles.slimModel"), value: "slim" },
-							]}
-						/>
-						{detectedModel ? (
-							<p role="status" className="text-xs text-muted-foreground">
-								{t(
-									detectedModel === "slim"
-										? "profiles.modelDetectedSlim"
-										: "profiles.modelDetectedDefault",
+				<AnimateMeasuredHeight>
+					<div
+						key={textureType}
+						className="grid gap-3 animate-in fade-in duration-200 motion-reduce:animate-none"
+					>
+						{textureType === "skin" ? (
+							<div className="grid gap-1.5">
+								<SegmentedChoiceField
+									label={t("profiles.model")}
+									value={model}
+									onChange={(next) =>
+										onModelChange(next as MinecraftTextureModel)
+									}
+									options={[
+										{ label: t("profiles.defaultModel"), value: "default" },
+										{ label: t("profiles.slimModel"), value: "slim" },
+									]}
+								/>
+								{detectedModel ? (
+									<p role="status" className="text-xs text-muted-foreground">
+										{t(
+											detectedModel === "slim"
+												? "profiles.modelDetectedSlim"
+												: "profiles.modelDetectedDefault",
+										)}
+									</p>
+								) : null}
+							</div>
+						) : null}
+						{textureQuota && textureQuota.max_textures > 0 ? (
+							<p
+								role="status"
+								className={cn(
+									"text-xs",
+									textureQuotaReached
+										? "font-medium text-destructive"
+										: "text-muted-foreground",
 								)}
+							>
+								{textureQuotaReached
+									? t("wardrobe.quotaReached", {
+											used: textureQuota.used_textures,
+											max: textureQuota.max_textures,
+										})
+									: t("wardrobe.quotaRemaining", {
+											used: textureQuota.used_textures,
+											max: textureQuota.max_textures,
+											remaining: textureQuota.remaining_textures ?? 0,
+										})}
 							</p>
 						) : null}
-					</div>
-				) : null}
-				{textureQuota && textureQuota.max_textures > 0 ? (
-					<p
-						role="status"
-						className={cn(
-							"text-xs",
-							textureQuotaReached
-								? "font-medium text-destructive"
-								: "text-muted-foreground",
-						)}
-					>
-						{textureQuotaReached
-							? t("wardrobe.quotaReached", {
-									used: textureQuota.used_textures,
-									max: textureQuota.max_textures,
-								})
-							: t("wardrobe.quotaRemaining", {
-									used: textureQuota.used_textures,
-									max: textureQuota.max_textures,
-									remaining: textureQuota.remaining_textures ?? 0,
-								})}
-					</p>
-				) : null}
-				{onNameChange ? (
-					<div className="grid gap-1.5">
-						<Label htmlFor={`${fileInputId}-name`}>
-							{nameLabel ?? t("wardrobe.textureName")}
-						</Label>
-						<Input
-							id={`${fileInputId}-name`}
-							value={name ?? ""}
-							maxLength={96}
-							placeholder={namePlaceholder}
-							onChange={(event) => onNameChange(event.currentTarget.value)}
-						/>
-					</div>
-				) : null}
-				<Label
-					htmlFor={fileInputId}
-					className={cn(
-						"grid cursor-pointer place-items-center rounded-lg border border-dashed px-4 py-6 text-center transition-colors",
-						"border-primary/45 bg-primary-soft/60 hover:border-primary hover:bg-primary-soft",
-						dragActive &&
-							"border-primary bg-primary-soft ring-3 ring-primary/20",
-						textureQuotaReached && "pointer-events-none opacity-60",
-					)}
-					onDragEnter={onDragEnter}
-					onDragOver={onDragEnter}
-					onDragLeave={onDragLeave}
-					onDrop={onDrop}
-				>
-					<Input
-						id={fileInputId}
-						type="file"
-						accept="image/png"
-						aria-label={t("profiles.file")}
-						disabled={textureQuotaReached}
-						className="sr-only"
-						onChange={(event) =>
-							void onFileChange(event.currentTarget.files?.[0] ?? null)
-						}
-					/>
-					{file ? (
-						<span className="flex max-w-full flex-col items-center gap-1 text-sm font-medium">
-							{previewUrl ? (
-								<img
-									src={previewUrl}
-									alt={t("profiles.selectedFilePreview")}
-									className="h-20 w-20 rounded-lg bg-secondary/70 object-contain p-2 [image-rendering:pixelated]"
+						{onNameChange ? (
+							<div className="grid gap-1.5">
+								<Label htmlFor={`${fileInputId}-name`}>
+									{nameLabel ?? t("wardrobe.textureName")}
+								</Label>
+								<Input
+									id={`${fileInputId}-name`}
+									value={name ?? ""}
+									maxLength={96}
+									placeholder={namePlaceholder}
+									onChange={(event) => onNameChange(event.currentTarget.value)}
 								/>
-							) : null}
-							<span>{t("profiles.selectedFileLabel")}</span>
-							<span className="max-w-full break-all font-mono text-xs leading-5 text-foreground/90">
-								{file.name}
+							</div>
+						) : null}
+						<Label
+							htmlFor={fileInputId}
+							className={cn(
+								"grid cursor-pointer place-items-center rounded-lg border border-dashed px-4 py-6 text-center transition-colors",
+								"border-primary/45 bg-primary-soft/60 hover:border-primary hover:bg-primary-soft",
+								dragActive &&
+									"border-primary bg-primary-soft ring-3 ring-primary/20",
+								textureQuotaReached && "pointer-events-none opacity-60",
+							)}
+							onDragEnter={onDragEnter}
+							onDragOver={onDragEnter}
+							onDragLeave={onDragLeave}
+							onDrop={onDrop}
+						>
+							<Input
+								id={fileInputId}
+								type="file"
+								accept="image/png"
+								aria-label={t("profiles.file")}
+								disabled={textureQuotaReached}
+								className="sr-only"
+								onChange={(event) =>
+									void onFileChange(event.currentTarget.files?.[0] ?? null)
+								}
+							/>
+							{file ? (
+								<span className="flex max-w-full flex-col items-center gap-1 text-sm font-medium">
+									{previewUrl ? (
+										<img
+											src={previewUrl}
+											alt={t("profiles.selectedFilePreview")}
+											className="h-20 w-20 rounded-lg bg-secondary/70 object-contain p-2 [image-rendering:pixelated]"
+										/>
+									) : null}
+									<span>{t("profiles.selectedFileLabel")}</span>
+									<span className="max-w-full break-all font-mono text-xs leading-5 text-foreground/90">
+										{file.name}
+									</span>
+								</span>
+							) : (
+								<span className="max-w-full text-sm font-medium">
+									{dragActive
+										? t("profiles.fileDropActiveTitle")
+										: t("profiles.fileDropTitle")}
+								</span>
+							)}
+							<span className="mt-1 text-xs text-muted-foreground">
+								{dragActive
+									? t("profiles.fileDropActiveDescription")
+									: t("profiles.fileDropDescription")}
 							</span>
-						</span>
-					) : (
-						<span className="max-w-full text-sm font-medium">
-							{dragActive
-								? t("profiles.fileDropActiveTitle")
-								: t("profiles.fileDropTitle")}
-						</span>
-					)}
-					<span className="mt-1 text-xs text-muted-foreground">
-						{dragActive
-							? t("profiles.fileDropActiveDescription")
-							: t("profiles.fileDropDescription")}
-					</span>
-				</Label>
+						</Label>
+					</div>
+				</AnimateMeasuredHeight>
 			</div>
 			<DialogFooter>
 				<Button

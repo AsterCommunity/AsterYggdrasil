@@ -131,7 +131,7 @@ audit runtime component、`audit_logs` 共享 schema、基础写入、批量写�
 
 后台任务跑在 AsterForge 的任务队列(`aster_forge_tasks::TaskQueue`)上：表(`aster_forge_tasks`)、claim、租约和心跳、重试、取消和保留期都归 Forge。Yggdrasil 这一侧在 `src/services/ops/task/`(任务类型、请求路径上的 ensure、管理 API)和 `src/runtime/tasks.rs`(消费者和队列的 upkeep)。
 
-目前只有一种任务 `texture_preview_generate`(`TexturePreview`):在 `fallback` lane 上的 `TaskKind` 加 `TaskHandler`,三次尝试，只有数据库和存储故障会自动重试。预览端点用 `TaskQueue::ensure` 排队，同一个 hash 和渲染变体最多一个活动任务。Forge 自己的任务类型(账号清除)跑在 `TaskLaneName::MAINTENANCE` 上。每个 lane 每个进程最多同时跑 `background_task_max_concurrency` 个任务，整个集群也是这个上限；消费者每 `background_task_dispatch_interval_secs` 秒轮询一次，空闲时退避到 `background_task_dispatch_idle_max_interval_secs`。
+目前只有一种任务 `texture_preview_generate`(`TexturePreview`):在 `fallback` lane 上的 `TaskKind` 加 `TaskHandler`,三次尝试，只有数据库和存储故障会自动重试。预览端点用 `TaskQueue::ensure` 排队，同一个 hash 和渲染变体最多一个活动任务。Forge 自己的任务类型(账号清除，`com.astercosm.forge.auth.account_purge`)跑在 `TaskLaneName::MAINTENANCE` 上，管理 API 把它当作 `account_purge` 任务列出，而不是 undecodable。每个 lane 每个进程最多同时跑 `background_task_max_concurrency` 个任务，整个集群也是这个上限；消费者每 `background_task_dispatch_interval_secs` 秒轮询一次，空闲时退避到 `background_task_dispatch_idle_max_interval_secs`。
 
 定时维护任务在 `src/runtime/tasks.rs` 里注册到 AsterForge 的租约组；它们的运行状态记在 AsterForge 的定时任务目录(`ScheduledTaskDbStore::statuses`),管理概览读的就是它。审计日志、邮件 outbox 和已结束任务的清理是同一组里的 AsterForge upkeep 任务(`com.astercosm.forge.audit.upkeep`、`com.astercosm.forge.mail.upkeep`、`com.astercosm.forge.tasks.upkeep`),保留天数分别是 `audit_log_retention_days`、`mail_outbox_retention_days` 和 `task_retention_days`;账号流程对已结束会话、启动器 token 和过期链接的清理也是同一组里的 upkeep(`com.astercosm.forge.auth.upkeep`);过期的外部登录流程同样由 AsterForge upkeep 清理(`com.astercosm.forge.auth.external.upkeep`)。
 

@@ -173,6 +173,8 @@ export type AdminMinecraftProfileInfo =
 	components["schemas"]["MinecraftProfileInfo"];
 export type AdminMinecraftProfilePage =
 	OperationData<"admin_list_minecraft_profiles">;
+export type AdminMinecraftProfileListQuery =
+	OperationQuery<"admin_list_minecraft_profiles">;
 export type CreateAdminUserRequest =
 	components["schemas"]["CreateAdminUserReq"];
 export type UpdateAdminUserRequest =

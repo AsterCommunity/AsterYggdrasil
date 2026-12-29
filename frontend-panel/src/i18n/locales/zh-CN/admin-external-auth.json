@@ -140,7 +140,13 @@
 				"noEndpoint": "未配置端点",
 				"updatedAt": "更新于 {{value}}",
 				"updatedAtPrefix": "更新于"
-			}
+			},
+			"backToProviders": "返回外部认证",
+			"notFoundTitle": "未找到外部认证提供方",
+			"notFoundDescription": "该提供方不存在，或你没有查看它的权限",
+			"discardTitle": "放弃未保存的更改？",
+			"discardDescription": "离开此页面将丢弃你已开始配置的提供方",
+			"discardConfirm": "放弃更改"
 		}
 	}
 }

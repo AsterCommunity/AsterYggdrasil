@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { ActionTooltipButton } from "@/components/common/ActionTooltipButton";
 import {
 	ADMIN_TABLE_MONO_TEXT_CLASS,
 	ADMIN_TABLE_MUTED_TEXT_CLASS,
@@ -10,14 +10,8 @@ import {
 } from "@/components/common/AdminTable";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Switch } from "@/components/ui/switch";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type {
 	AdminYggdrasilSessionForwardServerInfo,
@@ -75,7 +69,17 @@ export function ForwardServerRow({
 			: "admin.yggdrasilForwarding.health.pending";
 
 	return (
-		<AdminTableRow>
+		<AdminTableRow
+			className="cursor-pointer"
+			tabIndex={0}
+			onClick={() => onEdit(server)}
+			onKeyDown={(event) => {
+				if (event.key === "Enter" || event.key === " ") {
+					event.preventDefault();
+					onEdit(server);
+				}
+			}}
+		>
 			<AdminTableCell>
 				<div className="min-w-0">
 					<div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -87,7 +91,7 @@ export function ForwardServerRow({
 							className={cn(
 								"rounded-md",
 								server.enabled
-									? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200"
+									? "bg-success/10 text-success"
 									: "border-muted-foreground/30 bg-muted/50 text-muted-foreground",
 							)}
 						>
@@ -127,26 +131,30 @@ export function ForwardServerRow({
 				<div className="flex min-w-[9rem] flex-wrap gap-1.5">
 					<Badge
 						variant="outline"
-						className="rounded-md border-sky-500/30 bg-sky-500/10 font-mono text-sky-700 dark:text-sky-200"
+						className="rounded-md bg-secondary font-mono text-muted-foreground"
 					>
 						{t("admin.yggdrasilForwarding.priority")}: {server.priority}
 					</Badge>
 					<Badge
 						variant="outline"
-						className="rounded-md border-violet-500/30 bg-violet-500/10 font-mono text-violet-700 dark:text-violet-200"
+						className="rounded-md bg-secondary font-mono text-muted-foreground"
 					>
 						{t("admin.yggdrasilForwarding.weight")}: {server.weight}
 					</Badge>
 					<Badge
 						variant="outline"
-						className="rounded-md border-amber-500/30 bg-amber-500/10 font-mono text-amber-700 dark:text-amber-200"
+						className="rounded-md bg-secondary font-mono text-muted-foreground"
 					>
 						{t("admin.yggdrasilForwarding.timeout")}: {server.timeout_ms} ms
 					</Badge>
 				</div>
 			</AdminTableCell>
 			<AdminTableCell>
-				<div className="flex flex-col gap-2">
+				<fieldset
+					className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+					onClick={(event) => event.stopPropagation()}
+					onKeyDown={(event) => event.stopPropagation()}
+				>
 					<div className="flex items-center gap-2 text-xs">
 						<Switch
 							size="sm"
@@ -173,7 +181,7 @@ export function ForwardServerRow({
 						/>
 						<span>{t("admin.yggdrasilForwarding.textureForward")}</span>
 					</div>
-				</div>
+				</fieldset>
 			</AdminTableCell>
 			<AdminTableCell>
 				<div className="min-w-[10rem]">
@@ -215,38 +223,5 @@ export function ForwardServerRow({
 				</div>
 			</AdminTableCell>
 		</AdminTableRow>
-	);
-}
-
-export function ActionTooltipButton({
-	children,
-	className,
-	disabled,
-	label,
-	onClick,
-}: {
-	children: ReactNode;
-	className?: string;
-	disabled?: boolean;
-	label: string;
-	onClick: () => void;
-}) {
-	return (
-		<Tooltip>
-			<TooltipTrigger render={<span className="inline-flex size-8" />}>
-				<Button
-					type="button"
-					variant="ghost"
-					size="icon"
-					aria-label={label}
-					disabled={disabled}
-					className={cn("text-muted-foreground", className)}
-					onClick={onClick}
-				>
-					{children}
-				</Button>
-			</TooltipTrigger>
-			<TooltipContent>{label}</TooltipContent>
-		</Tooltip>
 	);
 }

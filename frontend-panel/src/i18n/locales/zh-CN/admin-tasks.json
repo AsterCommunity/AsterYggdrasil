@@ -71,10 +71,12 @@
 				"canceled": "已取消"
 			},
 			"kind": {
-				"texture_preview_generate": "材质预览生成"
+				"texture_preview_generate": "材质预览生成",
+				"account_purge": "账号清理"
 			},
 			"presentation": {
 				"texture_preview_generate_hash": "材质预览生成",
+				"account_purge": "账号清理 #{{account_id}}",
 				"status_text_failed": "失败：{{error}}",
 				"status_text_quiet": "无变化",
 				"status_text_succeeded": "已完成"

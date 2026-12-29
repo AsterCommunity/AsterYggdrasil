@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **管理端任务列表识别 Forge 账号清理任务** — 删除账号排队的清理任务（kind `com.astercosm.forge.auth.account_purge`）此前在任务页显示为“无法读取的任务 #id”（`entry: "undecodable"`），因为 `BackgroundTaskKind` 只枚举了 `texture_preview_generate`。现在该类型为 `account_purge`，从 Forge 自己的 `AccountPurge` 类型解码 payload（`account_id`）、result（`batches`）、五次尝试上限和标题行（“账号清理 #id”），`kind=account_purge` 筛选也能匹配。重试或取消清理任务返回其任务信息，不再因行无法解码而失败。OpenAPI schema 与生成的 SDK 包含新的 kind、payload 和 result，管理端任务页的中英文文案覆盖类型、标题与状态。
+
 ## [v0.1.0-beta.5] - 2026-12-29
 
 ### Added

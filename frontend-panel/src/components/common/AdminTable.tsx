@@ -37,7 +37,10 @@ export function AdminTableShell({
 			padded={false}
 			className={cn("min-h-0 overflow-hidden", className)}
 		>
-			<ScrollArea className={cn("min-h-0", scrollAreaClassName)}>
+			<ScrollArea
+				className={cn("min-h-0", scrollAreaClassName)}
+				viewportProps={{ className: "overflow-x-auto" }}
+			>
 				{children}
 			</ScrollArea>
 		</AdminSurface>
@@ -48,7 +51,9 @@ export function AdminTable({
 	className,
 	...props
 }: ComponentProps<typeof Table>) {
-	return <Table className={cn("text-sm", className)} {...props} />;
+	return (
+		<Table className={cn("min-w-[60rem] text-sm", className)} {...props} />
+	);
 }
 
 export function AdminTableHeader({

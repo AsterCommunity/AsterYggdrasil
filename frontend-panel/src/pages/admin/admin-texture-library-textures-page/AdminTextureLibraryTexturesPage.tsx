@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import { TextureLibrarySectionNav } from "@/components/admin/TextureLibrarySectionNav";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { FilterToolbar } from "@/components/common/FilterToolbar";
 import { ListPagination } from "@/components/common/ListPagination";
@@ -160,49 +159,11 @@ export default function AdminTextureLibraryTexturesPage({
 						: t("admin.textureLibraryTexturesPage.description")
 				}
 				actions={
-					<>
-						<TextureLibrarySectionNav
-							active={mode === "reviews" ? "reviews" : "textures"}
-						/>
-						<RefreshButton
-							loading={list.loading}
-							onClick={() => void list.reload()}
-						/>
-					</>
-				}
-			/>
-
-			<AdminTableList
-				columns={7}
-				emptyIcon={<Icon name="Images" className="size-5" />}
-				emptyTitle={t("admin.textureLibraryTexturesPage.emptyTitle")}
-				emptyDescription={t(
-					"admin.textureLibraryTexturesPage.emptyDescription",
-				)}
-				filtered={filtered}
-				filteredEmptyTitle={t(
-					"admin.textureLibraryTexturesPage.filteredEmptyTitle",
-				)}
-				filteredEmptyDescription={t(
-					"admin.textureLibraryTexturesPage.filteredEmptyDescription",
-				)}
-				headerRow={<TextureTableHeader />}
-				items={list.items}
-				loading={list.loading}
-				pagination={pagination}
-				renderRow={(texture) => (
-					<TextureTableRow
-						key={texture.id}
-						loading={submittingTextureId === texture.id}
-						texture={texture}
-						onOpen={() => navigate(adminTextureLibraryPath(texture.id))}
-						onApprove={() => openReviewDialog("approve", texture)}
-						onDelete={() => setDeleteDialog({ texture })}
-						onReject={() => openReviewDialog("reject", texture)}
-						onUnpublish={() => openReviewDialog("unpublish", texture)}
+					<RefreshButton
+						loading={list.loading}
+						onClick={() => void list.reload()}
 					/>
-				)}
-				rows={8}
+				}
 				toolbar={
 					<FilterToolbar
 						activeFilterCount={activeFilterCount}
@@ -289,6 +250,39 @@ export default function AdminTextureLibraryTexturesPage({
 						</div>
 					</FilterToolbar>
 				}
+			/>
+
+			<AdminTableList
+				columns={7}
+				emptyIcon={<Icon name="Images" className="size-5" />}
+				emptyTitle={t("admin.textureLibraryTexturesPage.emptyTitle")}
+				emptyDescription={t(
+					"admin.textureLibraryTexturesPage.emptyDescription",
+				)}
+				filtered={filtered}
+				filteredEmptyTitle={t(
+					"admin.textureLibraryTexturesPage.filteredEmptyTitle",
+				)}
+				filteredEmptyDescription={t(
+					"admin.textureLibraryTexturesPage.filteredEmptyDescription",
+				)}
+				headerRow={<TextureTableHeader />}
+				items={list.items}
+				loading={list.loading}
+				pagination={pagination}
+				renderRow={(texture) => (
+					<TextureTableRow
+						key={texture.id}
+						loading={submittingTextureId === texture.id}
+						texture={texture}
+						onOpen={() => navigate(adminTextureLibraryPath(texture.id))}
+						onApprove={() => openReviewDialog("approve", texture)}
+						onDelete={() => setDeleteDialog({ texture })}
+						onReject={() => openReviewDialog("reject", texture)}
+						onUnpublish={() => openReviewDialog("unpublish", texture)}
+					/>
+				)}
+				rows={8}
 			/>
 
 			<TextureReviewDialog

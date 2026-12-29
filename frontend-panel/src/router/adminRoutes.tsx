@@ -22,6 +22,18 @@ const AdminAboutPage = lazyWithPreload(
 const AdminExternalAuthPage = lazyWithPreload(
 	() => import("@/pages/admin/admin-external-auth-page/AdminExternalAuthPage"),
 );
+const AdminExternalAuthCreatePage = lazyWithPreload(
+	() =>
+		import(
+			"@/pages/admin/admin-external-auth-page/AdminExternalAuthCreatePage"
+		),
+);
+const AdminExternalAuthDetailPage = lazyWithPreload(
+	() =>
+		import(
+			"@/pages/admin/admin-external-auth-page/AdminExternalAuthDetailPage"
+		),
+);
 const AdminYggdrasilForwardingPage = lazyWithPreload(
 	() =>
 		import(
@@ -48,6 +60,9 @@ const AdminUserInvitationsPage = lazyWithPreload(
 );
 const AdminUserGroupsPage = lazyWithPreload(
 	() => import("@/pages/admin/AdminUserGroupsPage"),
+);
+const AdminMinecraftProfilesPage = lazyWithPreload(
+	() => import("@/pages/admin/AdminMinecraftProfilesPage"),
 );
 const AdminMinecraftProfilePage = lazyWithPreload(
 	() => import("@/pages/admin/AdminMinecraftProfilePage"),
@@ -84,6 +99,10 @@ export const adminRoutes = [
 						element: <AdminUserGroupsPage />,
 					},
 					{
+						path: adminPaths.minecraftProfiles,
+						element: <AdminMinecraftProfilesPage />,
+					},
+					{
 						path: adminPaths.minecraftProfile,
 						element: <AdminMinecraftProfilePage />,
 					},
@@ -94,6 +113,14 @@ export const adminRoutes = [
 					{
 						path: adminPaths.externalAuth,
 						element: <AdminExternalAuthPage />,
+					},
+					{
+						path: adminPaths.externalAuthNew,
+						element: <AdminExternalAuthCreatePage />,
+					},
+					{
+						path: adminPaths.externalAuthDetail,
+						element: <AdminExternalAuthDetailPage />,
 					},
 					{
 						path: adminPaths.yggdrasilForwarding,

@@ -5,9 +5,15 @@ use std::collections::BTreeMap;
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
-use aster_forge_tasks::{TaskKind as _, TaskKindName, TaskStatus};
+use aster_forge_auth::flows::{AccountPurge, AccountPurgePayload, AccountPurged};
+use aster_forge_tasks::{TaskKind, TaskKindName, TaskStatus};
 
 use super::texture_preview::TexturePreview;
+use crate::services::user::account_hooks::YggdrasilAccountHooks;
+
+/// Forge's account purge task over Yggdrasil's hooks: the type whose kind name, payload and
+/// output the admin API reads.
+pub(crate) type AccountPurgeTask = AccountPurge<YggdrasilAccountHooks>;
 
 /// The kinds Yggdrasil's task queue runs, by their stored wire names. A row of any other kind
 /// is listed as undecodable.
@@ -17,16 +23,19 @@ use super::texture_preview::TexturePreview;
 pub enum BackgroundTaskKind {
     /// Generates the preview image for an uploaded texture.
     TexturePreviewGenerate,
+    /// Purges a deleted account's content, queued by Forge's account deletion.
+    AccountPurge,
 }
 
 impl BackgroundTaskKind {
     /// Every kind, in declaration order.
-    pub const ALL: [Self; 1] = [Self::TexturePreviewGenerate];
+    pub const ALL: [Self; 2] = [Self::TexturePreviewGenerate, Self::AccountPurge];
 
     /// The kind's name in Forge's task table.
     pub const fn name(self) -> TaskKindName {
         match self {
             Self::TexturePreviewGenerate => TexturePreview::KIND,
+            Self::AccountPurge => <AccountPurgeTask as TaskKind>::KIND,
         }
     }
 
@@ -110,6 +119,9 @@ pub enum TaskPresentationCode {
     /// Title line for a texture preview generation task; params carry the
     /// texture hash being previewed.
     TexturePreviewGenerateHash,
+    /// Title line for Forge's account purge task; params carry the deleted
+    /// account's id.
+    AccountPurge,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -176,6 +188,38 @@ pub struct TexturePreviewGenerateTaskResult {
     pub reused_existing: bool,
 }
 
+/// Payload of Forge's account purge task: the deleted account it purges.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct AccountPurgeTaskPayload {
+    /// The deleted account's id.
+    pub account_id: i64,
+}
+
+impl From<AccountPurgePayload> for AccountPurgeTaskPayload {
+    fn from(payload: AccountPurgePayload) -> Self {
+        Self {
+            account_id: payload.account_id,
+        }
+    }
+}
+
+/// Result stored by a finished Forge account purge task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
+pub struct AccountPurgeTaskResult {
+    /// Batches the last attempt ran.
+    pub batches: u32,
+}
+
+impl From<AccountPurged> for AccountPurgeTaskResult {
+    fn from(purged: AccountPurged) -> Self {
+        Self {
+            batches: purged.batches,
+        }
+    }
+}
+
 /// A task's payload, tagged by its kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
@@ -183,6 +227,8 @@ pub struct TexturePreviewGenerateTaskResult {
 pub enum TaskPayload {
     /// A texture preview generation task.
     TexturePreviewGenerate(TexturePreviewGenerateTaskPayload),
+    /// Forge's account purge task.
+    AccountPurge(AccountPurgeTaskPayload),
 }
 
 /// A finished task's result; variants mirror [`TaskPayload`].
@@ -192,6 +238,8 @@ pub enum TaskPayload {
 pub enum TaskResult {
     /// Result of a texture preview generation task.
     TexturePreviewGenerate(TexturePreviewGenerateTaskResult),
+    /// Result of Forge's account purge task.
+    AccountPurge(AccountPurgeTaskResult),
 }
 
 /// One entry of the admin task list, in its place in id order.

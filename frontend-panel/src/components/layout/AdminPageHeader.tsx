@@ -15,12 +15,7 @@ export function AdminPageHeader({
 	toolbar?: ReactNode;
 }) {
 	return (
-		<header
-			className={cn(
-				"border-b border-border/70 pb-5 dark:border-white/10",
-				className,
-			)}
-		>
+		<header className={cn("border-b border-border/60 pb-5", className)}>
 			<div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start md:justify-between">
 				<div className="min-w-0 max-w-full">
 					<h1 className="break-words text-2xl font-semibold tracking-normal text-foreground sm:text-3xl">

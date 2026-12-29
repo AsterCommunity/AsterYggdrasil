@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { ActionTooltipButton } from "@/components/common/ActionTooltipButton";
 import {
 	ADMIN_TABLE_MONO_TEXT_CLASS,
 	ADMIN_TABLE_MUTED_TEXT_CLASS,
@@ -9,7 +10,6 @@ import {
 } from "@/components/common/AdminTable";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type {
@@ -25,15 +25,15 @@ interface UserInvitationsTableRowProps {
 
 function invitationStatusClass(status: UserInvitationStatus) {
 	if (status === "pending") {
-		return "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-200";
+		return "bg-primary-soft text-primary";
 	}
 	if (status === "accepted") {
-		return "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200";
+		return "bg-success/10 text-success";
 	}
 	if (status === "revoked") {
 		return "border-muted-foreground/30 bg-muted/40 text-muted-foreground";
 	}
-	return "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-200";
+	return "bg-warning/10 text-warning";
 }
 
 export function UserInvitationsTableHeader() {
@@ -120,20 +120,16 @@ export function UserInvitationsTableRow({
 			</TableCell>
 			<TableCell>
 				<div className="flex justify-end gap-1">
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						onClick={() => onRevokeInvitation(invitation)}
-						aria-label={t("admin.users.revokeInvitation")}
-						title={t("admin.users.revokeInvitation")}
+					<ActionTooltipButton
+						label={t("admin.users.revokeInvitation")}
 						disabled={!isPending || isRevoking}
+						onClick={() => onRevokeInvitation(invitation)}
 					>
 						<Icon
 							name={isRevoking ? "Spinner" : "X"}
 							className={cn("size-4", isRevoking && "animate-spin")}
 						/>
-					</Button>
+					</ActionTooltipButton>
 				</div>
 			</TableCell>
 		</TableRow>

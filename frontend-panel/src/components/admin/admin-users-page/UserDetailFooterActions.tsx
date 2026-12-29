@@ -20,7 +20,7 @@ export function UserDetailFooterActions({
 }) {
 	const { t } = useTranslation();
 	return (
-		<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border/70 px-5 py-4 dark:border-white/10">
+		<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border/70 px-5 py-4">
 			{onBack ? (
 				<Button
 					type="button"

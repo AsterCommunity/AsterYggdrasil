@@ -47,7 +47,7 @@ export function ProfileTextureList({
 						return (
 							<div
 								key={`${texture.texture_type}-${texture.hash}`}
-								className="flex min-w-0 flex-col items-stretch gap-3 rounded-lg border border-border/70 bg-muted/20 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
+								className="flex min-w-0 flex-col items-stretch gap-3 rounded-lg bg-secondary/45 px-3 py-3 sm:flex-row sm:items-center sm:justify-between"
 							>
 								<div className="min-w-0 max-w-full">
 									<div className="flex flex-wrap items-center gap-2">

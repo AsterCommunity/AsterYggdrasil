@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { UserDetailPanel } from "@/components/admin/admin-users-page/UserDetailPanel";
 import { EmptyState } from "@/components/common/EmptyState";
 import { RefreshButton } from "@/components/common/RefreshButton";
-import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
+import { AdminDetailPageShell } from "@/components/layout/AdminDetailPageShell";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -76,55 +76,46 @@ export default function AdminUserDetailPage() {
 
 	return (
 		<AppPageShell>
-			<AdminPageHeader
+			<AdminDetailPageShell
+				backLabel={t("admin.users.backToUsers")}
 				title={detailPageTitle}
 				description={t("admin.users.detailPageDescription")}
+				onBack={backToUsers}
 				actions={
-					<>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={backToUsers}
-						>
-							<Icon name="ArrowLeft" className="mr-2 size-4" />
-							{t("admin.users.backToUsers")}
-						</Button>
-						<RefreshButton
-							loading={loading}
-							disabled={userId == null}
-							onClick={() => void loadUser()}
-						/>
-					</>
-				}
-			/>
-
-			{loading ? (
-				<div className="rounded-lg border border-border/70 bg-card p-8 text-sm text-muted-foreground dark:border-white/10 dark:bg-card/90">
-					{t("common.loading")}
-				</div>
-			) : user ? (
-				<UserDetailPanel
-					user={user}
-					onBack={backToUsers}
-					onRevokeSessions={revokeUserSessions}
-					onUpdate={updateUser}
-				/>
-			) : (
-				<div className="rounded-lg border border-border/70 bg-card dark:border-white/10 dark:bg-card/90">
-					<EmptyState
-						icon={<Icon name="User" className="size-5" />}
-						title={t("admin.users.detailNotFoundTitle")}
-						description={t("admin.users.detailNotFoundDescription")}
-						action={
-							<Button type="button" variant="outline" onClick={backToUsers}>
-								<Icon name="ArrowLeft" className="mr-2 size-4" />
-								{t("admin.users.backToUsers")}
-							</Button>
-						}
+					<RefreshButton
+						loading={loading}
+						disabled={userId == null}
+						onClick={() => void loadUser()}
 					/>
-				</div>
-			)}
+				}
+			>
+				{loading ? (
+					<div className="rounded-xl bg-card p-8 text-sm text-muted-foreground">
+						{t("common.loading")}
+					</div>
+				) : user ? (
+					<UserDetailPanel
+						user={user}
+						onBack={backToUsers}
+						onRevokeSessions={revokeUserSessions}
+						onUpdate={updateUser}
+					/>
+				) : (
+					<div className="rounded-xl bg-card">
+						<EmptyState
+							icon={<Icon name="User" className="size-5" />}
+							title={t("admin.users.detailNotFoundTitle")}
+							description={t("admin.users.detailNotFoundDescription")}
+							action={
+								<Button type="button" variant="outline" onClick={backToUsers}>
+									<Icon name="ArrowLeft" className="mr-2 size-4" />
+									{t("admin.users.backToUsers")}
+								</Button>
+							}
+						/>
+					</div>
+				)}
+			</AdminDetailPageShell>
 		</AppPageShell>
 	);
 }

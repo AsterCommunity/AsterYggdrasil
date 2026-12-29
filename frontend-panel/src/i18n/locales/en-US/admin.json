@@ -11,10 +11,14 @@
 			"externalAuth": "External Auth",
 			"yggdrasilForwarding": "Yggdrasil Forwarding",
 			"textureLibrary": "Texture Library",
+			"textureReviews": "Review queue",
+			"textureReports": "Texture reports",
+			"textureTags": "Texture tags",
 			"audit": "Audit",
 			"tasks": "Tasks",
 			"about": "About",
-			"developer": "Developer"
+			"developer": "Developer",
+			"minecraftProfiles": "Minecraft identities"
 		},
 		"navDesc": {
 			"settings": "Auth service and site policy",
@@ -210,7 +214,8 @@
 			"deleteTitle": "Delete this Minecraft identity?",
 			"deleteDescription": "This unbinds the identity's textures; you will no longer be able to play as this character.",
 			"deleteTextureTitle": "Delete this texture?",
-			"deleteTextureDescription": "The {{textureType}} binding will be removed from this identity."
+			"deleteTextureDescription": "The {{textureType}} binding will be removed from this identity.",
+			"backToProfiles": "Back to identities"
 		},
 		"textureLibraryPage": {
 			"title": "Texture Library",
@@ -470,6 +475,22 @@
 			},
 			"versionLabel": "Version",
 			"channelLabel": "Release channel"
+		},
+		"minecraftProfilesPage": {
+			"navLabel": "Minecraft identities",
+			"pageTitle": "Minecraft identities",
+			"pageDescription": "Review Minecraft player identities, their owning accounts, bound textures, and launcher-visible state.",
+			"searchPlaceholder": "Search player name or UUID",
+			"owner": "Owner",
+			"model": "Skin model",
+			"uploadableTextures": "Uploadable textures",
+			"updated": "Updated",
+			"emptyTitle": "No Minecraft identities",
+			"emptyDescription": "Player identities created by accounts will be listed here.",
+			"filteredEmptyTitle": "No matching identities",
+			"filteredEmptyDescription": "Adjust the search term and try again.",
+			"open": "Open identity",
+			"ownerUser": "User #{{id}}"
 		}
 	}
 }

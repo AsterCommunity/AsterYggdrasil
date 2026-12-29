@@ -1,7 +1,6 @@
 import { type FormEvent, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { TextureLibrarySectionNav } from "@/components/admin/TextureLibrarySectionNav";
 import {
 	ADMIN_TABLE_MUTED_TEXT_CLASS,
 	AdminTableCell,
@@ -188,42 +187,11 @@ export default function AdminTextureLibraryReportsPage() {
 				title={t("admin.textureLibraryReportsPage.title")}
 				description={t("admin.textureLibraryReportsPage.description")}
 				actions={
-					<>
-						<TextureLibrarySectionNav active="reports" />
-						<RefreshButton
-							loading={list.loading}
-							onClick={() => void list.reload()}
-						/>
-					</>
-				}
-			/>
-
-			<AdminTableList
-				columns={7}
-				emptyIcon={<Icon name="Flag" className="size-5" />}
-				emptyTitle={t("admin.textureLibraryReportsPage.emptyTitle")}
-				emptyDescription={t("admin.textureLibraryReportsPage.emptyDescription")}
-				filtered={activeFilterCount > 0}
-				filteredEmptyTitle={t(
-					"admin.textureLibraryReportsPage.filteredEmptyTitle",
-				)}
-				filteredEmptyDescription={t(
-					"admin.textureLibraryReportsPage.filteredEmptyDescription",
-				)}
-				headerRow={<ReportTableHeader />}
-				items={list.items}
-				loading={list.loading}
-				pagination={pagination}
-				renderRow={(report) => (
-					<ReportTableRow
-						key={report.id}
-						report={report}
-						loading={submittingReportId === report.id}
-						onAccept={() => openDialog("accept", report)}
-						onReject={() => openDialog("reject", report)}
+					<RefreshButton
+						loading={list.loading}
+						onClick={() => void list.reload()}
 					/>
-				)}
-				rows={8}
+				}
 				toolbar={
 					<FilterToolbar
 						activeFilterCount={activeFilterCount}
@@ -282,6 +250,34 @@ export default function AdminTextureLibraryReportsPage() {
 						</div>
 					</FilterToolbar>
 				}
+			/>
+
+			<AdminTableList
+				columns={7}
+				emptyIcon={<Icon name="Flag" className="size-5" />}
+				emptyTitle={t("admin.textureLibraryReportsPage.emptyTitle")}
+				emptyDescription={t("admin.textureLibraryReportsPage.emptyDescription")}
+				filtered={activeFilterCount > 0}
+				filteredEmptyTitle={t(
+					"admin.textureLibraryReportsPage.filteredEmptyTitle",
+				)}
+				filteredEmptyDescription={t(
+					"admin.textureLibraryReportsPage.filteredEmptyDescription",
+				)}
+				headerRow={<ReportTableHeader />}
+				items={list.items}
+				loading={list.loading}
+				pagination={pagination}
+				renderRow={(report) => (
+					<ReportTableRow
+						key={report.id}
+						report={report}
+						loading={submittingReportId === report.id}
+						onAccept={() => openDialog("accept", report)}
+						onReject={() => openDialog("reject", report)}
+					/>
+				)}
+				rows={8}
 			/>
 
 			<ReportActionDialog
@@ -487,7 +483,7 @@ function ReportActionDialog({
 						className="space-y-3"
 						onSubmit={onSubmit}
 					>
-						<div className="rounded-lg border border-border/70 bg-muted/25 p-3">
+						<div className="rounded-lg bg-secondary/45 p-3">
 							<div className="text-sm font-medium">
 								{dialog.report.texture?.name ??
 									t("admin.textureLibraryReportsPage.missingTexture")}

@@ -11,6 +11,16 @@ import "@/i18n";
 import { AuditLogPage } from "./AuditLogPage";
 
 const listMock = vi.fn();
+const adminUserGetMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@/services/adminService", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("@/services/adminService")>();
+	return {
+		...actual,
+		adminUserService: { get: adminUserGetMock },
+	};
+});
 
 describe("AuditLogPage", () => {
 	beforeEach(() => {
@@ -85,5 +95,62 @@ describe("AuditLogPage", () => {
 		await waitFor(() => {
 			expect(screen.queryByRole("combobox", { name: "Entity" })).toBeNull();
 		});
+	});
+
+	it("hydrates the audit actor avatar and display name from the admin user", async () => {
+		listMock.mockResolvedValue({
+			items: [
+				{
+					action: "user_login",
+					created_at: "2026-06-20T00:00:00Z",
+					entity_type: "user",
+					id: 11,
+					ip_address: "127.0.0.1",
+					user: {
+						email: "esap@example.com",
+						id: 5,
+						role: "admin",
+						status: "active",
+						username: "esap",
+					},
+					user_id: 5,
+				},
+			],
+			limit: 20,
+			next_cursor: null,
+			total: 1,
+		});
+		adminUserGetMock.mockResolvedValue({
+			email: "esap@example.com",
+			id: 5,
+			profile: {
+				avatar: {
+					source: "upload",
+					url_512: "/admin/avatars/users/5/512?v=1",
+					url_1024: "/admin/avatars/users/5/1024?v=1",
+					version: 1,
+				},
+				display_name: "Esap Display",
+			},
+			role: "admin",
+			status: "active",
+			username: "esap",
+		});
+		render(
+			<MemoryRouter>
+				<AuditLogPage
+					list={listMock}
+					showActor
+					translationPrefix="admin.auditPage"
+				/>
+			</MemoryRouter>,
+		);
+
+		expect(await screen.findByText("Esap Display")).toBeInTheDocument();
+		expect(screen.getByText("@esap · #5")).toBeInTheDocument();
+		expect(adminUserGetMock).toHaveBeenCalledWith(5);
+		expect(
+			document.querySelector('img[src*="/admin/avatars/users/5/512"]'),
+		).not.toBeNull();
 	});
 });

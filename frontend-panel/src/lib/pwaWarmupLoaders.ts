@@ -181,6 +181,11 @@ export const adminRouteWarmupLoaders = [
 		load: () => import("@/pages/admin/AdminUserGroupsPage"),
 	},
 	{
+		key: "route:admin-minecraft-profiles",
+		label: "AdminMinecraftProfilesPage",
+		load: () => import("@/pages/admin/AdminMinecraftProfilesPage"),
+	},
+	{
 		key: "route:admin-minecraft-profile",
 		label: "AdminMinecraftProfilePage",
 		load: () => import("@/pages/admin/AdminMinecraftProfilePage"),
@@ -200,6 +205,22 @@ export const adminRouteWarmupLoaders = [
 		label: "AdminExternalAuthPage",
 		load: () =>
 			import("@/pages/admin/admin-external-auth-page/AdminExternalAuthPage"),
+	},
+	{
+		key: "route:admin-external-auth-create",
+		label: "AdminExternalAuthCreatePage",
+		load: () =>
+			import(
+				"@/pages/admin/admin-external-auth-page/AdminExternalAuthCreatePage"
+			),
+	},
+	{
+		key: "route:admin-external-auth-detail",
+		label: "AdminExternalAuthDetailPage",
+		load: () =>
+			import(
+				"@/pages/admin/admin-external-auth-page/AdminExternalAuthDetailPage"
+			),
 	},
 	{
 		key: "route:admin-settings",

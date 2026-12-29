@@ -5,6 +5,7 @@ import { ActivityTrendChart } from "@/components/admin/admin-overview-page/Overv
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { StatusIndicator } from "@/components/common/StatusIndicator";
+import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AdminSurface } from "@/components/layout/AdminSurface";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +21,6 @@ import { formatDurationSeconds } from "@/lib/dateTime";
 import { cn } from "@/lib/utils";
 import { adminPaths } from "@/router/routePaths";
 import { adminOverviewService } from "@/services/adminService";
-import { useAuthStore } from "@/stores/authStore";
 import type {
 	AdminOverview,
 	AdminOverviewServiceStatus,
@@ -29,36 +29,8 @@ import type {
 	AuditLogEntry,
 } from "@/types/api";
 
-const quickActions = [
-	{
-		to: adminPaths.users,
-		titleKey: "admin.overview.quick.users",
-		descriptionKey: "admin.overview.quick.usersDesc",
-		icon: "User",
-	},
-	{
-		to: adminPaths.settings,
-		titleKey: "admin.overview.quick.settings",
-		descriptionKey: "admin.overview.quick.settingsDesc",
-		icon: "Gear",
-	},
-	{
-		to: adminPaths.externalAuth,
-		titleKey: "admin.overview.quick.externalAuth",
-		descriptionKey: "admin.overview.quick.externalAuthDesc",
-		icon: "SignIn",
-	},
-	{
-		to: adminPaths.audit,
-		titleKey: "admin.overview.quick.audit",
-		descriptionKey: "admin.overview.quick.auditDesc",
-		icon: "ClipboardText",
-	},
-] as const;
-
 export default function AdminOverviewPage() {
 	const { t } = useTranslation();
-	const user = useAuthStore((state) => state.user);
 	const [overview, setOverview] = useState<AdminOverview | null>(null);
 	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
@@ -82,46 +54,38 @@ export default function AdminOverviewPage() {
 		void load();
 	}, [load]);
 
-	const username =
-		user?.profile?.display_name?.trim() || user?.username?.trim() || "admin";
-	const summary = overview?.summary;
-
 	return (
 		<AppPageShell className="gap-5">
-			<div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
-				<div className="min-w-0 space-y-5">
-					<OverviewHero
-						error={error}
-						health={overview?.system_health}
-						username={username}
+			<AdminPageHeader
+				title={t("admin.overview.title")}
+				description={t("admin.overview.description")}
+				actions={
+					<RefreshButton loading={loading} onClick={() => void load()} />
+				}
+			/>
+			<SystemHealthBanner
+				error={error}
+				health={overview?.system_health}
+				loading={loading}
+				onRetry={() => void load()}
+			/>
+			<SummaryGrid summary={overview?.summary} loading={loading} />
+			<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+				<div className="min-w-0 space-y-4">
+					<ActivityTrendChart
 						loading={loading}
-						version={overview?.system_info.version}
+						trend={overview?.activity_trend ?? []}
 					/>
-					<SystemHealthBanner
-						error={error}
-						health={overview?.system_health}
+					<RecentActivityPanel
+						items={overview?.recent_activity ?? []}
 						loading={loading}
-						onRetry={() => void load()}
 					/>
-					<SummaryGrid summary={summary} loading={loading} />
-					<div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_23rem]">
-						<ActivityTrendChart
-							loading={loading}
-							trend={overview?.activity_trend ?? []}
-						/>
-						<RecentActivityPanel
-							items={overview?.recent_activity ?? []}
-							loading={loading}
-						/>
-					</div>
 				</div>
-
-				<aside className="space-y-5 xl:sticky xl:top-6 xl:self-start">
+				<aside className="space-y-4 xl:sticky xl:top-6 xl:self-start">
 					<ServiceStatusPanel
 						services={overview?.services ?? []}
 						loading={loading}
 					/>
-					<QuickActionsPanel />
 					<SystemInfoPanel overview={overview} loading={loading} />
 				</aside>
 			</div>
@@ -143,7 +107,12 @@ function SystemHealthBanner({
 	const { t } = useTranslation();
 
 	if (loading && !health && !error) {
-		return null;
+		return (
+			<AdminSurface className="flex items-center gap-3 p-4 text-sm text-muted-foreground">
+				<Icon name="Spinner" className="size-4 animate-spin" />
+				<span>{t("admin.overview.loadingStatus")}</span>
+			</AdminSurface>
+		);
 	}
 
 	const currentHealth = error
@@ -203,7 +172,7 @@ function SystemHealthBanner({
 							</h2>
 							<Badge
 								variant="outline"
-								className="border-current/25 bg-background/45 text-current"
+								className="bg-background/60 text-current"
 							>
 								{currentHealth.checked_at ? (
 									<>
@@ -224,7 +193,7 @@ function SystemHealthBanner({
 									<Badge
 										key={component.name}
 										variant="outline"
-										className="max-w-full border-current/25 bg-background/45 text-current"
+										className="max-w-full bg-background/60 text-current"
 										title={component.message || undefined}
 									>
 										<span className="truncate">
@@ -241,7 +210,7 @@ function SystemHealthBanner({
 				</div>
 				{error ? (
 					<RefreshButton
-						className="shrink-0 border-current/25 bg-background/45 hover:bg-background/70"
+						className="shrink-0 bg-background/60 hover:bg-background/80"
 						onClick={onRetry}
 					>
 						{t("admin.overview.retry")}
@@ -258,34 +227,30 @@ function systemHealthPresentation(
 	switch (status) {
 		case "healthy":
 			return {
-				className:
-					"border-emerald-500/20 bg-emerald-500/10 text-emerald-950 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-100",
+				className: "bg-success/10 text-success",
 				icon: "Check" as const,
-				iconClassName:
-					"bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+				iconClassName: "bg-success/15 text-success",
 				titleKey: "admin.overview.systemHealth.healthy",
 			};
 		case "degraded":
 			return {
-				className:
-					"border-amber-500/30 bg-amber-500/10 text-amber-950 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-100",
+				className: "bg-warning/10 text-warning",
 				icon: "Warning" as const,
-				iconClassName: "bg-amber-500/14 text-amber-700 dark:text-amber-300",
+				iconClassName: "bg-warning/15 text-warning",
 				titleKey: "admin.overview.systemHealth.degraded",
 			};
 		case "unhealthy":
 			return {
-				className:
-					"border-destructive/35 bg-destructive/10 text-destructive dark:bg-destructive/10",
+				className: "bg-destructive/10 text-destructive",
 				icon: "CircleAlert" as const,
-				iconClassName: "bg-destructive/12 text-destructive",
+				iconClassName: "bg-destructive/15 text-destructive",
 				titleKey: "admin.overview.systemHealth.unhealthy",
 			};
 		case "unknown":
 			return {
-				className: "border-border/70 bg-muted/35 text-foreground",
+				className: "bg-secondary text-foreground",
 				icon: "Info" as const,
-				iconClassName: "bg-muted text-muted-foreground",
+				iconClassName: "bg-card text-muted-foreground",
 				titleKey: "admin.overview.systemHealth.unknown",
 			};
 	}
@@ -309,106 +274,6 @@ function formatHealthStatus(
 	});
 }
 
-function OverviewHero({
-	error,
-	health,
-	loading,
-	username,
-	version,
-}: {
-	error?: string | null;
-	health?: AdminOverviewSystemHealthSummary;
-	loading: boolean;
-	username: string;
-	version?: string;
-}) {
-	const { t } = useTranslation();
-	const heroStatus = heroHealthStatus({ error, health, loading });
-
-	return (
-		<section className="relative overflow-hidden rounded-xl border border-border/70 bg-card text-card-foreground shadow-sm dark:border-white/10 dark:bg-card/78 dark:shadow-none">
-			<div
-				className="absolute inset-y-0 right-0 w-[82%] bg-cover bg-center opacity-55 sm:w-[68%] md:opacity-75 dark:opacity-24"
-				style={{ backgroundImage: "url('/app/static/images/home-hero.webp')" }}
-			/>
-			<div className="absolute inset-0 bg-[linear-gradient(90deg,var(--card)_0%,var(--card)_43%,color-mix(in_oklch,var(--card)_88%,transparent)_64%,color-mix(in_oklch,var(--card)_30%,transparent)_100%)]" />
-			<div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-emerald-500/0 via-emerald-500/70 to-sky-500/0" />
-			<div className="relative grid min-h-36 gap-4 p-6 sm:p-7 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-				<div className="min-w-0">
-					<div
-						className={cn(
-							"flex items-center gap-2 text-sm font-medium",
-							heroStatus.textClassName,
-						)}
-					>
-						<StatusIndicator breathe tone="current" glow />
-						{t(heroStatus.labelKey)}
-					</div>
-					<h1 className="mt-4 max-w-2xl text-3xl font-semibold leading-tight tracking-normal sm:text-4xl">
-						{t("admin.overview.welcome", { username })}
-					</h1>
-					<p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
-						{t("admin.overview.description")}
-					</p>
-				</div>
-				<div className="flex flex-wrap items-center gap-2 lg:justify-end">
-					<span className="rounded-md border border-border/70 bg-background/75 px-3 py-2 text-xs font-medium text-muted-foreground backdrop-blur">
-						{t("admin.overview.instanceVersion", {
-							version: formatVersion(version),
-						})}
-					</span>
-				</div>
-			</div>
-		</section>
-	);
-}
-
-function heroHealthStatus({
-	error,
-	health,
-	loading,
-}: {
-	error?: string | null;
-	health?: AdminOverviewSystemHealthSummary;
-	loading: boolean;
-}) {
-	if (loading && !health && !error) {
-		return {
-			labelKey: "admin.overview.loadingStatus",
-			textClassName: "text-sky-700 dark:text-sky-300",
-		};
-	}
-	if (error) {
-		return {
-			labelKey: "admin.overview.systemHealth.unhealthy",
-			textClassName: "text-destructive",
-		};
-	}
-
-	switch (health?.status ?? "unknown") {
-		case "healthy":
-			return {
-				labelKey: "admin.overview.runningStatus",
-				textClassName: "text-emerald-700 dark:text-emerald-300",
-			};
-		case "degraded":
-			return {
-				labelKey: "admin.overview.systemHealth.degraded",
-				textClassName: "text-amber-700 dark:text-amber-300",
-			};
-		case "unhealthy":
-			return {
-				labelKey: "admin.overview.systemHealth.unhealthy",
-				textClassName: "text-destructive",
-			};
-		case "unknown":
-			return {
-				labelKey: "admin.overview.systemHealth.unknown",
-				textClassName: "text-muted-foreground",
-			};
-	}
-}
-
 function SummaryGrid({
 	loading,
 	summary,
@@ -424,28 +289,24 @@ function SummaryGrid({
 				label: t("admin.overview.stats.users"),
 				value: summary?.total_users,
 				icon: "User",
-				accent: "emerald",
 			},
 			{
 				key: "profiles",
 				label: t("admin.overview.stats.profiles"),
 				value: summary?.minecraft_profile_count,
 				icon: "Grid",
-				accent: "sky",
 			},
 			{
 				key: "textures",
 				label: t("admin.overview.stats.textures"),
 				value: summary?.texture_count,
 				icon: "FileImage",
-				accent: "violet",
 			},
 			{
 				key: "tokens",
 				label: t("admin.overview.stats.tokens"),
 				value: summary?.active_yggdrasil_token_count,
 				icon: "Key",
-				accent: "amber",
 			},
 		],
 		[summary, t],
@@ -456,19 +317,7 @@ function SummaryGrid({
 			{stats.map((stat) => (
 				<AdminSurface key={stat.key} className="p-4">
 					<div className="flex items-center gap-3">
-						<div
-							className={cn(
-								"grid size-10 shrink-0 place-items-center rounded-lg",
-								stat.accent === "emerald" &&
-									"bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-								stat.accent === "sky" &&
-									"bg-sky-500/10 text-sky-700 dark:text-sky-300",
-								stat.accent === "violet" &&
-									"bg-violet-500/10 text-violet-700 dark:text-violet-300",
-								stat.accent === "amber" &&
-									"bg-amber-500/12 text-amber-700 dark:text-amber-300",
-							)}
-						>
+						<div className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
 							<Icon name={stat.icon as IconName} className="size-5" />
 						</div>
 						<div className="min-w-0">
@@ -516,7 +365,7 @@ function RecentActivityPanel({
 				</Link>
 			</div>
 			{items.length > 0 ? (
-				<div className="mt-4 min-w-0 divide-y divide-border/60 dark:divide-white/10">
+				<div className="mt-4 min-w-0 divide-y divide-border/60">
 					{items.map((item) => {
 						const detail = formatAuditDetail(t, item);
 						return (
@@ -549,7 +398,7 @@ function RecentActivityPanel({
 					})}
 				</div>
 			) : (
-				<div className="mt-4 rounded-lg border border-dashed border-border/70 p-4 text-sm text-muted-foreground">
+				<div className="mt-4 rounded-xl bg-secondary/40 p-4 text-sm text-muted-foreground">
 					{loading
 						? t("admin.overview.loadingActivity")
 						: t("admin.overview.emptyActivity")}
@@ -576,7 +425,7 @@ function ServiceStatusPanel({
 			<p className="mt-1 text-sm text-muted-foreground">
 				{t("admin.overview.serviceDescription")}
 			</p>
-			<div className="mt-4 divide-y divide-border/60 dark:divide-white/10">
+			<div className="mt-4 divide-y divide-border/60">
 				{services.length > 0 ? (
 					services.map((service) => (
 						<div
@@ -615,41 +464,6 @@ function ServiceStatusPanel({
 							: t("admin.overview.emptyServices")}
 					</div>
 				)}
-			</div>
-		</AdminSurface>
-	);
-}
-
-function QuickActionsPanel() {
-	const { t } = useTranslation();
-
-	return (
-		<AdminSurface className="p-5">
-			<h2 className="text-base font-semibold">
-				{t("admin.overview.quickTitle")}
-			</h2>
-			<div className="mt-4 grid gap-3">
-				{quickActions.map((item) => (
-					<Link
-						key={item.to}
-						to={item.to}
-						className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-lg border border-border/60 bg-background/55 p-3 transition-[border-color,background-color] hover:border-primary/35 hover:bg-accent/45 dark:border-white/10 dark:bg-background/28 dark:hover:border-primary/35 dark:hover:bg-accent/20"
-					>
-						<Icon name={item.icon} className="size-5 text-primary" />
-						<div className="min-w-0">
-							<div className="truncate text-sm font-semibold">
-								{t(item.titleKey)}
-							</div>
-							<div className="mt-0.5 truncate text-xs text-muted-foreground">
-								{t(item.descriptionKey)}
-							</div>
-						</div>
-						<Icon
-							name="ArrowRight"
-							className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
-						/>
-					</Link>
-				))}
 			</div>
 		</AdminSurface>
 	);

@@ -150,7 +150,7 @@ function SettingsGroup({
 
 	return (
 		<AdminSurface padded={false} className="overflow-hidden">
-			<div className="flex flex-col gap-3 border-b border-border/70 px-4 py-3 dark:border-white/10 lg:flex-row lg:items-start lg:justify-between">
+			<div className="flex flex-col gap-3 border-b border-border/70 px-4 py-3 lg:flex-row lg:items-start lg:justify-between">
 				<div className="min-w-0">
 					<h3 className="text-sm font-semibold">
 						{formatSubcategoryLabel(root, category, t)}
@@ -183,7 +183,7 @@ function SettingsGroup({
 					))}
 				</div>
 			) : (
-				<div className="divide-y divide-border/70 dark:divide-white/10">
+				<div className="divide-y divide-border/70">
 					{category === "auth.captcha" ? (
 						<CaptchaPreviewPanel configs={configs} drafts={drafts} />
 					) : null}
@@ -224,7 +224,7 @@ function MailTemplateGroup({
 	const { t } = useTranslation();
 
 	return (
-		<section className="overflow-hidden rounded-lg border border-border/60 bg-background">
+		<section className="overflow-hidden rounded-lg bg-secondary/35">
 			<Button
 				type="button"
 				variant="ghost"

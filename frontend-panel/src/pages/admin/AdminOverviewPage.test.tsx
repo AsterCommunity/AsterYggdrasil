@@ -244,16 +244,14 @@ describe("AdminOverviewPage", () => {
 
 		resolveOverview(overview());
 
-		expect(
-			await screen.findByText("System running normally"),
-		).toBeInTheDocument();
+		expect(await screen.findByText("Health check passed")).toBeInTheDocument();
 	});
 
-	it("renders summary, service status, activity, and quick actions", async () => {
+	it("renders summary, service status, activity, and system info", async () => {
 		renderPage();
 
 		expect(
-			await screen.findByText("Welcome back, Operator"),
+			await screen.findByRole("heading", { name: "Admin Overview" }),
 		).toBeInTheDocument();
 		expect(screen.getByText("v0.1.0")).toBeInTheDocument();
 		expect(screen.getByText("Total players")).toBeInTheDocument();
@@ -311,10 +309,6 @@ describe("AdminOverviewPage", () => {
 		expect(screen.queryByText("Peak day")).not.toBeInTheDocument();
 		expect(screen.getByText(/player-1/)).toBeInTheDocument();
 		expect(screen.getByText(/player-1/)).toHaveClass("truncate");
-		expect(screen.getByRole("link", { name: /Manage users/ })).toHaveAttribute(
-			"href",
-			"/app/admin/users",
-		);
 	});
 
 	it("renders empty activity and service fallbacks", async () => {
@@ -427,7 +421,7 @@ describe("AdminOverviewPage", () => {
 		renderPage();
 
 		expect(await screen.findAllByText("System health degraded")).toHaveLength(
-			2,
+			1,
 		);
 		expect(
 			screen.queryByText("System running normally"),
@@ -464,7 +458,7 @@ describe("AdminOverviewPage", () => {
 
 		expect(
 			await screen.findAllByText("System health requires attention"),
-		).toHaveLength(2);
+		).toHaveLength(1);
 		expect(screen.getByText("runtime dispatcher stalled")).toBeInTheDocument();
 		expect(
 			screen.queryByText("dispatcher has not reported recently"),
@@ -490,7 +484,7 @@ describe("AdminOverviewPage", () => {
 
 		expect(
 			await screen.findAllByText("Health check not available"),
-		).toHaveLength(2);
+		).toHaveLength(1);
 		expect(screen.getByText("Not checked")).toBeInTheDocument();
 	});
 
@@ -503,7 +497,7 @@ describe("AdminOverviewPage", () => {
 
 		expect(
 			await screen.findAllByText("System health requires attention"),
-		).toHaveLength(2);
+		).toHaveLength(1);
 		expect(
 			screen.getByText("Affected checks: Overview API."),
 		).toBeInTheDocument();
@@ -515,7 +509,7 @@ describe("AdminOverviewPage", () => {
 			expect(adminOverviewService.get).toHaveBeenCalledTimes(2);
 		});
 		expect(
-			await screen.findByText("Welcome back, Operator"),
+			await screen.findByRole("heading", { name: "Admin Overview" }),
 		).toBeInTheDocument();
 		expect(screen.queryByText("overview denied")).not.toBeInTheDocument();
 	});

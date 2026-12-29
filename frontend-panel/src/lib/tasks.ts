@@ -166,17 +166,17 @@ export function taskIsCancelable(task: Pick<TaskInfo, "status">) {
 export function taskStatusBadgeClass(status: BackgroundTaskStatus) {
 	switch (status) {
 		case "succeeded":
-			return "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300";
+			return "bg-success/10 text-success";
 		case "failed":
-			return "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300";
+			return "bg-destructive/10 text-destructive";
 		case "processing":
 		case "canceling":
 		case "retry":
-			return "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300";
+			return "bg-warning/10 text-warning";
 		case "pending":
-			return "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900 dark:bg-sky-950/60 dark:text-sky-300";
+			return "bg-primary-soft text-primary";
 		case "canceled":
-			return "border-border bg-muted/30 text-muted-foreground";
+			return "bg-secondary text-muted-foreground";
 	}
 }
 

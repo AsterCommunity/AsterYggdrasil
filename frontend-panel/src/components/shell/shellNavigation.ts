@@ -14,11 +14,21 @@ export type ShellNavItem = {
 	reloadDocument?: boolean;
 	operatorScope?: PermissionId;
 	preload?: () => Promise<unknown>;
+	/** Optional custom active-state check for items whose detail routes live elsewhere. */
+	activeMatch?: (pathname: string) => boolean;
 };
 
 export type ShellNavSection = {
-	id: "workspace" | "personal" | "admin";
+	id:
+		| "workspace"
+		| "personal"
+		| "admin"
+		| "admin-access"
+		| "admin-content"
+		| "admin-system";
 	labelKey: string;
+	/** Which navigation zone shows this section when the sidebar is switched. */
+	view: "account" | "admin";
 	items: ShellNavItem[];
 };
 
@@ -83,6 +93,8 @@ export const adminNavItems: ShellNavItem[] = [
 		operatorScope: "com.astercosm.yggdrasil.permission.admin.overview",
 		preload: () => import("@/pages/admin/AdminOverviewPage"),
 	},
+];
+export const adminAccessNavItems: ShellNavItem[] = [
 	{
 		to: adminPaths.users,
 		labelKey: "admin.nav.users",
@@ -98,6 +110,13 @@ export const adminNavItems: ShellNavItem[] = [
 		preload: () => import("@/pages/admin/AdminUserGroupsPage"),
 	},
 	{
+		to: adminPaths.minecraftProfiles,
+		labelKey: "admin.nav.minecraftProfiles",
+		icon: "User",
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.profiles",
+		preload: () => import("@/pages/admin/AdminMinecraftProfilesPage"),
+	},
+	{
 		to: adminPaths.externalAuth,
 		labelKey: "admin.nav.externalAuth",
 		icon: "SignIn",
@@ -105,6 +124,53 @@ export const adminNavItems: ShellNavItem[] = [
 		preload: () =>
 			import("@/pages/admin/admin-external-auth-page/AdminExternalAuthPage"),
 	},
+];
+export const adminContentNavItems: ShellNavItem[] = [
+	{
+		to: adminPaths.textureLibrary,
+		labelKey: "admin.nav.textureLibrary",
+		icon: "Images",
+		// The texture detail page is nested under this path, while the sibling
+		// review/report/tag pages have their own entries; keep only the detail
+		// route grouped under the main library entry.
+		activeMatch: (pathname) =>
+			pathname === adminPaths.textureLibrary ||
+			(pathname.startsWith(`${adminPaths.textureLibrary}/`) &&
+				pathname !== adminPaths.textureLibraryReviews &&
+				pathname !== adminPaths.textureLibraryReports &&
+				pathname !== adminPaths.textureLibraryTags),
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.texture_library",
+		preload: () =>
+			import(
+				"@/pages/admin/admin-texture-library-textures-page/AdminTextureLibraryTexturesPage"
+			),
+	},
+	{
+		to: adminPaths.textureLibraryReviews,
+		labelKey: "admin.nav.textureReviews",
+		icon: "ListChecks",
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.texture_library",
+		preload: () =>
+			import(
+				"@/pages/admin/admin-texture-library-textures-page/AdminTextureLibraryTexturesPage"
+			),
+	},
+	{
+		to: adminPaths.textureLibraryReports,
+		labelKey: "admin.nav.textureReports",
+		icon: "Flag",
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.texture_library",
+		preload: () => import("@/pages/admin/AdminTextureLibraryReportsPage"),
+	},
+	{
+		to: adminPaths.textureLibraryTags,
+		labelKey: "admin.nav.textureTags",
+		icon: "ListBullets",
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.texture_library",
+		preload: () => import("@/pages/admin/AdminTextureLibraryPage"),
+	},
+];
+export const adminSystemNavItems: ShellNavItem[] = [
 	{
 		to: adminPaths.yggdrasilForwarding,
 		labelKey: "admin.nav.yggdrasilForwarding",
@@ -116,14 +182,11 @@ export const adminNavItems: ShellNavItem[] = [
 			),
 	},
 	{
-		to: adminPaths.textureLibrary,
-		labelKey: "admin.nav.textureLibrary",
-		icon: "Images",
-		operatorScope: "com.astercosm.yggdrasil.permission.admin.texture_library",
-		preload: () =>
-			import(
-				"@/pages/admin/admin-texture-library-textures-page/AdminTextureLibraryTexturesPage"
-			),
+		to: adminPaths.tasks,
+		labelKey: "admin.nav.tasks",
+		icon: "Queue",
+		operatorScope: "com.astercosm.yggdrasil.permission.admin.tasks",
+		preload: () => import("@/pages/admin/AdminTasksPage"),
 	},
 	{
 		to: adminPaths.audit,
@@ -131,13 +194,6 @@ export const adminNavItems: ShellNavItem[] = [
 		icon: "ClipboardText",
 		operatorScope: "com.astercosm.yggdrasil.permission.admin.audit",
 		preload: () => import("@/pages/admin/AdminAuditPage"),
-	},
-	{
-		to: adminPaths.tasks,
-		labelKey: "admin.nav.tasks",
-		icon: "Queue",
-		operatorScope: "com.astercosm.yggdrasil.permission.admin.tasks",
-		preload: () => import("@/pages/admin/AdminTasksPage"),
 	},
 	{
 		to: adminPaths.settings,
@@ -156,6 +212,20 @@ export const adminNavItems: ShellNavItem[] = [
 	},
 ];
 
+/** Whether `item` should render as the current sidebar entry for `pathname`. */
+export function isShellNavItemActive(
+	item: Pick<ShellNavItem, "to" | "end" | "activeMatch">,
+	pathname: string,
+) {
+	if (item.activeMatch) {
+		return item.activeMatch(pathname);
+	}
+	if (item.end) {
+		return pathname === item.to;
+	}
+	return pathname === item.to || pathname.startsWith(`${item.to}/`);
+}
+
 export function getShellNavSections({
 	isAdmin,
 	operatorScopes,
@@ -172,28 +242,56 @@ export function getShellNavSections({
 		{
 			id: "workspace",
 			labelKey: "shell.sections.workspace",
+			view: "account",
 			items: visibleWorkspaceItems,
 		},
 		{
 			id: "personal",
 			labelKey: "shell.sections.personal",
+			view: "account",
 			items: personalNavItems,
 		},
 	];
 
-	const visibleAdminItems = isAdmin
-		? adminNavItems
-		: adminNavItems.filter((item) => {
-				const scope = item.operatorScope;
-				return scope ? hasOperatorScope(operatorScopes, scope) : false;
-			});
+	const visible = (items: ShellNavItem[]) =>
+		isAdmin
+			? items
+			: items.filter((item) => {
+					const scope = item.operatorScope;
+					return scope ? hasOperatorScope(operatorScopes, scope) : false;
+				});
 
-	if (visibleAdminItems.length > 0) {
-		sections.push({
+	const adminSections: {
+		id: "admin" | "admin-access" | "admin-content" | "admin-system";
+		labelKey: string;
+		items: ShellNavItem[];
+	}[] = [
+		{
 			id: "admin",
 			labelKey: "shell.sections.admin",
-			items: visibleAdminItems,
-		});
+			items: visible(adminNavItems),
+		},
+		{
+			id: "admin-access",
+			labelKey: "shell.sections.adminAccess",
+			items: visible(adminAccessNavItems),
+		},
+		{
+			id: "admin-content",
+			labelKey: "shell.sections.adminContent",
+			items: visible(adminContentNavItems),
+		},
+		{
+			id: "admin-system",
+			labelKey: "shell.sections.adminSystem",
+			items: visible(adminSystemNavItems),
+		},
+	];
+
+	for (const section of adminSections) {
+		if (section.items.length > 0) {
+			sections.push({ ...section, view: "admin" });
+		}
 	}
 
 	return sections;

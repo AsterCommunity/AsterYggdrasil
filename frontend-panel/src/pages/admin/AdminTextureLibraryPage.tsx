@@ -1,7 +1,6 @@
 import { type FormEvent, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { TextureLibrarySectionNav } from "@/components/admin/TextureLibrarySectionNav";
 import {
 	AdminTable,
 	AdminTableBody,
@@ -193,14 +192,11 @@ export default function AdminTextureLibraryPage() {
 				title={t("admin.textureLibraryPage.title")}
 				description={t("admin.textureLibraryPage.description")}
 				actions={
-					<>
-						<TextureLibrarySectionNav active="tags" />
-						<RefreshButton
-							loading={list.loading}
-							disabled={submitting}
-							onClick={() => void list.reload()}
-						/>
-					</>
+					<RefreshButton
+						loading={list.loading}
+						disabled={submitting}
+						onClick={() => void list.reload()}
+					/>
 				}
 			/>
 
@@ -231,7 +227,7 @@ export default function AdminTextureLibraryPage() {
 						<div className="text-sm font-medium">
 							{t("admin.textureLibraryPage.color")}
 						</div>
-						<div className="flex h-8 items-center gap-2 rounded-lg border border-border/70 bg-muted/25 px-2.5 text-sm">
+						<div className="flex h-8 items-center gap-2 rounded-lg bg-secondary/45 px-2.5 text-sm">
 							<span
 								aria-hidden="true"
 								className="size-3 rounded-full"
@@ -303,7 +299,18 @@ export default function AdminTextureLibraryPage() {
 						</AdminTableHeader>
 						<AdminTableBody>
 							{items.map((tag) => (
-								<AdminTableRow key={tag.id}>
+								<AdminTableRow
+									key={tag.id}
+									className="cursor-pointer"
+									tabIndex={0}
+									onClick={() => openEditDialog(tag)}
+									onKeyDown={(event) => {
+										if (event.key === "Enter" || event.key === " ") {
+											event.preventDefault();
+											openEditDialog(tag);
+										}
+									}}
+								>
 									<AdminTableCell>
 										<span className="inline-flex min-w-0 items-center gap-2">
 											<span
@@ -329,7 +336,10 @@ export default function AdminTextureLibraryPage() {
 												type="button"
 												variant="outline"
 												size="sm"
-												onClick={() => openEditDialog(tag)}
+												onClick={(event) => {
+													event.stopPropagation();
+													openEditDialog(tag);
+												}}
 											>
 												<Icon name="PencilSimple" className="size-4" />
 												{t("admin.textureLibraryPage.editAction")}
@@ -338,7 +348,10 @@ export default function AdminTextureLibraryPage() {
 												type="button"
 												variant="destructive"
 												size="sm"
-												onClick={() => deleteTagDialog.requestConfirm(tag)}
+												onClick={(event) => {
+													event.stopPropagation();
+													deleteTagDialog.requestConfirm(tag);
+												}}
 											>
 												<Icon name="Trash" className="size-4" />
 												{t("common.delete")}
@@ -449,7 +462,7 @@ function TagFields({
 				<div className="text-sm font-medium">
 					{t("admin.textureLibraryPage.color")}
 				</div>
-				<div className="flex h-8 items-center gap-2 rounded-lg border border-border/70 bg-muted/25 px-2.5 text-sm">
+				<div className="flex h-8 items-center gap-2 rounded-lg bg-secondary/45 px-2.5 text-sm">
 					<span
 						aria-hidden="true"
 						className="size-3 rounded-full"

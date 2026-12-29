@@ -14,7 +14,7 @@ export function TextureSlotCard({
 }) {
 	const { t } = useTranslation();
 	return (
-		<div className="rounded-lg border border-border/70 bg-background/60 p-3">
+		<div className="rounded-lg bg-secondary/40 p-3">
 			<div className="flex items-center justify-between gap-3">
 				<div className="min-w-0">
 					<p className="text-sm font-semibold">{title}</p>

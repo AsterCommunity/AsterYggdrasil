@@ -10,7 +10,7 @@ export function InfoTile({
 	value: ReactNode;
 }) {
 	return (
-		<div className="min-w-0 rounded-lg border border-border/70 bg-background/60 p-3">
+		<div className="min-w-0 rounded-lg bg-secondary/40 p-3">
 			<p className="text-xs uppercase tracking-wide text-muted-foreground">
 				{label}
 			</p>

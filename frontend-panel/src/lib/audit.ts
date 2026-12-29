@@ -300,13 +300,10 @@ const AUDIT_ACTION_TONES = {
 } as const satisfies Partial<Record<AuditAction, AuditActionTone>>;
 
 const AUDIT_ACTION_TONE_CLASSES = {
-	danger:
-		"border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300",
-	info: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900 dark:bg-sky-950/60 dark:text-sky-300",
-	success:
-		"border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300",
-	warning:
-		"border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300",
+	danger: "bg-destructive/10 text-destructive",
+	info: "bg-primary-soft text-primary",
+	success: "bg-success/10 text-success",
+	warning: "bg-warning/10 text-warning",
 } as const satisfies Record<AuditActionTone, string>;
 
 export function getAuditActionBadgeClass(action: AuditAction | string) {
@@ -317,5 +314,5 @@ export function getAuditActionBadgeClass(action: AuditAction | string) {
 	if (tone) {
 		return AUDIT_ACTION_TONE_CLASSES[tone];
 	}
-	return "border-border bg-muted/30 text-muted-foreground";
+	return "bg-secondary text-muted-foreground";
 }

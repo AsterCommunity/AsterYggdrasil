@@ -29,6 +29,8 @@ export const ADMIN_NAV_SCOPE_BY_PATH = {
 	[adminPaths.tasks]: "com.astercosm.yggdrasil.permission.admin.tasks",
 	[adminPaths.about]: "com.astercosm.yggdrasil.permission.admin.overview",
 	[adminPaths.userDetail]: "com.astercosm.yggdrasil.permission.admin.users",
+	[adminPaths.minecraftProfiles]:
+		"com.astercosm.yggdrasil.permission.admin.profiles",
 	[adminPaths.minecraftProfile]:
 		"com.astercosm.yggdrasil.permission.admin.profiles",
 } as const satisfies Record<string, PermissionId>;
@@ -64,7 +66,7 @@ export function firstAdminPathForScopes(scopes: readonly PermissionId[]) {
 			case "com.astercosm.yggdrasil.permission.admin.users":
 				return adminPaths.users;
 			case "com.astercosm.yggdrasil.permission.admin.profiles":
-				break;
+				return adminPaths.minecraftProfiles;
 			case "com.astercosm.yggdrasil.permission.admin.texture_library":
 				return adminPaths.textureLibrary;
 			case "com.astercosm.yggdrasil.permission.admin.audit":

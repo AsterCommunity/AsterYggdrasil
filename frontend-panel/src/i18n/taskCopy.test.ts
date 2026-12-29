@@ -13,10 +13,12 @@ const PRESENTATION_CODES = Object.keys({
 	status_text_quiet: true,
 	status_text_succeeded: true,
 	texture_preview_generate_hash: true,
+	account_purge: true,
 } satisfies Record<TaskPresentationCode, true>);
 
 const TASK_KINDS = Object.keys({
 	texture_preview_generate: true,
+	account_purge: true,
 } satisfies Record<BackgroundTaskKind, true>);
 
 const locales = [

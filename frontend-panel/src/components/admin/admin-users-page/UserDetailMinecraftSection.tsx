@@ -43,7 +43,7 @@ export function UserDetailMinecraftSection({
 }) {
 	const { t } = useTranslation();
 	return (
-		<section className="overflow-hidden rounded-lg border border-dashed border-border/70 bg-background/35 dark:border-white/10 dark:bg-input/5">
+		<section className="overflow-hidden rounded-lg bg-secondary/40">
 			<div className="p-4 pb-3">
 				<h3 className="font-medium text-foreground">
 					{t("admin.users.minecraftSection")}
@@ -60,7 +60,7 @@ export function UserDetailMinecraftSection({
 						profiles.map((profile) => (
 							<div
 								key={profile.id}
-								className="flex min-w-0 flex-col items-stretch gap-3 rounded-lg border border-border/70 bg-background/55 px-3 py-2 dark:border-white/10 sm:flex-row sm:items-center sm:justify-between"
+								className="flex min-w-0 flex-col items-stretch gap-3 rounded-lg bg-secondary/40 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
 							>
 								<div className="flex min-w-0 max-w-full items-center gap-2.5">
 									<MinecraftSkinAvatar
