@@ -203,12 +203,12 @@ export default function PublicConnectPage() {
 									key={card.id}
 									className="min-w-0 rounded-2xl bg-card p-5"
 								>
-									<div className="mb-5 flex h-28 items-center justify-center overflow-hidden rounded-xl bg-secondary/45">
+									<div className="mb-5 flex h-36 items-center justify-center overflow-hidden rounded-xl bg-secondary/45">
 										{card.id === "identity" ? (
 											<img
 												src="/static/images/home-identity.webp"
 												alt=""
-												className="size-full object-cover object-[center_38%]"
+												className="size-full object-contain"
 											/>
 										) : (
 											<span className="grid size-12 place-items-center rounded-xl bg-card text-primary">
