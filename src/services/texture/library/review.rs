@@ -325,13 +325,19 @@ where
             let round_ref = texture_library_round_repo::find_by_id(txn, round_id)
                 .await?
                 .ok_or_else(|| {
-                    AsterError::record_not_found(format!("library round #{round_id}"))
+                    AsterError::record_not_found_code(
+                        crate::api::error_code::AsterErrorCode::TextureLibraryRoundNotFound,
+                        format!("library round #{round_id}"),
+                    )
                 })?;
             let source_texture_id = round_ref.texture_id;
             let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
                 .await?
                 .ok_or_else(|| {
-                    AsterError::record_not_found(format!("texture #{source_texture_id}"))
+                    AsterError::record_not_found_code(
+                        crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotFound,
+                        format!("texture #{source_texture_id}"),
+                    )
                 })?;
             let reviewed_at = state.clock().now(&texture)?;
             let texture = texture.into_row();
@@ -412,13 +418,19 @@ where
             let round_ref = texture_library_round_repo::find_by_id(txn, round_id)
                 .await?
                 .ok_or_else(|| {
-                    AsterError::record_not_found(format!("library round #{round_id}"))
+                    AsterError::record_not_found_code(
+                        crate::api::error_code::AsterErrorCode::TextureLibraryRoundNotFound,
+                        format!("library round #{round_id}"),
+                    )
                 })?;
             let source_texture_id = round_ref.texture_id;
             let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
                 .await?
                 .ok_or_else(|| {
-                    AsterError::record_not_found(format!("texture #{source_texture_id}"))
+                    AsterError::record_not_found_code(
+                        crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotFound,
+                        format!("texture #{source_texture_id}"),
+                    )
                 })?;
             let reviewed_at = state.clock().now(&texture)?;
             let texture = texture.into_row();
@@ -512,13 +524,19 @@ where
                 let round_ref = texture_library_round_repo::find_by_id(txn, round_id)
                     .await?
                     .ok_or_else(|| {
-                        AsterError::record_not_found(format!("library round #{round_id}"))
+                        AsterError::record_not_found_code(
+                            crate::api::error_code::AsterErrorCode::TextureLibraryRoundNotFound,
+                            format!("library round #{round_id}"),
+                        )
                     })?;
                 let source_texture_id = round_ref.texture_id;
                 let texture = minecraft_texture_repo::lock_by_id(txn, source_texture_id)
                     .await?
                     .ok_or_else(|| {
-                        AsterError::record_not_found(format!("texture #{source_texture_id}"))
+                        AsterError::record_not_found_code(
+                            crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotFound,
+                            format!("texture #{source_texture_id}"),
+                        )
                     })?;
                 let now = state.clock().now(&texture)?;
                 let texture = texture.into_row();
@@ -695,5 +713,10 @@ async fn uploader_on<C: sea_orm::ConnectionTrait>(
 ) -> Result<AccountUser> {
     AccountUser::find(txn, accounts, aster_forge_auth::AccountId::new(user_id))
         .await?
-        .ok_or_else(|| AsterError::record_not_found(format!("user #{user_id}")))
+        .ok_or_else(|| {
+            AsterError::record_not_found_code(
+                crate::api::error_code::AsterErrorCode::UserNotFound,
+                format!("user #{user_id}"),
+            )
+        })
 }

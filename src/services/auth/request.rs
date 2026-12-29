@@ -42,7 +42,10 @@ pub(crate) fn refusal_error(refusal: BrowserRefusal) -> AsterError {
         BrowserRefusal::CsrfMissing => AsterError::auth_csrf_missing("the CSRF token is missing"),
         BrowserRefusal::CsrfInvalid => AsterError::auth_csrf_invalid("the CSRF token is invalid"),
         BrowserRefusal::UntrustedSource | BrowserRefusal::MalformedSource => {
-            AsterError::auth_forbidden("the request does not come from a trusted origin")
+            AsterError::auth_forbidden_code(
+                crate::api::error_code::AsterErrorCode::AuthRequestSourceUntrusted,
+                "the request does not come from a trusted origin",
+            )
         }
     }
 }

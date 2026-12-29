@@ -234,7 +234,10 @@ pub(crate) async fn get_by_key(
         .map(Into::into)
         .ok_or_else(|| {
             tracing::debug!(key, "system config not found");
-            AsterError::record_not_found(format!("config key '{key}'"))
+            AsterError::record_not_found_code(
+                crate::api::error_code::AsterErrorCode::ConfigNotFound,
+                format!("config key '{key}'"),
+            )
         })
 }
 
@@ -356,21 +359,23 @@ async fn save_config(
     let result: Result<SystemConfigEntry> = async {
         validate_direct_config_update_target(key)?;
         validate_visibility_target(key, visibility)?;
-        let storage_value =
-            if let Some(setting) = SealedSetting::from_key(key) {
-                let Some(storage_value) = sealed_storage_value(state, setting, value)? else {
-                    return state.system_config().find(key).await?.ok_or_else(|| {
-                        AsterError::record_not_found(format!("config key '{key}'"))
-                    });
-                };
-                storage_value
-            } else {
-                CONFIG_REGISTRY.value_to_storage_for_key(
-                    state.runtime_config().values().as_ref(),
-                    key,
-                    value,
-                )?
+        let storage_value = if let Some(setting) = SealedSetting::from_key(key) {
+            let Some(storage_value) = sealed_storage_value(state, setting, value)? else {
+                return state.system_config().find(key).await?.ok_or_else(|| {
+                    AsterError::record_not_found_code(
+                        crate::api::error_code::AsterErrorCode::ConfigNotFound,
+                        format!("config key '{key}'"),
+                    )
+                });
             };
+            storage_value
+        } else {
+            CONFIG_REGISTRY.value_to_storage_for_key(
+                state.runtime_config().values().as_ref(),
+                key,
+                value,
+            )?
+        };
         // Checked here, not as a registry write check (`validated_with`): startup re-checks every
         // stored value with those, which would refuse to start a site that stored the
         // combination before the rule, with no command line to repair it (`link_switches`).
@@ -481,7 +486,8 @@ async fn audit_config_update(
 
 fn validate_visibility_target(key: &str, visibility: Option<ConfigVisibility>) -> Result<()> {
     if visibility.is_some() && CONFIG_REGISTRY.contains_key(key) {
-        return Err(AsterError::validation_error(
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::ConfigReadOnly,
             "visibility can only be changed for custom configuration",
         ));
     }
@@ -497,10 +503,10 @@ fn sealed_storage_value(
     value: &ConfigValue,
 ) -> Result<Option<StorageValue>> {
     let ConfigValue::String(plaintext) = value else {
-        return Err(AsterError::validation_error(format!(
-            "config key '{}' takes a string",
-            setting.key()
-        )));
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::ConfigValueTypeInvalid,
+            format!("config key '{}' takes a string", setting.key()),
+        ));
     };
     if plaintext == ConfigValue::REDACTED {
         return Ok(None);
@@ -533,7 +539,8 @@ fn sealed_storage_value(
 /// published public key matching the private key.
 fn validate_direct_config_update_target(key: &str) -> Result<()> {
     if key == YGGDRASIL_SIGNATURE_PRIVATE_KEY.key() || key == YGGDRASIL_SIGNATURE_PUBLIC_KEY.key() {
-        return Err(AsterError::validation_error(
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::ConfigSignatureKeyActionRequired,
             "the yggdrasil signature key pair cannot be updated directly; use rotate_yggdrasil_signature_key config action",
         ));
     }

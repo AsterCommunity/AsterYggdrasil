@@ -77,7 +77,8 @@ pub async fn request_mail_step<S: SharedRuntimeState>(
             retry_after.as_secs().max(1)
         ))),
         MailStepRequest::StartAgain => Err(start_again()),
-        MailStepRequest::InvalidAddress => Err(AsterError::validation_error(
+        MailStepRequest::InvalidAddress => Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::AuthEmailInvalid,
             "the address is not a valid email address",
         )),
         MailStepRequest::Refused(rejection) => Err(rejected(rejection)),

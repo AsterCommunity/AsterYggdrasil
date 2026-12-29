@@ -741,7 +741,7 @@ async fn group_validation_boundaries_and_missing_resources() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "bad_request");
+    assert_eq!(body["code"], "user_group.quota_invalid");
     // Nothing was written by the refused update.
     let req = crate::common::request::get()
         .uri(&format!("/api/v1/admin/user-groups/{alpha_id}"))

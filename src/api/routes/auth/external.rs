@@ -107,7 +107,10 @@ pub(super) fn scope(rate_limits: &IpRateLimits) -> actix_web::Scope {
 
 fn parse_kind(value: &str) -> Result<ExternalAuthProviderKind> {
     ExternalAuthProviderKind::parse(value).ok_or_else(|| {
-        AsterError::record_not_found(format!("external auth provider kind '{value}'"))
+        AsterError::record_not_found_code(
+            AsterErrorCode::ExternalAuthProviderNotFound,
+            format!("external auth provider kind '{value}'"),
+        )
     })
 }
 
@@ -589,9 +592,10 @@ pub async fn delete_link(
     let proof = signed_in.proof()?;
     let info = audit::AuditRequestInfo::from_request(&req);
     if let Unlink::NotLinked = external::delete_link(state.get_ref(), &proof, id, info).await? {
-        return Err(AsterError::record_not_found(format!(
-            "external auth identity link #{id}"
-        )));
+        return Err(AsterError::record_not_found_code(
+            AsterErrorCode::ExternalAuthLinkNotFound,
+            format!("external auth identity link #{id}"),
+        ));
     }
     Ok(HttpResponse::Ok().json(ApiResponse::<()>::ok_empty()))
 }

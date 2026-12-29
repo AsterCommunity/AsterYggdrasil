@@ -498,6 +498,15 @@ async fn admin_specialized_providers_reject_configurable_connection_urls() {
                 body["msg"].as_str().unwrap().contains(field),
                 "{provider_kind} create {field}: {body:#?}"
             );
+            let expected_code = if field == "issuer_url" {
+                "external_auth.issuer_url_not_configurable"
+            } else {
+                "external_auth.invalid_input"
+            };
+            assert_eq!(
+                body["code"], expected_code,
+                "{provider_kind} create {field}: {body:#?}"
+            );
         }
     }
 
@@ -537,6 +546,15 @@ async fn admin_specialized_providers_reject_configurable_connection_urls() {
                 body["msg"].as_str().unwrap().contains(field),
                 "{provider_kind} update {field}: {body:#?}"
             );
+            let expected_code = if field == "issuer_url" {
+                "external_auth.issuer_url_not_configurable"
+            } else {
+                "external_auth.invalid_input"
+            };
+            assert_eq!(
+                body["code"], expected_code,
+                "{provider_kind} update {field}: {body:#?}"
+            );
         }
     }
 }
@@ -568,6 +586,7 @@ async fn admin_microsoft_provider_rejects_issuer_url_configuration() {
         let body: Value = test::read_body_json(resp).await;
         assert_eq!(status, 400, "{body:#?}");
         assert!(body["msg"].as_str().unwrap().contains("issuer_url"));
+        assert_eq!(body["code"], "external_auth.issuer_url_not_configurable");
     }
 
     let req = crate::common::request::post()
@@ -880,4 +899,63 @@ async fn admin_microsoft_trusted_tenant_must_be_the_configured_tenant_id() {
     assert_eq!(resp.status(), 201);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["trusted_tenant"], TENANT);
+}
+
+#[actix_web::test]
+async fn admin_provider_validation_answers_specific_codes() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _) = register_and_login!(app);
+
+    for (payload, expected) in [
+        (
+            serde_json::json!({
+                "provider_kind": "github",
+                "display_name": " ",
+                "client_id": TEST_CLIENT_ID,
+                "client_secret": "super-secret",
+            }),
+            "external_auth.display_name_invalid",
+        ),
+        (
+            serde_json::json!({
+                "provider_kind": "github",
+                "display_name": "GitHub",
+                "client_id": "  ",
+                "client_secret": "super-secret",
+            }),
+            "external_auth.client_id_invalid",
+        ),
+        (
+            serde_json::json!({
+                "provider_kind": "github",
+                "display_name": "GitHub",
+                "client_id": TEST_CLIENT_ID,
+                "client_secret": "super-secret",
+                "options": { "microsoft": { "tenant": "organizations" } },
+            }),
+            "external_auth.provider_options_invalid",
+        ),
+    ] {
+        let req = crate::common::request::post()
+            .uri("/api/v1/admin/external-auth/providers")
+            .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+            .insert_header(common::csrf_header_for(&admin_token))
+            .set_json(payload)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 400);
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(body["code"], expected, "{body}");
+    }
+
+    let req = crate::common::request::get()
+        .uri("/api/v1/admin/external-auth/providers/999999")
+        .insert_header(("Cookie", common::access_cookie_header(&admin_token)))
+        .insert_header(common::csrf_header_for(&admin_token))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "external_auth.provider_not_found");
 }

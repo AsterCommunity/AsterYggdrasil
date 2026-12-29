@@ -166,7 +166,7 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "bad_request");
+    assert_eq!(body["code"], "config.validation_failed");
 
     for invalid_value in [
         "ftp://cdn.example.test/textures",
@@ -185,7 +185,7 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 400);
         let body: Value = test::read_body_json(resp).await;
-        assert_eq!(body["code"], "bad_request");
+        assert_eq!(body["code"], "config.validation_failed");
         assert_eq!(
             YGGDRASIL_TEXTURE_PUBLIC_BASE_URL
                 .read(&**state_for_assert.runtime_config().values())
@@ -210,7 +210,7 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "bad_request");
+    assert_eq!(body["code"], "config.validation_failed");
 }
 
 #[actix_web::test]
@@ -233,7 +233,7 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "bad_request");
+    assert_eq!(body["code"], "config.signature_key_action_required");
 
     // The public key follows the private key and is refused as a direct write too.
     let req = crate::common::request::put()
@@ -249,7 +249,7 @@ async fn admin_config_rotates_yggdrasil_signature_key_by_action_only() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "bad_request");
+    assert_eq!(body["code"], "config.signature_key_action_required");
 
     let before = YGGDRASIL_SIGNATURE_PRIVATE_KEY
         .read(&**state_for_assert.runtime_config().values())
@@ -339,4 +339,54 @@ async fn an_invalid_mail_from_address_names_its_rule() {
         !message.contains("ygg@localhost"),
         "the value stays out: {message}"
     );
+}
+
+#[actix_web::test]
+async fn admin_config_reports_specific_value_and_action_codes() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let token = setup_admin!(app);
+
+    let req = crate::common::request::put()
+        .uri("/api/v1/admin/config/mail_smtp_password")
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({ "value": ["a"] }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "config.value_type_invalid");
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/admin/config/does_not_exist/action")
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({ "action": "send_test_email" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "config.action_not_found");
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/admin/config/yggdrasil/action")
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({ "action": "send_test_email" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "config.action_invalid");
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/admin/config/mail/action")
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({
+            "action": "send_test_email",
+            "values": { "target_email": "not-an-email" }
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "auth.email_invalid");
 }

@@ -186,7 +186,7 @@ impl From<aster_forge_db::DbConfigProblem> for AsterError {
 
 impl From<aster_forge_api::ApiError> for AsterError {
     fn from(value: aster_forge_api::ApiError) -> Self {
-        Self::validation_error(value.to_string())
+        Self::validation_error_code(AsterErrorCode::ValidationCursorInvalid, value.to_string())
     }
 }
 
@@ -206,14 +206,23 @@ impl From<aster_forge_config::ConfigCoreError> for AsterError {
         use aster_forge_config::ConfigCoreError as E;
         match &value {
             E::InvalidTypedValue { source, .. } | E::RejectedValue { source, .. } => {
-                Self::validation_error(format!("{value}: {source}"))
+                Self::validation_error_code(
+                    AsterErrorCode::ConfigValidationFailed,
+                    format!("{value}: {source}"),
+                )
             }
             E::InvalidValue { .. }
             | E::InvalidStorageValue { .. }
             | E::SealedSetting { .. }
             | E::RegisteredKeyAsCustom { .. }
-            | E::Json(_) => Self::validation_error(value.to_string()),
-            E::UnknownKey { key } => Self::record_not_found(format!("config key '{key}'")),
+            | E::Json(_) => Self::validation_error_code(
+                AsterErrorCode::ConfigValidationFailed,
+                value.to_string(),
+            ),
+            E::UnknownKey { key } => Self::record_not_found_code(
+                AsterErrorCode::ConfigNotFound,
+                format!("config key '{key}'"),
+            ),
             // A section's own error says what is wrong (the deployment issues, a database
             // setting): it is the operator's fix, so it follows the section name.
             E::InvalidSection { source, .. } => Self::config_error(format!("{value}: {source}")),
@@ -249,13 +258,20 @@ impl From<aster_forge_config::system::SystemConfigStoreError> for AsterError {
     fn from(value: aster_forge_config::system::SystemConfigStoreError) -> Self {
         use aster_forge_config::system::SystemConfigStoreError as E;
         match value {
-            E::KeyNotFound { key } => Self::record_not_found(format!("config key '{key}'")),
-            E::SystemKeyDeletionForbidden { .. } => {
-                Self::auth_forbidden("cannot delete system configuration")
-            }
+            E::KeyNotFound { key } => Self::record_not_found_code(
+                AsterErrorCode::ConfigNotFound,
+                format!("config key '{key}'"),
+            ),
+            E::SystemKeyDeletionForbidden { .. } => Self::auth_forbidden_code(
+                AsterErrorCode::ConfigReadOnly,
+                "cannot delete system configuration",
+            ),
             E::RegisteredKeyAsCustom { .. }
             | E::SensitivityOnSystemKey { .. }
-            | E::SensitivityRemoval { .. } => Self::validation_error(value.to_string()),
+            | E::SensitivityRemoval { .. } => Self::validation_error_code(
+                AsterErrorCode::ConfigValidationFailed,
+                value.to_string(),
+            ),
             E::ValueTooLarge { .. } => {
                 Self::validation_error_code(AsterErrorCode::ConfigValueTooLarge, value.to_string())
             }
@@ -347,7 +363,10 @@ impl From<aster_forge_audit::AuditLogQueryError> for AsterError {
         use aster_forge_audit::AuditLogQueryError as E;
         match value {
             E::Database(error) => Self::from(error),
-            E::CursorOrderMismatch { .. } => Self::validation_error(value.to_string()),
+            E::CursorOrderMismatch { .. } => Self::validation_error_code(
+                AsterErrorCode::AuditLogInvalidFilter,
+                value.to_string(),
+            ),
         }
     }
 }
@@ -375,7 +394,10 @@ impl From<aster_forge_tasks::TaskStoreError> for AsterError {
         use aster_forge_tasks::TaskStoreError as E;
         match value {
             E::Database(error) => Self::from(error),
-            E::NonFinishedPurgeStatus { .. } => Self::validation_error(value.to_string()),
+            E::NonFinishedPurgeStatus { .. } => Self::validation_error_code(
+                AsterErrorCode::TaskCleanupFilterInvalid,
+                value.to_string(),
+            ),
             E::InvalidEntry { .. }
             | E::Clock(_)
             | E::AfterInsert(_)
@@ -393,7 +415,9 @@ impl From<aster_forge_external_auth::ExternalAuthError> for AsterError {
         use aster_forge_external_auth::ExternalAuthError as E;
         let message = value.to_string();
         match value {
-            E::InvalidInput { .. } => Self::validation_error(message),
+            E::InvalidInput { .. } => {
+                Self::validation_error_code(AsterErrorCode::ExternalAuthInvalidInput, message)
+            }
             E::Provider(_) => Self::external_auth_error(message),
             E::DriverNotRegistered { .. }
             | E::DriverDescriptorMismatch { .. }

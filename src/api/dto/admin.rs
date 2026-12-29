@@ -110,7 +110,11 @@ pub struct AdminTaskCleanupReq {
 pub struct AdminUserListQuery {
     /// Optional search term matched case-insensitively against username and
     /// email; up to 96 characters.
-    #[validate(length(max = 96, message = "keyword must not exceed 96 characters"))]
+    #[validate(length(
+        max = 96,
+        code = "validation.query_too_long",
+        message = "keyword must not exceed 96 characters"
+    ))]
     pub keyword: Option<String>,
     /// Optional role filter.
     pub role: Option<UserRole>,
@@ -158,13 +162,10 @@ pub struct CreateUserBanReq {
     /// non-empty.
     pub scopes: Vec<PermissionId>,
     /// Internal reason recorded for moderators; 1-128 characters.
-    #[validate(length(min = 1, max = 128, message = "reason must be 1-128 characters"))]
     pub reason: String,
     /// Optional reason shown to the banned user; up to 1000 characters.
-    #[validate(length(max = 1000, message = "public_reason must not exceed 1000 characters"))]
     pub public_reason: Option<String>,
     /// Optional moderator-only note; up to 1000 characters.
-    #[validate(length(max = 1000, message = "admin_note must not exceed 1000 characters"))]
     pub admin_note: Option<String>,
     /// Optional ban start time; defaults to now when omitted.
     pub starts_at: Option<DateTime<Utc>>,
@@ -181,7 +182,6 @@ pub struct UpdateUserBanReq {
     /// Replacement scope set; omitted leaves the scopes unchanged.
     pub scopes: Option<Vec<PermissionId>>,
     /// Replacement internal reason; 1-128 characters when provided.
-    #[validate(length(min = 1, max = 128, message = "reason must be 1-128 characters"))]
     pub reason: Option<String>,
     /// New reason shown to the banned user, `null` to clear, or omit to keep.
     #[serde(default)]
@@ -214,7 +214,6 @@ pub struct UpdateUserBanReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct RevokeUserBanReq {
     /// Optional note recorded with the revocation; up to 1000 characters.
-    #[validate(length(max = 1000, message = "revoke_note must not exceed 1000 characters"))]
     pub revoke_note: Option<String>,
 }
 
@@ -226,7 +225,7 @@ pub struct CreateAdminUserReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_auth_username"))]
     pub username: String,
     /// Account email address; must be valid and not already registered.
-    #[validate(email(message = "email must be a valid email address"))]
+    #[validate(custom(function = "crate::api::dto::validation::validate_auth_email"))]
     pub email: String,
     /// Initial password; when omitted the server generates a temporary
     /// password, returns it once, and forces a change at next login.
@@ -247,7 +246,7 @@ pub struct CreateAdminUserReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct CreateUserInvitationReq {
     /// Recipient email address; must be valid and not already registered.
-    #[validate(email(message = "email must be a valid email address"))]
+    #[validate(custom(function = "crate::api::dto::validation::validate_auth_email"))]
     pub email: String,
 }
 
@@ -260,7 +259,7 @@ pub struct UpdateAdminUserReq {
     #[validate(custom(function = "crate::api::dto::validation::validate_optional_auth_username"))]
     pub username: Option<String>,
     /// New email address when provided.
-    #[validate(email(message = "email must be a valid email address"))]
+    #[validate(custom(function = "crate::api::dto::validation::validate_auth_email"))]
     pub email: Option<String>,
     /// Replacement password; changing it invalidates the user's existing
     /// sessions.
@@ -295,7 +294,6 @@ pub struct UpdateAdminUserReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct CreateUserGroupReq {
     /// Group display name; 1-64 characters after trimming.
-    #[validate(length(min = 1, max = 64, message = "name must be 1-64 characters"))]
     pub name: String,
     /// Maximum Minecraft profiles per member; `0` means unlimited.
     pub max_profiles: u64,
@@ -333,12 +331,17 @@ pub struct AdminMinecraftProfileListQuery {
     pub name: Option<String>,
     /// Optional exact profile UUID filter; 32-character unsigned hexadecimal.
     #[validate(custom(
-        function = "aster_yggdrasil_protocol::validation::validate_optional_unsigned_uuid"
+        function = "aster_yggdrasil_protocol::validation::validate_optional_unsigned_uuid",
+        code = "minecraft_profile.uuid_invalid"
     ))]
     pub uuid: Option<String>,
     /// Optional search term matched case-insensitively against profile name
     /// and UUID; up to 64 characters.
-    #[validate(length(max = 64, message = "query must not exceed 64 characters"))]
+    #[validate(length(
+        max = 64,
+        code = "validation.query_too_long",
+        message = "query must not exceed 64 characters"
+    ))]
     pub query: Option<String>,
     /// Cursor: id of the last item on the previous page.
     pub after_id: Option<i64>,
@@ -354,8 +357,15 @@ pub struct CreateExternalAuthProviderReq {
     pub provider_kind: ExternalAuthProviderKind,
     /// Human-readable name shown on the login page; non-blank, up to 128
     /// bytes.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
-    #[validate(length(max = 128, message = "display_name must not exceed 128 bytes"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "external_auth.display_name_invalid"
+    ))]
+    #[validate(length(
+        max = 128,
+        code = "external_auth.display_name_invalid",
+        message = "display_name must not exceed 128 bytes"
+    ))]
     pub display_name: String,
     /// Optional logo URL shown next to the provider button.
     pub icon_url: Option<String>,
@@ -374,8 +384,15 @@ pub struct CreateExternalAuthProviderReq {
     /// endpoint configuration.
     pub userinfo_url: Option<String>,
     /// OAuth client id registered at the provider; non-blank, up to 255 bytes.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
-    #[validate(length(max = 255, message = "client_id must not exceed 255 bytes"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "external_auth.client_id_invalid"
+    ))]
+    #[validate(length(
+        max = 255,
+        code = "external_auth.client_id_invalid",
+        message = "client_id must not exceed 255 bytes"
+    ))]
     pub client_id: String,
     /// OAuth client secret stored server-side; never echoed back in full.
     pub client_secret: Option<String>,
@@ -451,7 +468,11 @@ impl From<CreateExternalAuthProviderReq> for CreateExternalAuthProviderInput {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct UpdateExternalAuthProviderReq {
     /// New display name; up to 128 bytes when provided.
-    #[validate(length(max = 128, message = "display_name must not exceed 128 bytes"))]
+    #[validate(length(
+        max = 128,
+        code = "external_auth.display_name_invalid",
+        message = "display_name must not exceed 128 bytes"
+    ))]
     pub display_name: Option<String>,
     /// New logo URL, `null` to clear, or omit to keep.
     #[serde(default)]
@@ -476,7 +497,11 @@ pub struct UpdateExternalAuthProviderReq {
     /// Replacement kind-specific options when provided.
     pub options: Option<ExternalAuthProviderOptions>,
     /// New OAuth client id; up to 255 bytes when provided.
-    #[validate(length(max = 255, message = "client_id must not exceed 255 bytes"))]
+    #[validate(length(
+        max = 255,
+        code = "external_auth.client_id_invalid",
+        message = "client_id must not exceed 255 bytes"
+    ))]
     pub client_id: Option<String>,
     /// New client secret, `null` to remove, or omit to keep.
     #[serde(default)]
@@ -586,8 +611,15 @@ pub struct ExternalAuthProviderTestParamsReq {
     /// Manual userinfo endpoint for kinds that support it.
     pub userinfo_url: Option<String>,
     /// OAuth client id registered at the provider; non-blank, up to 255 bytes.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
-    #[validate(length(max = 255, message = "client_id must not exceed 255 bytes"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "external_auth.client_id_invalid"
+    ))]
+    #[validate(length(
+        max = 255,
+        code = "external_auth.client_id_invalid",
+        message = "client_id must not exceed 255 bytes"
+    ))]
     pub client_id: String,
     /// OAuth client secret used for this test call only.
     pub client_secret: Option<String>,
@@ -653,12 +685,22 @@ impl AdminYggdrasilSessionForwardServerListQuery {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct CreateYggdrasilSessionForwardServerReq {
     /// Human-readable name; non-blank, up to 128 bytes.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
-    #[validate(length(max = 128, message = "display_name must not exceed 128 bytes"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "session_forward.display_name_invalid"
+    ))]
+    #[validate(length(
+        max = 128,
+        code = "session_forward.display_name_invalid",
+        message = "display_name must not exceed 128 bytes"
+    ))]
     pub display_name: String,
     /// Base URL of the upstream Yggdrasil API; non-blank and unique across
     /// servers.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "session_forward.base_url_invalid"
+    ))]
     pub base_url: String,
     /// Upstream endpoint layout; defaults to authlib-injector when omitted.
     pub endpoint_kind: Option<YggdrasilSessionForwardEndpointKind>,
@@ -697,7 +739,11 @@ impl From<CreateYggdrasilSessionForwardServerReq> for CreateYggdrasilSessionForw
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct UpdateYggdrasilSessionForwardServerReq {
     /// New display name; up to 128 bytes when provided.
-    #[validate(length(max = 128, message = "display_name must not exceed 128 bytes"))]
+    #[validate(length(
+        max = 128,
+        code = "session_forward.display_name_invalid",
+        message = "display_name must not exceed 128 bytes"
+    ))]
     pub display_name: Option<String>,
     /// New upstream base URL; must stay unique when provided.
     pub base_url: Option<String>,

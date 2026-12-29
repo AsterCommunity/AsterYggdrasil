@@ -91,9 +91,14 @@ pub fn build_verification_token() -> String {
 pub(super) fn map_mail_delivery_error(error: MailDeliveryError) -> AsterError {
     match &error {
         MailDeliveryError::NotConfigured(_) => AsterError::mail_not_configured(error.to_string()),
-        MailDeliveryError::InvalidAddress { .. } | MailDeliveryError::Message(_) => {
-            AsterError::validation_error(error.to_string())
-        }
+        MailDeliveryError::InvalidAddress { .. } => AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::MailAddressInvalid,
+            error.to_string(),
+        ),
+        MailDeliveryError::Message(_) => AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::MailMessageInvalid,
+            error.to_string(),
+        ),
         MailDeliveryError::Tls(_) => AsterError::config_error(error.to_string()),
         MailDeliveryError::Smtp(_) | MailDeliveryError::TimedOut { .. } => {
             AsterError::mail_delivery_failed(error.to_string())

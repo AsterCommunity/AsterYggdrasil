@@ -11,21 +11,27 @@ async fn admin_create_user_rejects_unregistered_or_non_admin_area_scopes() {
     let app = create_test_app!(state.clone());
     let admin_token = setup_admin!(app);
 
-    for payload in [
-        serde_json::json!({
-            "username": "unreg-scope",
-            "email": "unreg-scope@example.com",
-            "password": "password123",
-            "role": "operator",
-            "operator_scopes": ["com.example.plugin.permission.admin.dashboard"]
-        }),
-        serde_json::json!({
-            "username": "cap-scope",
-            "email": "cap-scope@example.com",
-            "password": "password123",
-            "role": "operator",
-            "operator_scopes": ["com.astercosm.yggdrasil.capability.texture.upload"]
-        }),
+    for (payload, expected) in [
+        (
+            serde_json::json!({
+                "username": "unreg-scope",
+                "email": "unreg-scope@example.com",
+                "password": "password123",
+                "role": "operator",
+                "operator_scopes": ["com.example.plugin.permission.admin.dashboard"]
+            }),
+            "permission.not_registered",
+        ),
+        (
+            serde_json::json!({
+                "username": "cap-scope",
+                "email": "cap-scope@example.com",
+                "password": "password123",
+                "role": "operator",
+                "operator_scopes": ["com.astercosm.yggdrasil.capability.texture.upload"]
+            }),
+            "permission.not_admin_area",
+        ),
     ] {
         let req = crate::common::request::post()
             .uri("/api/v1/admin/users")
@@ -35,10 +41,7 @@ async fn admin_create_user_rejects_unregistered_or_non_admin_area_scopes() {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 400);
         let body: Value = test::read_body_json(resp).await;
-        assert_eq!(
-            body["code"], "permission.not_registered",
-            "unexpected error body: {body}"
-        );
+        assert_eq!(body["code"], expected, "unexpected error body: {body}");
     }
 }
 

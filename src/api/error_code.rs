@@ -7,8 +7,8 @@ macro_rules! define_error_codes {
     ($($variant:ident => $value:literal),+ $(,)?) => {
         /// Stable public API error codes carried in the envelope `code` field.
         ///
-        /// Wire values are dot-separated snake_case strings; new codes may be
-        /// added but existing values never change.
+        /// Wire values are dot-separated snake_case strings. Values stay stable
+        /// within a release line; a pre-1.0 refinement may replace a coarse code.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
         pub enum AsterErrorCode {
             $(
@@ -64,7 +64,6 @@ define_error_codes! {
 
     // Generic request and platform errors.
     BadRequest => "bad_request",
-    ValidationFailed => "validation.failed",
     RequestMalformed => "request.malformed",
     RequestPayloadTooLarge => "request.payload_too_large",
     NotFound => "not_found",
@@ -78,12 +77,22 @@ define_error_codes! {
     EndpointMethodNotAllowed => "endpoint.method_not_allowed",
     RateLimited => "rate_limited",
 
+    // Request validation failures shared by several domains.
+    ValidationFieldRequired => "validation.field_required",
+    ValidationQueryTooLong => "validation.query_too_long",
+    ValidationCursorInvalid => "validation.cursor_invalid",
+    ValidationRequestOriginInvalid => "validation.request_origin_invalid",
+
     // Authentication, session and request-security errors.
     AuthSetupRequired => "auth.setup_required",
     AuthSetupAlreadyCompleted => "auth.setup_already_completed",
     AuthRegistrationDisabled => "auth.registration_disabled",
     AuthPasswordPolicyFailed => "auth.password_policy_failed",
     AuthCurrentPasswordRequired => "auth.current_password_required",
+    AuthUsernameInvalid => "auth.username_invalid",
+    AuthEmailInvalid => "auth.email_invalid",
+    AuthIdentifierInvalid => "auth.identifier_invalid",
+    AuthRequestSourceUntrusted => "auth.request_source_untrusted",
     AuthUsernameExists => "auth.username_exists",
     AuthEmailExists => "auth.email_exists",
     AuthEmailBlocked => "auth.email_blocked",
@@ -126,9 +135,16 @@ define_error_codes! {
 
     // External authentication provider and login-flow errors.
     ExternalAuthError => "external_auth.error",
+    ExternalAuthInvalidInput => "external_auth.invalid_input",
     ExternalAuthProviderNotFound => "external_auth.provider_not_found",
     ExternalAuthProviderDisabled => "external_auth.provider_disabled",
     ExternalAuthProviderMisconfigured => "external_auth.provider_misconfigured",
+    ExternalAuthIssuerUrlNotConfigurable => "external_auth.issuer_url_not_configurable",
+    ExternalAuthProviderOptionsInvalid => "external_auth.provider_options_invalid",
+    ExternalAuthDisplayNameInvalid => "external_auth.display_name_invalid",
+    ExternalAuthClientIdInvalid => "external_auth.client_id_invalid",
+    ExternalAuthReturnPathInvalid => "external_auth.return_path_invalid",
+    ExternalAuthLinkNotFound => "external_auth.link_not_found",
     ExternalAuthStateInvalid => "external_auth.state_invalid",
     ExternalAuthStateExpired => "external_auth.state_expired",
     ExternalAuthCallbackFailed => "external_auth.callback_failed",
@@ -136,6 +152,8 @@ define_error_codes! {
     ExternalAuthCallbackRedirectUriRequired => "external_auth.callback_redirect_uri_required",
 
     // Mail and outbox errors.
+    MailAddressInvalid => "mail.address_invalid",
+    MailMessageInvalid => "mail.message_invalid",
     MailTemplateInvalid => "mail.template_invalid",
     MailOutboxNotFound => "mail.outbox_not_found",
 
@@ -143,6 +161,8 @@ define_error_codes! {
     ConfigNotFound => "config.not_found",
     ConfigReadOnly => "config.read_only",
     ConfigValidationFailed => "config.validation_failed",
+    ConfigValueTypeInvalid => "config.value_type_invalid",
+    ConfigSignatureKeyActionRequired => "config.signature_key_action_required",
     ConfigValueTooLarge => "config.value_too_large",
     ConfigActionNotFound => "config.action_not_found",
     ConfigActionInvalid => "config.action_invalid",
@@ -154,6 +174,7 @@ define_error_codes! {
     TaskInvalidState => "task.invalid_state",
     TaskRetryNotAllowed => "task.retry_not_allowed",
     TaskCleanupFailed => "task.cleanup_failed",
+    TaskCleanupFilterInvalid => "task.cleanup_filter_invalid",
     TaskLeaseConflict => "task.lease_conflict",
 
     // Minecraft profile errors exposed by project API endpoints.
@@ -166,6 +187,19 @@ define_error_codes! {
 
     // Permission registry errors.
     PermissionNotRegistered => "permission.not_registered",
+    PermissionNotAdminArea => "permission.not_admin_area",
+
+    // Account administration, invitations and profile details.
+    UserNotFound => "user.not_found",
+    UserProfileNotFound => "user.profile_not_found",
+    UserDisplayNameTooLong => "user.display_name_too_long",
+    UserManagementForbidden => "user.management_forbidden",
+    UserChangeRefused => "user.change_refused",
+    UserLastAdminProtected => "user.last_admin_protected",
+    UserEmailStandingConflict => "user.email_standing_conflict",
+    UserInvitationNotFound => "user_invitation.not_found",
+    UserInvitationNotPending => "user_invitation.not_pending",
+    UserInvitationIssueRefused => "user_invitation.issue_refused",
 
     // User capability ban errors.
     UserBanNotFound => "user_ban.not_found",
@@ -179,6 +213,7 @@ define_error_codes! {
     UserGroupNotFound => "user_group.not_found",
     UserGroupNameInvalid => "user_group.name_invalid",
     UserGroupNameTaken => "user_group.name_taken",
+    UserGroupQuotaInvalid => "user_group.quota_invalid",
     UserGroupDefaultProtected => "user_group.default_protected",
     UserGroupNotEmpty => "user_group.not_empty",
 
@@ -189,6 +224,7 @@ define_error_codes! {
     MinecraftTextureInvalidPng => "minecraft_texture.invalid_png",
     MinecraftTextureInvalidDimensions => "minecraft_texture.invalid_dimensions",
     MinecraftTextureInvalidModel => "minecraft_texture.invalid_model",
+    MinecraftTextureUploadExpired => "minecraft_texture.upload_expired",
     MinecraftTextureUnsupportedMime => "minecraft_texture.unsupported_mime",
     MinecraftTextureTooLarge => "minecraft_texture.too_large",
     MinecraftTextureStoreFailed => "minecraft_texture.storage_failed",
@@ -207,11 +243,15 @@ define_error_codes! {
     TextureLibraryTagNameInvalid => "texture_library.tag_name_invalid",
     TextureLibraryTagColorInvalid => "texture_library.tag_color_invalid",
     TextureLibraryTagNameTaken => "texture_library.tag_name_taken",
+    TextureLibraryTooManyTags => "texture_library.too_many_tags",
+    TextureLibraryTagFilterInvalid => "texture_library.tag_filter_invalid",
     TextureLibraryTextureNotFound => "texture_library.texture_not_found",
+    TextureLibraryRoundNotFound => "texture_library.round_not_found",
     TextureLibraryDisabled => "texture_library.disabled",
     TextureLibraryTextureNotPending => "texture_library.texture_not_pending",
     TextureLibraryTextureNotPublished => "texture_library.texture_not_published",
     TextureLibraryReviewNoteInvalid => "texture_library.review_note_invalid",
+    TextureReportTextureIdInvalid => "texture_report.texture_id_invalid",
     TextureReportTextureNotReportable => "texture_report.texture_not_reportable",
     TextureReportSelfReportNotAllowed => "texture_report.self_report_not_allowed",
     TextureReportPendingExists => "texture_report.pending_exists",
@@ -219,7 +259,25 @@ define_error_codes! {
     TextureReportNotFound => "texture_report.not_found",
     TextureReportNotPending => "texture_report.not_pending",
 
+    // Yggdrasil session forwarding server administration.
+    SessionForwardNotFound => "session_forward.not_found",
+    SessionForwardDisplayNameInvalid => "session_forward.display_name_invalid",
+    SessionForwardBaseUrlInvalid => "session_forward.base_url_invalid",
+    SessionForwardBaseUrlTaken => "session_forward.base_url_taken",
+    SessionForwardBaseUrlImmutable => "session_forward.base_url_immutable",
+    SessionForwardEndpointKindImmutable => "session_forward.endpoint_kind_immutable",
+    SessionForwardTextureForwardNotAllowed => "session_forward.texture_forward_not_allowed",
+    SessionForwardBuiltinDeleteForbidden => "session_forward.builtin_delete_forbidden",
+    SessionForwardPriorityInvalid => "session_forward.priority_invalid",
+    SessionForwardWeightInvalid => "session_forward.weight_invalid",
+    SessionForwardTimeoutInvalid => "session_forward.timeout_invalid",
+
     // Passkey / WebAuthn errors.
+    PasskeyNotFound => "passkey.not_found",
+    PasskeyCredentialExists => "passkey.credential_exists",
+    PasskeyCredentialInvalid => "passkey.credential_invalid",
+    PasskeyChallengeInvalid => "passkey.challenge_invalid",
+    PasskeyChallengeExpired => "passkey.challenge_expired",
     PasskeyNameInvalid => "passkey.name_invalid",
     PasskeyNameTooLong => "passkey.name_too_long",
     PasskeyNotDiscoverable => "passkey.not_discoverable",
@@ -331,6 +389,16 @@ mod tests {
             "minecraft_profile.",
             "minecraft_texture.",
             "wardrobe.",
+            "texture_library.",
+            "texture_report.",
+            "session_forward.",
+            "passkey.",
+            "user.",
+            "user_ban.",
+            "user_group.",
+            "user_invitation.",
+            "permission.",
+            "validation.",
             "frontend_config.",
         ] {
             assert!(

@@ -3,6 +3,7 @@
 use aster_forge_db::clock::WaitBound;
 use sea_orm::Set;
 
+use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::account_profile_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{DatabaseRuntimeState, RuntimeConfigRuntimeState};
@@ -18,7 +19,8 @@ fn normalize_display_name(value: &str) -> Result<Option<String>> {
     }
 
     if trimmed.chars().count() > 64 {
-        return Err(AsterError::validation_error(
+        return Err(AsterError::validation_error_code(
+            AsterErrorCode::UserDisplayNameTooLong,
             "display name must be 64 characters or fewer",
         ));
     }
@@ -65,7 +67,12 @@ where
     let normalized = normalize_display_name(&display_name)?;
     let current = account_profile_repo::find_by_id(state.writer_db(), user_id)
         .await?
-        .ok_or_else(|| AsterError::record_not_found(format!("profile of user #{user_id}")))?;
+        .ok_or_else(|| {
+            AsterError::record_not_found_code(
+                AsterErrorCode::UserProfileNotFound,
+                format!("profile of user #{user_id}"),
+            )
+        })?;
     let saved = if current.display_name == normalized {
         tracing::debug!(
             user_id,

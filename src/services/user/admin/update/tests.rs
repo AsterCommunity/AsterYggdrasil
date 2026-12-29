@@ -138,7 +138,10 @@ async fn the_last_active_administrator_is_not_demoted() {
     let refused = update_user(&state, Actor::Offline, first, demote(), &info)
         .await
         .expect_err("the last active administrator keeps the role");
-    assert_eq!(refused.api_error_code().as_str(), "forbidden");
+    assert_eq!(
+        refused.api_error_code().as_str(),
+        "user.last_admin_protected"
+    );
     let unchanged = get_user(&state, first).await.unwrap();
     assert_eq!(unchanged.role, UserRole::Admin);
     assert_eq!(
@@ -196,7 +199,10 @@ async fn the_email_standing_is_decided_in_its_own_request() {
         let Some(error) = ParsedChanges::parse(&state, &input).await.err() else {
             panic!("{name} should have been refused");
         };
-        assert_eq!(error.api_error_code().as_str(), "bad_request");
+        assert_eq!(
+            error.api_error_code().as_str(),
+            "user.email_standing_conflict"
+        );
     }
 
     // The standing alone parses into its Forge change.
@@ -212,4 +218,12 @@ async fn the_email_standing_is_decided_in_its_own_request() {
         changes.first(),
         Some(aster_forge_auth::accounts::lifecycle::AdminChange::Unprove)
     ));
+}
+
+#[test]
+fn administration_refusal_answers_the_fallback_code() {
+    assert_eq!(
+        super::administration_refused().api_error_code().as_str(),
+        "user.change_refused"
+    );
 }

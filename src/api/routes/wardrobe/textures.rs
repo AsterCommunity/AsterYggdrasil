@@ -41,16 +41,28 @@ pub struct WardrobeTextureListQuery {
     /// username and display name, matched as one case-insensitive substring.
     /// When set, results are ordered by relevance (display name, then tag,
     /// then uploader match), then newest first; blank means no search.
-    #[validate(length(max = 96, message = "q must not exceed 96 characters"))]
+    #[validate(length(
+        max = 96,
+        code = "validation.query_too_long",
+        message = "q must not exceed 96 characters"
+    ))]
     pub q: Option<String>,
     /// Substring matched against the texture's display name, hash, or MIME type.
-    #[validate(length(max = 96, message = "keyword must not exceed 96 characters"))]
+    #[validate(length(
+        max = 96,
+        code = "validation.query_too_long",
+        message = "keyword must not exceed 96 characters"
+    ))]
     pub keyword: Option<String>,
     /// Restricts results to one texture type (skin or cape).
     pub texture_type: Option<MinecraftTextureType>,
     /// Comma-separated texture tag IDs to filter by; at most 16 positive IDs.
     #[serde(default, deserialize_with = "deserialize_tag_id_sequence")]
-    #[validate(length(max = 16, message = "tag_ids must not contain more than 16 items"))]
+    #[validate(length(
+        max = 16,
+        code = "texture_library.too_many_tags",
+        message = "tag_ids must not contain more than 16 items"
+    ))]
     pub tag_ids: Vec<i64>,
     /// Whether a texture must carry all of the given tags or any of them; defaults to all.
     #[serde(default)]
@@ -158,7 +170,7 @@ pub async fn list_wardrobe_textures(
 fn normalize_tag_filter_ids(tag_ids: &[i64]) -> Result<Vec<i64>> {
     if tag_ids.len() > TEXTURE_TAG_FILTER_LIMIT {
         return Err(AsterError::validation_error_code(
-            AsterErrorCode::ValidationFailed,
+            AsterErrorCode::TextureLibraryTooManyTags,
             "tag_ids must not contain more than 16 items",
         ));
     }
@@ -167,7 +179,7 @@ fn normalize_tag_filter_ids(tag_ids: &[i64]) -> Result<Vec<i64>> {
     for tag_id in tag_ids {
         if *tag_id <= 0 {
             return Err(AsterError::validation_error_code(
-                AsterErrorCode::ValidationFailed,
+                AsterErrorCode::TextureLibraryTagFilterInvalid,
                 "tag_ids must contain positive integers",
             ));
         }

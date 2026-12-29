@@ -685,13 +685,19 @@ where
                         .await?
                         .map(Locked::into_row)
                         .ok_or_else(|| {
-                            AsterError::record_not_found("reused texture disappeared")
+                            AsterError::record_not_found_code(
+                                crate::api::error_code::AsterErrorCode::MinecraftTextureNotFound,
+                                "reused texture disappeared",
+                            )
                         })?;
                     if let Some(name) = input.display_name
                         && !wardrobe_item_repo::update_display_name(txn, existing.id, Some(name))
                             .await?
                     {
-                        return Err(AsterError::record_not_found("wardrobe entry disappeared"));
+                        return Err(AsterError::record_not_found_code(
+                            crate::api::error_code::AsterErrorCode::WardrobeTextureNotFound,
+                            "wardrobe entry disappeared",
+                        ));
                     }
                     return Ok(Some(existing));
                 }
@@ -713,7 +719,10 @@ where
                         )
                         .await?
                         {
-                            return Err(AsterError::record_not_found("upload reservation expired"));
+                            return Err(AsterError::validation_error_code(
+                                crate::api::error_code::AsterErrorCode::MinecraftTextureUploadExpired,
+                                "upload reservation expired",
+                            ));
                         }
                         reserved.clone()
                     }

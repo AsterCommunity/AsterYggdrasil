@@ -26,7 +26,11 @@ const DEFAULT_TEXTURE_TAG_PAGE_SIZE: u64 = 30;
 /// Query parameters for listing administrator-managed texture library tags.
 pub struct TextureLibraryTagListQuery {
     /// Case-insensitive substring matched against tag names.
-    #[validate(length(max = 96, message = "keyword must not exceed 96 characters"))]
+    #[validate(length(
+        max = 96,
+        code = "validation.query_too_long",
+        message = "keyword must not exceed 96 characters"
+    ))]
     pub keyword: Option<String>,
     /// Sort order value of the last tag on the previous page, for cursor pagination.
     pub after_sort_order: Option<i32>,

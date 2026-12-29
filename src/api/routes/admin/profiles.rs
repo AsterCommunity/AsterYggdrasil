@@ -1,9 +1,7 @@
 //! Administrator Minecraft profile routes.
 
 use crate::api::dto::RenameMinecraftProfileReq;
-use crate::api::dto::{
-    AdminMinecraftProfileListQuery, validate_profile_name, validation::validate_request,
-};
+use crate::api::dto::{AdminMinecraftProfileListQuery, validation::validate_request};
 use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
@@ -209,7 +207,6 @@ pub async fn rename_minecraft_profile(
         new_profile_name_len = body.name.len(),
         "admin renaming minecraft profile"
     );
-    validate_profile_name(&body.name)?;
     validate_request(&*body)?;
     validate_profile_uuid(&uuid)?;
     let staff = current_admin_user_id(&req)?;
@@ -315,9 +312,10 @@ pub async fn delete_minecraft_profile(
     )
     .await?
     else {
-        return Err(AsterError::record_not_found(format!(
-            "minecraft profile '{uuid}'"
-        )));
+        return Err(AsterError::record_not_found_code(
+            crate::api::error_code::AsterErrorCode::MinecraftProfileNotFound,
+            format!("minecraft profile '{uuid}'"),
+        ));
     };
 
     let ctx = audit::AuditContext::from_request(&req, staff);
@@ -374,7 +372,10 @@ pub async fn delete_minecraft_profile_texture(
                 texture_type_raw = %texture_type_raw,
                 "admin minecraft profile texture delete rejected invalid texture type"
             );
-            return Err(AsterError::validation_error(error.protocol_message()));
+            return Err(AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::MinecraftTextureInvalidType,
+                error.protocol_message(),
+            ));
         }
     };
     let staff = current_admin_user_id(&req)?;

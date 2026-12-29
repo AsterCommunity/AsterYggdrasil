@@ -169,6 +169,8 @@ async fn admin_yggdrasil_session_forward_crud_and_local_row_contract() {
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 404);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "session_forward.not_found");
 
     {
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -241,40 +243,75 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
         .and_then(|item| item["id"].as_i64())
         .expect("mojang id");
 
-    for payload in [
-        serde_json::json!({
-            "display_name": "Bad scheme",
-            "base_url": "ftp://example.test/yggdrasil"
-        }),
-        serde_json::json!({
-            "display_name": "Query",
-            "base_url": "https://example.test/yggdrasil?x=1"
-        }),
-        serde_json::json!({
-            "display_name": "Zero weight",
-            "base_url": "https://weight.example.test/yggdrasil",
-            "weight": 0
-        }),
-        serde_json::json!({
-            "display_name": "Too slow",
-            "base_url": "https://slow.example.test/yggdrasil",
-            "timeout_ms": 10001
-        }),
-        serde_json::json!({
-            "display_name": "Too high priority",
-            "base_url": "https://priority.example.test/yggdrasil",
-            "priority": 10001
-        }),
-        serde_json::json!({
-            "display_name": "Legacy provider kind",
-            "provider_kind": "local",
-            "base_url": "https://legacy.example.test/yggdrasil"
-        }),
-        serde_json::json!({
-            "display_name": "Bad endpoint kind",
-            "endpoint_kind": "legacy",
-            "base_url": "https://endpoint.example.test/yggdrasil"
-        }),
+    for (payload, expected_code) in [
+        (
+            serde_json::json!({
+                "display_name": "Bad scheme",
+                "base_url": "ftp://example.test/yggdrasil"
+            }),
+            Some("session_forward.base_url_invalid"),
+        ),
+        (
+            serde_json::json!({
+                "display_name": "Query",
+                "base_url": "https://example.test/yggdrasil?x=1"
+            }),
+            Some("session_forward.base_url_invalid"),
+        ),
+        (
+            serde_json::json!({
+                "display_name": "Zero weight",
+                "base_url": "https://weight.example.test/yggdrasil",
+                "weight": 0
+            }),
+            Some("session_forward.weight_invalid"),
+        ),
+        (
+            serde_json::json!({
+                "display_name": "Too slow",
+                "base_url": "https://slow.example.test/yggdrasil",
+                "timeout_ms": 10001
+            }),
+            Some("session_forward.timeout_invalid"),
+        ),
+        (
+            serde_json::json!({
+                "display_name": "Too high priority",
+                "base_url": "https://priority.example.test/yggdrasil",
+                "priority": 10001
+            }),
+            Some("session_forward.priority_invalid"),
+        ),
+        (
+            serde_json::json!({
+                "display_name": " ",
+                "base_url": "https://blank.example.test/yggdrasil"
+            }),
+            Some("session_forward.display_name_invalid"),
+        ),
+        (
+            serde_json::json!({
+                "display_name": "No URL",
+                "base_url": " "
+            }),
+            Some("session_forward.base_url_invalid"),
+        ),
+        (
+            serde_json::json!({
+                "display_name": "Legacy provider kind",
+                "provider_kind": "local",
+                "base_url": "https://legacy.example.test/yggdrasil"
+            }),
+            None,
+        ),
+        (
+            serde_json::json!({
+                "display_name": "Bad endpoint kind",
+                "endpoint_kind": "legacy",
+                "base_url": "https://endpoint.example.test/yggdrasil"
+            }),
+            None,
+        ),
     ] {
         let req = crate::common::request::post()
             .uri(ROUTE)
@@ -283,6 +320,10 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 400);
+        if let Some(expected) = expected_code {
+            let body: Value = test::read_body_json(resp).await;
+            assert_eq!(body["code"], expected, "{body}");
+        }
     }
 
     let req = crate::common::request::post()
@@ -306,11 +347,22 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "session_forward.base_url_taken");
 
-    for payload in [
-        serde_json::json!({ "base_url": "https://local.example.test/yggdrasil" }),
-        serde_json::json!({ "endpoint_kind": "mojang_session" }),
-        serde_json::json!({ "texture_forward_enabled": true }),
+    for (payload, expected) in [
+        (
+            serde_json::json!({ "base_url": "https://local.example.test/yggdrasil" }),
+            "session_forward.base_url_immutable",
+        ),
+        (
+            serde_json::json!({ "endpoint_kind": "mojang_session" }),
+            "session_forward.endpoint_kind_immutable",
+        ),
+        (
+            serde_json::json!({ "texture_forward_enabled": true }),
+            "session_forward.texture_forward_not_allowed",
+        ),
     ] {
         let req = crate::common::request::patch()
             .uri(&format!("{ROUTE}/{local_id}"))
@@ -319,6 +371,8 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 400);
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(body["code"], expected, "{body}");
     }
 
     let req = crate::common::request::delete()
@@ -327,10 +381,18 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "session_forward.builtin_delete_forbidden");
 
-    for payload in [
-        serde_json::json!({ "base_url": "https://session.example.test" }),
-        serde_json::json!({ "endpoint_kind": "authlib_injector" }),
+    for (payload, expected) in [
+        (
+            serde_json::json!({ "base_url": "https://session.example.test" }),
+            "session_forward.base_url_immutable",
+        ),
+        (
+            serde_json::json!({ "endpoint_kind": "authlib_injector" }),
+            "session_forward.endpoint_kind_immutable",
+        ),
     ] {
         let req = crate::common::request::patch()
             .uri(&format!("{ROUTE}/{mojang_id}"))
@@ -339,6 +401,8 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
             .to_request();
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 400);
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(body["code"], expected, "{body}");
     }
 
     let req = crate::common::request::delete()
@@ -347,6 +411,8 @@ async fn admin_yggdrasil_session_forward_rejects_boundaries_and_local_mutation()
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "session_forward.builtin_delete_forbidden");
 }
 
 #[actix_web::test]

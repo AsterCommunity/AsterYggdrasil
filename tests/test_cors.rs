@@ -200,7 +200,7 @@ async fn runtime_cors_credentials_require_explicit_origin_list() {
     let resp = set_config!(app, token, "cors_allow_credentials", "true");
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "bad_request");
+    assert_eq!(body["code"], "config.validation_failed");
 }
 
 #[actix_web::test]
@@ -385,4 +385,37 @@ async fn runtime_cors_preflight_accepts_current_csrf_header_name() {
             .unwrap(),
         expected_allow_headers()
     );
+}
+
+#[actix_web::test]
+async fn runtime_cors_invalid_origin_header_answers_specific_code() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let token = setup_admin!(app);
+    enable_cors!(app, token);
+    let resp = set_config!(
+        app,
+        token,
+        "cors_allowed_origins",
+        "https://panel.example.com"
+    );
+    assert_eq!(resp.status(), 200);
+
+    let req = crate::common::request::get()
+        .uri("/health")
+        .insert_header((
+            header::ORIGIN,
+            header::HeaderValue::from_bytes(b"\xff").expect("an opaque header value"),
+        ))
+        .to_request();
+    let resp = match test::try_call_service(&app, req).await {
+        Err(error) => error.error_response(),
+        Ok(_) => panic!("an unreadable Origin header is refused"),
+    };
+    assert_eq!(resp.status(), 400);
+    let bytes = actix_web::body::to_bytes(resp.into_body())
+        .await
+        .expect("the refusal body should read");
+    let body: Value = serde_json::from_slice(&bytes).expect("the refusal body should be JSON");
+    assert_eq!(body["code"], "validation.request_origin_invalid");
 }

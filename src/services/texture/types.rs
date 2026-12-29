@@ -39,7 +39,7 @@ impl TextureListCursor {
     ) -> crate::errors::Result<Option<minecraft_texture_repo::TextureListPosition>> {
         let invalid = |message: &str| {
             crate::errors::AsterError::validation_error_code(
-                crate::api::error_code::AsterErrorCode::ValidationFailed,
+                crate::api::error_code::AsterErrorCode::ValidationCursorInvalid,
                 message,
             )
         };

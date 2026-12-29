@@ -244,7 +244,10 @@ pub async fn delete_passkey(
     let passkey = passkey::find_for_user(state.get_ref(), id, user.id()).await?;
     let passkey_name = passkey.name.clone();
     if !passkey::delete_passkey(state.get_ref(), user.id(), id).await? {
-        return Err(AsterError::record_not_found(format!("passkey #{id}")));
+        return Err(AsterError::record_not_found_code(
+            crate::api::error_code::AsterErrorCode::PasskeyNotFound,
+            format!("passkey #{id}"),
+        ));
     }
     let audit_ctx = audit::AuditContext::from_request(&req, user.id());
     audit::log_with_details(

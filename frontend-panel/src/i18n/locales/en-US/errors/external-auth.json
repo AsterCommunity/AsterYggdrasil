@@ -1,11 +1,18 @@
 {
 	"external_auth_callback_failed": "External authentication callback failed.",
 	"external_auth_callback_redirect_uri_required": "This sign-in flow requires a callback redirect URI.",
+	"external_auth_client_id_invalid": "The client ID is invalid.",
+	"external_auth_display_name_invalid": "The provider display name is invalid.",
 	"external_auth_error": "External authentication failed.",
 	"external_auth_identity_conflict": "This external identity is already linked to another account.",
+	"external_auth_invalid_input": "The external sign-in request is invalid.",
+	"external_auth_issuer_url_not_configurable": "This provider uses fixed endpoints; the issuer URL cannot be configured.",
+	"external_auth_link_not_found": "The linked external account was not found.",
 	"external_auth_provider_disabled": "External authentication provider is disabled.",
 	"external_auth_provider_misconfigured": "External authentication provider is not configured correctly.",
 	"external_auth_provider_not_found": "External authentication provider was not found.",
+	"external_auth_provider_options_invalid": "The provider options are invalid.",
+	"external_auth_return_path_invalid": "The post-login return path is invalid.",
 	"external_auth_state_expired": "External authentication state expired. Start the sign-in again.",
 	"external_auth_state_invalid": "External authentication state is invalid. Start the sign-in again."
 }

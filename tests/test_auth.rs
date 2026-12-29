@@ -211,12 +211,12 @@ where
         .clone()
 }
 
-async fn register_test_passkey<S, B, E>(
+async fn start_passkey_registration<S, B, E>(
     app: &S,
     access_token: &str,
     csrf_token: &str,
     name: &str,
-) -> (SoftPasskey, Value)
+) -> (String, CreationChallengeResponse)
 where
     S: actix_web::dev::Service<
             actix_http::Request,
@@ -265,7 +265,26 @@ where
         .expect("registration should include authenticator selection");
     selection.resident_key = Some(ResidentKeyRequirement::Discouraged);
     selection.require_resident_key = false;
+    (flow_id, challenge)
+}
 
+async fn register_test_passkey<S, B, E>(
+    app: &S,
+    access_token: &str,
+    csrf_token: &str,
+    name: &str,
+) -> (SoftPasskey, Value)
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = E,
+        >,
+    B: MessageBody,
+    E: std::fmt::Debug,
+{
+    let (flow_id, challenge) =
+        start_passkey_registration(app, access_token, csrf_token, name).await;
     let mut softpasskey = SoftPasskey::new(true);
     let credential = softpasskey
         .do_registration(Url::parse(TEST_BROWSER_ORIGIN).unwrap(), challenge)

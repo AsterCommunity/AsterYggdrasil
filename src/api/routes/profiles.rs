@@ -2,7 +2,7 @@
 
 use crate::api::dto::{
     BindMinecraftTextureReq, CreateMinecraftProfileReq, CurrentMinecraftProfileListQuery,
-    RenameMinecraftProfileReq, validate_profile_name, validate_request,
+    RenameMinecraftProfileReq, validate_request,
 };
 use crate::api::error_code::AsterErrorCode;
 use crate::api::response::ApiResponse;
@@ -317,7 +317,6 @@ pub async fn create_minecraft_profile(
         profile_name_len = body.name.len(),
         "received current user minecraft profile create request"
     );
-    validate_profile_name(&body.name)?;
     validate_request(&*body)?;
     let profile = session_flow::create_profile(state.get_ref(), user_id, &body.name).await?;
     let ctx = audit::AuditContext::from_request(&req, user_id);
@@ -377,7 +376,6 @@ pub async fn rename_minecraft_profile(
         new_profile_name_len = body.name.len(),
         "received current user minecraft profile rename request"
     );
-    validate_profile_name(&body.name)?;
     validate_request(&*body)?;
     let uuid = path.into_inner();
     if let Err(error) = validate_unsigned_uuid(&uuid) {

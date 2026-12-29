@@ -111,7 +111,10 @@ async fn deleting_a_provider_removes_only_its_identities_and_audits_the_admin_on
     }
     let (status, body) = common::request::answer(&app, as_admin()).await;
     assert_eq!(status, 404);
-    assert_eq!(body["code"], AsterErrorCode::NotFound.as_str());
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::ExternalAuthProviderNotFound.as_str()
+    );
     let entries = common::audit_entries(&state, AuditAction::AdminDeleteExternalAuthProvider).await;
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].user_id, actor.get());

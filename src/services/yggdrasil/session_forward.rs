@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use utoipa::ToSchema;
 
+use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::yggdrasil_session_forward_server_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState};
@@ -224,12 +225,34 @@ pub enum SessionForwardServerCursor {
     Id(IdCursor),
 }
 
+fn session_forward_not_found(id: i64) -> AsterError {
+    AsterError::record_not_found_code(
+        AsterErrorCode::SessionForwardNotFound,
+        format!("Yggdrasil session forward server #{id}"),
+    )
+}
+
+/// The repository answers a missing row with the generic `not_found`; the
+/// admin API reports it under the forwarding domain code instead.
+fn map_session_forward_not_found<T>(result: Result<T>, id: i64) -> Result<T> {
+    result.map_err(|error| {
+        if error.api_error_code() == AsterErrorCode::NotFound {
+            session_forward_not_found(id)
+        } else {
+            error
+        }
+    })
+}
+
 /// Loads a single forward server by id for the admin detail view.
 pub async fn get_server<S>(state: &S, id: i64) -> Result<AdminYggdrasilSessionForwardServerInfo>
 where
     S: DatabaseRuntimeState,
 {
-    let server = yggdrasil_session_forward_server_repo::find_by_id(state.reader_db(), id).await?;
+    let server = map_session_forward_not_found(
+        yggdrasil_session_forward_server_repo::find_by_id(state.reader_db(), id).await,
+        id,
+    )?;
     Ok(server_to_admin(server))
 }
 
@@ -291,7 +314,10 @@ pub async fn update_server<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
-    let existing = yggdrasil_session_forward_server_repo::find_by_id(state.writer_db(), id).await?;
+    let existing = map_session_forward_not_found(
+        yggdrasil_session_forward_server_repo::find_by_id(state.writer_db(), id).await,
+        id,
+    )?;
     let provider_kind = existing.provider_kind;
     let builtin = existing.builtin;
     let mut active = existing.into_active_model();
@@ -301,7 +327,8 @@ where
     }
     if let Some(base_url) = input.base_url {
         if builtin {
-            return Err(AsterError::validation_error(
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::SessionForwardBaseUrlImmutable,
                 "built-in Yggdrasil forwarding server base_url cannot be changed",
             ));
         }
@@ -311,7 +338,8 @@ where
     }
     if let Some(endpoint_kind) = input.endpoint_kind {
         if builtin {
-            return Err(AsterError::validation_error(
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::SessionForwardEndpointKindImmutable,
                 "built-in Yggdrasil forwarding server endpoint_kind cannot be changed",
             ));
         }
@@ -331,7 +359,8 @@ where
     }
     if let Some(texture_forward_enabled) = input.texture_forward_enabled {
         if provider_kind == YggdrasilSessionForwardProviderKind::Local && texture_forward_enabled {
-            return Err(AsterError::validation_error(
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::SessionForwardTextureForwardNotAllowed,
                 "local Yggdrasil forwarding server cannot enable texture forwarding",
             ));
         }
@@ -353,14 +382,21 @@ pub async fn delete_server<S>(state: &S, id: i64) -> Result<AdminYggdrasilSessio
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
-    let server = yggdrasil_session_forward_server_repo::find_by_id(state.writer_db(), id).await?;
+    let server = map_session_forward_not_found(
+        yggdrasil_session_forward_server_repo::find_by_id(state.writer_db(), id).await,
+        id,
+    )?;
     if server.builtin {
-        return Err(AsterError::validation_error(
+        return Err(AsterError::validation_error_code(
+            AsterErrorCode::SessionForwardBuiltinDeleteForbidden,
             "built-in Yggdrasil forwarding server cannot be deleted",
         ));
     }
     let info = server_to_admin(server);
-    yggdrasil_session_forward_server_repo::delete(state.writer_db(), id).await?;
+    map_session_forward_not_found(
+        yggdrasil_session_forward_server_repo::delete(state.writer_db(), id).await,
+        id,
+    )?;
     crate::services::yggdrasil::session_flow::invalidate_session_forward_server_cache(state).await;
     Ok(info)
 }
@@ -379,7 +415,8 @@ where
         yggdrasil_session_forward_server_repo::find_by_base_url(state.writer_db(), base_url)
             .await?;
     if existing.is_some_and(|server| Some(server.id) != current_id) {
-        return Err(AsterError::validation_error(
+        return Err(AsterError::validation_error_code(
+            AsterErrorCode::SessionForwardBaseUrlTaken,
             "Yggdrasil forwarding server base_url already exists",
         ));
     }
@@ -482,10 +519,14 @@ pub fn server_audit_details(
 fn normalize_display_name(value: String) -> Result<String> {
     let value = value.trim();
     if value.is_empty() {
-        return Err(AsterError::validation_error("display_name cannot be empty"));
+        return Err(AsterError::validation_error_code(
+            AsterErrorCode::SessionForwardDisplayNameInvalid,
+            "display_name cannot be empty",
+        ));
     }
     if value.len() > 128 {
-        return Err(AsterError::validation_error(
+        return Err(AsterError::validation_error_code(
+            AsterErrorCode::SessionForwardDisplayNameInvalid,
             "display_name must not exceed 128 bytes",
         ));
     }
@@ -498,33 +539,46 @@ fn normalize_base_url(value: String) -> Result<String> {
         "base_url",
         aster_forge_utils::url::HttpBaseUrlOptions::required_without_query_fragment(),
     )
-    .map_err(|error| AsterError::validation_error(error.to_string()))?
-    .ok_or_else(|| AsterError::validation_error("base_url cannot be empty"))
+    .map_err(|error| {
+        AsterError::validation_error_code(
+            AsterErrorCode::SessionForwardBaseUrlInvalid,
+            error.to_string(),
+        )
+    })?
+    .ok_or_else(|| {
+        AsterError::validation_error_code(
+            AsterErrorCode::SessionForwardBaseUrlInvalid,
+            "base_url cannot be empty",
+        )
+    })
 }
 
 fn normalize_priority(value: i32) -> Result<i32> {
     if !(MIN_PRIORITY..=MAX_PRIORITY).contains(&value) {
-        return Err(AsterError::validation_error(format!(
-            "priority must be between {MIN_PRIORITY} and {MAX_PRIORITY}"
-        )));
+        return Err(AsterError::validation_error_code(
+            AsterErrorCode::SessionForwardPriorityInvalid,
+            format!("priority must be between {MIN_PRIORITY} and {MAX_PRIORITY}"),
+        ));
     }
     Ok(value)
 }
 
 fn normalize_weight(value: i32) -> Result<i32> {
     if !(MIN_WEIGHT..=MAX_WEIGHT).contains(&value) {
-        return Err(AsterError::validation_error(format!(
-            "weight must be between {MIN_WEIGHT} and {MAX_WEIGHT}"
-        )));
+        return Err(AsterError::validation_error_code(
+            AsterErrorCode::SessionForwardWeightInvalid,
+            format!("weight must be between {MIN_WEIGHT} and {MAX_WEIGHT}"),
+        ));
     }
     Ok(value)
 }
 
 fn normalize_timeout_ms(value: i32) -> Result<i32> {
     if !(MIN_TIMEOUT_MS..=MAX_TIMEOUT_MS).contains(&value) {
-        return Err(AsterError::validation_error(format!(
-            "timeout_ms must be between {MIN_TIMEOUT_MS} and {MAX_TIMEOUT_MS}"
-        )));
+        return Err(AsterError::validation_error_code(
+            AsterErrorCode::SessionForwardTimeoutInvalid,
+            format!("timeout_ms must be between {MIN_TIMEOUT_MS} and {MAX_TIMEOUT_MS}"),
+        ));
     }
     Ok(value)
 }

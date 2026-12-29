@@ -144,13 +144,22 @@ async fn administrators_manage_each_other_but_never_the_last_one() {
 
     // The third is the last active administrator now: all three are refused, nothing written.
     let refused = update(&state, third.id, disable()).await.unwrap_err();
-    assert_eq!(refused.api_error_code().as_str(), "forbidden");
+    assert_eq!(
+        refused.api_error_code().as_str(),
+        "user.last_admin_protected"
+    );
     let refused = update(&state, third.id, demote()).await.unwrap_err();
-    assert_eq!(refused.api_error_code().as_str(), "forbidden");
+    assert_eq!(
+        refused.api_error_code().as_str(),
+        "user.last_admin_protected"
+    );
     let refused = admin::delete_user(&state, Actor::Offline, third.id, &info())
         .await
         .unwrap_err();
-    assert_eq!(refused.api_error_code().as_str(), "forbidden");
+    assert_eq!(
+        refused.api_error_code().as_str(),
+        "user.last_admin_protected"
+    );
     let kept = admin::get_user(&state, third.id)
         .await
         .expect("third still there");
@@ -552,6 +561,7 @@ async fn an_administrator_proves_and_unproves_the_address() {
     )
     .await;
     assert_eq!(conflict.status, 400, "{}", conflict.body);
+    assert_eq!(conflict.code(), "user.email_standing_conflict");
     let conflict = patch_user(
         &app,
         &admin,
@@ -560,6 +570,7 @@ async fn an_administrator_proves_and_unproves_the_address() {
     )
     .await;
     assert_eq!(conflict.status, 400, "{}", conflict.body);
+    assert_eq!(conflict.code(), "user.email_standing_conflict");
 
     // Both channels audited the changes: Forge's administration through the product's audit
     // presentation. The prove that found the account so already wrote nothing, so it audited
@@ -691,7 +702,7 @@ async fn an_operator_is_refused_the_standing_override_of_staff() {
         )
         .await;
         assert_eq!(refused.status, 403, "{action}: {}", refused.body);
-        assert_eq!(refused.code(), "forbidden", "{action}");
+        assert_eq!(refused.code(), "user.management_forbidden", "{action}");
     }
     let view = admin_view(&app, &admin, "admin").await.expect("the admin");
     assert_eq!(view["email_standing"], "assumed", "nothing was written",);

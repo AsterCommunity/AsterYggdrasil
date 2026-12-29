@@ -234,7 +234,7 @@ fn validate_admin_area_permissions(
         };
         if descriptor.kind != PermissionKind::AdminArea {
             return Err(AsterError::validation_error_code(
-                AsterErrorCode::PermissionNotRegistered,
+                AsterErrorCode::PermissionNotAdminArea,
                 format!("permission '{scope}' is not an admin-panel permission"),
             ));
         }
@@ -336,7 +336,9 @@ where
         .accounts()
         .find_in(state.reader_db(), AccountId::new(id))
         .await?
-        .ok_or_else(|| AsterError::record_not_found(format!("user #{id}")))
+        .ok_or_else(|| {
+            AsterError::record_not_found_code(AsterErrorCode::UserNotFound, format!("user #{id}"))
+        })
 }
 
 fn single(users: Vec<AdminUserInfo>) -> Result<AdminUserInfo> {

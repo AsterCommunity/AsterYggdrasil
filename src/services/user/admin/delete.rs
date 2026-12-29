@@ -19,11 +19,14 @@ use aster_forge_auth::flows::AccountDeletion;
 use aster_forge_auth::sessions::{Actor, AdminLock, Recency};
 use aster_forge_db::transaction::with_transaction;
 
-use super::update::{administration_refused, sign_in_again};
+use super::update::{administration_refused, last_administrator, sign_in_again};
 use super::{DeleteAdminUserOutput, get_user};
+use crate::api::error_code::AsterErrorCode;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{SharedRuntimeState, TaskQueueRuntimeState};
 use crate::services::ops::audit::AuditRequestInfo;
+use crate::services::user::admin_actor::{self, AdminAct};
+use crate::services::user::admin_guard::{self, GuardVerdict, GuardedAction};
 
 /// Deletes an account as `actor` (step 1). The last active administrator is refused (audited).
 pub async fn delete_user<S>(
@@ -40,7 +43,7 @@ where
     let (accounts, flows) = (kernel.accounts(), kernel.flows());
     let refused = with_transaction(
         &AuthConnection::new(state.writer_db()),
-        async |auth| -> Result<bool> {
+        async |auth| -> Result<Option<AsterError>> {
             let held = match accounts
                 .lock_for_admin(auth, &actor, AccountId::new(id), Recency::Any)
                 .await?
@@ -48,23 +51,38 @@ where
                 AdminLock::Held(held) => held,
                 AdminLock::SignInAgain => return Err(sign_in_again()),
                 AdminLock::NotFound => {
-                    return Err(AsterError::record_not_found(format!("user #{id}")));
+                    return Err(AsterError::record_not_found_code(
+                        AsterErrorCode::UserNotFound,
+                        format!("user #{id}"),
+                    ));
                 }
             };
-            Ok(
-                match flows
-                    .delete_account_in(held, NameAfterDeletion::Release, info)
-                    .await?
-                {
-                    AccountDeletion::Deleted(_) => false,
-                    AccountDeletion::Refused => true,
+            let txn = held.auth().transaction();
+            let target = AccountId::new(id);
+            let actor_may_manage = admin_actor::may(
+                admin_actor::standing_in(&txn, admin_actor::admin_actor(&actor)).await?,
+                AdminAct::Manage {
+                    target: admin_actor::role_in(&txn, target).await?,
                 },
-            )
+            );
+            let deleting_last_admin = actor_may_manage
+                && admin_guard::verdict_in(&txn, accounts, target, GuardedAction::Delete).await?
+                    == GuardVerdict::LastAdministrator;
+            let refused = match flows
+                .delete_account_in(held, NameAfterDeletion::Release, info)
+                .await?
+            {
+                AccountDeletion::Deleted(_) => None,
+                AccountDeletion::Refused if !actor_may_manage => Some(admin_actor::not_permitted()),
+                AccountDeletion::Refused if deleting_last_admin => Some(last_administrator()),
+                AccountDeletion::Refused => Some(administration_refused()),
+            };
+            Ok(refused)
         },
     )
     .await?;
-    if refused {
-        return Err(administration_refused());
+    if let Some(error) = refused {
+        return Err(error);
     }
     // The purge was queued with the deletion: wake the consumers instead of waiting for a poll.
     state.task_queue().wake();

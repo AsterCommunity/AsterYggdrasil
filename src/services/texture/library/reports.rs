@@ -211,7 +211,10 @@ where
                         )
                         .await?
                         .ok_or_else(|| {
-                            AsterError::validation_error("reported round changed during handling")
+                            AsterError::validation_error_code(
+                                crate::api::error_code::AsterErrorCode::TextureLibraryTextureNotPending,
+                                "reported round changed during handling",
+                            )
                         })?;
                     }
                     // The upheld verdict closes the wearing loop whatever the

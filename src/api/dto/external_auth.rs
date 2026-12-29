@@ -11,7 +11,11 @@ use validator::Validate;
 pub struct StartExternalAuthReq {
     /// In-app path to redirect to after the login completes; up to 2048
     /// bytes.
-    #[validate(length(max = 2048, message = "return_path must not exceed 2048 bytes"))]
+    #[validate(length(
+        max = 2048,
+        code = "external_auth.return_path_invalid",
+        message = "return_path must not exceed 2048 bytes"
+    ))]
     pub return_path: Option<String>,
 }
 

@@ -323,5 +323,9 @@ fn a_setting_type_error_carries_its_rule() {
         error.to_string(),
         "config mail_from_address is not a valid value of its setting type: the domain needs a dot"
     );
-    assert_eq!(error.code(), AsterError::validation_error("").code());
+    assert_eq!(
+        error.api_error_code(),
+        AsterErrorCode::ConfigValidationFailed
+    );
+    assert_eq!(error.status_code(), StatusCode::BAD_REQUEST);
 }

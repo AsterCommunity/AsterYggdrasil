@@ -138,7 +138,12 @@ where
 fn validate_texture_pixel_limit(width: u32, height: u32, max_pixels: u64) -> Result<()> {
     let pixels = u64::from(width)
         .checked_mul(u64::from(height))
-        .ok_or_else(|| AsterError::validation_error("texture dimensions are too large"))?;
+        .ok_or_else(|| {
+            AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::MinecraftTextureInvalidDimensions,
+                "texture dimensions are too large",
+            )
+        })?;
     // authlib-injector explicitly requires checking PNG dimensions before
     // reading the full image; this prevents small PNG bombs from allocating
     // huge RGBA buffers during decode.
@@ -150,9 +155,10 @@ fn validate_texture_pixel_limit(width: u32, height: u32, max_pixels: u64) -> Res
             max_pixels,
             "texture rejected because pixel limit was exceeded"
         );
-        return Err(AsterError::validation_error(format!(
-            "texture dimensions exceed {max_pixels} pixels: {width}x{height}"
-        )));
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::MinecraftTextureInvalidDimensions,
+            format!("texture dimensions exceed {max_pixels} pixels: {width}x{height}"),
+        ));
     }
     Ok(())
 }
@@ -245,12 +251,15 @@ pub(in crate::services::texture) fn validate_texture_dimensions(
         }
     };
     if !valid {
-        return Err(AsterError::validation_error(format!(
-            "invalid {} texture dimensions: {}x{}",
-            texture_type.as_str(),
-            width,
-            height
-        )));
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::MinecraftTextureInvalidDimensions,
+            format!(
+                "invalid {} texture dimensions: {}x{}",
+                texture_type.as_str(),
+                width,
+                height
+            ),
+        ));
     }
     Ok(())
 }

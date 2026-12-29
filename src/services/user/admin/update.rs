@@ -80,7 +80,8 @@ impl ParsedChanges {
             .as_deref()
             .map(|value| {
                 USERNAME_POLICY.parse(value.trim()).map_err(|_| {
-                    AsterError::validation_error(
+                    AsterError::validation_error_code(
+                        AsterErrorCode::AuthUsernameInvalid,
                         "username must be 4-16 letters, numbers, underscores or hyphens",
                     )
                 })
@@ -90,8 +91,12 @@ impl ParsedChanges {
             .email
             .as_deref()
             .map(|value| {
-                NormalizedEmail::parse(value.trim())
-                    .map_err(|_| AsterError::validation_error("email address is invalid"))
+                NormalizedEmail::parse(value.trim()).map_err(|_| {
+                    AsterError::validation_error_code(
+                        AsterErrorCode::AuthEmailInvalid,
+                        "email address is invalid",
+                    )
+                })
             })
             .transpose()?;
         // Argon2 runs before the transaction: the locks are never held across a hash.
@@ -111,7 +116,8 @@ impl ParsedChanges {
         // validation error instead of the batch refusal.
         if input.email_standing.is_some() && (input.activate == Some(true) || input.email.is_some())
         {
-            return Err(AsterError::validation_error(
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::UserEmailStandingConflict,
                 "the email standing and the address or the activation are decided in separate \
                  requests",
             ));
@@ -197,7 +203,8 @@ fn refusal(outcome: AdminOutcome) -> Option<AsterError> {
 /// The answer to a change Yggdrasil's hook refused: the account is not the actor's to administer
 /// (`admin_actor`), or it is the last active administrator.
 pub(super) fn administration_refused() -> AsterError {
-    AsterError::auth_forbidden(
+    AsterError::auth_forbidden_code(
+        AsterErrorCode::UserChangeRefused,
         "this change was refused: an operator administers ordinary users only, and the last \
          active administrator cannot be disabled, demoted or deleted",
     )
@@ -214,8 +221,9 @@ fn initial_admin_email_standing() -> AsterError {
 }
 
 /// The answer to demoting the last active administrator.
-fn last_administrator() -> AsterError {
-    AsterError::auth_forbidden(
+pub(super) fn last_administrator() -> AsterError {
+    AsterError::auth_forbidden_code(
+        AsterErrorCode::UserLastAdminProtected,
         "the last active administrator cannot be disabled, demoted or deleted",
     )
 }
@@ -261,7 +269,10 @@ where
                 AdminLock::Held(held) => held,
                 AdminLock::SignInAgain => return Err(sign_in_again()),
                 AdminLock::NotFound => {
-                    return Err(AsterError::record_not_found(format!("user #{id}")));
+                    return Err(AsterError::record_not_found_code(
+                        AsterErrorCode::UserNotFound,
+                        format!("user #{id}"),
+                    ));
                 }
             };
             let txn = held.auth().transaction();
@@ -325,22 +336,33 @@ where
                 }
                 None => None,
             };
+            // Forge's refusal answer carries no reason; read the reason under the same locks
+            // so the client gets the specific code (forbidden actor, initial admin or last
+            // administrator).
+            let actor_may_manage = admin_actor::may(
+                admin_actor::standing_in(&txn, admin_actor::admin_actor(&actor)).await?,
+                AdminAct::Manage {
+                    target: profile.role,
+                },
+            );
+            let disabling_last_admin = actor_may_manage
+                && profile.role == UserRole::Admin
+                && parsed.status == Some(UserStatus::Disabled)
+                && admin_guard::verdict_in(&txn, accounts, target, GuardedAction::Disable).await?
+                    == GuardVerdict::LastAdministrator;
             let administered = flows.administer_in(held, &changes, info, wake).await?;
             if let Some(refused) = refusal(administered.outcome()) {
                 // A withdrawal the actor may otherwise make hits the initial-administrator guard
                 // (the account hook): answer it with its stable code. Forge has already audited
                 // the refusal.
-                let actor_may_manage = admin_actor::may(
-                    admin_actor::standing_in(&txn, admin_actor::admin_actor(&actor)).await?,
-                    AdminAct::Manage {
-                        target: profile.role,
-                    },
-                );
-                if parsed.standing == Some(AdminEmailStandingAction::Unprove)
-                    && id == 1
-                    && actor_may_manage
-                {
+                if !actor_may_manage {
+                    return Ok(Answer::Refused(admin_actor::not_permitted()));
+                }
+                if parsed.standing == Some(AdminEmailStandingAction::Unprove) && id == 1 {
                     return Ok(Answer::Refused(initial_admin_email_standing()));
+                }
+                if disabling_last_admin {
+                    return Ok(Answer::Refused(last_administrator()));
                 }
                 return Ok(Answer::Refused(refused));
             }
@@ -394,7 +416,10 @@ where
                 AdminLock::Held(held) => held,
                 AdminLock::SignInAgain => return Err(sign_in_again()),
                 AdminLock::NotFound => {
-                    return Err(AsterError::record_not_found(format!("user #{id}")));
+                    return Err(AsterError::record_not_found_code(
+                        AsterErrorCode::UserNotFound,
+                        format!("user #{id}"),
+                    ));
                 }
             };
             let administered = flows

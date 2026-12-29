@@ -177,7 +177,7 @@ async fn gravatar_config_rejects_invalid_base_urls_without_overwriting_runtime()
             "invalid value should fail: {invalid_value}"
         );
         let body: Value = test::read_body_json(resp).await;
-        assert_eq!(body["code"], "bad_request");
+        assert_eq!(body["code"], "config.validation_failed");
         assert_eq!(
             GRAVATAR_BASE_URL
                 .read(&**state_for_assert.runtime_config().values())

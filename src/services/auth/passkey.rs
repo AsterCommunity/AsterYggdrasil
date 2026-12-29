@@ -343,7 +343,10 @@ async fn take_registration_challenge(
     let challenge: PasskeyRegistrationChallenge =
         state.cache().take(&key).await.ok_or_else(|| {
             tracing::debug!(flow_id, "passkey registration challenge expired or missing");
-            AsterError::auth_token_invalid("passkey registration challenge expired")
+            AsterError::auth_unauthorized_code(
+                AsterErrorCode::PasskeyChallengeExpired,
+                "passkey registration challenge expired",
+            )
         })?;
     tracing::debug!(
         flow_id,
@@ -375,7 +378,9 @@ fn require_discoverable_registration(options: &mut CreationChallengeResponse) {
 fn parse_registration_credential(value: serde_json::Value) -> Result<RegisterPublicKeyCredential> {
     serde_json::from_value(value).map_aster_err_ctx(
         "invalid passkey registration credential",
-        AsterError::validation_error,
+        |message| {
+            AsterError::validation_error_code(AsterErrorCode::PasskeyCredentialInvalid, message)
+        },
     )
 }
 
@@ -535,7 +540,8 @@ pub async fn finish_registration(
             flow_id,
             "passkey registration rejected because challenge user mismatched"
         );
-        return Err(AsterError::auth_forbidden(
+        return Err(AsterError::auth_forbidden_code(
+            AsterErrorCode::PasskeyChallengeInvalid,
             "passkey registration challenge does not belong to user",
         ));
     }
@@ -579,7 +585,8 @@ pub async fn finish_registration(
                     flow_id,
                     "passkey registration rejected duplicate credential"
                 );
-                return Err(AsterError::validation_error(
+                return Err(AsterError::validation_error_code(
+                    AsterErrorCode::PasskeyCredentialExists,
                     "passkey credential already exists",
                 ));
             }
@@ -622,7 +629,12 @@ pub async fn find_for_user(
 ) -> Result<passkey::Model> {
     passkey_repo::find_by_id_for_user(state.writer_db(), passkey_id, user_id)
         .await?
-        .ok_or_else(|| AsterError::record_not_found(format!("passkey #{passkey_id}")))
+        .ok_or_else(|| {
+            AsterError::record_not_found_code(
+                AsterErrorCode::PasskeyNotFound,
+                format!("passkey #{passkey_id}"),
+            )
+        })
 }
 
 /// Renames one of the user's passkeys; reports not found when the passkey
@@ -645,11 +657,19 @@ pub async fn rename_passkey(
             passkey_id = id,
             "passkey rename rejected missing passkey"
         );
-        return Err(AsterError::record_not_found(format!("passkey #{id}")));
+        return Err(AsterError::record_not_found_code(
+            AsterErrorCode::PasskeyNotFound,
+            format!("passkey #{id}"),
+        ));
     }
     let passkey = passkey_repo::find_by_id_for_user(state.writer_db(), id, user_id)
         .await?
-        .ok_or_else(|| AsterError::record_not_found(format!("passkey #{id}")))?;
+        .ok_or_else(|| {
+            AsterError::record_not_found_code(
+                AsterErrorCode::PasskeyNotFound,
+                format!("passkey #{id}"),
+            )
+        })?;
     tracing::debug!(user_id, passkey_id = id, "renamed passkey");
     Ok(model_to_info(passkey))
 }

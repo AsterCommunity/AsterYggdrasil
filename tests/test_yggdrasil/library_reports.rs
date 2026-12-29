@@ -193,6 +193,15 @@ async fn texture_library_reports_require_login_and_follow_moderation_edges() {
     assert_eq!(pending_copyright_body["data"]["total"], 1);
     assert_eq!(pending_copyright_body["data"]["items"][0]["id"], report_id);
 
+    let resp = admin_list_texture_reports_req!(
+        app,
+        &texture_operator_access,
+        "/api/v1/admin/texture-library/reports?texture_id=0"
+    );
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "texture_report.texture_id_invalid");
+
     let req = crate::common::request::post()
         .uri(&format!(
             "/api/v1/admin/texture-library/reports/{report_id}/accept"

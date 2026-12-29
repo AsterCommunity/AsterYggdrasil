@@ -926,6 +926,7 @@ async fn http_search_pages_with_rank_cursor_and_validates_parameters() {
     assert!(ids(&body).is_empty());
     let (status, body) = get_json(&app, &format!("{base}?q={longest}a")).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "validation.query_too_long", "{body}");
     let longest_cjk = "龙".repeat(96);
     let (status, body) = get_json(
         &app,
@@ -966,5 +967,9 @@ async fn http_search_pages_with_rank_cursor_and_validates_parameters() {
     ] {
         let (status, body) = get_json(&app, &format!("{base}?{query}")).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{reason}: {body}");
+        assert_eq!(
+            body["code"], "validation.cursor_invalid",
+            "{reason}: {body}"
+        );
     }
 }

@@ -120,9 +120,10 @@ pub(crate) async fn execute_action_with_audit(
         MAIL_CONFIG_ACTION_KEY => execute_mail_action(state, input, audit_ctx).await,
         AUTH_CAPTCHA_CONFIG_ACTION_KEY => execute_auth_captcha_action(state, input).await,
         YGGDRASIL_CONFIG_ACTION_KEY => execute_yggdrasil_action(state, input).await,
-        key => Err(AsterError::record_not_found(format!(
-            "config action target '{key}'"
-        ))),
+        key => Err(AsterError::record_not_found_code(
+            crate::api::error_code::AsterErrorCode::ConfigActionNotFound,
+            format!("config action target '{key}'"),
+        )),
     }?;
     tracing::debug!(
         key = input.key,
@@ -163,13 +164,28 @@ async fn execute_mail_action(
                 aster_forge_auth::AccountId::new(input.actor_user_id),
             )
             .await?
-            .ok_or_else(|| AsterError::record_not_found("user not found"))?;
+            .ok_or_else(|| {
+                AsterError::record_not_found_code(
+                    crate::api::error_code::AsterErrorCode::UserNotFound,
+                    "user not found",
+                )
+            })?;
             let requested_target = mail_action_target_email(input.values)?;
             let requested_target = requested_target.as_deref().unwrap_or(actor.email());
             if requested_target.trim().is_empty() {
-                return Err(AsterError::validation_error("target_email is required"));
+                return Err(AsterError::validation_error_code(
+                    crate::api::error_code::AsterErrorCode::MailAddressInvalid,
+                    "target_email is required",
+                ));
             }
-            let normalized_target = NormalizedEmail::parse(requested_target)?.into_string();
+            let normalized_target = NormalizedEmail::parse(requested_target)
+                .map_err(|error| {
+                    AsterError::validation_error_code(
+                        crate::api::error_code::AsterErrorCode::AuthEmailInvalid,
+                        error.to_string(),
+                    )
+                })?
+                .into_string();
 
             tracing::debug!(
                 actor_user_id = input.actor_user_id,
@@ -238,10 +254,12 @@ async fn execute_mail_action(
                 value: None,
             })
         }
-        ConfigActionType::RotateYggdrasilSignatureKey => Err(AsterError::validation_error(
+        ConfigActionType::RotateYggdrasilSignatureKey => Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::ConfigActionInvalid,
             "rotate_yggdrasil_signature_key is only supported by yggdrasil config actions",
         )),
-        ConfigActionType::PreviewCaptcha => Err(AsterError::validation_error(
+        ConfigActionType::PreviewCaptcha => Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::ConfigActionInvalid,
             "preview_captcha is only supported by auth captcha config actions",
         )),
     }
@@ -256,12 +274,14 @@ fn mail_action_target_email(
     let mut target_email = None;
     for (key, value) in values {
         if key != "target_email" {
-            return Err(AsterError::validation_error(format!(
-                "{key} is not supported by mail config actions"
-            )));
+            return Err(AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::ConfigActionInvalid,
+                format!("{key} is not supported by mail config actions"),
+            ));
         }
         let ConfigValue::String(value) = value else {
-            return Err(AsterError::validation_error(
+            return Err(AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::ConfigActionInvalid,
                 "target_email action value must be a string",
             ));
         };
@@ -282,17 +302,24 @@ async fn execute_auth_captcha_action(
             let overrides = normalize_captcha_action_values(state, input.values)?;
             let policy =
                 captcha_policy_with_pending(state.runtime_config().values().as_ref(), &overrides)
-                    .map_err(|error| AsterError::validation_error(error.to_string()))?;
+                    .map_err(|error| {
+                    AsterError::validation_error_code(
+                        crate::api::error_code::AsterErrorCode::ConfigValidationFailed,
+                        error.to_string(),
+                    )
+                })?;
             Ok(ConfigActionResult {
                 message: "Captcha preview generated".to_string(),
                 target_email: None,
                 value: Some(captcha::preview_image(state, &policy).await?),
             })
         }
-        ConfigActionType::SendTestEmail => Err(AsterError::validation_error(
+        ConfigActionType::SendTestEmail => Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::ConfigActionInvalid,
             "send_test_email is only supported by mail config actions",
         )),
-        ConfigActionType::RotateYggdrasilSignatureKey => Err(AsterError::validation_error(
+        ConfigActionType::RotateYggdrasilSignatureKey => Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::ConfigActionInvalid,
             "rotate_yggdrasil_signature_key is only supported by yggdrasil config actions",
         )),
     }
@@ -348,10 +375,12 @@ async fn execute_yggdrasil_action(
                 value: None,
             })
         }
-        ConfigActionType::SendTestEmail => Err(AsterError::validation_error(
+        ConfigActionType::SendTestEmail => Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::ConfigActionInvalid,
             "send_test_email is only supported by mail config actions",
         )),
-        ConfigActionType::PreviewCaptcha => Err(AsterError::validation_error(
+        ConfigActionType::PreviewCaptcha => Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::ConfigActionInvalid,
             "preview_captcha is only supported by auth captcha config actions",
         )),
     }
@@ -368,9 +397,10 @@ fn normalize_captcha_action_values(
 
     for (key, value) in values {
         if !is_auth_captcha_config_key(key) {
-            return Err(AsterError::validation_error(format!(
-                "{key} is not supported by captcha preview"
-            )));
+            return Err(AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::ConfigActionInvalid,
+                format!("{key} is not supported by captcha preview"),
+            ));
         }
         let storage_value = CONFIG_REGISTRY.value_to_storage_for_key(
             state.runtime_config().values().as_ref(),

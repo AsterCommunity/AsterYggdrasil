@@ -45,7 +45,10 @@ async fn auth_passkey_login_start_refuses_only_a_foreign_source() {
         assert_eq!(resp.status(), status, "{origin:?}");
         if status == 403 {
             let body: Value = test::read_body_json(resp).await;
-            assert_eq!(body["code"], AsterErrorCode::Forbidden.as_str());
+            assert_eq!(
+                body["code"],
+                AsterErrorCode::AuthRequestSourceUntrusted.as_str()
+            );
         }
     }
 }
@@ -495,4 +498,79 @@ async fn passkeys_list_clamps_limit_and_uses_cursor() {
     let second_page_items = body["data"]["items"].as_array().unwrap();
     assert_eq!(second_page_items.len(), 1);
     assert_eq!(second_page_items[0]["name"], "Device 1");
+}
+
+#[actix_web::test]
+async fn auth_passkey_errors_keep_their_specific_codes() {
+    let state = common::setup_with_memory_cache().await;
+    configure_passkey_public_site_url(&state);
+    let app = create_test_app!(state.clone());
+    let _ = setup_admin!(app);
+    let (access, _refresh, csrf) = login_session!(app, "admin", "password1234");
+
+    // A missing login challenge answers its own expired code, not auth.token_invalid.
+    let missing = passkey_login_finish(&app, "missing-flow", serde_json::json!({})).await;
+    assert_eq!(missing.status(), 401);
+    let body: Value = test::read_body_json(missing).await;
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::PasskeyChallengeExpired.as_str()
+    );
+
+    // A malformed credential answers passkey.credential_invalid.
+    let (flow_id, _challenge) = passkey_login_start(&app).await;
+    let malformed = passkey_login_finish(&app, &flow_id, serde_json::json!({})).await;
+    assert_eq!(malformed.status(), 400);
+    let body: Value = test::read_body_json(malformed).await;
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::PasskeyCredentialInvalid.as_str()
+    );
+
+    // Deleting a passkey that is not the account's answers passkey.not_found.
+    let req = crate::common::request::delete()
+        .uri("/api/v1/auth/passkeys/999999")
+        .insert_header(("Host", "localhost:8080"))
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
+        .insert_header(common::csrf_header(&csrf))
+        .insert_header(("Cookie", access_and_csrf_cookie_header(&access, &csrf)))
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 404);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::PasskeyNotFound.as_str());
+
+    // A registration challenge belongs to the account that started it.
+    let (flow_id, _challenge) = start_passkey_registration(&app, &access, &csrf, "Laptop").await;
+    let _ = register_user!(
+        app,
+        "passkey_other",
+        "passkey-other@example.com",
+        "password1234"
+    );
+    let (other_access, _other_refresh, other_csrf) =
+        login_session!(app, "passkey_other", "password1234");
+    let req = crate::common::request::post()
+        .uri("/api/v1/auth/passkeys/register/finish")
+        .insert_header(("Host", "localhost:8080"))
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
+        .insert_header(common::csrf_header(&other_csrf))
+        .insert_header((
+            "Cookie",
+            access_and_csrf_cookie_header(&other_access, &other_csrf),
+        ))
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .set_json(serde_json::json!({
+            "flow_id": flow_id,
+            "credential": {},
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 403);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::PasskeyChallengeInvalid.as_str()
+    );
 }

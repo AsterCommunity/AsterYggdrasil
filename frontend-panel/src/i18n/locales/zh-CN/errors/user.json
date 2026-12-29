@@ -1,4 +1,5 @@
 {
+	"permission_not_admin_area": "该权限不能用于管理后台",
 	"permission_not_registered": "引用的权限标识未注册",
 	"user_ban_already_active": "已有覆盖相同权限范围的有效封禁",
 	"user_ban_duration_invalid": "封禁过期时间必须晚于开始时间",
@@ -6,9 +7,20 @@
 	"user_ban_not_active": "该封禁当前不在生效状态",
 	"user_ban_not_found": "封禁记录不存在",
 	"user_ban_reason_invalid": "封禁原因、备注或权限范围无效",
+	"user_change_refused": "该账户变更被拒绝",
+	"user_display_name_too_long": "显示名称不能超过 64 个字符",
+	"user_email_standing_conflict": "邮箱证明状态不能与邮箱地址或激活状态在同一请求中修改",
 	"user_group_default_protected": "默认用户组不可删除",
 	"user_group_name_invalid": "用户组名称无效",
 	"user_group_name_taken": "用户组名称已存在",
 	"user_group_not_empty": "该用户组仍有成员，请先把成员移到其他用户组后再删除",
-	"user_group_not_found": "用户组不存在"
+	"user_group_not_found": "用户组不存在",
+	"user_group_quota_invalid": "配额上限无效",
+	"user_invitation_issue_refused": "邀请签发被拒绝",
+	"user_invitation_not_found": "邀请不存在",
+	"user_invitation_not_pending": "该邀请不在待接受状态",
+	"user_last_admin_protected": "最后一个有效管理员不能被禁用、降级或删除",
+	"user_management_forbidden": "无权管理该账户",
+	"user_not_found": "用户不存在",
+	"user_profile_not_found": "用户资料不存在"
 }
