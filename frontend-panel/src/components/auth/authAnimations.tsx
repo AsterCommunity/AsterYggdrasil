@@ -71,7 +71,11 @@ export function AnimateMeasuredHeight({
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const contentRef = useRef<HTMLDivElement | null>(null);
 	const previousHeightRef = useRef<number | null>(null);
-	const animationIdRef = useRef(0);
+	const animationRef = useRef<{
+		frame: number | null;
+		target: number;
+		timer: number | null;
+	} | null>(null);
 
 	useLayoutEffect(() => {
 		if (typeof window === "undefined") {
@@ -84,7 +88,35 @@ export function AnimateMeasuredHeight({
 			return;
 		}
 
+		const clearStyles = () => {
+			container.style.height = "";
+			container.style.overflow = "";
+			container.style.transitionProperty = "";
+			container.style.transitionDuration = "";
+			container.style.transitionTimingFunction = "";
+		};
+
 		const nextHeight = Math.ceil(content.getBoundingClientRect().height);
+		const activeAnimation = animationRef.current;
+		if (activeAnimation) {
+			// A sibling state update (e.g. the sliding tab indicator) can re-render
+			// right after the tab change. Keep the animation already in flight when
+			// the target content height did not move.
+			if (Math.abs(activeAnimation.target - nextHeight) < 1) {
+				return;
+			}
+			if (activeAnimation.frame !== null) {
+				window.cancelAnimationFrame(activeAnimation.frame);
+			}
+			if (activeAnimation.timer !== null) {
+				window.clearTimeout(activeAnimation.timer);
+			}
+			animationRef.current = null;
+			previousHeightRef.current = Math.ceil(
+				container.getBoundingClientRect().height,
+			);
+		}
+
 		const previousHeight = previousHeightRef.current;
 		previousHeightRef.current = nextHeight;
 
@@ -93,18 +125,9 @@ export function AnimateMeasuredHeight({
 			Math.abs(previousHeight - nextHeight) < 1 ||
 			shouldReduceMotion()
 		) {
-			container.style.height = "";
-			container.style.overflow = "";
-			container.style.transitionProperty = "";
-			container.style.transitionDuration = "";
-			container.style.transitionTimingFunction = "";
+			clearStyles();
 			return;
 		}
-
-		const animationId = animationIdRef.current + 1;
-		animationIdRef.current = animationId;
-		let frame: number | null = null;
-		let timer: number | null = null;
 
 		container.style.height = `${previousHeight}px`;
 		container.style.overflow = "hidden";
@@ -113,36 +136,48 @@ export function AnimateMeasuredHeight({
 		container.style.transitionTimingFunction = MEASURED_HEIGHT_EASING;
 		container.getBoundingClientRect();
 
-		frame = window.requestAnimationFrame(() => {
-			if (animationIdRef.current !== animationId) {
+		const animation = {
+			frame: null as number | null,
+			target: nextHeight,
+			timer: null as number | null,
+		};
+		animationRef.current = animation;
+
+		animation.frame = window.requestAnimationFrame(() => {
+			if (animationRef.current !== animation) {
 				return;
 			}
+			animation.frame = null;
 			container.style.height = `${nextHeight}px`;
 		});
 
-		timer = window.setTimeout(() => {
-			if (animationIdRef.current !== animationId) {
+		animation.timer = window.setTimeout(() => {
+			if (animationRef.current !== animation) {
 				return;
 			}
+			animationRef.current = null;
 			previousHeightRef.current = Math.ceil(
 				content.getBoundingClientRect().height,
 			);
-			container.style.height = "";
-			container.style.overflow = "";
-			container.style.transitionProperty = "";
-			container.style.transitionDuration = "";
-			container.style.transitionTimingFunction = "";
+			clearStyles();
 		}, MEASURED_HEIGHT_DURATION_MS);
-
-		return () => {
-			if (frame !== null) {
-				window.cancelAnimationFrame(frame);
-			}
-			if (timer !== null) {
-				window.clearTimeout(timer);
-			}
-		};
 	});
+
+	useEffect(() => {
+		return () => {
+			const animation = animationRef.current;
+			if (!animation) {
+				return;
+			}
+			if (animation.frame !== null) {
+				window.cancelAnimationFrame(animation.frame);
+			}
+			if (animation.timer !== null) {
+				window.clearTimeout(animation.timer);
+			}
+			animationRef.current = null;
+		};
+	}, []);
 
 	useEffect(() => {
 		if (typeof ResizeObserver === "undefined") {
