@@ -338,19 +338,19 @@ describe("RegisterPage", () => {
 
 		fireEvent.change(passwordInput, { target: { value: "short" } });
 		expect(screen.getByText("login.passwordStrengthWeak")).toHaveClass(
-			"text-red-700",
+			"text-destructive",
 		);
 
 		fireEvent.change(passwordInput, { target: { value: "longpassword12" } });
 		expect(screen.getByText("login.passwordStrengthMedium")).toHaveClass(
-			"text-amber-700",
+			"text-warning",
 		);
 
 		fireEvent.change(passwordInput, {
 			target: { value: "LongPassword12!" },
 		});
 		expect(screen.getByText("login.passwordStrengthStrong")).toHaveClass(
-			"text-emerald-700",
+			"text-success",
 		);
 	});
 });

@@ -13,11 +13,11 @@ const sizeClasses: Record<StatusIndicatorSize, string> = {
 const toneClasses: Record<StatusIndicatorTone, string> = {
 	current: "bg-current",
 	danger: "bg-destructive",
-	info: "bg-sky-500",
+	info: "bg-primary",
 	muted: "bg-muted-foreground",
 	primary: "bg-primary/75",
-	success: "bg-emerald-500",
-	warning: "bg-amber-500",
+	success: "bg-success",
+	warning: "bg-warning",
 };
 
 const glowClasses: Record<StatusIndicatorTone, string> = {
@@ -25,15 +25,15 @@ const glowClasses: Record<StatusIndicatorTone, string> = {
 		"shadow-[0_0_0_5px_color-mix(in_oklch,currentColor_16%,transparent)]",
 	danger:
 		"shadow-[0_0_0_5px_color-mix(in_oklch,var(--destructive)_16%,transparent)]",
-	info: "shadow-[0_0_0_5px_color-mix(in_oklch,var(--color-sky-500)_14%,transparent)]",
+	info: "shadow-[0_0_0_5px_color-mix(in_oklch,var(--primary)_14%,transparent)]",
 	muted:
 		"shadow-[0_0_0_5px_color-mix(in_oklch,var(--muted-foreground)_14%,transparent)]",
 	primary:
 		"shadow-[0_0_0_5px_color-mix(in_oklch,var(--primary)_16%,transparent)]",
 	success:
-		"shadow-[0_0_0_5px_color-mix(in_oklch,var(--color-emerald-500)_14%,transparent)]",
+		"shadow-[0_0_0_5px_color-mix(in_oklch,var(--success)_14%,transparent)]",
 	warning:
-		"shadow-[0_0_0_5px_color-mix(in_oklch,var(--color-amber-500)_14%,transparent)]",
+		"shadow-[0_0_0_5px_color-mix(in_oklch,var(--warning)_14%,transparent)]",
 };
 
 export function StatusIndicator({

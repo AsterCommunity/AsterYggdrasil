@@ -42,6 +42,7 @@
 	--color-primary-soft: var(--primary-soft);
 	--color-primary: var(--primary);
 	--color-warm-accent: var(--warm-accent);
+	--color-overlay: var(--overlay);
 	--color-popover-foreground: var(--popover-foreground);
 	--color-popover: var(--popover);
 	--color-card-foreground: var(--card-foreground);
@@ -90,6 +91,7 @@
 	--input: #dbe2ee;
 	--ring: #557ce8;
 	--warm-accent: #ebcdb5;
+	--overlay: rgb(15 23 42 / 35%);
 	--chart-1: #557ce8;
 	--chart-2: #7094f5;
 	--chart-3: #e0995e;
@@ -141,6 +143,7 @@
 	--input: #3a4a63;
 	--ring: #7094f5;
 	--warm-accent: #cdae96;
+	--overlay: rgb(2 6 23 / 55%);
 	--chart-1: #7094f5;
 	--chart-2: #8fa9f8;
 	--chart-3: #e2a875;

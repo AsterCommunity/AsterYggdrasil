@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod/v4";
 import { authEntryMainClassName } from "@/components/auth/AuthFormPrimitives";
-import { InitEntryFooter } from "@/components/auth/InitEntryFooter";
 import {
 	InitFormCard,
 	type InitFormErrors,
@@ -13,6 +12,7 @@ import {
 } from "@/components/auth/InitFormCard";
 import { InitHero } from "@/components/auth/InitHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { getPasswordScore, passwordStrengthKey } from "@/lib/passwordStrength";
@@ -324,7 +324,7 @@ export default function InitPage() {
 				/>
 			</main>
 
-			<InitEntryFooter brandTitle={brandTitle} />
+			<PublicFooter showBanner={false} />
 		</PublicEntryShell>
 	);
 }

@@ -157,7 +157,7 @@ export default function ExternalAuthLinkPage() {
 			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
 				<AuthFormCard title={title} description={text}>
 					{description && !startAgain ? (
-						<div className="mt-5 grid gap-1 text-sm text-slate-700 dark:text-white/78">
+						<div className="mt-5 grid gap-1 text-sm text-muted-foreground">
 							{description.address.kind !== "none" ? (
 								<p>
 									{t("login.externalAuthLinkEmail", {
@@ -196,7 +196,7 @@ export default function ExternalAuthLinkPage() {
 						) : (
 							<Icon
 								name="Spinner"
-								className="mx-auto size-5 animate-spin text-slate-500"
+								className="mx-auto size-5 animate-spin text-muted-foreground"
 							/>
 						)}
 						{startAgain ? (

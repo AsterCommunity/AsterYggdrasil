@@ -109,7 +109,7 @@ export default function AccessReviewPage() {
 							{t("login.accessReviewSubmit")}
 						</Button>
 					</div>
-					<div className="mt-5 border-black/10 border-t pt-4 dark:border-white/10">
+					<div className="mt-5 border-border/70 border-t pt-4">
 						<Button
 							type="button"
 							variant="outline"

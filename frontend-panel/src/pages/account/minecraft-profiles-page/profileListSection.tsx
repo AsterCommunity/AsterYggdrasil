@@ -379,7 +379,7 @@ function ProfileCard({
 					</DropdownMenuTrigger>
 					<DropdownMenuContent
 						align="end"
-						className="w-44 border-border/70 bg-popover/95 p-1.5 text-popover-foreground shadow-xl shadow-black/10 backdrop-blur-xl"
+						className="w-44 border-border/70 bg-popover/95 p-1.5 text-popover-foreground shadow-xl backdrop-blur-xl"
 					>
 						<ProfileCardMenuItems
 							dispatch={dispatch}
@@ -389,7 +389,7 @@ function ProfileCard({
 					</DropdownMenuContent>
 				</DropdownMenu>
 			</ContextMenuTrigger>
-			<ContextMenuContent className="w-44 border-border/70 bg-popover/95 p-1.5 text-popover-foreground shadow-xl shadow-black/10 backdrop-blur-xl">
+			<ContextMenuContent className="w-44 border-border/70 bg-popover/95 p-1.5 text-popover-foreground shadow-xl backdrop-blur-xl">
 				<ProfileCardMenuItems
 					dispatch={dispatch}
 					onOpenRenameDialog={onOpenRenameDialog}

@@ -74,7 +74,7 @@ export function ShellSidebar({
 			<button
 				type="button"
 				className={cn(
-					"fixed inset-0 z-40 cursor-default bg-black/35 transition-opacity duration-200 ease-out lg:hidden motion-reduce:transition-none",
+					"fixed inset-0 z-40 cursor-default bg-overlay transition-opacity duration-200 ease-out lg:hidden motion-reduce:transition-none",
 					mobileOpen ? "opacity-100" : "pointer-events-none opacity-0",
 				)}
 				aria-label={t("common.close")}
@@ -88,7 +88,7 @@ export function ShellSidebar({
 				className={cn(
 					"fixed inset-y-0 left-0 z-50 grid h-dvh w-[min(21rem,calc(100vw-2.5rem))] grid-rows-[auto_auto_minmax(0,1fr)_auto] overflow-hidden bg-sidebar text-sidebar-foreground transition-[translate,box-shadow] duration-200 ease-out will-change-transform lg:hidden motion-reduce:transition-none",
 					mobileOpen
-						? "translate-x-0 shadow-2xl shadow-black/20"
+						? "translate-x-0 shadow-2xl"
 						: "pointer-events-none -translate-x-[calc(100%+1rem)] shadow-none",
 				)}
 				aria-hidden={!mobileOpen}

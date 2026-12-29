@@ -68,7 +68,7 @@ export function LanguageMenu({
 			</DropdownMenuTrigger>
 			<DropdownMenuContent
 				align="end"
-				className="min-w-44 border-border/70 bg-popover/95 p-1 text-popover-foreground shadow-2xl shadow-black/25 backdrop-blur-xl"
+				className="min-w-44 border-border/70 bg-popover/95 p-1 text-popover-foreground shadow-2xl backdrop-blur-xl"
 			>
 				<DropdownMenuItem
 					className="flex min-h-9 items-center justify-between rounded-md px-3 py-2 text-sm"

@@ -443,10 +443,10 @@ export default function ResetPasswordPage() {
 									? t("login.passwordResetRequestSubmitting")
 									: t("login.passwordResetRequestSubmit")}
 							</Button>
-							<p className="text-center text-sm text-slate-700 dark:text-white/78">
+							<p className="text-center text-sm text-muted-foreground">
 								<Link
 									to={publicPaths.login}
-									className="font-semibold text-emerald-700 underline-offset-4 hover:text-emerald-600 hover:underline dark:text-emerald-300 dark:hover:text-emerald-200"
+									className="font-semibold text-primary underline-offset-4 hover:underline"
 								>
 									{t("login.backToLogin")}
 								</Link>

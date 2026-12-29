@@ -102,7 +102,7 @@ export function AuthUserMenu({
 			</DropdownMenuTrigger>
 			<DropdownMenuContent
 				align="end"
-				className="w-64 border-border/70 bg-popover/95 p-2 text-popover-foreground shadow-2xl shadow-black/25 backdrop-blur-xl"
+				className="w-64 border-border/70 bg-popover/95 p-2 text-popover-foreground shadow-2xl backdrop-blur-xl"
 			>
 				<div className="flex items-center gap-3 rounded-md bg-muted/35 px-3 py-2">
 					<UserAvatarImage

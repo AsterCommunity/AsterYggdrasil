@@ -68,7 +68,7 @@ export function WardrobeTextureCard({
 					</div>
 				</button>
 			</ContextMenuTrigger>
-			<ContextMenuContent className="w-44 border-border/70 bg-popover/95 p-1.5 text-popover-foreground shadow-xl shadow-black/10 backdrop-blur-xl">
+			<ContextMenuContent className="w-44 border-border/70 bg-popover/95 p-1.5 text-popover-foreground shadow-xl backdrop-blur-xl">
 				<ContextMenuItem
 					render={
 						<button

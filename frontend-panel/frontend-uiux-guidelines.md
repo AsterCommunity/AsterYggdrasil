@@ -241,31 +241,33 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 
 亮色主题 Light（默认）：天空、云层、清爽、柔和、温暖。
 
-| Token             | 色值      | CSS 变量                  | 用途                 |
-| ----------------- | --------- | ------------------------- | -------------------- |
-| Background        | `#F5F7FC` | `--background`            | 页面背景             |
-| Surface           | `#FFFFFF` | `--card`                  | 内容表面             |
-| Surface Secondary | `#EEF2FA` | `--secondary` / `--muted` | 次级区域             |
-| Primary           | `#557CE8` | `--primary`               | 主按钮、链接、选中态 |
-| Primary Soft      | `#E9EFFD` | `--primary-soft`          | 选中底色、图标底块   |
-| Text Primary      | `#263653` | `--foreground`            | 主文字               |
-| Text Secondary    | `#78869E` | `--muted-foreground`      | 次级文字             |
-| Border            | `#E5EAF2` | `--border`                | 必要分隔             |
-| Warm Accent       | `#EBCDB5` | `--warm-accent`           | 温暖装饰（小面积）   |
+| Token             | 色值                  | CSS 变量                  | 用途                 |
+| ----------------- | --------------------- | ------------------------- | -------------------- |
+| Background        | `#F5F7FC`             | `--background`            | 页面背景             |
+| Surface           | `#FFFFFF`             | `--card`                  | 内容表面             |
+| Surface Secondary | `#EEF2FA`             | `--secondary` / `--muted` | 次级区域             |
+| Primary           | `#557CE8`             | `--primary`               | 主按钮、链接、选中态 |
+| Primary Soft      | `#E9EFFD`             | `--primary-soft`          | 选中底色、图标底块   |
+| Text Primary      | `#263653`             | `--foreground`            | 主文字               |
+| Text Secondary    | `#78869E`             | `--muted-foreground`      | 次级文字             |
+| Border            | `#E5EAF2`             | `--border`                | 必要分隔             |
+| Warm Accent       | `#EBCDB5`             | `--warm-accent`           | 温暖装饰（小面积）   |
+| Overlay           | `rgb(15 23 42 / 35%)` | `--overlay`               | 移动抽屉遮罩         |
 
 暗色主题 Dark（深夜星空）：深邃、宁静、星空、蓝紫、低刺激。
 
-| Token             | 色值      | CSS 变量                  | 用途                 |
-| ----------------- | --------- | ------------------------- | -------------------- |
-| Background        | `#111827` | `--background`            | 页面背景             |
-| Surface           | `#1A2435` | `--card`                  | 内容表面             |
-| Surface Secondary | `#202D42` | `--secondary` / `--muted` | 次级区域             |
-| Primary           | `#7094F5` | `--primary`               | 主按钮、链接、选中态 |
-| Primary Soft      | `#24334D` | `--primary-soft`          | 选中底色、图标底块   |
-| Text Primary      | `#EDF2FF` | `--foreground`            | 主文字               |
-| Text Secondary    | `#A5B1C6` | `--muted-foreground`      | 次级文字             |
-| Border            | `#303D52` | `--border`                | 必要分隔             |
-| Warm Accent       | `#CDAE96` | `--warm-accent`           | 温暖装饰（小面积）   |
+| Token             | 色值                | CSS 变量                  | 用途                 |
+| ----------------- | ------------------- | ------------------------- | -------------------- |
+| Background        | `#111827`           | `--background`            | 页面背景             |
+| Surface           | `#1A2435`           | `--card`                  | 内容表面             |
+| Surface Secondary | `#202D42`           | `--secondary` / `--muted` | 次级区域             |
+| Primary           | `#7094F5`           | `--primary`               | 主按钮、链接、选中态 |
+| Primary Soft      | `#24334D`           | `--primary-soft`          | 选中底色、图标底块   |
+| Text Primary      | `#EDF2FF`           | `--foreground`            | 主文字               |
+| Text Secondary    | `#A5B1C6`           | `--muted-foreground`      | 次级文字             |
+| Border            | `#303D52`           | `--border`                | 必要分隔             |
+| Warm Accent       | `#CDAE96`           | `--warm-accent`           | 温暖装饰（小面积）   |
+| Overlay           | `rgb(2 6 23 / 55%)` | `--overlay`               | 移动抽屉遮罩         |
 
 规则：
 

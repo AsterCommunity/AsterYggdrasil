@@ -11,38 +11,38 @@ function activeSegments(container: HTMLElement) {
 describe("PasswordStrengthMeter", () => {
 	it.each([
 		{
-			expectedClass: "bg-red-400",
-			expectedTextClass: "text-red-700",
+			expectedClass: "bg-destructive",
+			expectedTextClass: "text-destructive",
 			score: 0,
 			value: "Weak",
 		},
 		{
-			expectedClass: "bg-red-400",
-			expectedTextClass: "text-red-700",
+			expectedClass: "bg-destructive",
+			expectedTextClass: "text-destructive",
 			score: 1,
 			value: "Weak",
 		},
 		{
-			expectedClass: "bg-amber-400",
-			expectedTextClass: "text-amber-700",
+			expectedClass: "bg-warning",
+			expectedTextClass: "text-warning",
 			score: 2,
 			value: "Medium",
 		},
 		{
-			expectedClass: "bg-amber-400",
-			expectedTextClass: "text-amber-700",
+			expectedClass: "bg-warning",
+			expectedTextClass: "text-warning",
 			score: 3,
 			value: "Medium",
 		},
 		{
-			expectedClass: "bg-emerald-400",
-			expectedTextClass: "text-emerald-700",
+			expectedClass: "bg-success",
+			expectedTextClass: "text-success",
 			score: 4,
 			value: "Strong",
 		},
 		{
-			expectedClass: "bg-emerald-400",
-			expectedTextClass: "text-emerald-700",
+			expectedClass: "bg-success",
+			expectedTextClass: "text-success",
 			score: 5,
 			value: "Strong",
 		},
@@ -65,7 +65,7 @@ describe("PasswordStrengthMeter", () => {
 				expect(segment).toHaveClass(expectedClass);
 			}
 			for (const segment of segments.slice(activeCount)) {
-				expect(segment).toHaveClass("bg-black/10", "dark:bg-white/8");
+				expect(segment).toHaveClass("bg-muted-foreground/20");
 				expect(segment).not.toHaveClass(expectedClass);
 			}
 		},

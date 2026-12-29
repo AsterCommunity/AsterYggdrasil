@@ -333,7 +333,7 @@ function SessionRow({
 						className={cn(
 							"h-8 rounded-md px-2 text-xs",
 							!session.is_current &&
-								"border-border/70 bg-background/70 dark:border-white/10 dark:bg-input/18",
+								"border-border/70 bg-background/70 dark:bg-input/18",
 						)}
 					>
 						<Icon

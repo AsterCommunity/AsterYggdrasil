@@ -35,7 +35,7 @@ const GENERIC_BROWSER_PRESENTATION: SessionIconPresentation = {
 };
 
 const APPLE_PLATFORM_PRESENTATION: SessionIconPresentation = {
-	className: "text-slate-700 dark:text-slate-200",
+	className: "text-muted-foreground",
 	Icon: FaApple,
 };
 
@@ -43,27 +43,27 @@ const BROWSER_PRESENTATIONS: Partial<
 	Record<UserAgentBrowserFamily, SessionIconPresentation>
 > = {
 	chrome: {
-		className: "text-amber-500 dark:text-amber-400",
+		className: "text-primary",
 		Icon: FaChrome,
 	},
 	edge: {
-		className: "text-sky-600 dark:text-sky-400",
+		className: "text-primary",
 		Icon: FaEdge,
 	},
 	firefox: {
-		className: "text-orange-500 dark:text-orange-400",
+		className: "text-primary",
 		Icon: FaFirefoxBrowser,
 	},
 	opera: {
-		className: "text-red-600 dark:text-red-400",
+		className: "text-primary",
 		Icon: FaOpera,
 	},
 	safari: {
-		className: "text-blue-500 dark:text-blue-400",
+		className: "text-primary",
 		Icon: FaSafari,
 	},
 	"samsung-internet": {
-		className: "text-indigo-600 dark:text-indigo-400",
+		className: "text-primary",
 		Icon: PiBrowsers,
 	},
 };
@@ -73,15 +73,15 @@ const DEVICE_FALLBACK_PRESENTATIONS: Record<
 	SessionIconPresentation
 > = {
 	desktop: {
-		className: "text-slate-600 dark:text-slate-300",
+		className: "text-muted-foreground",
 		Icon: PiDesktop,
 	},
 	mobile: {
-		className: "text-cyan-600 dark:text-cyan-400",
+		className: "text-muted-foreground",
 		Icon: FaMobileScreenButton,
 	},
 	tablet: {
-		className: "text-violet-600 dark:text-violet-400",
+		className: "text-muted-foreground",
 		Icon: FaTabletScreenButton,
 	},
 	unknown: {
@@ -94,22 +94,22 @@ const PLATFORM_PRESENTATIONS: Partial<
 	Record<UserAgentOsFamily, SessionIconPresentation>
 > = {
 	android: {
-		className: "text-emerald-600 dark:text-emerald-400",
+		className: "text-muted-foreground",
 		Icon: FaAndroid,
 	},
 	chromeos: {
-		className: "text-amber-500 dark:text-amber-400",
+		className: "text-primary",
 		Icon: FaChrome,
 	},
 	ios: APPLE_PLATFORM_PRESENTATION,
 	ipados: APPLE_PLATFORM_PRESENTATION,
 	linux: {
-		className: "text-amber-600 dark:text-amber-400",
+		className: "text-muted-foreground",
 		Icon: FaLinux,
 	},
 	macos: APPLE_PLATFORM_PRESENTATION,
 	windows: {
-		className: "text-blue-600 dark:text-blue-400",
+		className: "text-muted-foreground",
 		Icon: FaWindows,
 	},
 };
