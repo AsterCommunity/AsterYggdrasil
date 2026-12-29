@@ -5,8 +5,8 @@ import { TextureUploadForm } from "./TextureUploadForm";
 
 const detectMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/minecraftSkinModelDetection", () => ({
-	detectSkinModelFromFile: detectMock,
+vi.mock("@/lib/minecraftTextureDetection", () => ({
+	detectMinecraftTextureFromFile: detectMock,
 }));
 
 vi.mock("react-i18next", () => ({
@@ -48,7 +48,7 @@ describe("TextureUploadForm", () => {
 	});
 
 	it("auto-selects the detected skin model and previews the selected file", async () => {
-		detectMock.mockResolvedValue("slim");
+		detectMock.mockResolvedValue({ model: "slim", textureType: "skin" });
 		const onModelChange = vi.fn();
 		const file = new File(["png"], "slim-skin.png", { type: "image/png" });
 
@@ -82,6 +82,9 @@ describe("TextureUploadForm", () => {
 			expect(onModelChange).toHaveBeenCalledWith("slim");
 		});
 		expect(screen.getByText("profiles.modelDetectedSlim")).toBeInTheDocument();
+		expect(
+			screen.getByText("profiles.textureTypeDetectedSkin"),
+		).toBeInTheDocument();
 	});
 
 	it("shows remaining texture quota and blocks submit when exhausted", () => {
@@ -127,8 +130,9 @@ describe("TextureUploadForm", () => {
 		expect(screen.getByLabelText("profiles.file")).toBeDisabled();
 	});
 
-	it("does not run skin model detection for cape uploads", () => {
-		detectMock.mockResolvedValue("slim");
+	it("identifies a cape without changing the skin model detection text", async () => {
+		detectMock.mockResolvedValue({ model: null, textureType: "cape" });
+		const onModelChange = vi.fn();
 		const file = new File(["png"], "cape.png", { type: "image/png" });
 
 		render(
@@ -143,7 +147,7 @@ describe("TextureUploadForm", () => {
 				onDragLeave={vi.fn()}
 				onDrop={vi.fn()}
 				onFileChange={vi.fn()}
-				onModelChange={vi.fn()}
+				onModelChange={onModelChange}
 				onSubmit={vi.fn()}
 				onTextureTypeChange={vi.fn()}
 				submitting={false}
@@ -154,6 +158,12 @@ describe("TextureUploadForm", () => {
 			/>,
 		);
 
-		expect(detectMock).not.toHaveBeenCalled();
+		expect(
+			await screen.findByText("profiles.textureTypeDetectedCape"),
+		).toBeInTheDocument();
+		expect(onModelChange).not.toHaveBeenCalled();
+		expect(
+			screen.queryByText("profiles.modelDetectedSlim"),
+		).not.toBeInTheDocument();
 	});
 });

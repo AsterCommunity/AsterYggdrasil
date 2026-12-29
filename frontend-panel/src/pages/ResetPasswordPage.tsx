@@ -7,9 +7,11 @@ import {
 	AuthFormCard,
 	AuthIconTextField,
 	AuthPasswordField,
+	authEntryMainClassName,
 	authPrimaryButtonClassName,
 	authSecondaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
+import { LoginHero } from "@/components/auth/LoginHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
@@ -281,15 +283,37 @@ export default function ResetPasswordPage() {
 		: mailLinksAvailable
 			? t("login.passwordResetRequestDescription")
 			: t("login.passwordResetUnavailableDescription");
+	const heroHeadline =
+		isConfirmMode && status === "invalid"
+			? {
+					greeting: t("login.resetPasswordInvalidHeroGreeting"),
+					titleMain: t("login.resetPasswordInvalidHeroTitleMain"),
+					titleAccent: t("login.resetPasswordInvalidHeroTitleAccent"),
+				}
+			: isConfirmMode
+				? {
+						greeting: t("login.resetPasswordHeroGreeting"),
+						titleMain: t("login.resetPasswordHeroTitleMain"),
+						titleAccent: t("login.resetPasswordHeroTitleAccent"),
+					}
+				: {
+						greeting: t("login.passwordResetHeroGreeting"),
+						titleMain: t("login.passwordResetHeroTitleMain"),
+						titleAccent: t("login.passwordResetHeroTitleAccent"),
+					};
+	const heroDescription =
+		isConfirmMode && status === "invalid"
+			? t("login.resetPasswordInvalidHeroDescription")
+			: isConfirmMode
+				? t("login.resetPasswordHeroDescription")
+				: mailLinksAvailable
+					? t("login.passwordResetHeroDescription")
+					: t("login.passwordResetUnavailableHeroDescription");
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			variant="auth"
-			hideLanguageOnMobile
-		>
-			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
+			<main className={authEntryMainClassName}>
+				<LoginHero headline={heroHeadline} description={heroDescription} />
 				<AuthFormCard title={title} description={description}>
 					{isConfirmMode && status === "checking" ? (
 						<div className="mt-7 flex justify-center">

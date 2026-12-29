@@ -384,6 +384,20 @@ function InviteCard({
 				)
 			}
 		>
+			{state.invitation && !state.error ? (
+				<div
+					aria-hidden="true"
+					className="mt-5 rounded-xl bg-secondary/45 px-4 py-3 text-center text-sm leading-6 text-muted-foreground"
+				>
+					<div className="font-medium text-foreground">
+						{state.invitation.email}
+					</div>
+					<div className="text-xs">
+						{t("invite.cardDescriptionExpiresAt")}{" "}
+						<DateTimeText value={state.invitation.expires_at} />
+					</div>
+				</div>
+			) : null}
 			{state.error ? (
 				<InviteErrorPanel message={state.error} onBackToLogin={onBackToLogin} />
 			) : (

@@ -51,7 +51,10 @@ function scrollToPageTop(scrollContainer?: HTMLElement | null) {
 	}
 
 	window.scrollTo({ top: 0, left: 0, behavior: "auto" });
-	scrollContainer?.scrollTo({ top: 0, left: 0, behavior: "auto" });
+	if (scrollContainer) {
+		scrollContainer.scrollTop = 0;
+		scrollContainer.scrollLeft = 0;
+	}
 }
 
 export function AppLayout({ scope }: { scope?: ShellScope }) {
@@ -188,24 +191,19 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 						user={user}
 					/>
 					<main
+						ref={mainRef}
 						className={cn(
 							isAdminScope &&
-								"flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+								"min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto",
 						)}
 					>
-						<div
-							className={cn(
-								isAdminScope && "flex min-h-0 min-w-0 flex-1 flex-col",
-							)}
+						<Suspense
+							fallback={
+								isAdminScope ? <AdminRouteFallback /> : <AppRouteFallback />
+							}
 						>
-							<Suspense
-								fallback={
-									isAdminScope ? <AdminRouteFallback /> : <AppRouteFallback />
-								}
-							>
-								<Outlet />
-							</Suspense>
-						</div>
+							<Outlet />
+						</Suspense>
 					</main>
 				</div>
 			</div>

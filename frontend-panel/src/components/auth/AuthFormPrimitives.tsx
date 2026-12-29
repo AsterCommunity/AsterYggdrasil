@@ -23,11 +23,14 @@ export function AuthFormCard({
 	children,
 	className,
 	description,
+	showHeader = false,
 	title,
 }: {
 	children: ReactNode;
 	className?: string;
 	description: ReactNode;
+	/** Render the title and description visibly in the card body instead of only for screen readers. */
+	showHeader?: boolean;
 	title: string;
 }) {
 	const { t } = useTranslation();
@@ -55,8 +58,21 @@ export function AuthFormCard({
 					{t("login.cardBrandSubtitle")}
 				</p>
 			</div>
-			<h1 className="sr-only">{title}</h1>
-			<p className="sr-only">{description}</p>
+			{showHeader ? (
+				<div className="mt-6 text-center">
+					<h1 className="text-xl font-semibold tracking-normal text-foreground">
+						{title}
+					</h1>
+					<p className="mt-2 text-sm leading-6 text-muted-foreground">
+						{description}
+					</p>
+				</div>
+			) : (
+				<>
+					<h1 className="sr-only">{title}</h1>
+					<p className="sr-only">{description}</p>
+				</>
+			)}
 			{children}
 		</section>
 	);

@@ -1,4 +1,4 @@
-import type { MinecraftTextureModel, MinecraftTextureType } from "@/types/api";
+import type { MinecraftTextureModel } from "@/types/api";
 
 type SkinPixels = {
 	height: number;
@@ -55,44 +55,4 @@ export function detectSkinModelFromPixels(
 		return "slim";
 	}
 	return "default";
-}
-
-/**
- * Reads the uploaded PNG pixels and infers the skin arm model. Returns null
- * when detection is not applicable (non-skin uploads, non-browser runtimes
- * or undecodable images) so callers keep the current selection.
- */
-export async function detectSkinModelFromFile(
-	file: File,
-	textureType: MinecraftTextureType,
-): Promise<MinecraftTextureModel | null> {
-	if (textureType !== "skin") return null;
-	if (
-		typeof document === "undefined" ||
-		typeof createImageBitmap !== "function"
-	) {
-		return null;
-	}
-	try {
-		const bitmap = await createImageBitmap(file);
-		try {
-			if (bitmap.width !== bitmap.height) return "default";
-			const canvas = document.createElement("canvas");
-			canvas.width = bitmap.width;
-			canvas.height = bitmap.height;
-			const context = canvas.getContext("2d", { willReadFrequently: true });
-			if (!context) return null;
-			context.drawImage(bitmap, 0, 0);
-			const imageData = context.getImageData(0, 0, bitmap.width, bitmap.height);
-			return detectSkinModelFromPixels({
-				data: imageData.data,
-				height: imageData.height,
-				width: imageData.width,
-			});
-		} finally {
-			bitmap.close();
-		}
-	} catch {
-		return null;
-	}
 }

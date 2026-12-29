@@ -13,6 +13,7 @@ import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useTextureTagPager } from "@/hooks/useTextureTagPager";
+import { detectMinecraftTextureFromFile } from "@/lib/minecraftTextureDetection";
 import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useAuthStore } from "@/stores/authStore";
@@ -432,7 +433,7 @@ export function useTextureWardrobePageController() {
 			toast.error(t("wardrobe.quotaReachedToast"));
 			return;
 		}
-		if (!(await validateTextureFile(file))) return;
+		if (!(await validateTextureFile(file, textureType))) return;
 		dispatch({ type: "submitting", value: true });
 		try {
 			const uploaded = await yggdrasilService.uploadWardrobeTexture({
@@ -463,10 +464,13 @@ export function useTextureWardrobePageController() {
 		}
 	}
 
-	async function validateTextureFile(nextFile: File) {
+	async function validateTextureFile(
+		nextFile: File,
+		nextType: MinecraftTextureType,
+	) {
 		const validation = await validateMinecraftTextureFile(
 			nextFile,
-			textureType,
+			nextType,
 			yggdrasilConfig,
 		);
 		if (validation.ok) return true;
@@ -475,7 +479,16 @@ export function useTextureWardrobePageController() {
 	}
 
 	async function selectTextureFile(nextFile: File | null) {
-		if (nextFile && !(await validateTextureFile(nextFile))) {
+		if (!nextFile) {
+			dispatch({ type: "file", value: null });
+			return;
+		}
+		const detected = await detectMinecraftTextureFromFile(nextFile);
+		const nextType = detected?.textureType ?? textureType;
+		if (nextType !== textureType) {
+			dispatch({ type: "textureType", value: nextType });
+		}
+		if (!(await validateTextureFile(nextFile, nextType))) {
 			dispatch({ type: "file", value: null });
 			return;
 		}

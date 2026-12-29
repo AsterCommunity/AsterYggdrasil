@@ -4,9 +4,11 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
 	AuthFormCard,
+	authEntryMainClassName,
 	authPrimaryButtonClassName,
 	authSecondaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
+import { LoginHero } from "@/components/auth/LoginHero";
 import { PasswordChangeForm } from "@/components/auth/PasswordChangeForm";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
@@ -61,9 +63,25 @@ export default function ForcePasswordChangePage() {
 		}
 	}
 
+	const heroHeadline = hasPassword
+		? {
+				greeting: t("login.forcePasswordHeroGreeting"),
+				titleMain: t("login.forcePasswordHeroTitleMain"),
+				titleAccent: t("login.forcePasswordHeroTitleAccent"),
+			}
+		: {
+				greeting: t("login.forceFirstPasswordHeroGreeting"),
+				titleMain: t("login.forceFirstPasswordHeroTitleMain"),
+				titleAccent: t("login.forceFirstPasswordHeroTitleAccent"),
+			};
+	const heroDescription = hasPassword
+		? t("login.forcePasswordHeroDescription")
+		: t("login.forceFirstPasswordHeroDescription");
+
 	return (
 		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
-			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
+			<main className={authEntryMainClassName}>
+				<LoginHero headline={heroHeadline} description={heroDescription} />
 				<AuthFormCard
 					title={t(
 						hasPassword

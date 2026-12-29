@@ -83,6 +83,7 @@ export default function EmailChangeConfirmPage() {
 				<AuthFormCard
 					title={t("personalSettings.emailChangeConfirmTitle")}
 					description={description}
+					showHeader
 				>
 					<div className="mt-7 grid gap-3">
 						{state === "ready" ? (

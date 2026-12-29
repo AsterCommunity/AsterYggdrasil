@@ -227,6 +227,8 @@
 		"uploadToWardrobeToast": "材质已加入材质衣柜",
 		"modelDetectedDefault": "已识别为经典模型",
 		"modelDetectedSlim": "已识别为细胳膊模型",
+		"textureTypeDetectedSkin": "已识别为皮肤",
+		"textureTypeDetectedCape": "已识别为披风",
 		"selectedFilePreview": "所选材质预览",
 		"quotaRemaining": "已用 {{used}} / {{max}}，还能创建 {{remaining}} 个",
 		"quotaReached": "已达身份数量上限（{{used}} / {{max}}），删除旧身份后可再创建",

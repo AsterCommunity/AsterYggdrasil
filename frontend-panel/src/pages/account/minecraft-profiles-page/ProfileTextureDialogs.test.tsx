@@ -78,6 +78,12 @@ vi.mock("@/components/ui/tooltip", () => ({
 	}) => render ?? <>{children}</>,
 }));
 
+const detectTextureMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/minecraftTextureDetection", () => ({
+	detectMinecraftTextureFromFile: detectTextureMock,
+}));
+
 vi.mock("@/components/yggdrasil/MinecraftPreview", () => ({
 	MinecraftPreview: ({
 		label,
@@ -115,6 +121,8 @@ async function openUploadDialog(manager: HTMLElement, slot: "skin" | "cape") {
 describe("MinecraftProfilesPage texture dialogs", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		detectTextureMock.mockReset();
+		detectTextureMock.mockResolvedValue(null);
 		// The profile texture cache is a module-level singleton; without this
 		// reset one test's loader results would leak into the next.
 		profileTextureStore.clearProfileTextures();
@@ -236,6 +244,30 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 			);
 		});
 		expect(yggdrasilServiceMock.uploadWardrobeTexture).not.toHaveBeenCalled();
+	});
+
+	it("auto-detects a skin uploaded from the cape tab", async () => {
+		detectTextureMock.mockResolvedValue({
+			model: "default",
+			textureType: "skin",
+		});
+		await renderPage();
+		const manager = await openTextureManager("profile-one");
+		const uploadDialog = await openUploadDialog(manager, "cape");
+		const file = pngFile(64, 64, "skin.png");
+		fireEvent.change(within(uploadDialog).getByLabelText("profiles.file"), {
+			target: { files: [file] },
+		});
+		await within(uploadDialog).findByText("profiles.selectedFileLabel");
+		fireEvent.click(buttonByText(uploadDialog, "common.upload"));
+
+		await waitFor(() => {
+			expect(yggdrasilServiceMock.uploadWardrobeTexture).toHaveBeenCalledWith({
+				file,
+				model: "default",
+				textureType: "skin",
+			});
+		});
 	});
 
 	it("uploads a skin through the drag-and-drop area and shows drop hover feedback", async () => {

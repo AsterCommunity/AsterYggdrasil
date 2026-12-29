@@ -230,6 +230,8 @@
 		"uploadToWardrobeToast": "Texture added to your wardrobe",
 		"modelDetectedDefault": "Detected classic model",
 		"modelDetectedSlim": "Detected slim model",
+		"textureTypeDetectedSkin": "Detected skin",
+		"textureTypeDetectedCape": "Detected cape",
 		"selectedFilePreview": "Selected texture preview",
 		"quotaRemaining": "{{used}} of {{max}} used, {{remaining}} left",
 		"quotaReached": "Identity limit reached ({{used}} of {{max}}). Delete an identity to make room.",

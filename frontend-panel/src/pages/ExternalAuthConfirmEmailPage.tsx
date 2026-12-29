@@ -5,9 +5,11 @@ import { toast } from "sonner";
 import {
 	AuthFormCard,
 	AuthIconTextField,
+	authEntryMainClassName,
 	authPrimaryButtonClassName,
 	authSecondaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
+import { LoginHero } from "@/components/auth/LoginHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
@@ -28,10 +30,10 @@ import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
 /**
- * What the page shows: the address form, "check your mail", the mailed
- * link's confirm button, "open it where you started", or "start again".
+ * What the page shows: the address form, the mailed link's confirm button,
+ * "open it where you started", or "start again".
  */
-type MailStepView = "address" | "sent" | "confirm" | "paste" | "startAgain";
+type MailStepView = "address" | "confirm" | "paste" | "startAgain";
 
 /**
  * The pending sign-in and the mailed link's secret. The callback sends the
@@ -93,7 +95,8 @@ export default function ExternalAuthConfirmEmailPage() {
 		setSubmitting(true);
 		try {
 			await externalAuthService.requestMailStep({ pending, email: address });
-			setView("sent");
+			toast.success(t("login.externalAuthConfirmEmailSentToast"));
+			navigate(publicPaths.login, { replace: true });
 		} catch (error) {
 			if (isExternalSignInGone(error)) {
 				setView("startAgain");
@@ -144,10 +147,6 @@ export default function ExternalAuthConfirmEmailPage() {
 			title: t("login.externalAuthConfirmEmailTitle"),
 			description: t("login.externalAuthConfirmEmailDescription"),
 		},
-		sent: {
-			title: t("login.externalAuthConfirmEmailSentTitle"),
-			description: t("login.externalAuthConfirmEmailSentDescription"),
-		},
 		confirm: {
 			title: t("login.externalAuthConfirmEmailLinkTitle"),
 			description: t("login.externalAuthConfirmEmailLinkDescription"),
@@ -162,15 +161,32 @@ export default function ExternalAuthConfirmEmailPage() {
 		},
 	}[view];
 
+	const heroHeadline =
+		view === "startAgain"
+			? {
+					greeting: t("login.externalAuthStartAgainHeroGreeting"),
+					titleMain: t("login.externalAuthStartAgainHeroTitleMain"),
+					titleAccent: t("login.externalAuthStartAgainHeroTitleAccent"),
+				}
+			: {
+					greeting: t("login.externalAuthConfirmEmailHeroGreeting"),
+					titleMain: t("login.externalAuthConfirmEmailHeroTitleMain"),
+					titleAccent: t("login.externalAuthConfirmEmailHeroTitleAccent"),
+				};
+	const heroDescription =
+		view === "startAgain"
+			? t("login.externalAuthStartAgainHeroDescription")
+			: t("login.externalAuthConfirmEmailHeroDescription");
+
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			variant="auth"
-			hideLanguageOnMobile
-		>
-			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
-				<AuthFormCard title={copy.title} description={copy.description}>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
+			<main className={authEntryMainClassName}>
+				<LoginHero headline={heroHeadline} description={heroDescription} />
+				<AuthFormCard
+					title={copy.title}
+					description={copy.description}
+					showHeader={view !== "address"}
+				>
 					{view === "address" ? (
 						<form className="mt-7 grid gap-4" onSubmit={requestMail} noValidate>
 							<AuthIconTextField

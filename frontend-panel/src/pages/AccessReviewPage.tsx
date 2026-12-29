@@ -4,9 +4,11 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
 	AuthFormCard,
+	authEntryMainClassName,
 	authPrimaryButtonClassName,
 	authSecondaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
+import { LoginHero } from "@/components/auth/LoginHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
@@ -83,7 +85,15 @@ export default function AccessReviewPage() {
 
 	return (
 		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
-			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
+			<main className={authEntryMainClassName}>
+				<LoginHero
+					headline={{
+						greeting: t("login.accessReviewHeroGreeting"),
+						titleMain: t("login.accessReviewHeroTitleMain"),
+						titleAccent: t("login.accessReviewHeroTitleAccent"),
+					}}
+					description={t("login.accessReviewHeroDescription")}
+				/>
 				<AuthFormCard
 					title={t("login.accessReviewTitle")}
 					description={t("login.accessReviewDescription")}
