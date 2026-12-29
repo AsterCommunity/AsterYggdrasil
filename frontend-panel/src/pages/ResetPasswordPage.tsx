@@ -311,12 +311,7 @@ export default function ResetPasswordPage() {
 					: t("login.passwordResetUnavailableHeroDescription");
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			variant="auth"
-			hideLanguageOnMobile
-		>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className={authEntryMainClassName}>
 				<LoginHero headline={heroHeadline} description={heroDescription} />
 				<AuthFormCard title={title} description={description}>

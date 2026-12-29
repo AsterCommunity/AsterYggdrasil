@@ -173,12 +173,7 @@ export default function ExternalAuthLinkPage() {
 				: t("login.externalAuthLinkLoading");
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			variant="auth"
-			hideLanguageOnMobile
-		>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			{reverifyDialog}
 			<main className={authEntryMainClassName}>
 				<LoginHero headline={heroHeadline} description={heroDescription} />

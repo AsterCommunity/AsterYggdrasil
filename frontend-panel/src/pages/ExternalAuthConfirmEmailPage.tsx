@@ -5,9 +5,11 @@ import { toast } from "sonner";
 import {
 	AuthFormCard,
 	AuthIconTextField,
+	authEntryMainClassName,
 	authPrimaryButtonClassName,
 	authSecondaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
+import { LoginHero } from "@/components/auth/LoginHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
@@ -162,14 +164,27 @@ export default function ExternalAuthConfirmEmailPage() {
 		},
 	}[view];
 
+	const heroHeadline =
+		view === "startAgain"
+			? {
+					greeting: t("login.externalAuthStartAgainHeroGreeting"),
+					titleMain: t("login.externalAuthStartAgainHeroTitleMain"),
+					titleAccent: t("login.externalAuthStartAgainHeroTitleAccent"),
+				}
+			: {
+					greeting: t("login.externalAuthConfirmEmailHeroGreeting"),
+					titleMain: t("login.externalAuthConfirmEmailHeroTitleMain"),
+					titleAccent: t("login.externalAuthConfirmEmailHeroTitleAccent"),
+				};
+	const heroDescription =
+		view === "startAgain"
+			? t("login.externalAuthStartAgainHeroDescription")
+			: t("login.externalAuthConfirmEmailHeroDescription");
+
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			variant="auth"
-			hideLanguageOnMobile
-		>
-			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
+			<main className={authEntryMainClassName}>
+				<LoginHero headline={heroHeadline} description={heroDescription} />
 				<AuthFormCard title={copy.title} description={copy.description}>
 					{view === "address" ? (
 						<form className="mt-7 grid gap-4" onSubmit={requestMail} noValidate>

@@ -5,9 +5,11 @@ import { toast } from "sonner";
 import {
 	AuthFormCard,
 	AuthPasswordField,
+	authEntryMainClassName,
 	authPrimaryButtonClassName,
 	authSecondaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
+import { LoginHero } from "@/components/auth/LoginHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
@@ -58,14 +60,25 @@ export default function ActivateAccountPage() {
 		}
 	}
 
+	const heroHeadline = linkNotValid
+		? {
+				greeting: t("login.activateInvalidHeroGreeting"),
+				titleMain: t("login.activateInvalidHeroTitleMain"),
+				titleAccent: t("login.activateInvalidHeroTitleAccent"),
+			}
+		: {
+				greeting: t("login.activateHeroGreeting"),
+				titleMain: t("login.activateHeroTitleMain"),
+				titleAccent: t("login.activateHeroTitleAccent"),
+			};
+	const heroDescription = linkNotValid
+		? t("login.activateInvalidHeroDescription")
+		: t("login.activateHeroDescription");
+
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			variant="auth"
-			hideLanguageOnMobile
-		>
-			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
+			<main className={authEntryMainClassName}>
+				<LoginHero headline={heroHeadline} description={heroDescription} />
 				<AuthFormCard
 					title={
 						linkNotValid
