@@ -13,6 +13,7 @@ Pick a main path for your situation first, then follow its page:
 | Long-lived Linux servers | No container runtime on the host | [Single-Instance systemd](/en/deploy/systemd/) |
 | Rather not manage a server | Hand it to a hosting platform | The [Railway template](https://railway.com/deploy/asteryggdrasil) (PostgreSQL + persistent volume provisioned) |
 | Multi-instance shared state, high availability | Horizontal scaling or instance resilience | [Multi-Instance and Load Balancing](/en/deploy/multi-instance/) |
+| Frontend on a CDN or static host | Split static assets from the backend process | [Frontend on a CDN](/en/deploy/frontend-cdn/) |
 | Deployed already, going live | Work through the launch checks | [Check Before Launch](#check-before-launch) on this page |
 | Operations from the shell | Switching database backends, scripting operations | The [Operations CLI](/en/ops/cli/) |
 | Upgrading from beta.2 or earlier | Existing instances | [Upgrading to beta.3](/en/ops/upgrade/) |

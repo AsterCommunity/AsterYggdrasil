@@ -78,7 +78,7 @@ landing_csp = ""            # dir/redirect 模式首页的 Content-Security-Poli
 
 优先级为 meta > Vite 环境变量 > 默认值。取值必须是绝对 `http(s)://` URL 或以单个 `/` 开头的根相对路径；带 query/fragment、包含凭据、含空白或控制字符、以及 `//` 协议相对 URL 都视为无效。末尾斜杠会被归一化去掉。缺失、空内容、仍未替换的 `%ASTERYGGDRASIL_*%` 占位符和无效值都会忽略并继续回退到下一来源。只读取页面 meta，不提供 query 参数或 localStorage 覆盖入口。
 
-API 根地址用于 `/api/v1/...` 请求以及用户头像等根相对 API 资源；站点根地址用于 `/health`、Yggdrasil metadata 与会话调用，以及材质图片、材质预览图这类根相对后端媒体地址。前端 bundle 和静态 UI 资源仍留在前端源。CSRF 名称不属于端点 meta：`X-CSRF-Token` 固定，cookie 名称由 `GET /api/v1/pub/frontend-config` 按请求的源和协议返回（`csrf_cookie_name`）。
+把构建后的前端部署到 CDN 或静态托管见[前端部署到 CDN](/deploy/frontend-cdn/)。API 根地址用于 `/api/v1/...` 请求以及用户头像等根相对 API 资源；站点根地址用于 `/health`、Yggdrasil metadata 与会话调用，以及材质图片、材质预览图这类根相对后端媒体地址。前端 bundle 和静态 UI 资源仍留在前端源。CSRF 名称不属于端点 meta：`X-CSRF-Token` 固定，cookie 名称由 `GET /api/v1/pub/frontend-config` 按请求的源和协议返回（`csrf_cookie_name`）。
 
 ### 前后端分离部署
 

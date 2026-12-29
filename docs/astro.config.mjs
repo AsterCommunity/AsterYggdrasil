@@ -175,6 +175,11 @@ const sidebar = assertUniqueSidebarLinks([
 				link: "/deploy/reverse-proxy/",
 			},
 			{
+				label: "前端部署到 CDN",
+				translations: { en: "Frontend on a CDN" },
+				link: "/deploy/frontend-cdn/",
+			},
+			{
 				label: "多实例与负载均衡",
 				translations: { en: "Multi-Instance and Load Balancing" },
 				link: "/deploy/multi-instance/",

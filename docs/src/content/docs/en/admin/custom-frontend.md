@@ -78,7 +78,7 @@ The built app resolves its backend endpoints at page load from `<meta>` tags in 
 
 Precedence is meta > Vite env > default. A value must be an absolute `http(s)://` URL or a root-relative path starting with a single `/`; query/fragment suffixes, credentials, whitespace or control characters, and protocol-relative `//` URLs are invalid. Trailing slashes are removed. Missing, empty, still-unreplaced `%ASTERYGGDRASIL_*%` placeholders and invalid values are ignored and fall back to the next source. Only page meta is read — there is no query-string or local-storage override.
 
-The API base serves `/api/v1/...` requests and root-relative API resources such as user avatar URLs. The root base serves `/health`, Yggdrasil metadata and session calls, and root-relative backend media URLs such as texture image and texture preview URLs. Frontend bundles and static UI assets stay on the frontend origin. CSRF names are not endpoint meta: `X-CSRF-Token` is fixed and the cookie name comes from `GET /api/v1/pub/frontend-config` for the requesting origin and scheme (`csrf_cookie_name`).
+For hosting the built frontend on a CDN or static host, see [Frontend on a CDN](/en/deploy/frontend-cdn/). The API base serves `/api/v1/...` requests and root-relative API resources such as user avatar URLs. The root base serves `/health`, Yggdrasil metadata and session calls, and root-relative backend media URLs such as texture image and texture preview URLs. Frontend bundles and static UI assets stay on the frontend origin. CSRF names are not endpoint meta: `X-CSRF-Token` is fixed and the cookie name comes from `GET /api/v1/pub/frontend-config` for the requesting origin and scheme (`csrf_cookie_name`).
 
 ### Separate frontend and backend origins
 
