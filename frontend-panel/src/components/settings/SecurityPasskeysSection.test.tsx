@@ -119,21 +119,14 @@ describe("SecurityPasskeysSection", () => {
 		authServiceMock.deletePasskey.mockResolvedValue(undefined);
 	});
 
-	it("uses the same outer settings panel style as the other account settings blocks", async () => {
+	it("uses the borderless settings panel layout shared by the other account sections", async () => {
 		renderSection();
 
 		const panel = screen.getByRole("heading", { name: "Passkeys" })
 			.parentElement?.parentElement?.parentElement;
 
-		expect(panel).toHaveClass(
-			"rounded-lg",
-			"border",
-			"border-border/70",
-			"bg-background/55",
-			"p-4",
-			"dark:border-white/10",
-			"dark:bg-input/10",
-		);
+		expect(panel).toHaveClass("grid", "gap-4");
+		expect(panel).not.toHaveClass("border");
 		expect(screen.getByRole("heading", { name: "Passkeys" }).tagName).toBe(
 			"H3",
 		);

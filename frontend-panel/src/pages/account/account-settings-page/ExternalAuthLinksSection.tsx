@@ -93,33 +93,33 @@ export function ExternalAuthLinksSection() {
 	}
 
 	return (
-		<div className="rounded-lg border border-border/70 bg-background/55 dark:border-white/10 dark:bg-input/10">
-			<div className="flex flex-col gap-3 border-b border-border/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
+		<div className="grid gap-4">
+			<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 				<div>
-					<h3 className="text-sm font-semibold">
+					<h3 className="text-base font-semibold text-foreground">
 						{t("personalSettings.externalAuthTitle")}
 					</h3>
-					<p className="mt-1 text-xs leading-5 text-muted-foreground">
+					<p className="mt-1 text-sm leading-6 text-muted-foreground">
 						{t("personalSettings.externalAuthDescription")}
 					</p>
 				</div>
 				<RefreshButton loading={loading} onClick={() => void list.reload()} />
 			</div>
 
-			<div className="divide-y divide-border/70 dark:divide-white/10">
+			<div className="divide-y divide-border/60">
 				{loading ? (
-					<div className="px-4 py-6 text-sm text-muted-foreground">
+					<div className="py-4 text-sm text-muted-foreground">
 						{t("common.loading")}
 					</div>
 				) : links.length === 0 ? (
-					<div className="px-4 py-6 text-sm text-muted-foreground">
+					<div className="py-4 text-sm text-muted-foreground">
 						{t("personalSettings.externalAuthEmpty")}
 					</div>
 				) : (
 					links.map((link) => (
 						<div
 							key={link.id}
-							className="grid gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+							className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
 						>
 							<div className="flex min-w-0 items-center gap-3">
 								<img
@@ -128,7 +128,7 @@ export function ExternalAuthLinksSection() {
 										externalAuthKindIconPath(link.provider_kind)
 									}
 									alt=""
-									className="size-8 rounded-md border border-border/70 bg-background object-contain p-1 dark:border-white/10"
+									className="size-8 rounded-lg bg-secondary/60 object-contain p-1"
 								/>
 								<div className="min-w-0">
 									<div className="truncate text-sm font-semibold">

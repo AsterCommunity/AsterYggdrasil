@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { RefreshButton } from "@/components/common/RefreshButton";
+import { SettingsRow } from "@/components/common/SettingsScaffold";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -10,7 +11,6 @@ import { handleApiError } from "@/hooks/useApiError";
 import { useRecentSignIn } from "@/hooks/useRecentSignIn";
 import { cn } from "@/lib/utils";
 import { emailSchema } from "@/lib/validation";
-import { DetailRow } from "@/pages/account/account-settings-page/settingsSection";
 import { authService } from "@/services/authService";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
@@ -128,14 +128,14 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 	}
 
 	return (
-		<div className="rounded-lg border border-border/70 bg-background/55 dark:border-white/10 dark:bg-input/10">
+		<section className="grid gap-4">
 			{reverifyDialog}
-			<div className="flex flex-col gap-3 border-b border-border/70 px-4 py-4 sm:flex-row sm:items-start sm:justify-between dark:border-white/10">
+			<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 				<div className="min-w-0">
-					<h3 className="text-sm font-semibold">
+					<h3 className="text-base font-semibold text-foreground">
 						{t("personalSettings.emailSecurityTitle")}
 					</h3>
-					<p className="mt-1 text-xs leading-5 text-muted-foreground">
+					<p className="mt-1 text-sm leading-6 text-muted-foreground">
 						{t("personalSettings.emailSecurityDescription")}
 					</p>
 				</div>
@@ -143,11 +143,16 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 					{t(`personalSettings.emailStanding.${user.email_standing}`)}
 				</Badge>
 			</div>
-			<div className="grid gap-4 px-4 py-4">
-				<DetailRow
+			<div className="grid gap-4">
+				<SettingsRow
 					label={t("personalSettings.currentEmail")}
-					value={<span className="block min-w-0 truncate">{user.email}</span>}
-				/>
+					className="py-3"
+					controlClassName="md:max-w-md"
+				>
+					<span className="block min-w-0 truncate text-sm font-medium">
+						{user.email}
+					</span>
+				</SettingsRow>
 				{canVerifyCurrent ? (
 					<div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
 						<p className="text-xs leading-5 text-muted-foreground">
@@ -224,7 +229,7 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 					</p>
 				)}
 				{pending ? (
-					<div className="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/18 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-white/10 dark:bg-muted/10">
+					<div className="flex flex-col gap-2 rounded-xl bg-secondary/50 p-3 sm:flex-row sm:items-center sm:justify-between">
 						<div className="text-sm leading-6 text-muted-foreground">
 							{sentTo === null
 								? t("personalSettings.emailChangeAwaitingHint")
@@ -262,6 +267,6 @@ export function EmailChangeSection({ user }: { user: AuthUserInfo }) {
 					</div>
 				) : null}
 			</div>
-		</div>
+		</section>
 	);
 }

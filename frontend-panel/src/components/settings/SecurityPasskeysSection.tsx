@@ -169,21 +169,21 @@ export function SecurityPasskeysSection() {
 	}
 
 	return (
-		<div className="rounded-lg border border-border/70 bg-background/55 p-4 dark:border-white/10 dark:bg-input/10">
+		<div className="grid gap-4">
 			{reverifyDialog}
 			<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 				<div className="min-w-0">
-					<h3 className="text-sm font-semibold">
+					<h3 className="text-base font-semibold text-foreground">
 						{t("personalSettings.passkeysTitle")}
 					</h3>
-					<p className="mt-1 text-xs leading-5 text-muted-foreground">
+					<p className="mt-1 text-sm leading-6 text-muted-foreground">
 						{t("personalSettings.passkeysDescription")}
 					</p>
 				</div>
 				<RefreshButton onClick={() => void list.reload()} />
 			</div>
 
-			<div className="mt-4 grid gap-3 rounded-lg border border-border/70 bg-background/50 p-4 dark:border-white/10">
+			<div className="grid gap-3 rounded-xl bg-secondary/45 p-4">
 				<div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
 					<Input
 						value={state.name}
@@ -213,12 +213,9 @@ export function SecurityPasskeysSection() {
 				</p>
 			</div>
 
-			<div className="mt-4 space-y-2">
+			<div className="space-y-2">
 				{list.loading ? (
-					<div
-						className="rounded-lg border border-dashed border-border/70 px-4 py-4"
-						role="status"
-					>
+					<div className="rounded-xl bg-secondary/35 px-4 py-4" role="status">
 						<span className="sr-only">{t("common.loading")}</span>
 						<div className="space-y-3">
 							<Skeleton className="h-11 w-full rounded-lg" />
@@ -226,7 +223,7 @@ export function SecurityPasskeysSection() {
 						</div>
 					</div>
 				) : list.items.length === 0 ? (
-					<div className="rounded-lg border border-dashed border-border/70 px-4 py-6 text-sm text-muted-foreground">
+					<div className="rounded-xl bg-secondary/35 px-4 py-6 text-sm text-muted-foreground">
 						{t("personalSettings.passkeysEmpty")}
 					</div>
 				) : (
@@ -236,7 +233,7 @@ export function SecurityPasskeysSection() {
 						return (
 							<div
 								key={passkey.id}
-								className="grid gap-3 rounded-lg border border-border/70 bg-background/70 p-4 dark:border-white/10"
+								className="grid gap-3 rounded-xl bg-secondary/35 p-4"
 							>
 								<div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
 									<div className="min-w-0">

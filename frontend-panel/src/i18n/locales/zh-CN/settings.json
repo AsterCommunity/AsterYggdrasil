@@ -427,7 +427,7 @@
 		"avatarSource_gravatar": "Gravatar",
 		"avatarSource_upload": "上传头像",
 		"avatarTitle": "头像",
-		"avatarDescription": "上传图片后会裁剪并保存为 WebP 头像",
+		"avatarDescription": "设置你的账户头像",
 		"avatarUpload": "上传头像",
 		"avatarUseGravatar": "使用 Gravatar",
 		"avatarRemove": "移除头像",
@@ -508,6 +508,24 @@
 		"emailVerifyCurrent": "验证当前邮箱",
 		"emailVerifyCurrentHint": "这个地址还没有通过邮件确认。发送一封验证链接，在登录状态下打开即可完成验证",
 		"emailVerifySent": "验证邮件已发送到当前邮箱",
-		"emailVerifyPendingHint": "验证链接已发送到 {{email}}。在登录状态下打开即可完成验证"
+		"emailVerifyPendingHint": "验证链接已发送到 {{email}}。在登录状态下打开即可完成验证",
+		"tabs": {
+			"profile": "个人资料",
+			"security": "登录与安全",
+			"sessions": "会话",
+			"passkeys": "通行密钥",
+			"externalAuth": "关联账号"
+		},
+		"statusTitle": "安全状况",
+		"statusCompleted": "{{completed}} / {{total}} 项已完成",
+		"statusManage": "管理",
+		"statusPassword": "密码",
+		"statusPasswordSet": "已设置",
+		"statusPasswordMissing": "未设置",
+		"statusPasskeysAdded": "已添加 {{count}} 个",
+		"statusPasskeysMissing": "未添加",
+		"statusSessions": "登录设备",
+		"statusSessionsCount": "{{count}} 个活跃会话",
+		"statusSessionsNone": "暂无活跃会话"
 	}
 }

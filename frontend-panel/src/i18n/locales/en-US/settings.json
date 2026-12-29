@@ -428,7 +428,7 @@
 		"avatarSource_gravatar": "Gravatar",
 		"avatarSource_upload": "Uploaded avatar",
 		"avatarTitle": "Avatar",
-		"avatarDescription": "Upload an image and crop it into a WebP avatar.",
+		"avatarDescription": "Set your account avatar",
 		"avatarUpload": "Upload avatar",
 		"avatarUseGravatar": "Use Gravatar",
 		"avatarRemove": "Remove avatar",
@@ -509,6 +509,24 @@
 		"emailVerifyCurrent": "Verify current email",
 		"emailVerifyCurrentHint": "Nobody has confirmed this address by mail yet. Send a link to it and open it while signed in to verify it.",
 		"emailVerifySent": "Verification email sent to your current address.",
-		"emailVerifyPendingHint": "A verification link was sent to {{email}}. Open it while signed in to verify the address."
+		"emailVerifyPendingHint": "A verification link was sent to {{email}}. Open it while signed in to verify the address.",
+		"tabs": {
+			"profile": "Profile",
+			"security": "Sign-in & security",
+			"sessions": "Sessions",
+			"passkeys": "Passkeys",
+			"externalAuth": "Linked accounts"
+		},
+		"statusTitle": "Security status",
+		"statusCompleted": "{{completed}} / {{total}} completed",
+		"statusManage": "Manage",
+		"statusPassword": "Password",
+		"statusPasswordSet": "Set",
+		"statusPasswordMissing": "Not set",
+		"statusPasskeysAdded": "{{count}} added",
+		"statusPasskeysMissing": "None added",
+		"statusSessions": "Devices",
+		"statusSessionsCount": "{{count}} active sessions",
+		"statusSessionsNone": "No active sessions"
 	}
 }

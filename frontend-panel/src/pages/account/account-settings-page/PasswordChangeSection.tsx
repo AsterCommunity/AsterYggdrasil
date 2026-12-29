@@ -10,12 +10,12 @@ export function PasswordChangeSection() {
 	const hasPassword = useAuthStore((state) => state.user?.has_password ?? true);
 
 	return (
-		<div className="rounded-lg border border-border/70 bg-background/55 dark:border-white/10 dark:bg-input/10">
-			<div className="border-b border-border/70 px-4 py-4 dark:border-white/10">
-				<h3 className="text-sm font-semibold">
+		<section className="grid gap-4">
+			<div className="min-w-0">
+				<h3 className="text-base font-semibold text-foreground">
 					{t("personalSettings.passwordChangeTitle")}
 				</h3>
-				<p className="mt-1 text-xs leading-5 text-muted-foreground">
+				<p className="mt-1 text-sm leading-6 text-muted-foreground">
 					{t(
 						hasPassword
 							? "personalSettings.passwordChangeDescription"
@@ -23,26 +23,24 @@ export function PasswordChangeSection() {
 					)}
 				</p>
 			</div>
-			<div className="px-4 py-4">
-				<PasswordChangeForm
-					idPrefix="settings"
-					submitLabel={t(
-						hasPassword
-							? "personalSettings.passwordChangeSubmit"
-							: "personalSettings.passwordSetSubmit",
-					)}
-					mode={hasPassword ? "change" : "first"}
-					onChanged={() =>
-						toast.success(
-							t(
-								hasPassword
-									? "personalSettings.passwordChanged"
-									: "personalSettings.passwordSet",
-							),
-						)
-					}
-				/>
-			</div>
-		</div>
+			<PasswordChangeForm
+				idPrefix="settings"
+				submitLabel={t(
+					hasPassword
+						? "personalSettings.passwordChangeSubmit"
+						: "personalSettings.passwordSetSubmit",
+				)}
+				mode={hasPassword ? "change" : "first"}
+				onChanged={() =>
+					toast.success(
+						t(
+							hasPassword
+								? "personalSettings.passwordChanged"
+								: "personalSettings.passwordSet",
+						),
+					)
+				}
+			/>
+		</section>
 	);
 }

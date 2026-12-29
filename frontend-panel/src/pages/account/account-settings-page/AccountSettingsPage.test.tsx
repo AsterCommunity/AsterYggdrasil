@@ -15,6 +15,7 @@ import type {
 
 const authServiceMock = vi.hoisted(() => ({
 	cancelEmailChange: vi.fn(),
+	listPasskeysPage: vi.fn(),
 	me: vi.fn(),
 	requestEmailChange: vi.fn(),
 	resendEmailChange: vi.fn(),
@@ -98,7 +99,7 @@ const emptyExternalAuthLinkPage: ExternalAuthLinkPage = {
 
 function renderPage(
 	user: AuthUserInfo = baseUser,
-	initialEntry = "/app/account/settings",
+	initialEntry = "/app/account/settings#security",
 ) {
 	useAuthStore.setState({
 		user,
@@ -124,6 +125,12 @@ describe("AccountSettingsPage", () => {
 		useAuthStore.getState().clear();
 		useFrontendConfigStore.setState({ mailLinksAvailable: true });
 		authServiceMock.me.mockResolvedValue(baseUser);
+		authServiceMock.listPasskeysPage.mockResolvedValue({
+			items: [],
+			limit: 1,
+			next_cursor: null,
+			total: 0,
+		});
 		authServiceMock.requestEmailChange.mockResolvedValue("sent");
 		authServiceMock.resendEmailChange.mockResolvedValue("sent");
 		authServiceMock.cancelEmailChange.mockResolvedValue({ cancelled: true });
@@ -146,7 +153,7 @@ describe("AccountSettingsPage", () => {
 			display_name: "Aster",
 		};
 		authServiceMock.updateProfile.mockResolvedValue(nextProfile);
-		renderPage();
+		renderPage(baseUser, "/app/account/settings#profile");
 
 		fireEvent.change(screen.getByRole("textbox", { name: "Display name" }), {
 			target: { value: "Aster" },
@@ -174,7 +181,7 @@ describe("AccountSettingsPage", () => {
 			},
 		} as const;
 		authServiceMock.setAvatarSource.mockResolvedValue(nextProfile);
-		renderPage();
+		renderPage(baseUser, "/app/account/settings#profile");
 
 		fireEvent.click(
 			screen.getByRole("button", {
@@ -203,7 +210,7 @@ describe("AccountSettingsPage", () => {
 			},
 		} as const;
 		authServiceMock.uploadAvatar.mockResolvedValue(nextProfile);
-		const { container } = renderPage();
+		const { container } = renderPage(baseUser, "/app/account/settings#profile");
 		const input = container.querySelector(
 			'input[type="file"]',
 		) as HTMLInputElement;
@@ -220,8 +227,8 @@ describe("AccountSettingsPage", () => {
 		expect(toastMock.success).toHaveBeenCalledWith("Avatar updated");
 	});
 
-	it("renders login devices inline in the security section", async () => {
-		renderPage();
+	it("renders login devices on the sessions tab", async () => {
+		renderPage(baseUser, "/app/account/settings#sessions");
 
 		expect(
 			screen.getByRole("heading", { name: "Login devices" }),
@@ -418,7 +425,7 @@ describe("AccountSettingsPage", () => {
 	] as const)("shows a %s address as %s", (standing, label) => {
 		renderPage({ ...baseUser, email_standing: standing });
 
-		expect(screen.getByText(label)).toBeInTheDocument();
+		expect(screen.getAllByText(label).length).toBeGreaterThan(0);
 	});
 
 	it("offers to verify the current address only while it is not proven and mail goes out", () => {
@@ -470,7 +477,7 @@ describe("AccountSettingsPage", () => {
 		).toBeInTheDocument();
 	});
 
-	it("renders the personal settings page with account details and session entry", () => {
+	it("renders the personal settings page with the security summary and tabs", async () => {
 		renderPage();
 
 		expect(
@@ -479,10 +486,11 @@ describe("AccountSettingsPage", () => {
 				name: "Account & security",
 			}),
 		).toBeInTheDocument();
-		expect(screen.getAllByText("alex").length).toBeGreaterThan(0);
+		expect(screen.getByText("Security status")).toBeInTheDocument();
 		expect(screen.getAllByText("alex@example.com").length).toBeGreaterThan(0);
+		fireEvent.click(screen.getByRole("tab", { name: "Sessions" }));
 		expect(
-			screen.getByRole("heading", { name: "Login devices" }),
+			await screen.findByRole("heading", { name: "Login devices" }),
 		).toBeInTheDocument();
 	});
 });

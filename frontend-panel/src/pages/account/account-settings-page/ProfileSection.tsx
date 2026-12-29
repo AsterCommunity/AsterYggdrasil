@@ -1,14 +1,16 @@
 import { type ChangeEvent, useReducer, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import {
+	SettingsRow,
+	SettingsSection,
+} from "@/components/common/SettingsScaffold";
 import { UserAvatarImage } from "@/components/common/UserAvatarImage";
 import { AvatarCropDialog } from "@/components/settings/AvatarCropDialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { handleApiError } from "@/hooks/useApiError";
-import { SectionBlock } from "@/pages/account/account-settings-page/settingsSection";
 import { useAuthStore } from "@/stores/authStore";
 import type { AuthUserInfo, AvatarSource } from "@/types/api";
 
@@ -116,90 +118,95 @@ export function ProfileSection({ user }: { user: AuthUserInfo }) {
 	};
 
 	return (
-		<SectionBlock
-			id="profile"
-			icon="User"
+		<SettingsSection
 			title={t("personalSettings.sections.profile")}
 			description={t("personalSettings.sectionDescriptions.profile")}
+			contentClassName="pt-0"
 		>
-			<div className="space-y-4">
-				<div className="rounded-lg border border-border/70 bg-background/55 p-4 dark:border-white/10 dark:bg-input/10">
-					<div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between">
-						<div className="min-w-0">
-							<h3 className="text-sm font-semibold">
-								{t("personalSettings.avatarTitle")}
-							</h3>
-							<p className="mt-1 text-xs leading-5 text-muted-foreground">
-								{t("personalSettings.avatarDescription")}
+			<form className="divide-y divide-border/70">
+				<div className="flex min-w-0 items-center gap-4 py-5">
+					<UserAvatarImage
+						name={profileName}
+						avatar={user.profile?.avatar}
+						size="xl"
+						className="size-20 shrink-0 ring-1 ring-border/35 sm:size-24"
+					/>
+					<div className="min-w-0 space-y-1">
+						<p className="truncate text-base font-semibold text-foreground">
+							{profileName}
+						</p>
+						<p className="truncate text-sm text-muted-foreground">
+							@{user.username}
+						</p>
+						{user.email ? (
+							<p className="truncate text-sm text-muted-foreground">
+								{user.email}
 							</p>
-							<div className="mt-4 flex flex-wrap gap-2">
-								<input
-									ref={fileInputRef}
-									type="file"
-									accept="image/png,image/jpeg,image/webp"
-									aria-label={t("personalSettings.avatarUpload")}
-									className="sr-only"
-									onChange={handleAvatarFileChange}
-								/>
-								<Button
-									type="button"
-									size="sm"
-									disabled={actionBusy}
-									onClick={() => fileInputRef.current?.click()}
-								>
-									<Icon name="Upload" className="mr-2 size-4" />
-									{t("personalSettings.avatarUpload")}
-								</Button>
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									disabled={actionBusy || avatarSource === "gravatar"}
-									onClick={() => void setAvatarSource("gravatar")}
-								>
-									<Icon name="EnvelopeSimple" className="mr-2 size-4" />
-									{t("personalSettings.avatarUseGravatar")}
-								</Button>
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									disabled={actionBusy || avatarSource === "none"}
-									onClick={() => void setAvatarSource("none")}
-									className="border-destructive/35 text-destructive hover:border-destructive/60 hover:bg-destructive/10 hover:text-destructive"
-								>
-									<Icon name="Trash" className="mr-2 size-4" />
-									{t("personalSettings.avatarRemove")}
-								</Button>
-							</div>
-						</div>
-						<div className="flex items-center gap-4">
-							<UserAvatarImage
-								name={profileName}
-								avatar={user.profile?.avatar}
-								size="xl"
-								className="rounded-2xl"
-							/>
-							<Badge variant="outline" className="rounded-md md:hidden">
-								{t(`personalSettings.avatarSource_${avatarSource}`)}
-							</Badge>
-						</div>
+						) : null}
+						<p className="truncate text-xs text-muted-foreground/80">
+							{t(`personalSettings.avatarSource_${avatarSource}`)}
+						</p>
 					</div>
 				</div>
 
-				<div className="rounded-lg border border-border/70 bg-background/55 p-4 dark:border-white/10 dark:bg-input/10">
-					<label
-						htmlFor="display-name"
-						className="text-sm font-medium text-foreground"
-					>
-						{t("personalSettings.displayName")}
-					</label>
-					<p className="mt-1 text-xs leading-5 text-muted-foreground">
-						{t("personalSettings.displayNameDescription")}
-					</p>
-					<div className="mt-3 flex flex-col gap-3 sm:flex-row">
+				<SettingsRow
+					label={t("personalSettings.avatarTitle")}
+					description={t("personalSettings.avatarDescription")}
+					className="py-5"
+					controlClassName="md:max-w-[460px]"
+				>
+					<input
+						ref={fileInputRef}
+						type="file"
+						accept="image/png,image/jpeg,image/webp"
+						aria-label={t("personalSettings.avatarUpload")}
+						className="hidden"
+						onChange={handleAvatarFileChange}
+					/>
+					<div className="grid gap-2 sm:grid-cols-2">
+						<Button
+							type="button"
+							size="sm"
+							disabled={actionBusy}
+							onClick={() => fileInputRef.current?.click()}
+						>
+							<Icon name="Upload" className="mr-2 size-4" />
+							{t("personalSettings.avatarUpload")}
+						</Button>
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							disabled={actionBusy || avatarSource === "gravatar"}
+							onClick={() => void setAvatarSource("gravatar")}
+						>
+							<Icon name="EnvelopeSimple" className="mr-2 size-4" />
+							{t("personalSettings.avatarUseGravatar")}
+						</Button>
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							disabled={actionBusy || avatarSource === "none"}
+							onClick={() => void setAvatarSource("none")}
+							className="justify-start text-muted-foreground hover:text-destructive sm:col-span-2"
+						>
+							<Icon name="Trash" className="mr-2 size-4" />
+							{t("personalSettings.avatarRemove")}
+						</Button>
+					</div>
+				</SettingsRow>
+
+				<SettingsRow
+					label={t("personalSettings.displayName")}
+					description={t("personalSettings.displayNameDescription")}
+					className="py-5"
+					controlClassName="md:max-w-[460px]"
+				>
+					<div className="flex flex-col gap-2 sm:flex-row">
 						<Input
 							id="display-name"
+							aria-label={t("personalSettings.displayName")}
 							value={displayName}
 							maxLength={64}
 							placeholder={t("personalSettings.displayNamePlaceholder")}
@@ -210,24 +217,21 @@ export function ProfileSection({ user }: { user: AuthUserInfo }) {
 									value: event.currentTarget.value,
 								})
 							}
-							className="h-10 rounded-lg"
 						/>
 						<Button
 							type="button"
 							disabled={!profileDirty || actionBusy}
 							onClick={() => void saveProfile()}
-							className="h-10 rounded-lg sm:w-36"
+							className="shrink-0"
 						>
 							{savingProfile ? (
 								<Icon name="Spinner" className="mr-2 size-4 animate-spin" />
-							) : (
-								<Icon name="FloppyDisk" className="mr-2 size-4" />
-							)}
+							) : null}
 							{t("common.save")}
 						</Button>
 					</div>
-				</div>
-			</div>
+				</SettingsRow>
+			</form>
 
 			<AvatarCropDialog
 				open={cropOpen}
@@ -242,6 +246,6 @@ export function ProfileSection({ user }: { user: AuthUserInfo }) {
 				}}
 				onConfirm={uploadAvatar}
 			/>
-		</SectionBlock>
+		</SettingsSection>
 	);
 }
