@@ -168,17 +168,9 @@ export default function PublicConnectPage() {
 									className="min-w-0 rounded-2xl bg-card p-5"
 								>
 									<div className="mb-5 flex h-36 items-center justify-center overflow-hidden rounded-xl bg-secondary/45">
-										{card.id === "identity" ? (
-											<img
-												src={`${import.meta.env.BASE_URL}static/images/home-identity.webp`}
-												alt=""
-												className="size-full object-contain"
-											/>
-										) : (
-											<span className="grid size-12 place-items-center rounded-xl bg-card text-primary">
-												<Icon name={card.icon} className="size-6" />
-											</span>
-										)}
+										<span className="grid size-12 place-items-center rounded-xl bg-card text-primary">
+											<Icon name={card.icon} className="size-6" />
+										</span>
 									</div>
 									<h3 className="text-base font-semibold text-foreground">
 										{t(card.title)}

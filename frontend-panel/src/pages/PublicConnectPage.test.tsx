@@ -107,7 +107,7 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your identity\. Your world\./,
+				name: /Your identity, your world/,
 			}),
 		).toBeInTheDocument();
 		expect(
@@ -147,7 +147,7 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your identity\. Your world\./,
+				name: /Your identity, your world/,
 			}),
 		).toBeInTheDocument();
 
@@ -205,7 +205,7 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your identity\. Your world\./,
+				name: /Your identity, your world/,
 			}),
 		).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /^Get started$/ })).toHaveAttribute(

@@ -359,7 +359,11 @@ export function useLoginPageController() {
 		brandTitle,
 		description: t("login.welcomeDescription"),
 		formCardProps,
-		headline: t("login.welcomeTitle"),
+		headline: {
+			greeting: t("login.heroGreeting"),
+			titleMain: t("login.heroTitleMain"),
+			titleAccent: t("login.heroTitleAccent"),
+		},
 		tagline: t("brand.tagline"),
 	};
 }

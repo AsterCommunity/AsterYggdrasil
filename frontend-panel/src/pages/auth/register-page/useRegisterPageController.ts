@@ -351,7 +351,11 @@ export function useRegisterPageController() {
 		brandTitle,
 		description: t("login.registerHeroDescription"),
 		formCardProps,
-		headline: t("login.registerHeadline"),
+		headline: {
+			greeting: t("login.registerHeroGreeting"),
+			titleMain: t("login.registerHeroTitleMain"),
+			titleAccent: t("login.registerHeroTitleAccent"),
+		},
 		tagline: t("brand.tagline"),
 	};
 }

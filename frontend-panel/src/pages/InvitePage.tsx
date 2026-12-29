@@ -296,8 +296,11 @@ export default function InvitePage() {
 		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className={authEntryMainClassName}>
 				<LoginHero
-					isRegister
-					headline={t("invite.headline")}
+					headline={{
+						greeting: t("invite.heroGreeting"),
+						titleMain: t("invite.heroTitleMain"),
+						titleAccent: t("invite.heroTitleAccent"),
+					}}
 					description={t("invite.heroDescription")}
 				/>
 				<InviteCard

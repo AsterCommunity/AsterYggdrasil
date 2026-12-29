@@ -17,11 +17,7 @@ export default function LoginPage() {
 	return (
 		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className={authEntryMainClassName}>
-				<LoginHero
-					isRegister={false}
-					headline={headline}
-					description={description}
-				/>
+				<LoginHero headline={headline} description={description} />
 				<LoginFormCard {...formCardProps} />
 			</main>
 

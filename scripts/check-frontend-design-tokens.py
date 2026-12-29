@@ -69,7 +69,6 @@ BASELINE = {
     "frontend-panel/src/components/common/StatusIndicator.tsx": 1,
     "frontend-panel/src/lib/audit.ts": 1,
     "frontend-panel/src/lib/tasks.ts": 1,
-    "frontend-panel/src/pages/ErrorPage.tsx": 13,
     "frontend-panel/src/pages/InvitePage.tsx": 1,
     "frontend-panel/src/pages/ResetPasswordPage.tsx": 1,
     "frontend-panel/src/pages/admin/AdminOverviewPage.tsx": 5,
