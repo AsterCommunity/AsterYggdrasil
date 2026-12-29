@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { BrandMark } from "@/components/layout/BrandMark";
@@ -53,14 +53,6 @@ const VALUE_CARDS: ReadonlyArray<{
 	},
 ];
 
-type ShowcaseItem = {
-	id: string;
-	capeUrl: string | null;
-	name: string;
-	previewUrl: string;
-	skinUrl: string;
-};
-
 function imageUrlFor(texture: PublicTextureLibraryTextureMetadata) {
 	if (texture.texture_type === "skin") {
 		return texture.preview_url ?? texture.url;
@@ -108,33 +100,6 @@ export default function PublicConnectPage() {
 			cancelled = true;
 		};
 	}, [textureLibraryEnabled]);
-
-	const showcaseItems = useMemo<ShowcaseItem[]>(() => {
-		const skins = textures.filter((texture) => texture.texture_type === "skin");
-		const capes = textures.filter((texture) => texture.texture_type === "cape");
-		if (skins.length > 0) {
-			return skins.slice(0, 6).map((skin, index) => ({
-				id: String(skin.id),
-				name: skin.name,
-				previewUrl: imageUrlFor(skin),
-				skinUrl: imageUrlFor(skin),
-				capeUrl: capes[index]
-					? imageUrlFor(capes[index])
-					: capes[0]
-						? imageUrlFor(capes[0])
-						: null,
-			}));
-		}
-		return [
-			{
-				id: "default",
-				name: t("home.panelDefaultName"),
-				previewUrl: FALLBACK_SKIN_URL,
-				skinUrl: FALLBACK_SKIN_URL,
-				capeUrl: null,
-			},
-		];
-	}, [t, textures]);
 
 	const communityTextures = textures.slice(0, 6);
 
@@ -228,12 +193,6 @@ export default function PublicConnectPage() {
 					</div>
 				</section>
 
-				<HomeShowcase
-					items={showcaseItems}
-					loading={showcaseLoading}
-					textures={textures}
-				/>
-
 				<HomeAuthSection fallbackSkinUrl={FALLBACK_SKIN_URL} />
 
 				<HomeCommunityWall
@@ -307,172 +266,6 @@ function HomeHero({
 							{t("home.learnMore")}
 						</a>
 					</div>
-				</div>
-			</div>
-		</section>
-	);
-}
-
-function HomeShowcase({
-	items,
-	loading,
-	textures,
-}: {
-	items: ShowcaseItem[];
-	loading: boolean;
-	textures: PublicTextureLibraryTextureMetadata[];
-}) {
-	const { t } = useTranslation();
-	const [index, setIndex] = useState(0);
-	const [mode, setMode] = useState<"skin" | "cape">("skin");
-	const activeItem = items[index] ?? items[0];
-	const capeUrl =
-		textures.find((texture) => texture.texture_type === "cape")?.url ??
-		activeItem?.capeUrl ??
-		null;
-	const previewUrl =
-		mode === "cape" && capeUrl
-			? capeUrl
-			: (activeItem?.previewUrl ?? FALLBACK_SKIN_URL);
-
-	const step = useCallback(
-		(direction: 1 | -1) => {
-			setIndex((current) => {
-				const next = current + direction;
-				if (next < 0) return items.length - 1;
-				if (next >= items.length) return 0;
-				return next;
-			});
-		},
-		[items.length],
-	);
-
-	return (
-		<section
-			aria-labelledby="home-showcase-title"
-			className="mx-auto w-full max-w-[92rem] px-4 py-8 sm:px-8 lg:px-12"
-		>
-			<div className="grid items-center gap-8 rounded-[2rem] bg-card/70 p-5 sm:p-8 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.2fr)_minmax(0,0.85fr)]">
-				<div className="min-w-0">
-					<h2
-						id="home-showcase-title"
-						className="text-3xl font-semibold leading-tight tracking-normal text-foreground"
-					>
-						{t("home.showcaseTitle")}
-					</h2>
-					<p className="mt-3 text-sm leading-6 text-muted-foreground">
-						{t("home.showcaseDescription")}
-					</p>
-					<Link
-						to={accountPaths.wardrobe}
-						className={cn(
-							buttonVariants({ variant: "outline", size: "sm" }),
-							"mt-5 rounded-full",
-						)}
-					>
-						{t("home.showcaseWardrobeAction")}
-						<Icon name="ArrowRight" className="size-3.5" />
-					</Link>
-				</div>
-
-				<div className="flex min-w-0 items-center justify-center gap-3">
-					<div className="grid shrink-0 gap-2">
-						<button
-							type="button"
-							aria-pressed={mode === "skin"}
-							onClick={() => setMode("skin")}
-							className={cn(
-								"grid w-14 gap-1 rounded-xl px-2 py-3 text-[11px] font-medium transition-colors",
-								mode === "skin"
-									? "bg-primary text-primary-foreground"
-									: "bg-secondary/60 text-muted-foreground hover:text-foreground",
-							)}
-						>
-							<Icon name="TShirt" className="mx-auto size-4" />
-							{t("home.showcaseSkin")}
-						</button>
-						<button
-							type="button"
-							aria-pressed={mode === "cape"}
-							onClick={() => setMode("cape")}
-							className={cn(
-								"grid w-14 gap-1 rounded-xl px-2 py-3 text-[11px] font-medium transition-colors",
-								mode === "cape"
-									? "bg-primary text-primary-foreground"
-									: "bg-secondary/60 text-muted-foreground hover:text-foreground",
-							)}
-						>
-							<Icon name="FileImage" className="mx-auto size-4" />
-							{t("home.showcaseCape")}
-						</button>
-					</div>
-					<div className="grid aspect-[4/5] w-full max-w-[18rem] place-items-center overflow-hidden rounded-[1.5rem] bg-secondary/45 p-5">
-						{loading ? (
-							<div className="size-full animate-pulse rounded-xl bg-card/70 motion-reduce:animate-none" />
-						) : mode === "cape" && !capeUrl ? (
-							<span className="text-center text-xs text-muted-foreground">
-								{t("home.showcaseEmpty")}
-							</span>
-						) : (
-							<img
-								src={previewUrl}
-								alt={activeItem?.name ?? t("home.panelDefaultName")}
-								crossOrigin="anonymous"
-								draggable={false}
-								className="max-h-full max-w-full object-contain [image-rendering:pixelated]"
-							/>
-						)}
-					</div>
-				</div>
-
-				<div className="min-w-0">
-					<div className="relative grid grid-cols-4 gap-2">
-						{items.slice(0, 4).map((item, itemIndex) => (
-							<button
-								key={item.id}
-								type="button"
-								onClick={() => setIndex(itemIndex)}
-								aria-pressed={itemIndex === index}
-								className={cn(
-									"grid aspect-square place-items-center overflow-hidden rounded-xl bg-secondary/45 p-2 transition-colors",
-									itemIndex === index
-										? "ring-2 ring-primary/60"
-										: "hover:bg-secondary/70",
-								)}
-							>
-								<img
-									src={item.previewUrl}
-									alt={item.name}
-									crossOrigin="anonymous"
-									draggable={false}
-									className="max-h-full max-w-full object-contain [image-rendering:pixelated]"
-								/>
-							</button>
-						))}
-					</div>
-					{items.length > 1 ? (
-						<div className="mt-4 flex items-center justify-between">
-							<button
-								type="button"
-								aria-label={t("home.showcasePrevious")}
-								onClick={() => step(-1)}
-								className="grid size-9 place-items-center rounded-full bg-secondary/60 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-							>
-								<Icon name="CaretLeft" className="size-4" />
-							</button>
-							<span className="text-xs text-muted-foreground">
-								{activeItem?.name}
-							</span>
-							<button
-								type="button"
-								aria-label={t("home.showcaseNext")}
-								onClick={() => step(1)}
-								className="grid size-9 place-items-center rounded-full bg-secondary/60 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-							>
-								<Icon name="CaretRight" className="size-4" />
-							</button>
-						</div>
-					) : null}
 				</div>
 			</div>
 		</section>
@@ -621,7 +414,7 @@ function HomeCommunityWall({
 								/>
 							))}
 						</div>
-					) : communityTexturesList(textures).length === 0 ? (
+					) : textures.length === 0 ? (
 						<div className="grid min-h-56 place-items-center rounded-2xl bg-secondary/40 px-4 text-center text-sm text-muted-foreground">
 							{t("home.communityEmpty")}
 						</div>
@@ -662,12 +455,6 @@ function HomeCommunityWall({
 			</div>
 		</section>
 	);
-}
-
-function communityTexturesList(
-	textures: PublicTextureLibraryTextureMetadata[],
-) {
-	return textures;
 }
 
 function HomeFooter({
