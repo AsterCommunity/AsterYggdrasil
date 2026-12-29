@@ -4,9 +4,11 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
 	AuthFormCard,
+	authEntryMainClassName,
 	authPrimaryButtonClassName,
 	authSecondaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
+import { LoginHero } from "@/components/auth/LoginHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
@@ -145,6 +147,30 @@ export default function ExternalAuthLinkPage() {
 						provider: description.provider_display_name,
 					})
 				: "";
+	const heroHeadline = startAgain
+		? {
+				greeting: t("login.externalAuthStartAgainHeroGreeting"),
+				titleMain: t("login.externalAuthStartAgainHeroTitleMain"),
+				titleAccent: t("login.externalAuthStartAgainHeroTitleAccent"),
+			}
+		: !isAuthenticated
+			? {
+					greeting: t("login.externalAuthLinkSignedOutHeroGreeting"),
+					titleMain: t("login.externalAuthLinkSignedOutHeroTitleMain"),
+					titleAccent: t("login.externalAuthLinkSignedOutHeroTitleAccent"),
+				}
+			: {
+					greeting: t("login.externalAuthLinkHeroGreeting"),
+					titleMain: t("login.externalAuthLinkHeroTitleMain"),
+					titleAccent: t("login.externalAuthLinkHeroTitleAccent"),
+				};
+	const heroDescription = startAgain
+		? t("login.externalAuthStartAgainHeroDescription")
+		: !isAuthenticated
+			? t("login.externalAuthLinkSignedOutHeroDescription")
+			: description
+				? t("login.externalAuthLinkHeroDescription")
+				: t("login.externalAuthLinkLoading");
 
 	return (
 		<PublicEntryShell
@@ -154,10 +180,11 @@ export default function ExternalAuthLinkPage() {
 			hideLanguageOnMobile
 		>
 			{reverifyDialog}
-			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
+			<main className={authEntryMainClassName}>
+				<LoginHero headline={heroHeadline} description={heroDescription} />
 				<AuthFormCard title={title} description={text}>
 					{description && !startAgain ? (
-						<div className="mt-5 grid gap-1 text-sm text-muted-foreground">
+						<div className="mt-5 grid gap-1 rounded-xl bg-secondary/45 px-4 py-3 text-sm leading-6 text-muted-foreground">
 							{description.address.kind !== "none" ? (
 								<p>
 									{t("login.externalAuthLinkEmail", {

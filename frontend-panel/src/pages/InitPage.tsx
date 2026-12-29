@@ -10,7 +10,7 @@ import {
 	type InitFormField,
 	type PublicUrlStatus,
 } from "@/components/auth/InitFormCard";
-import { InitHero } from "@/components/auth/InitHero";
+import { LoginHero } from "@/components/auth/LoginHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { getApiErrorMessage } from "@/hooks/useApiError";
@@ -298,7 +298,14 @@ export default function InitPage() {
 	return (
 		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className={authEntryMainClassName}>
-				<InitHero />
+				<LoginHero
+					headline={{
+						greeting: t("init.heroGreeting"),
+						titleMain: t("init.heroTitleMain"),
+						titleAccent: t("init.heroTitleAccent"),
+					}}
+					description={t("init.heroDescription")}
+				/>
 				<InitFormCard
 					username={form.username}
 					email={form.email}
