@@ -5,7 +5,6 @@ import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import { Icon, type IconName } from "@/components/ui/icon";
-import { MinecraftSkinAvatar } from "@/components/yggdrasil/MinecraftSkinAvatar";
 import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
@@ -20,11 +19,6 @@ import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { PublicTextureLibraryTextureMetadata } from "@/types/api";
 
 const PLAYER_DOCS_URL = "https://yggdrasil.docs.astercosm.com/players/";
-
-// Built-in default skins served by the backend image route; used only when
-// the public library is empty so the showcase still reads as a showcase.
-const FALLBACK_SKIN_URL =
-	"/api/v1/texture-images/394b483392052fb28d6271c736ba0df0394223c93b6348f1f1d135fdb7412daa";
 
 const VALUE_CARDS: ReadonlyArray<{
 	id: string;
@@ -190,7 +184,7 @@ export default function PublicConnectPage() {
 					</div>
 				</section>
 
-				<HomeAuthSection fallbackSkinUrl={FALLBACK_SKIN_URL} />
+				<HomeAuthSection />
 
 				<HomeCommunityWall
 					enabled={textureLibraryEnabled}
@@ -269,86 +263,72 @@ function HomeHero({
 	);
 }
 
-function HomeAuthSection({ fallbackSkinUrl }: { fallbackSkinUrl: string }) {
+function HomeAuthSection() {
 	const { t } = useTranslation();
 
 	return (
 		<section
 			aria-labelledby="home-auth-title"
-			className="mx-auto w-full max-w-[92rem] px-4 py-14 sm:px-8 lg:px-12 lg:py-20"
+			className="mx-auto w-full max-w-[92rem] px-4 py-12 sm:px-8 lg:px-12 lg:py-16"
 		>
-			<div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-				<div
+			<div className="relative overflow-hidden rounded-[2rem]">
+				<img
+					src={`${import.meta.env.BASE_URL}static/images/home-auth-bg.webp`}
+					alt=""
 					aria-hidden="true"
-					className="rounded-[1.75rem] bg-primary-soft/80 p-4 sm:p-6"
-				>
-					<div className="rounded-2xl bg-card p-3">
-						<div className="flex items-center gap-1.5 px-1">
-							<span className="size-2.5 rounded-full bg-destructive/70" />
-							<span className="size-2.5 rounded-full bg-warning/80" />
-							<span className="size-2.5 rounded-full bg-success/80" />
-						</div>
-						<div className="mt-3 grid place-items-center rounded-xl bg-gradient-to-b from-primary-soft to-secondary px-4 py-8">
-							<MinecraftSkinAvatar
-								name="Player"
-								skinUrl={fallbackSkinUrl}
-								className="size-16 rounded-2xl bg-card"
-							/>
-							<div className="mt-3 text-sm font-semibold text-foreground">
-								{t("home.panelDefaultName")}
+					className="absolute inset-0 size-full object-cover object-center dark:brightness-[.68] dark:saturate-[.9]"
+				/>
+				<div className="absolute inset-0 bg-gradient-to-r from-background/20 via-background/45 to-background/85 dark:from-background/35 dark:via-background/65 dark:to-background/90" />
+				<div className="relative grid items-center gap-8 px-5 py-10 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:px-12 lg:py-14">
+					<div aria-hidden="true" className="hidden lg:block" />
+					<div className="min-w-0 rounded-[1.75rem] bg-card/90 p-6 backdrop-blur-md sm:p-8">
+						<h2
+							id="home-auth-title"
+							className="max-w-lg text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
+						>
+							{t("home.authTitle")}
+						</h2>
+						<p className="mt-4 max-w-lg text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
+							{t("home.authDescription")}
+						</p>
+						<div className="mt-6 grid gap-4 sm:grid-cols-2">
+							<div className="flex gap-3">
+								<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+									<Icon name="Shield" className="size-4" />
+								</span>
+								<div className="min-w-0">
+									<h3 className="text-sm font-semibold text-foreground">
+										{t("home.authServiceTitle")}
+									</h3>
+									<p className="mt-1 text-xs leading-5 text-muted-foreground">
+										{t("home.authServiceDescription")}
+									</p>
+								</div>
 							</div>
-							<div className="mt-3 h-8 w-32 rounded-full bg-primary" />
+							<div className="flex gap-3">
+								<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+									<Icon name="User" className="size-4" />
+								</span>
+								<div className="min-w-0">
+									<h3 className="text-sm font-semibold text-foreground">
+										{t("home.authProfilesTitle")}
+									</h3>
+									<p className="mt-1 text-xs leading-5 text-muted-foreground">
+										{t("home.authProfilesDescription")}
+									</p>
+								</div>
+							</div>
 						</div>
+						<a
+							href={PLAYER_DOCS_URL}
+							target="_blank"
+							rel="noreferrer"
+							className="mt-6 inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+						>
+							{t("home.authDocsAction")}
+							<Icon name="ArrowRight" className="size-4" />
+						</a>
 					</div>
-				</div>
-
-				<div className="min-w-0">
-					<h2
-						id="home-auth-title"
-						className="max-w-lg text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
-					>
-						{t("home.authTitle")}
-					</h2>
-					<p className="mt-4 max-w-lg text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
-						{t("home.authDescription")}
-					</p>
-					<div className="mt-6 grid gap-4 sm:grid-cols-2">
-						<div className="flex gap-3">
-							<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-								<Icon name="Shield" className="size-4" />
-							</span>
-							<div className="min-w-0">
-								<h3 className="text-sm font-semibold text-foreground">
-									{t("home.authServiceTitle")}
-								</h3>
-								<p className="mt-1 text-xs leading-5 text-muted-foreground">
-									{t("home.authServiceDescription")}
-								</p>
-							</div>
-						</div>
-						<div className="flex gap-3">
-							<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
-								<Icon name="User" className="size-4" />
-							</span>
-							<div className="min-w-0">
-								<h3 className="text-sm font-semibold text-foreground">
-									{t("home.authProfilesTitle")}
-								</h3>
-								<p className="mt-1 text-xs leading-5 text-muted-foreground">
-									{t("home.authProfilesDescription")}
-								</p>
-							</div>
-						</div>
-					</div>
-					<a
-						href={PLAYER_DOCS_URL}
-						target="_blank"
-						rel="noreferrer"
-						className="mt-6 inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
-					>
-						{t("home.authDocsAction")}
-						<Icon name="ArrowRight" className="size-4" />
-					</a>
 				</div>
 			</div>
 		</section>
