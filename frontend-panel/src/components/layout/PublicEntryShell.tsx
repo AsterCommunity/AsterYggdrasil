@@ -10,6 +10,7 @@ type PublicEntryShellProps = {
 	title: string;
 	variant: "home" | "auth";
 	children: ReactNode;
+	headerNav?: ReactNode;
 	headerActions?: ReactNode;
 	footer?: ReactNode;
 	hideLanguageOnMobile?: boolean;
@@ -21,6 +22,7 @@ export function PublicEntryShell({
 	title,
 	variant,
 	children,
+	headerNav,
 	headerActions,
 	footer,
 	hideLanguageOnMobile = false,
@@ -53,7 +55,12 @@ export function PublicEntryShell({
 							</span>
 						</span>
 					</Link>
-					<nav className="flex shrink-0 items-center gap-2">
+					{headerNav ? (
+						<nav className="hidden min-w-0 flex-1 items-center justify-center gap-6 text-sm font-medium text-muted-foreground md:flex">
+							{headerNav}
+						</nav>
+					) : null}
+					<nav className="ml-auto flex shrink-0 items-center gap-2">
 						{hidePreferenceControls ? null : (
 							<>
 								<ThemeToggleButton />

@@ -13,9 +13,26 @@ const authServiceMock = vi.hoisted(() => ({
 	me: vi.fn(),
 }));
 
+const yggdrasilServiceMock = vi.hoisted(() => ({
+	listPublicTextureLibraryTextures: vi.fn(),
+}));
+
 vi.mock("@/services/authService", () => ({
 	authService: authServiceMock,
 }));
+
+vi.mock("@/services/yggdrasilService", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("@/services/yggdrasilService")>();
+	return {
+		...actual,
+		yggdrasilService: {
+			...actual.yggdrasilService,
+			listPublicTextureLibraryTextures:
+				yggdrasilServiceMock.listPublicTextureLibraryTextures,
+		},
+	};
+});
 
 function renderPublicConnectPage() {
 	return render(
@@ -32,6 +49,12 @@ describe("PublicConnectPage", () => {
 		useFrontendConfigStore.getState().invalidate();
 		useInitStatusStore.getState().reset();
 		authServiceMock.me.mockRejectedValue(new Error("unauthenticated"));
+		yggdrasilServiceMock.listPublicTextureLibraryTextures.mockResolvedValue({
+			items: [],
+			limit: 9,
+			next_cursor: null,
+			total: 0,
+		});
 	});
 
 	it("renders the public Yggdrasil entry route from public frontend config", async () => {
@@ -84,7 +107,7 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your Minecraft identity and skins/,
+				name: /Your identity\. Your world\./,
 			}),
 		).toBeInTheDocument();
 		expect(
@@ -94,18 +117,28 @@ describe("PublicConnectPage", () => {
 		expect(
 			screen.getByRole("link", { name: "Login / Register" }),
 		).toHaveAttribute("href", "/app/login");
-		expect(screen.getByRole("link", { name: /Sign in/ })).toHaveAttribute(
+		expect(screen.getByRole("link", { name: /^Get started$/ })).toHaveAttribute(
 			"href",
 			"/app/login",
 		);
-		expect(screen.queryByText("Learn more")).not.toBeInTheDocument();
-		expect(screen.getByText("Account security")).toBeInTheDocument();
-		expect(screen.getByText("Skins and capes")).toBeInTheDocument();
-		expect(screen.getByText("Self-hosted")).toBeInTheDocument();
-		expect(screen.getByText("Server access")).toBeInTheDocument();
-		expect(screen.getByText("API and docs")).toBeInTheDocument();
-		expect(screen.getByText("Wardrobe")).toBeInTheDocument();
-		expect(screen.getByText("Public sharing")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Learn more" })).toHaveAttribute(
+			"href",
+			"#about",
+		);
+		expect(
+			screen.getByText("More than just a skin server"),
+		).toBeInTheDocument();
+		expect(screen.getByText("Your Identity")).toBeInTheDocument();
+		expect(screen.getByText("Your Appearance")).toBeInTheDocument();
+		expect(screen.getByText("Your Community")).toBeInTheDocument();
+		expect(
+			screen.getByRole("heading", {
+				name: "Your identity, everywhere you play",
+			}),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("heading", { name: "Explore the Community" }),
+		).toBeInTheDocument();
 	});
 
 	it("renders the public entry through the shared public shell", async () => {
@@ -114,7 +147,7 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your Minecraft identity and skins/,
+				name: /Your identity\. Your world\./,
 			}),
 		).toBeInTheDocument();
 
@@ -147,8 +180,10 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("link", { name: /Open personal space/ }),
 		).toHaveAttribute("href", "/app/account");
-		expect(screen.queryByText("Learn more")).not.toBeInTheDocument();
-		expect(screen.queryByText("Sign in")).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("link", { name: "Learn more" }),
+		).toBeInTheDocument();
+		expect(screen.queryByText("Get started")).not.toBeInTheDocument();
 	});
 
 	it("renders the public entry before the session check finishes, then switches to the authenticated CTA", async () => {
@@ -170,10 +205,10 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your Minecraft identity and skins/,
+				name: /Your identity\. Your world\./,
 			}),
 		).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: /Sign in/ })).toHaveAttribute(
+		expect(screen.getByRole("link", { name: /^Get started$/ })).toHaveAttribute(
 			"href",
 			"/app/login",
 		);
@@ -189,6 +224,6 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("link", { name: /Open personal space/ }),
 		).toHaveAttribute("href", "/app/account");
-		expect(screen.queryByText("Sign in")).not.toBeInTheDocument();
+		expect(screen.queryByText("Get started")).not.toBeInTheDocument();
 	});
 });
