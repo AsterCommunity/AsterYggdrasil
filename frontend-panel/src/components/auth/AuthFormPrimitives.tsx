@@ -1,21 +1,23 @@
 import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { BrandMark } from "@/components/layout/BrandMark";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
 export const authEntryMainClassName =
-	"app-route-transition mx-auto grid w-full max-w-[92rem] flex-1 items-center gap-8 px-4 py-8 sm:px-8 lg:px-12 xl:grid-cols-[minmax(560px,1fr)_minmax(430px,520px)]";
+	"app-route-transition mx-auto grid w-full max-w-[92rem] flex-1 items-center gap-10 px-4 py-10 sm:px-8 lg:px-12 xl:grid-cols-[minmax(0,1fr)_minmax(420px,470px)]";
 
 export const authInputClassName =
-	"h-12 rounded-lg border-black/10 bg-white/70 text-[#102118] shadow-[inset_0_1px_0_rgba(255,255,255,0.72)] [caret-color:#102118] [-webkit-text-fill-color:#102118] placeholder:text-slate-500 focus-visible:border-emerald-700/32 focus-visible:bg-white/82 focus-visible:ring-3 focus-visible:ring-emerald-500/18 dark:border-white/14 dark:bg-neutral-950/42 dark:text-white dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] dark:[caret-color:white] dark:[-webkit-text-fill-color:white] dark:placeholder:text-white/42 dark:focus-visible:border-emerald-300/45 dark:focus-visible:bg-neutral-950/52 dark:focus-visible:ring-emerald-400/20 [&:-webkit-autofill]:border-black/10 [&:-webkit-autofill]:shadow-[0_0_0_1000px_rgba(255,255,255,0.92)_inset] [&:-webkit-autofill]:[-webkit-text-fill-color:#102118] dark:[&:-webkit-autofill]:border-white/14 dark:[&:-webkit-autofill]:shadow-[0_0_0_1000px_rgba(20,28,25,0.98)_inset] dark:[&:-webkit-autofill]:[-webkit-text-fill-color:white] dark:[&:-webkit-autofill:focus]:shadow-[0_0_0_1000px_rgba(20,28,25,0.98)_inset]";
+	"h-12 rounded-xl border border-border/70 bg-card/75 text-foreground placeholder:text-muted-foreground focus-visible:border-primary/50 focus-visible:bg-card focus-visible:ring-3 focus-visible:ring-primary/15 dark:bg-input/30";
 
 export const authPrimaryButtonClassName =
-	"h-13 rounded-lg border-0 bg-emerald-500 text-base font-semibold text-white shadow-lg shadow-emerald-950/25 hover:bg-emerald-400 disabled:bg-emerald-500/55 disabled:text-white/58";
+	"h-12 w-full rounded-full border-0 bg-primary text-base font-semibold text-primary-foreground shadow-none hover:bg-primary/90 disabled:bg-primary/50 disabled:text-primary-foreground/70";
 
 export const authSecondaryButtonClassName =
-	"h-12 rounded-lg border-black/10 bg-white/55 text-[#102118] hover:bg-white/78 disabled:text-slate-400 dark:border-white/14 dark:bg-white/3 dark:text-white dark:hover:bg-white/9 dark:disabled:text-white/38";
+	"h-12 rounded-xl border border-border/70 bg-card/60 text-foreground shadow-none hover:bg-card disabled:text-muted-foreground";
 
 export function AuthFormCard({
 	children,
@@ -28,21 +30,33 @@ export function AuthFormCard({
 	description: ReactNode;
 	title: string;
 }) {
+	const { t } = useTranslation();
+	const branding = useFrontendConfigStore((state) => state.branding);
+
 	return (
 		<section
 			className={cn(
-				"auth-card-transition relative mx-auto w-full max-w-[520px] rounded-[1.35rem] border border-black/10 bg-white/78 p-6 shadow-[0_24px_90px_rgba(15,35,25,0.18),0_0_0_1px_rgba(255,255,255,0.52),0_0_58px_rgba(22,163,74,0.10)] backdrop-blur-2xl before:pointer-events-none before:absolute before:inset-0 before:rounded-[1.35rem] before:border before:border-emerald-700/8 dark:border-white/11 dark:bg-neutral-950/70 dark:shadow-[0_24px_90px_rgba(0,0,0,0.42),0_0_0_1px_rgba(120,255,190,0.04),0_0_58px_rgba(82,255,170,0.18)] dark:before:border-emerald-300/9 sm:p-9",
+				"auth-card-transition relative mx-auto w-full max-w-[470px] rounded-[1.75rem] bg-card/90 p-6 backdrop-blur-xl sm:p-8",
 				className,
 			)}
 		>
-			<div>
-				<h1 className="text-3xl font-semibold tracking-normal text-[#102118] sm:text-4xl dark:text-white">
-					{title}
-				</h1>
-				<p className="mt-2 text-sm leading-6 text-slate-600 dark:text-white/72">
-					{description}
+			<div className="flex flex-col items-center text-center">
+				<div className="flex items-center justify-center gap-2.5">
+					<BrandMark
+						branding={branding}
+						className="size-9 shrink-0 object-contain"
+						wordmarkClassName="h-9 max-w-48"
+					/>
+					<span className="text-xl font-semibold tracking-normal text-foreground">
+						{branding.title || t("brand.name")}
+					</span>
+				</div>
+				<p className="mt-1 text-xs text-muted-foreground">
+					{t("login.cardBrandSubtitle")}
 				</p>
 			</div>
+			<h1 className="sr-only">{title}</h1>
+			<p className="sr-only">{description}</p>
 			{children}
 		</section>
 	);
@@ -77,13 +91,13 @@ export function AuthIconTextField({
 }) {
 	return (
 		<div className="grid gap-2">
-			<Label htmlFor={id} className="text-slate-700 dark:text-white/88">
+			<Label htmlFor={id} className="sr-only">
 				{label}
 			</Label>
 			<div className="relative">
 				<Icon
 					name={icon}
-					className="absolute top-1/2 left-4 size-4 -translate-y-1/2 text-slate-500 dark:text-white/46"
+					className="absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground"
 				/>
 				<Input
 					id={id}
@@ -139,15 +153,15 @@ export function AuthPasswordField({
 	return (
 		<div className="grid gap-2">
 			<div className="flex items-center justify-between gap-3">
-				<Label htmlFor={id} className="text-slate-700 dark:text-white/88">
+				<Label htmlFor={id} className="sr-only">
 					{label}
 				</Label>
-				{aside}
+				{aside ? <div className="ml-auto">{aside}</div> : null}
 			</div>
 			<div className="relative">
 				<Icon
 					name="Lock"
-					className="absolute top-1/2 left-4 size-4 -translate-y-1/2 text-slate-500 dark:text-white/46"
+					className="absolute top-1/2 left-4 size-4 -translate-y-1/2 text-muted-foreground"
 				/>
 				<Input
 					id={id}
@@ -175,7 +189,7 @@ export function AuthPasswordField({
 				{onToggleShowPassword ? (
 					<button
 						type="button"
-						className="absolute top-1/2 right-3 flex size-6 -translate-y-1/2 items-center justify-center rounded-md bg-transparent text-slate-500 transition-colors outline-none hover:text-slate-800 focus-visible:ring-3 focus-visible:ring-emerald-500/18 dark:text-white/62 dark:hover:text-white dark:focus-visible:ring-emerald-400/20"
+						className="absolute top-1/2 right-3 flex size-6 -translate-y-1/2 items-center justify-center rounded-md bg-transparent text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-primary/20"
 						onClick={onToggleShowPassword}
 						disabled={disabled}
 						aria-label={
@@ -191,7 +205,7 @@ export function AuthPasswordField({
 			) : description ? (
 				<p
 					id={`${id}-description`}
-					className="text-xs leading-5 text-slate-600 dark:text-white/66"
+					className="text-xs leading-5 text-muted-foreground"
 				>
 					{description}
 				</p>
@@ -214,9 +228,9 @@ export function AuthFormFieldError({
 		<p
 			id={id}
 			className={cn(
-				"flex items-start gap-2 text-xs leading-5 text-red-700 dark:text-red-300",
+				"flex items-start gap-2 text-xs leading-5 text-destructive",
 				tone === "panel" &&
-					"rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-red-800 dark:border-red-300/20 dark:bg-red-400/10 dark:text-red-100",
+					"rounded-xl bg-destructive/10 px-3 py-2 text-destructive",
 			)}
 		>
 			<Icon

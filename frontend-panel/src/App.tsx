@@ -1,11 +1,10 @@
 import type { CSSProperties } from "react";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { RouterProvider } from "react-router-dom";
 import { Toaster } from "sonner";
 import { usePwaUpdate } from "@/hooks/usePwaUpdate";
 import { i18next, scheduleLocaleWarmup } from "@/i18n";
 import { router } from "@/router";
-import { isAppPath } from "@/router/routePaths";
 import { useAuthStore } from "@/stores/authStore";
 import {
 	initFrontendConfigRuntime,
@@ -35,18 +34,11 @@ const toasterStyle = {
 	"--toast-error": "var(--destructive)",
 } satisfies CSSProperties & Record<`--${string}`, string>;
 
-function subscribeToRouterPathname(onStoreChange: () => void) {
-	return router.subscribe(onStoreChange);
-}
-
-function getRouterPathname() {
-	return router.state.location.pathname;
-}
-
 /**
- * The service worker owns `/app/` only. The built-in landing pages render
- * from the same bundle outside that scope, where a waiting worker can never
- * take control this page or reload it, so the prompt must not mount there.
+ * The service worker owns `/app/` only, but it is registered from every page
+ * rendered by this bundle (including the built-in landing pages at `/` and
+ * `/textures`) just like Drive registers from its root App. Otherwise visitors
+ * who land on `/` never install the worker until they enter an `/app` route.
  */
 function PwaUpdatePrompt() {
 	usePwaUpdate();
@@ -54,12 +46,6 @@ function PwaUpdatePrompt() {
 }
 
 function App() {
-	const pathname = useSyncExternalStore(
-		subscribeToRouterPathname,
-		getRouterPathname,
-		getRouterPathname,
-	);
-	const inAppScope = isAppPath(pathname);
 	const checking = useAuthStore((state) => state.checking);
 	const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
 	const role = useAuthStore((state) => state.user?.role);
@@ -75,7 +61,7 @@ function App() {
 	return (
 		<>
 			<RouterProvider router={router} />
-			{inAppScope ? <PwaUpdatePrompt /> : null}
+			<PwaUpdatePrompt />
 			<Toaster
 				position="bottom-right"
 				closeButton

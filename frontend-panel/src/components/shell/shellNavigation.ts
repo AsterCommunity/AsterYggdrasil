@@ -17,16 +17,17 @@ export type ShellNavItem = {
 };
 
 export type ShellNavSection = {
-	id: "account" | "admin";
+	id: "workspace" | "personal" | "admin";
 	labelKey: string;
 	items: ShellNavItem[];
 };
 
+/** Player-space workspace entries, fixed order (guidelines §2.2). */
 export const accountNavItems: ShellNavItem[] = [
 	{
 		to: accountPaths.home,
 		labelKey: "nav.account",
-		icon: "Gauge",
+		icon: "House",
 		end: true,
 		preload: () => import("@/pages/account/AccountOverviewPage"),
 	},
@@ -39,7 +40,7 @@ export const accountNavItems: ShellNavItem[] = [
 	{
 		to: accountPaths.wardrobe,
 		labelKey: "nav.wardrobe",
-		icon: "FileImage",
+		icon: "TShirt",
 		preload: () =>
 			import("@/pages/account/texture-wardrobe-page/TextureWardrobePage"),
 	},
@@ -49,20 +50,29 @@ export const accountNavItems: ShellNavItem[] = [
 		icon: "Images",
 		reloadDocument: true,
 	},
+];
+
+/** Personal entries: account settings and the help/guide page. */
+export const personalNavItems: ShellNavItem[] = [
+	{
+		to: accountPaths.settings,
+		labelKey: "nav.personalSettings",
+		icon: "Gear",
+		preload: () => import("@/pages/account/AccountSettingsPage"),
+	},
 	{
 		to: accountPaths.audit,
 		labelKey: "nav.accountAudit",
 		icon: "ClipboardText",
 		preload: () => import("@/pages/account/AccountAuditPage"),
 	},
+	{
+		to: accountPaths.help,
+		labelKey: "nav.help",
+		icon: "BookOpenText",
+		preload: () => import("@/pages/account/HelpPage"),
+	},
 ];
-
-export const personalSettingsNavItem: ShellNavItem = {
-	to: accountPaths.settings,
-	labelKey: "nav.personalSettings",
-	icon: "Gear",
-	preload: () => import("@/pages/account/AccountSettingsPage"),
-};
 
 export const adminNavItems: ShellNavItem[] = [
 	{
@@ -155,14 +165,19 @@ export function getShellNavSections({
 	operatorScopes: readonly PermissionId[];
 	textureLibraryEnabled?: boolean;
 }): ShellNavSection[] {
-	const visibleAccountItems = accountNavItems.filter(
+	const visibleWorkspaceItems = accountNavItems.filter(
 		(item) => item.to !== publicPaths.textureLibrary || textureLibraryEnabled,
 	);
 	const sections: ShellNavSection[] = [
 		{
-			id: "account",
-			labelKey: "shell.sections.account",
-			items: [...visibleAccountItems, personalSettingsNavItem],
+			id: "workspace",
+			labelKey: "shell.sections.workspace",
+			items: visibleWorkspaceItems,
+		},
+		{
+			id: "personal",
+			labelKey: "shell.sections.personal",
+			items: personalNavItems,
 		},
 	];
 

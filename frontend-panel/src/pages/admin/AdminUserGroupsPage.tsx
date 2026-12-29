@@ -12,7 +12,7 @@ import { AdminTableList } from "@/components/common/AdminTableList";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -160,7 +160,7 @@ export default function AdminUserGroupsPage() {
 		value === 0 ? t("admin.users.groups.unlimited") : String(value);
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				title={t("admin.users.groups.title")}
 				description={t("admin.users.groups.description")}
@@ -371,6 +371,6 @@ export default function AdminUserGroupsPage() {
 				loading={deletingBusy}
 				onConfirm={() => void confirmDelete()}
 			/>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }

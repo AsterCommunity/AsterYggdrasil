@@ -402,7 +402,7 @@ function EnumSetControl({
 							className={cn(
 								"max-w-full whitespace-normal",
 								active
-									? "dark:border-emerald-400/40 dark:bg-emerald-400/20 dark:text-emerald-100"
+									? "dark:border-primary/40 dark:bg-primary-soft dark:text-foreground"
 									: "text-muted-foreground",
 							)}
 						>
@@ -452,7 +452,7 @@ function StringEnumControl({
 						className={cn(
 							"max-w-full whitespace-normal",
 							active
-								? "dark:border-emerald-400/40 dark:bg-emerald-400/20 dark:text-emerald-100"
+								? "dark:border-primary/40 dark:bg-primary-soft dark:text-foreground"
 								: "text-muted-foreground",
 						)}
 					>

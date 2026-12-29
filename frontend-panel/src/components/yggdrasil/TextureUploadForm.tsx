@@ -1,4 +1,12 @@
-import { type DragEvent, type FormEvent, type ReactNode, useId } from "react";
+import {
+	type DragEvent,
+	type FormEvent,
+	type ReactNode,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,7 +17,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { detectSkinModelFromFile } from "@/lib/minecraftSkinModelDetection";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/stores/authStore";
 import type { MinecraftTextureModel, MinecraftTextureType } from "@/types/api";
 
 export type TextureUploadFormProps = {
@@ -68,6 +78,52 @@ export function TextureUploadForm({
 	title,
 }: TextureUploadFormProps) {
 	const { t } = useTranslation();
+	const textureQuota = useAuthStore((state) => state.user?.quotas ?? null);
+	const textureQuotaReached = textureQuota?.remaining_textures === 0;
+	const onModelChangeRef = useRef(onModelChange);
+	const [detectedModel, setDetectedModel] =
+		useState<MinecraftTextureModel | null>(null);
+	const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+
+	useEffect(() => {
+		onModelChangeRef.current = onModelChange;
+	}, [onModelChange]);
+
+	useEffect(() => {
+		let cancelled = false;
+		setDetectedModel(null);
+		if (!file || textureType !== "skin") return;
+		void detectSkinModelFromFile(file, textureType).then((model) => {
+			if (cancelled || !model) return;
+			setDetectedModel(model);
+			onModelChangeRef.current(model);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [file, textureType]);
+
+	useEffect(() => {
+		if (!file || typeof URL.createObjectURL !== "function") {
+			setPreviewUrl(null);
+			return;
+		}
+		let url: string;
+		try {
+			url = URL.createObjectURL(file);
+		} catch {
+			// Environments without a real Blob URL implementation (jsdom) just
+			// skip the thumbnail.
+			setPreviewUrl(null);
+			return;
+		}
+		setPreviewUrl(url);
+		return () => {
+			if (typeof URL.revokeObjectURL === "function") {
+				URL.revokeObjectURL(url);
+			}
+		};
+	}, [file]);
 
 	return (
 		<form className="grid gap-4" onSubmit={onSubmit}>
@@ -90,15 +146,48 @@ export function TextureUploadForm({
 					/>
 				)}
 				{textureType === "skin" ? (
-					<SegmentedChoiceField
-						label={t("profiles.model")}
-						value={model}
-						onChange={(next) => onModelChange(next as MinecraftTextureModel)}
-						options={[
-							{ label: t("profiles.defaultModel"), value: "default" },
-							{ label: t("profiles.slimModel"), value: "slim" },
-						]}
-					/>
+					<div className="grid gap-1.5">
+						<SegmentedChoiceField
+							label={t("profiles.model")}
+							value={model}
+							onChange={(next) => onModelChange(next as MinecraftTextureModel)}
+							options={[
+								{ label: t("profiles.defaultModel"), value: "default" },
+								{ label: t("profiles.slimModel"), value: "slim" },
+							]}
+						/>
+						{detectedModel ? (
+							<p role="status" className="text-xs text-muted-foreground">
+								{t(
+									detectedModel === "slim"
+										? "profiles.modelDetectedSlim"
+										: "profiles.modelDetectedDefault",
+								)}
+							</p>
+						) : null}
+					</div>
+				) : null}
+				{textureQuota && textureQuota.max_textures > 0 ? (
+					<p
+						role="status"
+						className={cn(
+							"text-xs",
+							textureQuotaReached
+								? "font-medium text-destructive"
+								: "text-muted-foreground",
+						)}
+					>
+						{textureQuotaReached
+							? t("wardrobe.quotaReached", {
+									used: textureQuota.used_textures,
+									max: textureQuota.max_textures,
+								})
+							: t("wardrobe.quotaRemaining", {
+									used: textureQuota.used_textures,
+									max: textureQuota.max_textures,
+									remaining: textureQuota.remaining_textures ?? 0,
+								})}
+					</p>
 				) : null}
 				{onNameChange ? (
 					<div className="grid gap-1.5">
@@ -118,9 +207,10 @@ export function TextureUploadForm({
 					htmlFor={fileInputId}
 					className={cn(
 						"grid cursor-pointer place-items-center rounded-lg border border-dashed px-4 py-6 text-center transition-colors",
-						"border-emerald-500/50 bg-emerald-500/5 hover:border-emerald-500 hover:bg-emerald-500/10 dark:border-emerald-400/40 dark:bg-emerald-400/5 dark:hover:border-emerald-300 dark:hover:bg-emerald-400/10",
+						"border-primary/45 bg-primary-soft/60 hover:border-primary hover:bg-primary-soft",
 						dragActive &&
-							"border-emerald-500 bg-emerald-500/15 ring-3 ring-emerald-500/20 dark:border-emerald-300 dark:bg-emerald-400/15 dark:ring-emerald-300/20",
+							"border-primary bg-primary-soft ring-3 ring-primary/20",
+						textureQuotaReached && "pointer-events-none opacity-60",
 					)}
 					onDragEnter={onDragEnter}
 					onDragOver={onDragEnter}
@@ -132,6 +222,7 @@ export function TextureUploadForm({
 						type="file"
 						accept="image/png"
 						aria-label={t("profiles.file")}
+						disabled={textureQuotaReached}
 						className="sr-only"
 						onChange={(event) =>
 							void onFileChange(event.currentTarget.files?.[0] ?? null)
@@ -139,6 +230,13 @@ export function TextureUploadForm({
 					/>
 					{file ? (
 						<span className="flex max-w-full flex-col items-center gap-1 text-sm font-medium">
+							{previewUrl ? (
+								<img
+									src={previewUrl}
+									alt={t("profiles.selectedFilePreview")}
+									className="h-20 w-20 rounded-lg bg-secondary/70 object-contain p-2 [image-rendering:pixelated]"
+								/>
+							) : null}
 							<span>{t("profiles.selectedFileLabel")}</span>
 							<span className="max-w-full break-all font-mono text-xs leading-5 text-foreground/90">
 								{file.name}
@@ -169,7 +267,9 @@ export function TextureUploadForm({
 				</Button>
 				<Button
 					type="submit"
-					disabled={submitDisabled ?? (!file || submitting)}
+					disabled={
+						(submitDisabled ?? (!file || submitting)) || textureQuotaReached
+					}
 				>
 					{submitting ? submittingLabel : submitLabel}
 				</Button>

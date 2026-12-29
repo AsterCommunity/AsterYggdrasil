@@ -18,6 +18,7 @@ const AccountAuditPage = lazyWithPreload(
 const TextureWardrobePage = lazyWithPreload(
 	() => import("@/pages/account/texture-wardrobe-page/TextureWardrobePage"),
 );
+const HelpPage = lazyWithPreload(() => import("@/pages/account/HelpPage"));
 
 export const accountRoutes = [
 	{
@@ -28,6 +29,7 @@ export const accountRoutes = [
 			{ path: accountPaths.wardrobe, element: <TextureWardrobePage /> },
 			{ path: accountPaths.audit, element: <AccountAuditPage /> },
 			{ path: accountPaths.settings, element: <AccountSettingsPage /> },
+			{ path: accountPaths.help, element: <HelpPage /> },
 			{
 				path: accountPaths.settingsSecurityCompat,
 				element: <AccountSettingsPage />,

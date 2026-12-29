@@ -5,15 +5,15 @@
 	},
 	"nav": {
 		"home": "首页",
-		"account": "工作台",
-		"backToAccount": "返回工作台",
-		"profiles": "角色档案",
+		"account": "总览",
+		"backToAccount": "返回个人空间",
+		"profiles": "玩家身份",
 		"textureLibrary": "材质库",
-		"wardrobe": "衣柜",
+		"wardrobe": "材质衣柜",
 		"accountAudit": "活动记录",
 		"launcher": "启动器",
 		"sessions": "会话",
-		"personalSettings": "个人设置",
+		"personalSettings": "账户与安全",
 		"admin": "管理",
 		"config": "配置",
 		"audit": "审计",
@@ -21,7 +21,8 @@
 		"login": "登录",
 		"logout": "退出",
 		"tos": "服务条款",
-		"privacy": "隐私政策"
+		"privacy": "隐私政策",
+		"help": "帮助与指南"
 	},
 	"common": {
 		"loading": "加载中",
@@ -32,7 +33,7 @@
 		"configReady": "配置就绪",
 		"present": "已存在",
 		"missing": "缺失",
-		"openWorkbench": "打开工作台",
+		"openWorkbench": "打开个人空间",
 		"backToHome": "返回首页",
 		"refresh": "刷新",
 		"create": "创建",
@@ -58,48 +59,65 @@
 		"openNavigation": "打开导航",
 		"expandNavigation": "展开导航",
 		"collapseNavigation": "收起导航",
-		"logoutIncomplete": "已退出本地登录，但服务端会话撤销未确认，会话可能仍然有效",
+		"logoutIncomplete": "已退出，但未能确认服务器已注销会话，请刷新重试",
 		"logoutSuccess": "已退出登录",
 		"navigationTitle": "应用导航",
 		"sections": {
-			"account": "我的空间",
+			"workspace": "工作区",
+			"personal": "个人",
 			"admin": "管理后台"
 		},
 		"routeState": {
 			"setupRequiredTitle": "需要初始化",
-			"setupRequiredDescription": "当前实例还没有完成初始化。请先创建第一个管理员账号，再打开其他页面。",
+			"setupRequiredDescription": "当前实例还没有完成初始化。请先创建第一个管理员账户，再打开其他页面",
 			"setupRequiredAction": "开始初始化",
 			"setupCompleteTitle": "初始化已完成",
-			"setupCompleteDescription": "当前实例已经完成初始化，这个初始化入口不再可用。",
+			"setupCompleteDescription": "当前实例已经完成初始化，这个初始化入口不再可用",
 			"setupCompleteAction": "前往登录",
 			"loginRequiredTitle": "需要登录",
-			"loginRequiredDescription": "请先登录，再打开工作台、角色档案、衣柜或管理工具。",
+			"loginRequiredDescription": "请先登录，再打开个人空间、玩家身份、材质衣柜或管理工具",
 			"loginRequiredAction": "前往登录",
 			"networkErrorTitle": "网络已断开",
-			"networkErrorDescription": "无法连接到服务器，当前登录状态还没有完成校验。请检查后端服务或网络连接后重试。",
+			"networkErrorDescription": "无法连接服务器，请检查网络后重试",
 			"networkErrorAction": "重试连接",
 			"serverUnreachableTitle": "无法连接服务器",
-			"serverUnreachableDescription": "启动时没能连上服务器，本地也没有可恢复的登录状态。请检查网络或后端服务后重试；登录页仍然可以直接访问。",
+			"serverUnreachableDescription": "启动时无法连接服务器，请检查网络后重试",
 			"serverUnreachableAction": "重试连接",
 			"serverUnreachableLogin": "仍要前往登录",
 			"alreadySignedInTitle": "已登录",
-			"alreadySignedInDescription": "你已经登录。打开工作台继续管理角色档案和材质。",
-			"alreadySignedInAction": "打开工作台",
+			"alreadySignedInDescription": "你已经登录。打开个人空间继续管理玩家身份和材质",
+			"alreadySignedInAction": "打开个人空间",
 			"forcePasswordChangeTitle": "需要修改密码",
-			"forcePasswordChangeDescription": "你的账号已登录，但管理员要求先修改密码。",
+			"forcePasswordChangeDescription": "你的账户已登录，但管理员要求先修改密码",
 			"forcePasswordChangeAction": "前往修改密码",
 			"adminRequiredTitle": "需要管理员权限",
-			"adminRequiredDescription": "这个区域需要管理员权限。账号、角色档案和材质操作请回到工作台处理。",
-			"adminRequiredAction": "返回工作台",
+			"adminRequiredDescription": "这个区域需要管理员权限。账户、玩家身份和材质操作请回到个人空间处理",
+			"adminRequiredAction": "返回个人空间",
 			"localeLoadFailedTitle": "内容加载失败",
-			"localeLoadFailedDescription": "该区域的语言资源加载失败，可重试或稍后再来。",
+			"localeLoadFailedDescription": "该区域的语言资源加载失败，可重试或稍后再来",
 			"localeLoadFailedRetryAction": "重试"
+		},
+		"theme": {
+			"light": "亮色",
+			"dark": "暗色",
+			"system": "跟随系统"
+		},
+		"views": {
+			"mine": "我的",
+			"admin": "管理"
+		},
+		"switchView": "切换侧栏分区",
+		"preferences": {
+			"theme": "主题",
+			"language": "语言",
+			"en": "EN",
+			"zh": "中文"
 		}
 	},
 	"footer": {
-		"description": "自建 Minecraft 身份、角色档案与材质管理。",
+		"description": "自建 Minecraft 身份、玩家身份与材质管理",
 		"navigation": "导航",
-		"copyright": "© {{year}} {{name}}。保留所有权利。"
+		"copyright": "© {{year}} {{name}}。保留所有权利"
 	},
 	"admin": {
 		"pagination": {
@@ -110,6 +128,8 @@
 			"pageSizeOption": "{{count}} 条/页",
 			"previous": "上一页",
 			"previousDisabled": "已经是第一页"
-		}
+		},
+		"showFilters": "筛选",
+		"clearFilters": "清空"
 	}
 }

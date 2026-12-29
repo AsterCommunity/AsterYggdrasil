@@ -11,6 +11,7 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { MinecraftSkinAvatar } from "@/components/yggdrasil/MinecraftSkinAvatar";
 import { cn } from "@/lib/utils";
 import type {
 	MinecraftWardrobeTextureMetadata,
@@ -28,6 +29,7 @@ export function WardrobeBindDialog({
 	onSubmitBind,
 	profiles,
 	profileQuery,
+	profileSkinUrls,
 	selectedProfileId,
 	submitting,
 }: {
@@ -41,6 +43,7 @@ export function WardrobeBindDialog({
 	onSubmitBind: () => void;
 	profiles: YggdrasilProfile[];
 	profileQuery: string;
+	profileSkinUrls: Record<string, string | null>;
 	selectedProfileId: string;
 	submitting: boolean;
 }) {
@@ -83,12 +86,19 @@ export function WardrobeBindDialog({
 										key={profile.id}
 										type="button"
 										className={cn(
-											"grid w-full gap-1 px-3 py-3 text-left transition-colors hover:bg-accent/35",
+											"flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-accent/35",
 											selectedProfileId === profile.id && "bg-accent/50",
 										)}
 										onClick={() => onProfileSelect(profile.id)}
 									>
-										<span className="flex min-w-0 items-center gap-2">
+										<MinecraftSkinAvatar
+											name={profile.name}
+											imageTestId={`wardrobe-bind-avatar-image-${profile.id}`}
+											skinUrl={profileSkinUrls[profile.id] ?? null}
+											testId={`wardrobe-bind-avatar-${profile.id}`}
+											className="size-10"
+										/>
+										<span className="flex min-w-0 flex-1 items-center gap-2">
 											<span className="truncate font-medium">
 												{profile.name}
 											</span>

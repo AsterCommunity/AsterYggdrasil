@@ -31,3 +31,7 @@ frontend-panel/coverage/
 docs/node_modules/
 docs/dist/
 docs/.astro/
+
+# Local Python bytecode
+__pycache__/
+*.pyc

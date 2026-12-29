@@ -89,14 +89,21 @@ describe("http transport errors", () => {
 			message: "token invalid",
 		});
 	});
-});
 
-describe("csrf header attachment", () => {
-	afterEach(() => {
-		setCsrfCookieName(null);
-		// biome-ignore lint/suspicious/noDocumentCookie: jsdom tests need direct cookie mutation.
-		document.cookie =
-			"ygg-csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+	it("does not classify unknown backend envelope codes as ApiError", async () => {
+		api.client.defaults.adapter = () =>
+			Promise.reject(
+				new AxiosError("failed", "ERR_BAD_RESPONSE", undefined, null, {
+					config: { headers: {} } as never,
+					data: { code: "remote.dynamic", msg: "denied" },
+					headers: {},
+					status: 400,
+					statusText: "",
+				}),
+			);
+
+		const error = await api.get("/unknown").catch((caught) => caught);
+		expect(error).not.toBeInstanceOf(ApiError);
 	});
 
 	it("attaches the csrf header on unsafe methods", async () => {

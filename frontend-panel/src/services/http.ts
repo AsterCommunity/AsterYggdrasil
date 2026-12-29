@@ -8,11 +8,12 @@ import axios, { AxiosHeaders } from "axios";
 import { config } from "@/config/app";
 import { peerRefreshFailureKind } from "@/lib/crossTabRefresh";
 import { skipTokenRefreshApiPaths } from "@/router/routePaths";
-import type { ApiResponse, AsterErrorCode } from "@/types/api";
+import type { ApiResponse } from "@/types/api";
+import { type ApiErrorCode, isApiErrorCode } from "@/types/apiErrorCode";
 import { CSRF_HEADER_NAME, getCsrfToken, hasCsrfCookieName } from "./csrf";
 
 type FrontendTransportErrorCode = "network_error" | "request_timeout";
-export type ApiClientErrorCode = AsterErrorCode | FrontendTransportErrorCode;
+export type ApiClientErrorCode = ApiErrorCode | FrontendTransportErrorCode;
 
 const client: AxiosInstance = axios.create({
 	baseURL: config.apiBaseUrl,
@@ -89,18 +90,18 @@ function extractApiError(error: unknown): ApiError | null {
 			: null;
 	const data = response && "data" in response ? response.data : null;
 	if (!isApiEnvelope(data)) return null;
-	if (typeof data.code !== "string" || typeof data.msg !== "string") {
+	if (
+		typeof data.code !== "string" ||
+		!isApiErrorCode(data.code) ||
+		typeof data.msg !== "string"
+	) {
 		return null;
 	}
 
-	return new ApiError(
-		data.code as AsterErrorCode,
-		data.msg || "API request failed",
-		{
-			...normalizeApiErrorInfo(data.error),
-			retryAfterSeconds: retryAfterSeconds(response),
-		},
-	);
+	return new ApiError(data.code, data.msg || "API request failed", {
+		...normalizeApiErrorInfo(data.error),
+		retryAfterSeconds: retryAfterSeconds(response),
+	});
 }
 
 /** The whole seconds of a response's `Retry-After`; an HTTP date is not read. */
@@ -277,12 +278,6 @@ function suppressHeader(request: InternalAxiosRequestConfig, name: string) {
 
 	request.headers = AxiosHeaders.from(request.headers ?? {});
 	request.headers.set(name, false);
-}
-
-export function formatUnknownError(error: unknown): string {
-	if (error instanceof Error && error.message) return error.message;
-	if (typeof error === "string" && error.trim()) return error;
-	return "Request failed";
 }
 
 async function unwrap<T>(

@@ -1,16 +1,10 @@
-import {
-	type FormEvent,
-	useCallback,
-	useEffect,
-	useMemo,
-	useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useTextureTagPager } from "@/hooks/useTextureTagPager";
-import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { textureTagStore } from "@/stores/textureTagStore";
@@ -22,6 +16,7 @@ import type {
 } from "@/types/api";
 
 const TAG_FILTER_APPLY_DEBOUNCE_MS = 240;
+const LIBRARY_SEARCH_DEBOUNCE_MS = 300;
 
 function sameNumberArray(left: number[], right: number[]) {
 	return (
@@ -45,16 +40,19 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 	const [tagSearchMethod, setTagSearchMethod] =
 		useState<TextureTagSearchMethod>("all");
 	const [query, setQuery] = useState("");
-	const [appliedQuery, setAppliedQuery] = useState("");
 	const [pageSize, setPageSize] = useState<number>(defaultPageSize);
 	const serverName = branding.title || t("home.titleFallback");
+	const debouncedQuery = useDebouncedValue(
+		query.trim(),
+		LIBRARY_SEARCH_DEBOUNCE_MS,
+	);
 
 	const tagPager = useTextureTagPager({
 		loadPage: (params) =>
 			textureTagStore.getPublicTextureTagPage(params, () =>
 				yggdrasilService.listPublicTextureLibraryTags(params),
 			),
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 		retainedTagIds: draftTagIds,
 	});
 	const {
@@ -75,7 +73,7 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 				after_updated_at: cursor?.value,
 				after_id: cursor?.id,
 				after_rank: cursor?.rank ?? undefined,
-				q: appliedQuery.trim() || undefined,
+				q: debouncedQuery || undefined,
 				texture_type: textureType === "all" ? undefined : textureType,
 				tag_ids: selectedTagIds.length > 0 ? selectedTagIds : undefined,
 				tag_search_method:
@@ -87,7 +85,7 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 				total: page.total,
 			};
 		},
-		[appliedQuery, pageSize, selectedTagIds, tagSearchMethod, textureType],
+		[debouncedQuery, pageSize, selectedTagIds, tagSearchMethod, textureType],
 	);
 	const list = useCursorList<
 		PublicTextureLibraryTextureMetadata,
@@ -95,18 +93,20 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 	>({
 		deps: [
 			pageSize,
-			appliedQuery,
+			debouncedQuery,
 			textureType,
 			selectedTagIds,
 			tagSearchMethod,
 		],
 		enabled: textureLibraryEnabled,
 		loadPage: loadTexturePage,
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 	});
 	const { loading, total } = list;
 	const textures = list.items;
 	const resetCursor = list.reset;
+	const searchBusy =
+		query.trim() !== debouncedQuery || (loading && Boolean(debouncedQuery));
 
 	// Draft tag selections commit after a short debounce so quick toggles
 	// collapse into one request.
@@ -133,14 +133,9 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 		[tags, draftTagIds],
 	);
 
-	function submitSearch(event: FormEvent<HTMLFormElement>) {
-		event.preventDefault();
-		// appliedQuery is a list dep, so the list resets itself.
-		setAppliedQuery(query);
-	}
-
-	function clearTagFilter() {
+	function clearFilters() {
 		setDraftTagIds([]);
+		setTextureType("all");
 	}
 
 	function changeTagSearchMethod(nextMethod: TextureTagSearchMethod) {
@@ -159,19 +154,19 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 			resetCursor();
 		},
 		changeTagSearchMethod,
-		clearTagFilter,
+		clearFilters,
 		currentPage,
 		list,
 		loading,
 		pageSize,
 		query,
+		searchBusy,
 		searchTags,
 		selectedTags,
 		serverName,
 		setDraftTagIds,
 		setQuery,
 		setTagFilterOpen,
-		submitSearch,
 		tagFilterOpen,
 		tagLoading,
 		tagSearchMethod,

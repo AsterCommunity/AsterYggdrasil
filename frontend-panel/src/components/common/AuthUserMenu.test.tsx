@@ -8,6 +8,10 @@ import type { AuthUserInfo } from "@/types/api";
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({
 		t: (key: string) => key,
+		i18n: {
+			language: "en-US",
+			changeLanguage: vi.fn(),
+		},
 	}),
 }));
 

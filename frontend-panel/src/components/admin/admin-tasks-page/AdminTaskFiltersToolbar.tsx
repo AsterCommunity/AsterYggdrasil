@@ -1,4 +1,4 @@
-import { AdminFilterToolbar } from "@/components/common/AdminFilterToolbar";
+import { FilterToolbar } from "@/components/common/FilterToolbar";
 import {
 	Select,
 	SelectContent,
@@ -25,27 +25,31 @@ export function AdminTaskFiltersToolbar({
 	statusLabel,
 }: AdminTaskFiltersToolbarProps) {
 	return (
-		<AdminFilterToolbar
+		<FilterToolbar
 			activeFilterCount={activeFilterCount}
-			inline
 			onResetFilters={onResetFilters}
 		>
-			<Select
-				items={statusOptions}
-				value={statusFilter}
-				onValueChange={onStatusChange}
-			>
-				<SelectTrigger width="compact" aria-label={statusLabel}>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent align="start">
-					{statusOptions.map((option) => (
-						<SelectItem key={option.value} value={option.value}>
-							{option.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</AdminFilterToolbar>
+			<div className="grid gap-1.5">
+				<div className="text-xs font-medium text-muted-foreground">
+					{statusLabel}
+				</div>
+				<Select
+					items={statusOptions}
+					value={statusFilter}
+					onValueChange={onStatusChange}
+				>
+					<SelectTrigger width="full" aria-label={statusLabel}>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent align="start">
+						{statusOptions.map((option) => (
+							<SelectItem key={option.value} value={option.value}>
+								{option.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+		</FilterToolbar>
 	);
 }

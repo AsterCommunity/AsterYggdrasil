@@ -266,6 +266,113 @@ async fn profile_quota_blocks_new_profiles_and_zero_is_unlimited() {
 }
 
 #[actix_web::test]
+async fn auth_me_reports_remaining_profile_and_texture_quotas() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let admin_access = setup_admin!(app);
+    let admin_id = common::accounts::account_by_identifier(&state, "admin")
+        .await
+        .unwrap()
+        .id();
+
+    // Unlimited by default: remaining stays null.
+    let req = crate::common::request::get()
+        .uri("/api/v1/auth/me")
+        .insert_header(common::bearer_header(&admin_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let me: Value = test::read_body_json(resp).await;
+    let quotas = &me["data"]["quotas"];
+    assert_eq!(quotas["max_profiles"], 0);
+    assert_eq!(quotas["max_textures"], 0);
+    assert_eq!(quotas["used_profiles"], 0);
+    assert_eq!(quotas["used_textures"], 0);
+    assert!(quotas["remaining_profiles"].is_null());
+    assert!(quotas["remaining_textures"].is_null());
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/admin/user-groups")
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(serde_json::json!({
+            "name": "Quota Visible",
+            "max_profiles": 2,
+            "max_textures": 2
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let group_body: Value = test::read_body_json(resp).await;
+    let group_id = group_body["data"]["id"].as_i64().unwrap();
+
+    let req = crate::common::request::patch()
+        .uri(&format!("/api/v1/admin/users/{admin_id}"))
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(serde_json::json!({ "user_group_id": group_id }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    create_profile!(app, &admin_access, "QuotaVisible");
+    let skin = png_texture_with_color(64, 64, image::Rgba([11, 22, 33, 255]));
+    let resp = upload_wardrobe_texture_req!(app, &admin_access, "skin", Some("default"), &skin);
+    assert_eq!(resp.status(), 200);
+
+    let req = crate::common::request::get()
+        .uri("/api/v1/auth/me")
+        .insert_header(common::bearer_header(&admin_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let me: Value = test::read_body_json(resp).await;
+    let quotas = &me["data"]["quotas"];
+    assert_eq!(quotas["max_profiles"], 2);
+    assert_eq!(quotas["max_textures"], 2);
+    assert_eq!(quotas["used_profiles"], 1);
+    assert_eq!(quotas["used_textures"], 1);
+    assert_eq!(quotas["remaining_profiles"], 1);
+    assert_eq!(quotas["remaining_textures"], 1);
+
+    create_profile!(app, &admin_access, "QuotaVisibleTwo");
+    let skin_two = png_texture_with_color(64, 64, image::Rgba([44, 55, 66, 255]));
+    let resp = upload_wardrobe_texture_req!(app, &admin_access, "skin", Some("default"), &skin_two);
+    assert_eq!(resp.status(), 200);
+
+    let req = crate::common::request::get()
+        .uri("/api/v1/auth/me")
+        .insert_header(common::bearer_header(&admin_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    let me: Value = test::read_body_json(resp).await;
+    let quotas = &me["data"]["quotas"];
+    assert_eq!(quotas["used_profiles"], 2);
+    assert_eq!(quotas["used_textures"], 2);
+    assert_eq!(quotas["remaining_profiles"], 0);
+    assert_eq!(quotas["remaining_textures"], 0);
+
+    // Zero limits mean unlimited and flip remaining back to null.
+    let req = crate::common::request::patch()
+        .uri(&format!("/api/v1/admin/user-groups/{group_id}"))
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(serde_json::json!({ "max_profiles": 0, "max_textures": 0 }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    let req = crate::common::request::get()
+        .uri("/api/v1/auth/me")
+        .insert_header(common::bearer_header(&admin_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    let me: Value = test::read_body_json(resp).await;
+    let quotas = &me["data"]["quotas"];
+    assert_eq!(quotas["max_profiles"], 0);
+    assert_eq!(quotas["max_textures"], 0);
+    assert!(quotas["remaining_profiles"].is_null());
+    assert!(quotas["remaining_textures"].is_null());
+}
+
+#[actix_web::test]
 async fn texture_quota_applies_to_wardrobe_launcher_and_library_copy_without_counting_reuse() {
     let state = setup_yggdrasil().await;
     let app = create_test_app!(state.clone());

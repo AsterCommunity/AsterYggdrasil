@@ -5,7 +5,7 @@ import { profileTextureStore } from "./profileTextureStore";
 function texture(
 	id: number,
 	textureType: "skin" | "cape",
-	source: "bound" | "wardrobe",
+	source: "bound" | "default" | "wardrobe",
 ): MinecraftTextureMetadata {
 	return {
 		id,
@@ -94,7 +94,18 @@ describe("profileTextureStore", () => {
 		expect(loader).toHaveBeenCalledTimes(1);
 	});
 
-	it("returns null when no bound skin exists", async () => {
+	it("falls back to the default skin url when no bound skin exists", async () => {
+		const loader = loaderReturning([
+			texture(1, "skin", "wardrobe"),
+			texture(2, "skin", "default"),
+		]);
+
+		expect(
+			await profileTextureStore.getProfileSkinTextureUrl("uuid-1", loader),
+		).toBe("https://textures.example/2.png");
+	});
+
+	it("returns null when neither a bound nor a default skin exists", async () => {
 		const loader = loaderReturning([texture(1, "skin", "wardrobe")]);
 
 		expect(

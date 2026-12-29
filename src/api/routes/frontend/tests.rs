@@ -303,7 +303,7 @@ async fn app_directory_replaces_embedded_build_wholesale() {
     // The built-in landing is the app's own public pages: `/` and the texture
     // library serve the same (replaced) app shell, with the authlib-injector
     // header.
-    for uri in ["/", "/textures"] {
+    for uri in ["/", "/textures", "/tos", "/privacy"] {
         let resp = call(&app, Method::GET, uri).await;
         assert_eq!(resp.status(), StatusCode::OK, "{uri}");
         assert_eq!(header_value(&resp, ALI), Some("/api/yggdrasil/"), "{uri}");

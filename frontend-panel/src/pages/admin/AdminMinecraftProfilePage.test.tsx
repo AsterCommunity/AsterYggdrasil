@@ -51,20 +51,17 @@ vi.mock("@/components/yggdrasil/MinecraftPreview", () => ({
 	MinecraftPreview: ({
 		capeUrl,
 		label,
-		model,
 		playerName,
 		skinUrl,
 	}: {
 		capeUrl?: string | null;
 		label: string;
-		model?: "default" | "slim";
 		playerName?: string | null;
 		skinUrl?: string | null;
 	}) => (
 		<div
 			data-testid="minecraft-preview"
 			data-cape-url={capeUrl ?? ""}
-			data-model={model ?? ""}
 			data-player-name={playerName ?? ""}
 			data-skin-url={skinUrl ?? ""}
 		>
@@ -177,12 +174,12 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "Rename profile",
+				name: "Rename identity",
 			}),
 		);
 
 		const dialog = screen.getByRole("dialog");
-		const input = within(dialog).getByLabelText("Profile name");
+		const input = within(dialog).getByLabelText("Player name");
 		expect(input).toHaveValue("AdminOld");
 		fireEvent.change(input, { target: { value: " AdminNew " } });
 		fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -196,7 +193,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		expect(
 			await screen.findByRole("heading", { level: 1, name: "AdminNew" }),
 		).toBeInTheDocument();
-		expect(toastMock.success).toHaveBeenCalledWith("Profile renamed");
+		expect(toastMock.success).toHaveBeenCalledWith("Identity renamed");
 	});
 
 	it("uses the shared preview panel with bound skin and cape textures", async () => {
@@ -216,12 +213,11 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		renderPage();
 
 		const preview = await screen.findByTestId("minecraft-preview");
-		expect(preview).toHaveTextContent("Profile preview");
+		expect(preview).toHaveTextContent("Identity preview");
 		expect(preview).toHaveAttribute("data-player-name", "AdminOld");
 		expect(preview).toHaveAttribute("data-skin-url", "/textures/skin.png");
 		expect(preview).toHaveAttribute("data-cape-url", "/textures/cape.png");
-		expect(preview).toHaveAttribute("data-model", "default");
-		expect(screen.getByText("Profile record")).toBeInTheDocument();
+		expect(screen.getByText("Identity record")).toBeInTheDocument();
 		expect(screen.getByText("Bound textures")).toBeInTheDocument();
 		expect(screen.getByText("Bound Skin")).toBeInTheDocument();
 		expect(screen.getByText("Bound Cape")).toBeInTheDocument();
@@ -259,7 +255,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		}
 	});
 
-	it("uses the bound skin model for slim profile previews", async () => {
+	it("passes the bound slim skin texture to the profile preview", async () => {
 		adminMinecraftProfileServiceMock.listTextures.mockResolvedValueOnce([
 			texture({
 				texture_model: "slim",
@@ -271,8 +267,8 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		renderPage();
 
 		expect(await screen.findByTestId("minecraft-preview")).toHaveAttribute(
-			"data-model",
-			"slim",
+			"data-skin-url",
+			"/textures/slim-skin.png",
 		);
 	});
 
@@ -282,13 +278,13 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "Delete profile",
+				name: "Delete identity",
 			}),
 		);
 
 		expect(
 			screen.getByRole("dialog", {
-				name: "Delete this Minecraft profile?",
+				name: "Delete this Minecraft identity?",
 			}),
 		).toBeInTheDocument();
 	});
@@ -331,7 +327,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		}
 		expect(
 			screen.getByRole("button", {
-				name: "Rename profile",
+				name: "Rename identity",
 			}),
 		).toHaveClass("w-full", "sm:w-auto");
 	});
@@ -342,12 +338,12 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "Rename profile",
+				name: "Rename identity",
 			}),
 		);
 
 		let dialog = screen.getByRole("dialog");
-		fireEvent.change(within(dialog).getByLabelText("Profile name"), {
+		fireEvent.change(within(dialog).getByLabelText("Player name"), {
 			target: { value: "" },
 		});
 		expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
@@ -360,7 +356,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "Rename profile",
+				name: "Rename identity",
 			}),
 		);
 		dialog = screen.getByRole("dialog");
@@ -378,11 +374,11 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
 			screen.getByRole("button", {
-				name: "Rename profile",
+				name: "Rename identity",
 			}),
 		);
 		const dialog = screen.getByRole("dialog");
-		fireEvent.change(within(dialog).getByLabelText("Profile name"), {
+		fireEvent.change(within(dialog).getByLabelText("Player name"), {
 			target: { value: "TakenName" },
 		});
 		fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));

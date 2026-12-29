@@ -1,43 +1,79 @@
 {
 	"home": {
 		"badge": "Yggdrasil API",
-		"heroEyebrow": "Built for Minecraft",
+		"heroEyebrow": "Minecraft skin site",
 		"titleFallback": "AsterYggdrasil",
 		"loginRegister": "Login / Register",
-		"heroTitlePrefix": "Your Minecraft",
-		"heroTitleAccent": "identity and skin hub",
-		"subtitle": "Self-hosted Minecraft skin site and authlib-injector compatible authentication server.",
-		"heroCopy": "AsterYggdrasil provides secure, stable, and fast Yggdrasil authentication with easy skin management for a complete Minecraft experience.",
+		"heroTitlePrefix": "Your identity, your world",
+		"heroTitleAccent": "Yours to define",
+		"subtitle": "Self-hosted Minecraft skin site and authlib-injector compatible authentication server",
+		"heroCopy": "Manage your Minecraft identities, customize your look, and explore creative work from the community.",
 		"primaryAction": "Get started",
 		"textureLibraryAction": "Public texture library",
-		"consoleAction": "Enter console",
+		"consoleAction": "Open personal space",
 		"apiRoot": "API Root",
 		"skinDomains": "skinDomains",
 		"textureTypeSkin": "Skin",
 		"textureTypeCape": "Cape",
-		"featureSecureTitle": "Safe and reliable",
-		"featureSecureDescription": "Yggdrasil-compatible authentication keeps account access controlled.",
-		"featureProfilesTitle": "Player profiles",
-		"featureProfilesDescription": "Keep Minecraft names, UUIDs, and account ownership under your own service.",
-		"featureTexturesTitle": "Skin management",
-		"featureTexturesDescription": "Upload, manage, and share Minecraft skins and capes after signing in.",
-		"featureAuthTitle": "Launcher authentication",
-		"featureAuthDescription": "Use site accounts for authlib-injector compatible launcher login.",
-		"featureStableTitle": "Fast and stable",
-		"featureStableDescription": "Low-latency authentication paths are designed for high availability.",
-		"featureControlTitle": "Managed by admins",
-		"featureControlDescription": "Runtime settings, keys, and audit records stay behind the admin workbench.",
-		"audienceHeadlinePrefix": "Built for",
-		"audienceHeadlineAccent": "Minecraft players",
-		"audienceDescription": "Whether you run a server, build integrations, or just want a clean skin workflow, AsterYggdrasil keeps the core tools close at hand.",
-		"audienceServerTitle": "Server support",
-		"audienceServerDescription": "Provide reliable Yggdrasil authentication for Minecraft server operators.",
-		"audienceDeveloperTitle": "Developer friendly",
-		"audienceDeveloperDescription": "Clear API endpoints and integration values make deployment easier.",
-		"audienceSkinTitle": "Skin ecosystem",
-		"audienceSkinDescription": "Rich skin and cape management helps players express their style.",
-		"audienceCommunityTitle": "Community driven",
-		"audienceCommunityDescription": "Support shared communities with controlled account and profile workflows."
+		"featureSecureTitle": "Account security",
+		"featureSecureDescription": "Use Yggdrasil launcher sign-in without sharing your site password.",
+		"featureProfilesTitle": "Player identities",
+		"featureProfilesDescription": "Manage Minecraft player names, UUIDs, and which account they belong to.",
+		"featureTexturesTitle": "Skins and capes",
+		"featureTexturesDescription": "Upload skins and capes, bind them to an identity, or share them in the public library.",
+		"featureAuthTitle": "Launcher sign-in",
+		"featureAuthDescription": "Use your site account in any authlib-injector compatible launcher.",
+		"featureStableTitle": "Self-hosted",
+		"featureStableDescription": "Authentication requests are served by this instance, not a third party.",
+		"featureControlTitle": "Admin area",
+		"featureControlDescription": "Runtime settings, keys, and audit records live in the admin area.",
+		"audienceHeadlinePrefix": "For",
+		"audienceHeadlineAccent": "Minecraft players and admins",
+		"audienceDescription": "Run a server, build a launcher, or just want a new skin. The same site covers all three.",
+		"audienceServerTitle": "Server access",
+		"audienceServerDescription": "Servers can use this site for authlib-injector authentication.",
+		"audienceDeveloperTitle": "API and docs",
+		"audienceDeveloperDescription": "Yggdrasil protocol endpoints and setup guides.",
+		"audienceSkinTitle": "Wardrobe",
+		"audienceSkinDescription": "Keep your skins in the wardrobe and find others in the public library.",
+		"audienceCommunityTitle": "Public sharing",
+		"audienceCommunityDescription": "Submit finished textures to the public library so other players can copy them to their wardrobe.",
+		"quickConnectTitle": "Add to your launcher",
+		"quickConnectDescription": "Paste the API Root into an authlib-injector compatible launcher",
+		"featuresTitle": "What's included",
+		"learnMore": "Learn more",
+		"navFeatures": "Features",
+		"navDocs": "Docs",
+		"navCommunity": "Community",
+		"valueTitle": "More than just a skin server",
+		"valueDescription": "AsterYggdrasil gives you a place to manage your Minecraft identities, customize your appearance, and connect with a world of community-created textures.",
+		"valueIdentityTitle": "Your Identity",
+		"valueIdentityDescription": "Manage the Minecraft player identities that belong to you.",
+		"valueAppearanceTitle": "Your Appearance",
+		"valueAppearanceDescription": "Keep your skins, capes, and personal look in one place.",
+		"valueCommunityTitle": "Your Community",
+		"valueCommunityDescription": "Explore and share textures made by the community.",
+		"authTitle": "Your identity, everywhere you play",
+		"authDescription": "Connect your launcher to the game world and carry one identity across every session.",
+		"authServiceTitle": "A dedicated authentication service",
+		"authServiceDescription": "Compatible launchers sign in through authlib-injector against this Yggdrasil service.",
+		"authProfilesTitle": "Your own player profiles",
+		"authProfilesDescription": "Manage player identities, UUIDs, and the look attached to each one.",
+		"authDocsAction": "Learn how to configure your launcher",
+		"communityTitle": "Explore the Community",
+		"communityDescription": "Find skins and capes shared by other players and copy them into your own wardrobe.",
+		"communityExploreAction": "Explore the texture library",
+		"communityEmpty": "No community textures to display yet.",
+		"footerTitle": "Your world is waiting.",
+		"footerDescription": "Start building your own Minecraft identity space.",
+		"footerAction": "Get started with AsterYggdrasil",
+		"footerTagline": "Building useful things, together.",
+		"footerGithub": "GitHub",
+		"footerDocs": "Documentation",
+		"footerSecurity": "Security",
+		"footerCommunity": "Community",
+		"footerCopyright": "© {{year}} AsterCommunity. All rights reserved.",
+		"footerMade": "Made with care by AsterCommunity"
 	},
 	"legal": {
 		"common": {
@@ -49,19 +85,19 @@
 			"pageTitle": "Terms of Service",
 			"badge": "Site rules",
 			"heading": "Terms of Service",
-			"lead": "By using this site account, Minecraft profiles, texture wardrobe, public texture library, or Yggdrasil authentication endpoints, you agree to these Terms of Service and any supplemental rules published by the site administrators.",
+			"lead": "By using this site account, Minecraft identities, wardrobe, public texture library, or Yggdrasil authentication endpoints, you agree to these Terms of Service and any supplemental rules published by the site administrators.",
 			"sections": {
 				"scope": {
 					"title": "1. Service Scope and Status",
 					"body": {
-						"0": "This site provides a self-hosted Minecraft skin site, account workbench, player profile management, texture upload and preview, public texture library, and authlib-injector compatible Yggdrasil authentication. The exact available features depend on the configuration enabled by this site's administrators.",
+						"0": "This site provides a self-hosted Minecraft skin site, personal space, player identity management, texture upload and preview, public texture library, and authlib-injector compatible Yggdrasil authentication. The exact available features depend on the configuration enabled by this site's administrators.",
 						"1": "This site is not an official Mojang, Microsoft, or Minecraft service and does not replace the official account system. Minecraft names, trademarks, game clients, official skin services, and related assets remain owned by their respective rights holders."
 					}
 				},
 				"account": {
 					"title": "2. Accounts, Invitations, and Credentials",
 					"body": {
-						"0": "You should use an email address, username, password, passkey, external login identity, or invitation link that you control. You are responsible for player profiles, launcher sessions, texture uploads, reports, and administration actions made through your account.",
+						"0": "Use an email address, username, password, passkey, external login identity, or invitation link that you control. You are responsible for player identities, launcher sessions, texture uploads, reports, and administration actions made through your account.",
 						"1": "Do not impersonate others, steal accounts, share sensitive credentials, sell accounts, register in bulk, abuse invitations, bypass CAPTCHA or access controls, or use automated requests in a way that harms authentication, texture delivery, mail, or background task stability.",
 						"2": "Administrators may require password changes or email verification, revoke sessions, disable accounts, revoke invitations, adjust user roles, or restrict operator scopes according to the site's security policy."
 					}
@@ -69,16 +105,16 @@
 				"profiles": {
 					"title": "3. Minecraft Player Profiles",
 					"body": {
-						"0": "You may create, rename, or delete Minecraft player profiles under your account. Profile names, UUIDs, bound textures, and audit records are used for launcher login, server session verification, and public profile presentation.",
-						"1": "Profile names must not impersonate others, create confusion, violate community rules, or infringe third-party rights. Administrators may rename, freeze, or delete profiles for security, compliance, abuse handling, or dispute resolution; renames and deletion may invalidate related Yggdrasil tokens."
+						"0": "You may create, rename, or delete Minecraft player identities under your account. Identity names, UUIDs, bound textures, and audit records are used for launcher login, server session verification, and public identity presentation.",
+						"1": "Identity names must not impersonate others, create confusion, violate community rules, or infringe third-party rights. Administrators may rename, freeze, or delete profiles for security, compliance, abuse handling, or dispute resolution; renames and deletion may invalidate related Yggdrasil tokens."
 					}
 				},
 				"textures": {
-					"title": "4. Texture Wardrobe and Uploaded Content",
+					"title": "4. Wardrobe and Uploaded Content",
 					"body": {
 						"0": "Skins, capes, avatars, or other image content you upload should be content you are allowed to use, and must satisfy this site's validation rules for file size, MIME type, PNG format, dimensions, model type, name, and tags.",
 						"1": "Do not upload content that is illegal, infringing, malicious, hateful, harassing, sexual, threatening, doxxing, misleadingly impersonating, or clearly harmful to the community experience.",
-						"2": "Textures may be private or public depending on your settings, bound profiles, public library status, and administrator actions. To let Minecraft clients, launchers, and servers read them correctly, bound or public texture URLs may be publicly accessible, previewed, cached, or copied."
+						"2": "Textures may be private or public depending on your settings, bound identities, public library status, and administrator actions. To let Minecraft clients, launchers, and servers read them correctly, bound or public texture URLs may be publicly accessible, previewed, cached, or copied."
 					}
 				},
 				"library": {
@@ -94,7 +130,7 @@
 					"body": {
 						"0": "This site's Yggdrasil endpoints, authlib-injector add-server URI, texture signatures, sessionserver lookups, join/hasJoined checks, and launcher upload endpoints are provided only for compatible Minecraft launchers, clients, servers, and related tools.",
 						"1": "Do not disclose access tokens, client tokens, browser sessions, passkeys, or other authentication material to others. Do not forge requests, replay tokens, bypass rate limits, scan private endpoints, or interfere with other players' login flow.",
-						"2": "Protocol compatibility may change with Minecraft, authlib-injector, or this site. Administrators may limit, pause, refresh, or invalidate sessions for security, maintenance, key rotation, profile changes, or abuse handling."
+						"2": "Protocol compatibility may change with Minecraft, authlib-injector, or this site. Administrators may limit, pause, refresh, or invalidate sessions for security, maintenance, key rotation, identity changes, or abuse handling."
 					}
 				},
 				"security": {
@@ -116,13 +152,13 @@
 					"title": "9. Changes to These Terms",
 					"body": {
 						"0": "Administrators may update these terms as features, deployment environments, community rules, security requirements, or legal requirements change. Material changes should be announced through the site interface, notices, or community channels.",
-						"1": "If you do not agree with updated terms, stop using the site and contact an administrator about your account, player profiles, textures, public library entries, or other related data."
+						"1": "If you do not agree with updated terms, stop using the site and contact an administrator about your account, player identities, textures, public library entries, or other related data."
 					}
 				},
 				"contact": {
 					"title": "10. Contact and Disputes",
 					"body": {
-						"0": "Questions about accounts, texture rights, report handling, data requests, or security issues should be directed to this site's administrators with enough information to locate the issue, such as account name, profile UUID, texture ID, report ID, or time of occurrence.",
+						"0": "Questions about accounts, texture rights, report handling, data requests, or security issues should go to this site's administrators with enough information to locate the issue, such as account name, identity UUID, texture ID, report ID, or time of occurrence.",
 						"1": "These terms are site service rules and are not legal advice. If the administrators publish more specific community rules, server rules, or compliance notices, those rules should be read together with these terms."
 					}
 				}
@@ -132,13 +168,13 @@
 			"pageTitle": "Privacy Policy",
 			"badge": "Data notice",
 			"heading": "Privacy Policy",
-			"lead": "This policy explains what data this site handles for account login, Minecraft player profiles, texture hosting, the public texture library, report review, and Yggdrasil protocol compatibility.",
+			"lead": "This policy explains what data this site handles for account login, Minecraft player identities, texture hosting, the public texture library, report review, and Yggdrasil protocol compatibility.",
 			"sections": {
 				"collected": {
 					"title": "1. Data We Process",
 					"body": {
 						"0": "This site may store usernames, email addresses, email verification status, password hashes, roles, operator scopes, avatars, language preferences, account status, invitation records, and security settings.",
-						"1": "This site may store Minecraft player profile names, UUIDs, profile ownership, skin and cape bindings, texture files, texture names, types, models, hashes, dimensions, MIME types, tags, visibility, public library status, review notes, report reasons, and report handling records.",
+						"1": "This site may store Minecraft player identity names, UUIDs, identity ownership, skin and cape bindings, texture files, texture names, types, models, hashes, dimensions, MIME types, tags, visibility, public library status, review notes, report reasons, and report handling records.",
 						"2": "The server may also record IP addresses, user agents, request times, request paths, login sessions, necessary Yggdrasil token verification data, administration actions, error logs, background task state, mail delivery records, and audit events."
 					}
 				},
@@ -152,21 +188,21 @@
 				"profilesTextures": {
 					"title": "3. Player Profile and Texture Data",
 					"body": {
-						"0": "Player profile and texture data is used so launchers, Minecraft clients, and servers can identify your character, read skins and capes, verify sessionserver responses, and display preview and management state in the workbench.",
+						"0": "Player identity and texture data is used so launchers, Minecraft clients, and servers can identify your character, read skins and capes, verify sessionserver responses, and display preview and management state in the personal space.",
 						"1": "Texture previews, avatar rendering, image validation, and public library display may produce derived images, cache entries, or statistics. Deletion, rename, or unpublishing actions may not immediately disappear from every client cache, browser cache, or reverse proxy cache."
 					}
 				},
 				"use": {
 					"title": "4. How Data Is Used",
 					"body": {
-						"0": "This data is used for account registration and login, invitation acceptance, password reset, email verification, passkey management, external login linking, launcher authentication, profile management, texture upload, texture delivery, public library review, report handling, permission control, notifications, security audit, and troubleshooting.",
+						"0": "This data is used for account registration and login, invitation acceptance, password reset, email verification, passkey management, external login linking, launcher authentication, identity management, texture upload, texture delivery, public library review, report handling, permission control, notifications, security audit, and troubleshooting.",
 						"1": "Administrators should not use data for purposes unrelated to site identity, texture, authentication, community governance, and service operations unless you have consented, it is necessary to protect users or the service, or the law requires it."
 					}
 				},
 				"public": {
 					"title": "5. Publicly Visible Information",
 					"body": {
-						"0": "Player profile names, UUIDs, and bound skins or capes may be visible through Yggdrasil metadata, sessionserver responses, texture URLs, public read endpoints, launchers, Minecraft clients, and servers.",
+						"0": "Player identity names, UUIDs, and bound skins or capes may be visible through Yggdrasil metadata, sessionserver responses, texture URLs, public read endpoints, launchers, Minecraft clients, and servers.",
 						"1": "Approved public texture library entries may show texture names, types, models, tags, previews, uploader public identifiers, creation times, and update times, and may be copied by other users into their own wardrobe.",
 						"2": "Do not upload texture content that you do not want other players, servers, launchers, browser caches, CDNs, reverse proxies, or search and archive tools to see."
 					}
@@ -174,7 +210,7 @@
 				"logs": {
 					"title": "6. Logs, Audit, and Background Tasks",
 					"body": {
-						"0": "This site records security and operational events such as login, logout, token refresh, password change, passkey operations, external login linking, profile changes, texture upload/bind/delete, public library submission/review/unpublishing, report submission/handling, configuration changes, mail delivery, and task retries.",
+						"0": "This site records security and operational events such as login, logout, token refresh, password change, passkey operations, external login linking, identity changes, texture upload/bind/delete, public library submission/review/unpublishing, report submission/handling, configuration changes, mail delivery, and task retries.",
 						"1": "Audit records may include the actor, target object, time, action type, result, short details, and presentation metadata. Administrators use these records to troubleshoot issues, handle abuse, trace permissioned actions, and satisfy necessary compliance requirements."
 					}
 				},
@@ -196,21 +232,21 @@
 				"retention": {
 					"title": "9. Retention and Deletion",
 					"body": {
-						"0": "Accounts, player profiles, textures, public library entries, reports, audit records, mail records, and logs are retained according to site configuration, backup cycles, administrator policy, and applicable rules. Some security logs, audit records, backups, and caches may remain for a period after account, profile, or texture deletion.",
+						"0": "Accounts, player identities, textures, public library entries, reports, audit records, mail records, and logs are retained according to site configuration, backup cycles, administrator policy, and applicable rules. Some security logs, audit records, backups, and caches may remain for a period after account, identity, or texture deletion.",
 						"1": "Because texture URLs, public library content, and Yggdrasil responses may be cached by clients, servers, browsers, or proxies, deletion or unpublishing does not guarantee that data already delivered to external environments becomes unavailable immediately."
 					}
 				},
 				"rights": {
 					"title": "10. Your Choices and Requests",
 					"body": {
-						"0": "You can manage account details, password, sessions, passkeys, external login links, player profiles, texture wardrobe, tags, and public library submissions in the workbench when the corresponding features are enabled by administrators.",
+						"0": "You can manage account details, password, sessions, passkeys, external login links, player identities, wardrobe, tags, and public library submissions in the personal space when the corresponding features are enabled by administrators.",
 						"1": "You may contact an administrator to request access, correction, export, deletion, or restriction of data related to your account. Administrators will handle requests according to identity verification, site capabilities, security requirements, backup limits, and applicable rules."
 					}
 				},
 				"contact": {
 					"title": "11. Contact and Policy Updates",
 					"body": {
-						"0": "For privacy, data deletion, security incidents, texture rights, or report handling questions, contact this site's administrators and provide an account, email address, profile UUID, texture ID, report ID, or relevant time range so the issue can be located.",
+						"0": "For privacy, data deletion, security incidents, texture rights, or report handling questions, contact this site's administrators and provide an account, email address, identity UUID, texture ID, report ID, or relevant time range so the issue can be located.",
 						"1": "Administrators may update this policy as features, deployment environments, data processing methods, or legal requirements change. Continued use of the site means you have been informed of the updated data handling notice."
 					}
 				}
@@ -221,7 +257,7 @@
 		"notFoundTitle": "Sorry, page not found",
 		"genericTitle": "Page failed to load",
 		"notFoundDescription": "Looks like this path points outside the loaded world.",
-		"genericDescription": "The current view failed before it could render. You can return home or go back and try again.",
+		"genericDescription": "This page failed to load. Go back or return home and try again.",
 		"backHome": "Back to home",
 		"backPrevious": "Go back",
 		"errorCode": "Error code:",
@@ -239,29 +275,30 @@
 		"title": "Launcher access",
 		"description": "Add this authentication server in your launcher, then sign in with your site account.",
 		"userTitle": "Add this site to your launcher",
-		"profileTitle": "Use a profile in your launcher",
-		"userDescription": "Add this authentication server in a launcher that supports authlib-injector, then sign in with your site account and choose your Minecraft profile.",
-		"protocolBadge": "Yggdrasil API external login",
-		"openProfiles": "Manage profiles",
+		"profileTitle": "Use an identity in your launcher",
+		"userDescription": "Add this authentication server in a launcher that supports authlib-injector, then sign in with your site account and choose your Minecraft identity.",
+		"openProfiles": "Manage identities",
 		"externalLoginName": "Choose external login in the launcher",
 		"externalLoginDescription": "Use your site account username or email and password.",
 		"apiRootHint": "If the launcher asks for an authentication server address, paste the displayed API Root.",
-		"selectProfile": "Choose your Minecraft profile after signing in",
-		"selectProfileName": "Choose the profile you want after signing in",
+		"selectProfile": "Choose your Minecraft identity after signing in",
+		"selectProfileName": "Choose the identity you want after signing in",
 		"selectProfileDescription": "Profiles, skins, and capes are resolved from this site.",
 		"profileHint": "Profiles and skins are managed here; the launcher only signs in and starts the game.",
 		"dragToLauncher": "Drag to launcher",
 		"dragHint": "Launchers that support drag-and-drop server setup will recognize this authlib-injector address.",
-		"serverOwnerTitle": "Minecraft server owner setup",
+		"serverOwnerTitle": "Configure Yggdrasil external login on your server",
 		"serverOwnerDescription": "Place authlib-injector.jar in the server directory, add the JVM argument before -jar, and keep online-mode=true.",
 		"jvmArg": "JVM argument",
 		"serverCommand": "Server command example",
 		"secureProfileTitle": "Recommended for 1.19 and newer",
-		"secureProfileDescription": "authlib-injector v1.2.0 and newer should keep secure profile checks enabled. Keep these server.properties values, then use the same launch command.",
+		"secureProfileDescription": "authlib-injector v1.2.0 and newer should keep secure profile checks enabled. Keep these server.properties entries and use the same launch command.",
 		"connectionTitle": "Authentication server",
 		"connectionDescription": "Players only need this address when their launcher cannot import it by drag-and-drop.",
 		"domainsTitle": "Texture URLs",
-		"domainsDescription": "Skin and cape URLs are resolved automatically after launcher login."
+		"domainsDescription": "Skin and cape URLs are resolved automatically after launcher login.",
+		"dragToLauncherActive": "Toss me into the launcher window (>^ω^<)",
+		"dragHintActive": "Let go. The launcher will catch me."
 	},
 	"init": {
 		"title": "Finish initial setup",
@@ -277,7 +314,6 @@
 		"publicSiteUrlHttpWarning": "Use HTTPS for public deployments. HTTP is intended for localhost or private-network testing.",
 		"createAdmin": "Create admin",
 		"setupComplete": "Setup complete",
-		"footer": "{{name}} setup",
 		"featureAdminTitle": "First administrator",
 		"featureAdminDescription": "Manage runtime settings, profiles, textures, and audit records after setup.",
 		"featureUrlTitle": "One public URL",
@@ -293,16 +329,18 @@
 		"welcomeTitle": "Welcome back. Sign in to your Aster account.",
 		"welcomePrefix": "Welcome back. Sign in to your",
 		"welcomeSuffix": "account.",
-		"welcomeDescription": "Manage Minecraft profiles, skins, capes, launcher sessions, and account permissions from your workspace.",
-		"headline": "Manage Minecraft profiles and textures after signing in.",
+		"welcomeDescription": "Sign in to continue your journey and manage your identity and look.",
+		"headline": "Manage Minecraft identities and textures after signing in.",
 		"setupHeadline": "Initialize this Yggdrasil server before players sign in.",
-		"description": "Site accounts control profile ownership, texture uploads, external auth bindings, and admin access. Launcher protocol login still uses the Yggdrasil API.",
+		"description": "Site accounts control identity ownership, texture uploads, external auth bindings, and admin access. Launcher protocol login still uses the Yggdrasil API.",
 		"setupDescription": "No administrator account exists yet. Create the first admin account to finish setup.",
-		"cardDescription": "Use your site account to enter the workbench. Profile-name login is handled by launcher protocol endpoints.",
+		"cardDescription": "Use your site account to enter your personal space.",
 		"setupCardDescription": "This account becomes the first administrator and can manage runtime config, profiles, textures, and audit records.",
 		"registerDescription": "Fill in the fields below to create your Aster account.",
-		"registerHeadline": "Join Aster and start your Minecraft identity workspace.",
-		"registerHeroDescription": "Create an account to manage profiles, textures, permissions, and account security from one place.",
+		"registerHeroGreeting": "Welcome aboard,",
+		"registerHeroTitleMain": "the world of Minecraft",
+		"registerHeroTitleAccent": "is yours to shape",
+		"registerHeroDescription": "Create an account to manage your player identities, textures, and skins, and build something fun in the block world together.",
 		"identifier": "Email or username",
 		"username": "Username",
 		"email": "Email",
@@ -334,14 +372,14 @@
 		"passwordStrengthWeak": "Weak",
 		"passwordStrengthMedium": "Medium",
 		"passwordStrengthStrong": "Strong",
-		"acceptTerms": "I understand this account is used for Aster profile, texture, and authentication management.",
+		"acceptTerms": "I understand this account is used for Aster identity, texture, and authentication management.",
 		"checking": "Checking initialization state",
 		"createAdmin": "Create admin",
 		"setupComplete": "Setup complete",
 		"loginSuccess": "Welcome back",
 		"registerSuccess": "Account created",
 		"registerActivationSent": "Check your email. If the address can be used, an activation link is on its way.",
-		"activationSuccess": "Account activated. Welcome!",
+		"activationSuccess": "Account activated. Sign in to continue.",
 		"activateTitle": "Activate your account",
 		"activateDescription": "Enter the password you registered with to activate the account and sign in.",
 		"activateSubmit": "Activate and sign in",
@@ -349,7 +387,7 @@
 		"activateInvalidDescription": "This link was already used, has expired, or was replaced by a newer one. Sign in to get a new activation email, or register again.",
 		"activateRegisterAgain": "Register again",
 		"forgotPassword": "Forgot password?",
-		"passwordResetRequestDescription": "Enter your account email and we will send a password reset message. To prevent account enumeration, the response does not reveal whether the account exists.",
+		"passwordResetRequestDescription": "Enter your account email and we'll send you a password reset email.",
 		"passwordResetUnavailableDescription": "This site does not send mail, so a password can't be reset by mail. Ask an administrator to set a temporary password for you.",
 		"passwordResetRequestSubmit": "Send reset email",
 		"passwordResetRequestSubmitting": "Sending",
@@ -361,15 +399,15 @@
 		"passwordResetSuccess": "Password reset. Sign in with your new password.",
 		"forcePasswordChangeEyebrow": "Security check",
 		"forcePasswordChangeTitle": "Password change required",
-		"forcePasswordChangeDescription": "An administrator requires you to change your sign-in password before continuing to the workbench. A normal session will be issued after it succeeds.",
+		"forcePasswordChangeDescription": "An administrator requires you to change your sign-in password before continuing to the personal space.",
 		"forcePasswordChangeSubmit": "Change password",
 		"forcePasswordChangeSuccess": "Password changed",
 		"forceFirstPasswordTitle": "Set your password",
-		"forceFirstPasswordDescription": "Your account was created by an external sign-in and has no local password yet. Set one to sign in with your username or email and password, launchers included. A normal session will be issued after it succeeds.",
+		"forceFirstPasswordDescription": "Your account was created by an external sign-in and has no local password yet. Set one to sign in with your username or email and password, launchers included.",
 		"forceFirstPasswordSubmit": "Set password",
 		"forceFirstPasswordSuccess": "Password set",
 		"accessReviewTitle": "Review your account's access",
-		"accessReviewDescription": "Your password was reset. Before you continue, end every other way into the account that may not be yours.",
+		"accessReviewDescription": "Your password was reset. Review the effects below; Finish review signs out your other devices.",
 		"accessReviewSignsOutOthers": "Every other device and browser signed in to this account is signed out, launchers included.",
 		"accessReviewCancelsPending": "Sign-ins waiting for a second step are cancelled.",
 		"accessReviewKeepsThisSession": "This browser stays signed in.",
@@ -421,26 +459,32 @@
 		"noAccount": "No account yet?",
 		"hasAccount": "Already have an account?",
 		"registerNow": "Register now",
-		"secureFooter": "{{name}} provides secure authentication.",
-		"protocolFooter": "Yggdrasil Authentication Server",
-		"featureSecureTitle": "Secure authentication",
+		"secureFooter": "{{name}} provides authentication.",
+		"featureSecureTitle": "Launcher sign-in",
 		"featureSecureDescription": "Use site accounts with Yggdrasil-compatible launcher authentication.",
-		"featureProfileTitle": "Profile management",
-		"featureProfileDescription": "Manage Minecraft profile ownership, skins, and capes after signing in.",
+		"featureProfileTitle": "Identity management",
+		"featureProfileDescription": "Manage Minecraft identity ownership, skins, and capes after signing in.",
 		"featureAuditTitle": "Permission control",
-		"featureAuditDescription": "Admin actions and sensitive changes stay traceable through audit logs.",
-		"registerFeatureSecureTitle": "Secure account",
-		"registerFeatureSecureDescription": "Use Yggdrasil-compatible authentication to protect your account.",
-		"registerFeatureProfileTitle": "Profile ownership",
-		"registerFeatureProfileDescription": "Manage Minecraft profiles and personal texture assets after signing in.",
-		"registerFeatureAuditTitle": "Access control",
-		"registerFeatureAuditDescription": "Permissions and security-sensitive changes are handled inside the workbench.",
-		"registerConsentHint": "Registration means your account joins this Aster authentication server."
+		"featureAuditDescription": "Admin actions and sensitive changes are recorded in the audit log.",
+		"registerConsentHint": "Registration means your account joins this Aster authentication server.",
+		"heroGreeting": "Welcome back,",
+		"heroTitleMain": "the world of Minecraft",
+		"heroTitleAccent": "is brighter with you",
+		"cardBrandSubtitle": "Your Minecraft identity",
+		"tabAccount": "Account",
+		"tabExternal": "Third-party",
+		"tabPasskey": "Passkey",
+		"noExternalProviders": "No third-party sign-in providers are configured yet.",
+		"moreMethods": "More methods",
+		"passkeyPaneDescription": "Sign in directly with a passkey on this device.",
+		"useExternalLoginAction": "Use third-party sign-in"
 	},
 	"invite": {
 		"pageTitle": "Accept invitation",
-		"headline": "Accept your invitation and create a site account.",
-		"heroDescription": "Use this invitation link to join the Aster authentication server. After creating an account, you can manage profiles, textures, and account security from the workbench.",
+		"heroGreeting": "You're invited,",
+		"heroTitleMain": "create your",
+		"heroTitleAccent": "Minecraft identity",
+		"heroDescription": "Use this invitation link to join the Aster authentication server. After creating an account, you can manage profiles, textures, and account security from the personal space.",
 		"cardTitle": "Invitation",
 		"cardDescription": "{{email}} was invited to join this server. The invitation expires at {{expiresAt}}.",
 		"cardDescriptionEmail": "{{email}} was invited to join this server.",

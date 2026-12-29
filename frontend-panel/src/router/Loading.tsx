@@ -21,9 +21,7 @@ export function Loading({ surface = "default" }: LoadingProps) {
 				name="Spinner"
 				className={cn(
 					"size-5 animate-spin",
-					surface === "public"
-						? "text-emerald-700 dark:text-emerald-200"
-						: "text-muted-foreground",
+					surface === "public" ? "text-primary" : "text-muted-foreground",
 				)}
 				aria-hidden="true"
 			/>

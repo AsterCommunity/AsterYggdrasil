@@ -4,7 +4,6 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { z } from "zod/v4";
 import { authEntryMainClassName } from "@/components/auth/AuthFormPrimitives";
-import { InitEntryFooter } from "@/components/auth/InitEntryFooter";
 import {
 	InitFormCard,
 	type InitFormErrors,
@@ -13,6 +12,8 @@ import {
 } from "@/components/auth/InitFormCard";
 import { InitHero } from "@/components/auth/InitHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { getPasswordScore, passwordStrengthKey } from "@/lib/passwordStrength";
 import {
@@ -22,7 +23,6 @@ import {
 	usernameSchema,
 } from "@/lib/validation";
 import { accountPaths } from "@/router/routePaths";
-import { formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { useInitStatusStore } from "@/stores/initStatusStore";
@@ -235,7 +235,7 @@ export default function InitPage() {
 			toast.success(t("init.setupComplete"));
 			navigate(accountPaths.home, { replace: true });
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "loading", value: false });
 		}
@@ -296,12 +296,7 @@ export default function InitPage() {
 	}
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			tagline={t("brand.tagline")}
-			variant="auth"
-		>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className={authEntryMainClassName}>
 				<InitHero />
 				<InitFormCard
@@ -329,7 +324,7 @@ export default function InitPage() {
 				/>
 			</main>
 
-			<InitEntryFooter brandTitle={brandTitle} />
+			<PublicFooter showBanner={false} />
 		</PublicEntryShell>
 	);
 }

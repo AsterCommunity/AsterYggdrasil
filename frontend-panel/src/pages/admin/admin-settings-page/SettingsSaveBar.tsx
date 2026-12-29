@@ -88,7 +88,7 @@ export function SettingsSaveBar({
 						"flex flex-col gap-3 bg-background/95 shadow-2xl shadow-black/10 ring-1 backdrop-blur-xl dark:bg-card/95 dark:shadow-none sm:flex-row sm:items-center sm:justify-between",
 						displayState.error
 							? "border-destructive/40 ring-destructive/10"
-							: "border-emerald-500/35 ring-border/50",
+							: "border-primary/35 ring-border/50",
 					)}
 				>
 					<div className="min-w-0">

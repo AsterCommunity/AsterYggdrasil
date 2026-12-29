@@ -12,6 +12,7 @@ import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { useInitStatusStore } from "@/stores/initStatusStore";
 import { setAuthenticatedUser } from "@/test/authState";
+import { createAuthUser } from "@/test/fixtures";
 
 const authServiceMock = vi.hoisted(() => ({
 	logout: vi.fn(),
@@ -67,7 +68,7 @@ describe("AppLayout", () => {
 		authServiceMock.logout.mockResolvedValue(undefined);
 	});
 
-	it("renders account and admin sections in the shared app sidebar", async () => {
+	it("switches sidebar zones without navigating away from the current page", async () => {
 		setAuthenticatedUser(undefined, { isAdmin: true });
 		localStorage.setItem(DESKTOP_SIDEBAR_STORAGE_KEY, "true");
 
@@ -89,18 +90,14 @@ describe("AppLayout", () => {
 		render(<RouterProvider router={router} />);
 
 		expect(await screen.findByText("admin-settings-route")).toBeInTheDocument();
-		const sidebarNav = document.querySelector(
-			'[data-slot="shell-desktop-sidebar"] nav',
-		);
+		const sidebar = document.querySelector(
+			'[data-slot="shell-desktop-sidebar"]',
+		) as HTMLElement;
+		const sidebarNav = sidebar.querySelector("nav") as HTMLElement;
 		expect(sidebarNav).toBeTruthy();
-		const sidebarLinks = within(sidebarNav as HTMLElement).getAllByRole("link");
-		expect(sidebarLinks.map((link) => link.getAttribute("href"))).toEqual([
-			"/app/account",
-			"/app/account/profiles",
-			"/app/account/wardrobe",
-			"/textures",
-			"/app/account/audit",
-			"/app/account/settings",
+
+		const adminLinks = within(sidebarNav).getAllByRole("link");
+		expect(adminLinks.map((link) => link.getAttribute("href"))).toEqual([
 			"/app/admin",
 			"/app/admin/users",
 			"/app/admin/user-groups",
@@ -112,15 +109,105 @@ describe("AppLayout", () => {
 			"/app/admin/settings",
 			"/app/admin/about",
 		]);
-		for (const link of sidebarLinks) {
+		for (const link of adminLinks) {
 			expect(link.className).not.toContain("translate-y");
 		}
 		expect(
-			within(sidebarNav as HTMLElement).getByText("My space"),
-		).toBeVisible();
+			within(sidebar).getByRole("button", { name: "Admin" }),
+		).toHaveAttribute("aria-pressed", "true");
+
+		fireEvent.click(within(sidebar).getByRole("button", { name: "Personal" }));
+
 		expect(
-			within(sidebarNav as HTMLElement).getByText("Administration"),
-		).toBeVisible();
+			within(sidebarNav)
+				.getAllByRole("link")
+				.map((link) => link.getAttribute("href")),
+		).toEqual([
+			"/app/account",
+			"/app/account/profiles",
+			"/app/account/wardrobe",
+			"/textures",
+			"/app/account/settings",
+			"/app/account/audit",
+			"/app/account/help",
+		]);
+		expect(within(sidebarNav).getByText("Workspace")).toBeVisible();
+		expect(screen.getByText("admin-settings-route")).toBeInTheDocument();
+		expect(
+			within(sidebar).getByRole("button", { name: "Personal" }),
+		).toHaveAttribute("aria-pressed", "true");
+
+		fireEvent.click(within(sidebar).getByRole("button", { name: "Admin" }));
+		expect(
+			within(sidebarNav).getByRole("link", { name: "Users" }),
+		).toHaveAttribute("href", "/app/admin/users");
+	});
+
+	it("hides the sidebar zone switcher for plain accounts", async () => {
+		setAuthenticatedUser();
+		const router = createMemoryRouter(
+			[
+				{
+					element: <AppLayout />,
+					children: [
+						{ path: "/app/account", element: <div>account-route</div> },
+					],
+				},
+			],
+			{ initialEntries: ["/app/account"] },
+		);
+
+		render(<RouterProvider router={router} />);
+
+		expect(await screen.findByText("account-route")).toBeInTheDocument();
+		const sidebar = document.querySelector(
+			'[data-slot="shell-desktop-sidebar"]',
+		) as HTMLElement;
+		expect(
+			within(sidebar).queryByRole("button", { name: "Admin" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("offers the admin zone to operators with matching scopes", async () => {
+		setAuthenticatedUser(
+			createAuthUser({
+				role: "operator",
+				operator_scopes: ["com.astercosm.yggdrasil.permission.admin.users"],
+			}),
+			{ isAdmin: false },
+		);
+		useAuthStore.setState({
+			operatorScopes: ["com.astercosm.yggdrasil.permission.admin.users"],
+		});
+		localStorage.setItem(DESKTOP_SIDEBAR_STORAGE_KEY, "true");
+		const router = createMemoryRouter(
+			[
+				{
+					element: <AppLayout />,
+					children: [
+						{ path: "/app/account", element: <div>account-route</div> },
+					],
+				},
+			],
+			{ initialEntries: ["/app/account"] },
+		);
+
+		render(<RouterProvider router={router} />);
+
+		expect(await screen.findByText("account-route")).toBeInTheDocument();
+		const sidebar = document.querySelector(
+			'[data-slot="shell-desktop-sidebar"]',
+		) as HTMLElement;
+		fireEvent.click(within(sidebar).getByRole("button", { name: "Admin" }));
+
+		const sidebarNav = sidebar.querySelector("nav") as HTMLElement;
+		expect(
+			within(sidebarNav).getByRole("link", { name: "Users" }),
+		).toHaveAttribute("href", "/app/admin/users");
+		expect(
+			within(sidebarNav).queryByRole("link", { name: "Settings" }),
+		).not.toBeInTheDocument();
+		expect(screen.getByText("account-route")).toBeInTheDocument();
 	});
 
 	it("shows and clears the external login success redirect toast", async () => {
@@ -298,7 +385,22 @@ describe("AppLayout", () => {
 		);
 		expect(accountSidebar).toHaveAttribute("data-state", "collapsed");
 
-		fireEvent.click(screen.getByRole("link", { name: "Users" }));
+		const sidebar = document.querySelector(
+			'[data-slot="shell-desktop-sidebar"]',
+		) as HTMLElement;
+		expect(
+			within(sidebar).queryByRole("button", { name: "Admin" }),
+		).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Expand navigation" }));
+		fireEvent.click(within(sidebar).getByRole("button", { name: "Admin" }));
+		expect(screen.getByText("account-route")).toBeInTheDocument();
+		fireEvent.click(
+			screen.getByRole("button", { name: "Collapse navigation" }),
+		);
+		expect(
+			within(sidebar).queryByRole("button", { name: "Admin" }),
+		).not.toBeInTheDocument();
+		fireEvent.click(within(sidebar).getByRole("link", { name: "Users" }));
 
 		expect(await screen.findByText("admin-users-route")).toBeInTheDocument();
 		expect(
@@ -554,11 +656,12 @@ describe("AppLayout", () => {
 
 		expect(await screen.findByText("admin-settings-route")).toBeInTheDocument();
 		const topbar = screen.getByRole("banner");
-		const brandLink = within(topbar).getByRole("link", {
-			name: /AsterYggdrasil/,
+		const adminLink = within(topbar).getByRole("link", {
+			name: "Administration",
 		});
-		expect(brandLink).toHaveAttribute("href", "/");
-		expect(brandLink.querySelector("img")).toHaveClass("size-9");
+		expect(adminLink).toHaveAttribute("href", "/");
+		expect(adminLink).toHaveTextContent("Administration");
+		expect(adminLink.querySelector("img")).toBeNull();
 		expect(
 			within(topbar).queryByPlaceholderText(
 				"Search players, UUIDs, sessions, or settings...",
@@ -593,13 +696,14 @@ describe("AppLayout", () => {
 		const drawer = document.querySelector('[data-slot="shell-mobile-drawer"]');
 		expect(drawer).toBeTruthy();
 		expect(drawer).toHaveClass("translate-x-0", "shadow-2xl");
-		expect(within(drawer as HTMLElement).getByText("My space")).toBeVisible();
-		expect(
-			within(drawer as HTMLElement).getByText("Administration"),
-		).toBeVisible();
+		expect(within(drawer as HTMLElement).getByText("Workspace")).toBeVisible();
+		fireEvent.click(
+			within(drawer as HTMLElement).getByRole("button", { name: "Admin" }),
+		);
 		expect(
 			within(drawer as HTMLElement).getByRole("link", { name: "Users" }),
 		).toHaveAttribute("href", "/app/admin/users");
+		expect(screen.getByText("account-route")).toBeInTheDocument();
 
 		fireEvent.click(
 			within(drawer as HTMLElement).getByRole("button", { name: "Close" }),
@@ -640,7 +744,7 @@ describe("AppLayout", () => {
 		).toHaveAttribute("href", "/");
 		expect(
 			within(menu as HTMLElement).getByRole("menuitem", {
-				name: "Personal settings",
+				name: "Account & security",
 			}),
 		).toHaveAttribute("href", "/app/account/settings");
 		expect(
@@ -684,10 +788,10 @@ describe("AppLayout", () => {
 			}),
 		).toHaveAttribute("href", "/");
 		expect(
-			within(menu as HTMLElement).queryByRole("menuitem", {
-				name: "Personal settings",
+			within(menu as HTMLElement).getByRole("menuitem", {
+				name: "Account & security",
 			}),
-		).not.toBeInTheDocument();
+		).toHaveAttribute("href", "/app/account/settings");
 	});
 
 	it("shows a success toast after logging out from the user menu", async () => {
@@ -758,7 +862,7 @@ describe("AppLayout", () => {
 
 		await waitFor(() => {
 			expect(toastMock.warning).toHaveBeenCalledWith(
-				"Signed out locally, but the server session may not have been revoked and could still be active",
+				"Signed out, but we could not confirm the server ended this session. Refresh to retry.",
 			);
 		});
 		expect(toastMock.success).not.toHaveBeenCalled();

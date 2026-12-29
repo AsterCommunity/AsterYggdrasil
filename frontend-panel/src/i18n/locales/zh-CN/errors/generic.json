@@ -1,0 +1,20 @@
+{
+	"bad_request": "请求参数无效",
+	"cache_error": "缓存服务暂时不可用",
+	"database_error": "数据库操作失败，请稍后再试",
+	"endpoint_method_not_allowed": "接口不支持当前请求方法",
+	"endpoint_not_found": "接口不存在",
+	"forbidden": "没有权限执行此操作",
+	"frontend_config_unavailable": "前端配置暂时不可用",
+	"internal_server_error": "服务器暂时无法完成操作",
+	"network_error": "暂时无法连接到服务器，请检查网络后再试",
+	"not_found": "请求的资源不存在",
+	"rate_limited": "请求过于频繁，请稍后再试",
+	"request_malformed": "请求格式不正确",
+	"request_payload_too_large": "请求内容过大",
+	"request_timeout": "请求超时，请稍后重试",
+	"runtime_unavailable": "运行时服务暂时不可用",
+	"storage_error": "存储服务暂时不可用",
+	"unexpected_error": "暂时无法完成操作，请稍后再试",
+	"validation_failed": "提交内容未通过校验"
+}

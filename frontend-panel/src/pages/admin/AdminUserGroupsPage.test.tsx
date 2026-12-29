@@ -96,7 +96,7 @@ describe("AdminUserGroupsPage", () => {
 		fireEvent.change(within(dialog).getByLabelText("用户组名称"), {
 			target: { value: "Staff" },
 		});
-		fireEvent.change(within(dialog).getByLabelText("角色档案上限"), {
+		fireEvent.change(within(dialog).getByLabelText("玩家身份上限"), {
 			target: { value: "2" },
 		});
 		fireEvent.change(within(dialog).getByLabelText("材质上传上限"), {
@@ -120,13 +120,13 @@ describe("AdminUserGroupsPage", () => {
 		);
 		const dialog = await screen.findByRole("dialog");
 		expect(within(dialog).getByLabelText("用户组名称")).toHaveValue("VIP");
-		expect(within(dialog).getByLabelText("角色档案上限")).toHaveValue(2);
+		expect(within(dialog).getByLabelText("玩家身份上限")).toHaveValue(2);
 		expect(within(dialog).getByLabelText("材质上传上限")).toHaveValue(3);
 
 		fireEvent.change(within(dialog).getByLabelText("用户组名称"), {
 			target: { value: "VIP Plus" },
 		});
-		fireEvent.change(within(dialog).getByLabelText("角色档案上限"), {
+		fireEvent.change(within(dialog).getByLabelText("玩家身份上限"), {
 			target: { value: "7" },
 		});
 		fireEvent.change(within(dialog).getByLabelText("材质上传上限"), {
@@ -151,13 +151,13 @@ describe("AdminUserGroupsPage", () => {
 		fireEvent.change(within(dialog).getByLabelText("用户组名称"), {
 			target: { value: "Bad Quota" },
 		});
-		fireEvent.change(within(dialog).getByLabelText("角色档案上限"), {
+		fireEvent.change(within(dialog).getByLabelText("玩家身份上限"), {
 			target: { value: "-1" },
 		});
 		fireEvent.click(within(dialog).getByRole("button", { name: "创建" }));
 		expect(adminUserGroupServiceMock.create).not.toHaveBeenCalled();
 		dialog = screen.getByRole("dialog");
-		expect(within(dialog).getByLabelText("角色档案上限")).toHaveValue(-1);
+		expect(within(dialog).getByLabelText("玩家身份上限")).toHaveValue(-1);
 	});
 
 	it("refuses to delete a group with members and deletes an empty one after confirmation", async () => {
@@ -175,7 +175,7 @@ describe("AdminUserGroupsPage", () => {
 		);
 		const dialog = await screen.findByRole("dialog");
 		expect(
-			within(dialog).getByText("只有没有成员的用户组才能删除。"),
+			within(dialog).getByText("只有没有成员的用户组才能删除"),
 		).toBeInTheDocument();
 		fireEvent.click(within(dialog).getByRole("button", { name: "删除" }));
 

@@ -1,41 +1,63 @@
 import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { LanguageMenu } from "@/components/common/LanguageMenu";
 import { BrandMark } from "@/components/layout/BrandMark";
 import { ThemeToggleButton } from "@/components/layout/ThemeToggleButton";
+import { buttonVariants } from "@/components/ui/buttonVariants";
+import { Icon } from "@/components/ui/icon";
 import type { AppliedBranding } from "@/lib/branding";
+import { cn } from "@/lib/utils";
 
 type PublicEntryShellProps = {
 	branding: AppliedBranding;
 	title: string;
-	tagline: string;
 	variant: "home" | "auth";
 	children: ReactNode;
+	headerNav?: ReactNode;
 	headerActions?: ReactNode;
 	footer?: ReactNode;
 	hideLanguageOnMobile?: boolean;
+	hidePreferenceControls?: boolean;
 };
 
 export function PublicEntryShell({
 	branding,
 	title,
-	tagline,
 	variant,
 	children,
+	headerNav,
 	headerActions,
 	footer,
 	hideLanguageOnMobile = false,
+	hidePreferenceControls = false,
 }: PublicEntryShellProps) {
+	const { t } = useTranslation();
+
 	return (
 		<div
 			data-theme-surface="public-shell"
-			className="relative min-h-dvh min-w-0 overflow-x-clip bg-public-surface text-public-foreground"
+			data-public-variant={variant}
+			className="app-shell relative min-h-dvh min-w-0 overflow-x-clip bg-background text-foreground"
 		>
-			<PublicEntryBackdrop variant={variant} />
+			{variant === "auth" ? (
+				<div
+					aria-hidden="true"
+					className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+				>
+					<img
+						data-slot="public-auth-backdrop-image"
+						src={`${import.meta.env.BASE_URL}static/images/login-bg.webp`}
+						alt=""
+						className="size-full object-cover object-center dark:brightness-[.68] dark:saturate-[.9]"
+					/>
+					<div className="absolute inset-0 bg-gradient-to-r from-background/80 via-background/25 to-background/5 dark:from-background/92 dark:via-background/70 dark:to-background/35" />
+				</div>
+			) : null}
 			<div className="relative z-10 flex min-h-dvh flex-col">
 				<header
 					data-theme-surface="chrome"
-					className="mx-auto flex h-20 w-full min-w-0 max-w-[92rem] items-center justify-between gap-4 px-4 sm:px-8 lg:px-12"
+					className="relative z-20 mx-auto flex h-20 w-full min-w-0 max-w-[92rem] items-center justify-between gap-4 px-4 sm:px-8 lg:px-12"
 				>
 					<Link
 						reloadDocument
@@ -48,18 +70,37 @@ export function PublicEntryShell({
 							wordmarkClassName="h-10 max-w-52"
 						/>
 						<span className="min-w-0">
-							<span className="block truncate font-semibold text-xl text-public-foreground tracking-normal">
+							<span className="block truncate text-xl font-semibold tracking-normal text-foreground">
 								{title}
-							</span>
-							<span className="block truncate font-medium text-[0.68rem] text-emerald-700 uppercase tracking-[0.18em] dark:text-emerald-300">
-								{tagline}
 							</span>
 						</span>
 					</Link>
-					<nav className="flex shrink-0 items-center gap-2">
-						<ThemeToggleButton tone="hero" />
-						<LanguageMenu tone="hero" compactOnMobile={hideLanguageOnMobile} />
-						{headerActions}
+					{headerNav ? (
+						<nav className="hidden min-w-0 flex-1 items-center justify-center gap-6 text-sm font-medium text-muted-foreground md:flex">
+							{headerNav}
+						</nav>
+					) : null}
+					<nav className="ml-auto flex shrink-0 items-center gap-2">
+						{hidePreferenceControls ? null : (
+							<>
+								<ThemeToggleButton />
+								<LanguageMenu compactOnMobile={hideLanguageOnMobile} />
+							</>
+						)}
+						{headerActions ??
+							(variant === "auth" ? (
+								<Link
+									reloadDocument
+									to="/"
+									className={cn(
+										buttonVariants({ variant: "outline", size: "sm" }),
+										"h-10 rounded-full border-border/70 bg-card/75 px-4 backdrop-blur",
+									)}
+								>
+									<Icon name="House" className="size-4" />
+									{t("common.backToHome")}
+								</Link>
+							) : null)}
 					</nav>
 				</header>
 				{children}
@@ -70,69 +111,5 @@ export function PublicEntryShell({
 				</div>
 			) : null}
 		</div>
-	);
-}
-
-function PublicEntryBackdrop({ variant }: { variant: "home" | "auth" }) {
-	if (variant === "auth") {
-		return (
-			<>
-				<div
-					data-slot="public-entry-backdrop-image"
-					className="pointer-events-none fixed inset-0 z-0 bg-cover bg-center"
-					style={{ backgroundImage: "url('/static/images/home.webp')" }}
-				/>
-				<div
-					data-theme-surface="public-backdrop"
-					className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(circle_at_76%_26%,rgba(248,213,154,0.26),transparent_28%),radial-gradient(circle_at_57%_31%,rgba(80,230,150,0.14),transparent_23%),linear-gradient(90deg,rgba(245,250,244,0.96)_0%,rgba(239,247,238,0.82)_38%,rgba(236,244,235,0.58)_68%,rgba(244,235,221,0.52)_100%)] opacity-100 dark:opacity-0"
-				/>
-				<div
-					data-theme-surface="public-backdrop"
-					className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(circle_at_76%_26%,rgba(248,213,154,0.38),transparent_28%),radial-gradient(circle_at_57%_31%,rgba(80,230,150,0.22),transparent_23%),linear-gradient(90deg,rgba(1,11,12,0.95)_0%,rgba(3,17,18,0.76)_38%,rgba(8,18,16,0.52)_68%,rgba(47,31,17,0.42)_100%)] opacity-0 dark:opacity-100"
-				/>
-				<div
-					data-theme-surface="public-backdrop"
-					className="pointer-events-none fixed inset-0 z-0 bg-[linear-gradient(180deg,rgba(255,255,255,0.12)_0%,rgba(237,244,237,0.42)_100%)] opacity-100 dark:opacity-0"
-				/>
-				<div
-					data-theme-surface="public-backdrop"
-					className="pointer-events-none fixed inset-0 z-0 bg-[linear-gradient(180deg,rgba(0,0,0,0.1)_0%,rgba(0,0,0,0.42)_100%)] opacity-0 dark:opacity-100"
-				/>
-			</>
-		);
-	}
-
-	return (
-		<>
-			<div
-				data-slot="public-entry-backdrop-image"
-				className="pointer-events-none fixed inset-0 z-0 bg-cover bg-center"
-				style={{ backgroundImage: "url('/static/images/home.webp')" }}
-			/>
-			<div
-				data-theme-surface="public-backdrop"
-				className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(circle_at_70%_16%,rgba(90,191,119,0.16),transparent_25%),linear-gradient(90deg,rgba(245,250,244,0.96)_0%,rgba(239,247,238,0.82)_43%,rgba(236,244,235,0.58)_100%)] opacity-100 dark:opacity-0"
-			/>
-			<div
-				data-theme-surface="public-backdrop"
-				className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(circle_at_70%_16%,rgba(90,191,119,0.22),transparent_25%),linear-gradient(90deg,rgba(3,8,10,0.94)_0%,rgba(4,11,13,0.78)_43%,rgba(6,18,16,0.50)_100%)] opacity-0 dark:opacity-100"
-			/>
-			<div
-				data-theme-surface="public-backdrop"
-				className="pointer-events-none fixed inset-0 z-0 bg-[linear-gradient(180deg,rgba(237,244,237,0.34)_0%,rgba(237,244,237,0.16)_54%,#edf4ed_100%)] opacity-100 dark:opacity-0"
-			/>
-			<div
-				data-theme-surface="public-backdrop"
-				className="pointer-events-none fixed inset-0 z-0 bg-[linear-gradient(180deg,rgba(7,17,13,0.24)_0%,rgba(7,17,13,0.12)_54%,#07110d_100%)] opacity-0 dark:opacity-100"
-			/>
-			<div
-				data-theme-surface="public-backdrop"
-				className="pointer-events-none fixed inset-x-0 bottom-0 z-0 h-36 bg-gradient-to-t from-[#edf4ed] via-[#edf4ed]/78 to-transparent opacity-100 dark:opacity-0"
-			/>
-			<div
-				data-theme-surface="public-backdrop"
-				className="pointer-events-none fixed inset-x-0 bottom-0 z-0 h-36 bg-gradient-to-t from-[#07110d] via-[#07110d]/78 to-transparent opacity-0 dark:opacity-100"
-			/>
-		</>
 	);
 }

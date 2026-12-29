@@ -10,10 +10,11 @@ import {
 	authPrimaryButtonClassName,
 	authSecondaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
-import { LoginEntryFooter } from "@/components/auth/LoginEntryFooter";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { readLinkToken } from "@/lib/linkToken";
 import {
@@ -23,7 +24,7 @@ import {
 } from "@/lib/validation";
 import { accountPaths, publicPaths } from "@/router/routePaths";
 import { authService } from "@/services/authService";
-import { ApiError, formatUnknownError } from "@/services/http";
+import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
@@ -215,7 +216,7 @@ export default function ResetPasswordPage() {
 			toast.success(t("login.passwordResetRequested"));
 			navigate(publicPaths.login, { replace: true });
 		} catch (error) {
-			toast.error(formatUnknownError(error));
+			toast.error(getApiErrorMessage(error));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -262,7 +263,7 @@ export default function ResetPasswordPage() {
 				dispatch({ type: "status", value: "invalid" });
 				return;
 			}
-			toast.error(formatUnknownError(error));
+			toast.error(getApiErrorMessage(error));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -285,7 +286,6 @@ export default function ResetPasswordPage() {
 		<PublicEntryShell
 			branding={branding}
 			title={brandTitle}
-			tagline={t("brand.tagline")}
 			variant="auth"
 			hideLanguageOnMobile
 		>
@@ -323,7 +323,7 @@ export default function ResetPasswordPage() {
 							{removesCredentials ? (
 								<p
 									role="note"
-									className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-6 text-amber-800 dark:text-amber-100"
+									className="rounded-md bg-destructive/10 p-3 text-sm leading-6 text-destructive"
 								>
 									{t("login.resetPasswordRemovesCredentials")}
 								</p>
@@ -443,10 +443,10 @@ export default function ResetPasswordPage() {
 									? t("login.passwordResetRequestSubmitting")
 									: t("login.passwordResetRequestSubmit")}
 							</Button>
-							<p className="text-center text-sm text-slate-700 dark:text-white/78">
+							<p className="text-center text-sm text-muted-foreground">
 								<Link
 									to={publicPaths.login}
-									className="font-semibold text-emerald-700 underline-offset-4 hover:text-emerald-600 hover:underline dark:text-emerald-300 dark:hover:text-emerald-200"
+									className="font-semibold text-primary underline-offset-4 hover:underline"
 								>
 									{t("login.backToLogin")}
 								</Link>
@@ -455,7 +455,7 @@ export default function ResetPasswordPage() {
 					)}
 				</AuthFormCard>
 			</main>
-			<LoginEntryFooter brandTitle={brandTitle} />
+			<PublicFooter showBanner={false} />
 		</PublicEntryShell>
 	);
 }

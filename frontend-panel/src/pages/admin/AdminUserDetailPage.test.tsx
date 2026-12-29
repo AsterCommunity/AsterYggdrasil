@@ -216,7 +216,7 @@ describe("AdminUserDetailPage", () => {
 			await screen.findByRole("button", { name: "撤销邮箱确认" }),
 		).toBeDisabled();
 		expect(
-			screen.getByText("初始管理员的邮箱确认不可撤销：它是找回实例的锚点。"),
+			screen.getByText("初始管理员的邮箱确认不可撤销：它是找回实例的锚点"),
 		).toBeInTheDocument();
 	});
 

@@ -1,0 +1,10 @@
+{
+	"avatar_empty_image": "Avatar image could not be recognized or is empty.",
+	"avatar_file_required": "Choose an avatar file to upload.",
+	"avatar_not_found": "Avatar was not found or has been removed.",
+	"avatar_output_invalid": "Avatar output was invalid. Try another image.",
+	"avatar_render_failed": "Avatar could not be generated. Try another image.",
+	"avatar_size_invalid": "Avatar size request is invalid.",
+	"avatar_source_invalid": "Avatar source is invalid. Use the upload button for uploaded avatars.",
+	"avatar_upload_read_failed": "Avatar upload could not be read. Choose the file again."
+}

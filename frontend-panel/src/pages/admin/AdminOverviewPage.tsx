@@ -5,10 +5,11 @@ import { ActivityTrendChart } from "@/components/admin/admin-overview-page/Overv
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { StatusIndicator } from "@/components/common/StatusIndicator";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
 import { AdminSurface } from "@/components/layout/AdminSurface";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { Icon, type IconName } from "@/components/ui/icon";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import {
 	formatAuditDetail,
@@ -19,7 +20,6 @@ import { formatDurationSeconds } from "@/lib/dateTime";
 import { cn } from "@/lib/utils";
 import { adminPaths } from "@/router/routePaths";
 import { adminOverviewService } from "@/services/adminService";
-import { formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import type {
 	AdminOverview,
@@ -72,7 +72,7 @@ export default function AdminOverviewPage() {
 			const nextOverview = await adminOverviewService.get();
 			setOverview(nextOverview);
 		} catch (nextError) {
-			setError(formatUnknownError(nextError));
+			setError(getApiErrorMessage(nextError));
 		} finally {
 			setLoading(false);
 		}
@@ -87,7 +87,7 @@ export default function AdminOverviewPage() {
 	const summary = overview?.summary;
 
 	return (
-		<AdminPageShell className="gap-5">
+		<AppPageShell className="gap-5">
 			<div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
 				<div className="min-w-0 space-y-5">
 					<OverviewHero
@@ -125,7 +125,7 @@ export default function AdminOverviewPage() {
 					<SystemInfoPanel overview={overview} loading={loading} />
 				</aside>
 			</div>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }
 
@@ -329,7 +329,7 @@ function OverviewHero({
 		<section className="relative overflow-hidden rounded-xl border border-border/70 bg-card text-card-foreground shadow-sm dark:border-white/10 dark:bg-card/78 dark:shadow-none">
 			<div
 				className="absolute inset-y-0 right-0 w-[82%] bg-cover bg-center opacity-55 sm:w-[68%] md:opacity-75 dark:opacity-24"
-				style={{ backgroundImage: "url('/static/images/home.webp')" }}
+				style={{ backgroundImage: "url('/app/static/images/home-hero.webp')" }}
 			/>
 			<div className="absolute inset-0 bg-[linear-gradient(90deg,var(--card)_0%,var(--card)_43%,color-mix(in_oklch,var(--card)_88%,transparent)_64%,color-mix(in_oklch,var(--card)_30%,transparent)_100%)]" />
 			<div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-emerald-500/0 via-emerald-500/70 to-sky-500/0" />

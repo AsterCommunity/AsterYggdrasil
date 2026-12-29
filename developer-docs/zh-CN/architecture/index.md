@@ -69,7 +69,7 @@ wire 形状：
 { "code": "auth.credentials_failed", "msg": "...", "error": { "retryable": false } }
 ```
 
-失败不携带 retryability 元数据时省略 `error`；信封迁到 Forge 时移除了 error 内层冗余的 `code` 字段。顶层 `code` 是前端 `errors.json` 映射消费的稳定公开契约。`src/api/response.rs` 的 wire-byte 契约测试锁定这些形状。
+失败不携带 retryability 元数据时省略 `error`；信封迁到 Forge 时移除了 error 内层冗余的 `code` 字段。顶层 `code` 是前端 `errors/` 目录映射消费的稳定公开契约。`src/api/response.rs` 的 wire-byte 契约测试锁定这些形状。
 
 ## 认证模型
 

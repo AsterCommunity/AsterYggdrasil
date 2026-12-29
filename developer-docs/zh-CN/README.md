@@ -4,7 +4,6 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 
 这些文档描述当前实现和扩展约定。新增内容要围绕 Minecraft/Yggdrasil 业务建模，不要把旧模板里的云盘、文件分享、团队协作或通用 starter 叙事带回来。
 
-
 ## 架构
 
 - [架构总览](./architecture/index.md) —— workspace crate、运行时模型、配置三轨、响应信封
@@ -48,12 +47,13 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 - `/login`、`/register` 账号入口，包含外部认证和 passkey 登录。
 - `/reset-password`、`/invite/:token` 密码重置和邀请注册入口。
 - `/force-password-change` 强制改密入口。
-- `/account` 账号工作台。
-- `/account/profiles` Minecraft profile 与 launcher/材质操作。
-- `/account/wardrobe` 当前用户材质库、公共库提交状态和审核/下架意见。
+- `/account` 玩家空间首页（问候、当前身份、快捷开始、最近的外观）。
+- `/account/profiles` 玩家身份：创建、改名、删除，以及为每个身份绑定皮肤与披风。
+- `/account/wardrobe` 当前用户材质衣柜、公共材质库提交状态和审核/下架意见。
+- `/account/help` 帮助与指南：启动器接入（API Root、拖拽接入、服务端 JVM 参数）与常见问题。
 - `/account/audit` 当前用户审计记录。
-- `/account/settings` 个人设置、会话和 passkey；`/settings/security` 兼容旧安全设置入口。
-- `/admin/*` 管理配置、用户、用户邀请、Minecraft profile、公共材质库、外部认证、审计、任务和关于页。
+- `/account/settings` 账户与安全、会话和 passkey；`/settings/security` 兼容旧安全设置入口。
+- `/admin/*` 管理配置、用户、用户邀请、Minecraft 玩家身份、公共材质库、外部认证、审计、任务和关于页。
 - `/tos`、`/privacy` 法务页面。
 
 ## 后端扩展路径

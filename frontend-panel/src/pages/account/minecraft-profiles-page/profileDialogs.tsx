@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import type { MinecraftProfilesPageController } from "@/components/account/profiles-page/useMinecraftProfilesPageController";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,8 +15,18 @@ import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TextureUploadForm } from "@/components/yggdrasil/TextureUploadForm";
+import { MinecraftTextureImagePreview } from "@/components/yggdrasil/MinecraftTextureImagePreview";
+import { cn } from "@/lib/utils";
+import { WardrobeUploadDialog } from "@/pages/account/texture-wardrobe-page/WardrobeUploadDialog";
+import { accountPaths } from "@/router/routePaths";
 import type { MinecraftTextureMetadata } from "@/types/api";
+
+const WARDROBE_SKELETON_KEYS = [
+	"wardrobe-skeleton-1",
+	"wardrobe-skeleton-2",
+	"wardrobe-skeleton-3",
+	"wardrobe-skeleton-4",
+] as const;
 
 export function ProfileTextureDialogs({
 	controller,
@@ -25,10 +36,11 @@ export function ProfileTextureDialogs({
 	const { t } = useTranslation();
 	const {
 		activeTexture,
-		capeTexture,
+		bindingTextureId,
 		dispatch,
 		loading,
 		model,
+		onBindWardrobeTexture,
 		onDeleteTexture,
 		onDragTextureFile,
 		onDropTextureFile,
@@ -39,10 +51,21 @@ export function ProfileTextureDialogs({
 		onUploadTexture,
 		selectedProfile,
 		selectedUuid,
-		skinTexture,
 		state,
 		texturesLoading,
+		wardrobeLoading,
+		wardrobeTextures,
 	} = controller;
+
+	const activeType = state.textureType;
+	const activeTypeLabel = t(`wardrobe.type.${activeType}`);
+	const isDefaultTexture = activeTexture?.source === "default";
+	const hasBoundTexture = Boolean(activeTexture && !isDefaultTexture);
+	const slotDescription = activeTexture
+		? isDefaultTexture
+			? t("profiles.textureSlotDefault", { type: activeTypeLabel })
+			: t("profiles.textureSlotReady", { type: activeTypeLabel })
+		: t("profiles.textureSlotEmpty", { type: activeTypeLabel });
 
 	return (
 		<>
@@ -63,28 +86,191 @@ export function ProfileTextureDialogs({
 								: t("profiles.workbenchEmptyHint")}
 						</DialogDescription>
 					</DialogHeader>
-					<div className="overflow-hidden rounded-lg border border-border/70 bg-muted/12 dark:border-white/10 dark:bg-muted/8">
-						<div className="divide-y divide-border/70 dark:divide-white/10">
-							<TextureSlotCard
-								title={t("home.textureTypeSkin")}
-								typeLabel={t("wardrobe.type.skin")}
-								texture={skinTexture}
-								loading={texturesLoading}
-								disabled={!selectedProfile}
-								onUpload={() => onOpenTextureDialog("skin")}
-								onDelete={() => onOpenDeleteTextureDialog("skin")}
+
+					<div className="grid min-h-0 gap-4">
+						<div className="relative grid grid-cols-2 rounded-xl bg-secondary p-1">
+							<span
+								aria-hidden="true"
+								data-slot="texture-slot-indicator"
+								className={cn(
+									"pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-card transition-transform duration-200 ease-out motion-reduce:transition-none dark:bg-primary-soft",
+									activeType === "cape" ? "translate-x-full" : "translate-x-0",
+								)}
 							/>
-							<TextureSlotCard
-								title={t("home.textureTypeCape")}
-								typeLabel={t("wardrobe.type.cape")}
-								texture={capeTexture}
-								loading={texturesLoading}
-								disabled={!selectedProfile}
-								onUpload={() => onOpenTextureDialog("cape")}
-								onDelete={() => onOpenDeleteTextureDialog("cape")}
-							/>
+							{(["skin", "cape"] as const).map((slot) => {
+								const active = activeType === slot;
+								return (
+									<button
+										key={slot}
+										type="button"
+										aria-pressed={active}
+										onClick={() =>
+											dispatch({ type: "textureType", value: slot })
+										}
+										className={cn(
+											"relative z-10 flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-sm transition-colors duration-150 focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none motion-reduce:transition-none",
+											active
+												? "font-semibold text-foreground dark:text-sidebar-accent-foreground"
+												: "font-medium text-muted-foreground hover:text-foreground",
+										)}
+									>
+										<Icon
+											name={slot === "skin" ? "TShirt" : "Flag"}
+											className="size-4"
+										/>
+										{t(`wardrobe.type.${slot}`)}
+									</button>
+								);
+							})}
+						</div>
+
+						<div className="grid gap-3 rounded-xl bg-secondary/45 p-3">
+							<div className="flex flex-wrap items-center justify-between gap-2">
+								<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+									<Icon
+										name={activeType === "skin" ? "TShirt" : "Flag"}
+										className="size-4 shrink-0 text-primary"
+									/>
+									<span className="font-semibold text-foreground">
+										{activeTypeLabel}
+									</span>
+									<span className="text-muted-foreground">
+										{slotDescription}
+									</span>
+								</div>
+								<div className="flex flex-wrap gap-2">
+									<Button
+										type="button"
+										size="sm"
+										variant="outline"
+										disabled={!selectedProfile || loading}
+										onClick={() => onOpenTextureDialog(activeType)}
+									>
+										<Icon name="Upload" className="size-4" />
+										{t("profiles.uploadToWardrobeAction")}
+									</Button>
+									<Button
+										type="button"
+										size="sm"
+										variant="ghost"
+										disabled={!selectedProfile || loading || !hasBoundTexture}
+										onClick={() => onOpenDeleteTextureDialog(activeType)}
+									>
+										<Icon name="Trash" className="size-4" />
+										{t("profiles.unbindTextureAction")}
+									</Button>
+								</div>
+							</div>
+							{texturesLoading ? (
+								<div className="space-y-2" role="status">
+									<span className="sr-only">
+										{t("profiles.textureMetadataLoading")}
+									</span>
+									<Skeleton className="h-3 w-1/2" />
+									<Skeleton className="h-3 w-2/3" />
+								</div>
+							) : null}
+						</div>
+
+						<div className="grid gap-2">
+							<div className="flex items-center justify-between gap-2">
+								<div className="text-sm font-semibold text-foreground">
+									{t("profiles.chooseFromWardrobe")}
+								</div>
+								<Link
+									to={accountPaths.wardrobe}
+									onClick={() =>
+										dispatch({
+											type: "textureManageDialogOpen",
+											value: false,
+										})
+									}
+									className="inline-flex items-center gap-1 rounded-sm text-xs font-semibold text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+								>
+									{t("profiles.wardrobeManageLink")}
+									<Icon name="ArrowRight" className="size-3.5" />
+								</Link>
+							</div>
+
+							{wardrobeLoading ? (
+								<div className="grid gap-2 sm:grid-cols-2" role="status">
+									<span className="sr-only">
+										{t("profiles.wardrobeLoading")}
+									</span>
+									{WARDROBE_SKELETON_KEYS.map((key) => (
+										<Skeleton key={key} className="h-16 rounded-xl" />
+									))}
+								</div>
+							) : wardrobeTextures.length === 0 ? (
+								<div className="rounded-xl bg-secondary/40 px-4 py-6 text-center text-sm text-muted-foreground">
+									{t("profiles.wardrobeEmptyForType", {
+										type: activeTypeLabel,
+									})}
+								</div>
+							) : (
+								<div className="grid max-h-72 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+									{wardrobeTextures.map((texture) => {
+										const bound =
+											activeTexture?.source === "bound" &&
+											activeTexture.texture_id === texture.id;
+										const pending = bindingTextureId === texture.id;
+										return (
+											<button
+												key={texture.id}
+												type="button"
+												aria-label={t("profiles.bindTextureActionFor", {
+													name: texture.name,
+												})}
+												aria-pressed={bound}
+												disabled={pending || bound || !selectedProfile}
+												onClick={() =>
+													onBindWardrobeTexture(activeType, texture.id)
+												}
+												className={cn(
+													"flex items-center gap-3 rounded-xl p-2 text-left transition-colors focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none disabled:cursor-default",
+													bound
+														? "bg-primary-soft"
+														: "bg-secondary/45 hover:bg-secondary/75 disabled:opacity-60",
+												)}
+											>
+												<span className="size-14 shrink-0 overflow-hidden rounded-lg bg-secondary">
+													<MinecraftTextureImagePreview
+														alt=""
+														aspect="wide"
+														className="pointer-events-none p-1.5"
+														previewUrl={texture.preview_url}
+														textureUrl={texture.url}
+													/>
+												</span>
+												<span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+													{texture.name}
+												</span>
+												{pending ? (
+													<Icon
+														name="Spinner"
+														className="size-4 animate-spin text-primary"
+													/>
+												) : bound ? (
+													<Badge
+														variant="outline"
+														className="border-transparent bg-card text-primary"
+													>
+														{t("profiles.textureBoundCurrent")}
+													</Badge>
+												) : (
+													<Icon
+														name="ArrowRight"
+														className="size-4 text-muted-foreground"
+													/>
+												)}
+											</button>
+										);
+									})}
+								</div>
+							)}
 						</div>
 					</div>
+
 					<DialogFooter>
 						<Button
 							type="button"
@@ -99,54 +285,37 @@ export function ProfileTextureDialogs({
 				</DialogContent>
 			</Dialog>
 
-			<Dialog
+			<WardrobeUploadDialog
+				clearStateAfterClose={() => undefined}
+				dragActive={state.dragActive}
+				file={state.file}
+				model={model}
 				open={state.textureDialogOpen}
+				textureType={state.uploadTextureType}
+				uploadName={state.uploadName}
+				submitting={loading}
+				onCancel={() => dispatch({ type: "textureDialogOpen", value: false })}
 				onOpenChange={(open) =>
 					dispatch({ type: "textureDialogOpen", value: open })
 				}
-			>
-				<DialogContent keepMounted className="sm:max-w-lg">
-					<TextureUploadForm
-						description={
-							selectedProfile
-								? t("profiles.uploadDialogDescription", {
-										name: selectedProfile.name,
-										type: t(`wardrobe.type.${state.uploadTextureType}`),
-									})
-								: t("profiles.workbenchEmptyHint")
-						}
-						dragActive={state.dragActive}
-						file={state.file}
-						fileInputId="profile-texture-file"
-						model={model}
-						submitDisabled={loading || !selectedUuid || !state.file}
-						submitLabel={t("profiles.uploadAndBindAction")}
-						submitting={loading}
-						submittingLabel={t("profiles.uploadAndBindAction")}
-						textureType={state.uploadTextureType}
-						textureTypeLocked
-						title={t("profiles.uploadDialogTitle", {
-							type: t(`wardrobe.type.${state.uploadTextureType}`),
-						})}
-						onCancel={() =>
-							dispatch({ type: "textureDialogOpen", value: false })
-						}
-						onDragEnter={onDragTextureFile}
-						onDragLeave={onLeaveTextureDropZone}
-						onDrop={onDropTextureFile}
-						onFileChange={onSelectTextureFile}
-						onModelChange={(nextModel) =>
-							dispatch({ type: "model", value: nextModel })
-						}
-						onSubmit={onUploadTexture}
-						onTextureTypeChange={(nextType) => {
-							dispatch({ type: "textureType", value: nextType });
-							dispatch({ type: "file", value: null });
-							dispatch({ type: "dragActive", value: false });
-						}}
-					/>
-				</DialogContent>
-			</Dialog>
+				onDragEnter={onDragTextureFile}
+				onDragLeave={onLeaveTextureDropZone}
+				onDrop={onDropTextureFile}
+				onFileChange={onSelectTextureFile}
+				onModelChange={(nextModel) =>
+					dispatch({ type: "model", value: nextModel })
+				}
+				onNameChange={(nextName) =>
+					dispatch({ type: "uploadName", value: nextName })
+				}
+				onSubmit={onUploadTexture}
+				onTextureTypeChange={(nextType) => {
+					dispatch({ type: "textureType", value: nextType });
+					dispatch({ type: "uploadTextureType", value: nextType });
+					dispatch({ type: "file", value: null });
+					dispatch({ type: "dragActive", value: false });
+				}}
+			/>
 
 			<Dialog
 				open={state.deleteDialogOpen}
@@ -207,121 +376,26 @@ function TextureDeleteSummary({
 	const { t } = useTranslation();
 
 	return (
-		<div className="grid gap-2 rounded-lg border border-border/70 bg-muted/20 p-3 text-sm">
-			<div className="flex flex-wrap items-center gap-2">
-				<Badge variant="secondary" className="rounded-md">
+		<div className="flex items-center gap-3 rounded-xl bg-secondary/45 p-2.5">
+			<span className="size-14 shrink-0 overflow-hidden rounded-lg bg-secondary">
+				<MinecraftTextureImagePreview
+					alt=""
+					aspect="wide"
+					className="pointer-events-none p-1.5"
+					previewUrl={texture.preview_url}
+					textureUrl={texture.url}
+				/>
+			</span>
+			<div className="min-w-0 flex-1">
+				<div className="truncate text-sm font-medium text-foreground">
+					{texture.display_name?.trim() || texture.name}
+				</div>
+				<div className="mt-0.5 text-xs text-muted-foreground">
 					{t(`wardrobe.type.${texture.texture_type}`)}
-				</Badge>
-				<Badge variant="outline" className="rounded-md">
-					{texture.width}x{texture.height}
-				</Badge>
-			</div>
-			<div className="truncate font-mono text-xs text-muted-foreground">
-				{texture.hash}
+				</div>
 			</div>
 		</div>
 	);
-}
-
-function TextureSlotCard({
-	disabled,
-	loading,
-	onDelete,
-	onUpload,
-	texture,
-	title,
-	typeLabel,
-}: {
-	disabled: boolean;
-	loading: boolean;
-	onDelete: () => void;
-	onUpload: () => void;
-	texture: MinecraftTextureMetadata | null;
-	title: string;
-	typeLabel: string;
-}) {
-	const { t } = useTranslation();
-	const isDefaultTexture = texture?.source === "default";
-	const hasBoundTexture = Boolean(texture && !isDefaultTexture);
-	const description = texture
-		? isDefaultTexture
-			? t("profiles.textureSlotDefault", { type: typeLabel })
-			: t("profiles.textureSlotReady", { type: typeLabel })
-		: t("profiles.textureSlotEmpty", { type: typeLabel });
-
-	if (loading) {
-		return (
-			<div className="p-4" role="status">
-				<span className="sr-only">{t("profiles.textureMetadataLoading")}</span>
-				<div className="space-y-3">
-					<Skeleton className="h-4 w-1/2" />
-					<Skeleton className="h-3 w-2/3" />
-					<Skeleton className="h-16 w-full rounded-lg" />
-				</div>
-			</div>
-		);
-	}
-
-	return (
-		<div className="p-4">
-			<div className="flex items-start justify-between gap-3">
-				<div className="min-w-0">
-					<div className="flex min-w-0 items-center gap-2">
-						<Icon name="FileImage" className="size-4 shrink-0 text-primary" />
-						<div className="truncate text-sm font-semibold">{title}</div>
-					</div>
-					<p className="mt-1 text-xs text-muted-foreground">{description}</p>
-				</div>
-				<Badge
-					variant={hasBoundTexture ? "default" : "outline"}
-					className="rounded-md"
-				>
-					{texture ? texture.texture_model : "empty"}
-				</Badge>
-			</div>
-
-			{texture ? (
-				<div className="mt-3 grid gap-1 text-sm text-muted-foreground">
-					<div>
-						{texture.width} x {texture.height}px ·{" "}
-						{formatFileSize(texture.file_size)}
-					</div>
-					<div className="truncate font-mono text-xs">{texture.hash}</div>
-				</div>
-			) : null}
-
-			<div className="mt-3 flex flex-wrap gap-2">
-				<Button
-					type="button"
-					size="sm"
-					variant={hasBoundTexture ? "outline" : "default"}
-					disabled={disabled}
-					onClick={onUpload}
-				>
-					<Icon name="Upload" className="size-4" />
-					{hasBoundTexture
-						? t("profiles.replaceTextureAction")
-						: t("profiles.uploadTextureAction")}
-				</Button>
-				<Button
-					type="button"
-					size="sm"
-					variant="ghost"
-					disabled={disabled || !texture || isDefaultTexture}
-					onClick={onDelete}
-				>
-					<Icon name="Trash" className="size-4" />
-					{t("profiles.unbindTextureAction")}
-				</Button>
-			</div>
-		</div>
-	);
-}
-
-function formatFileSize(bytes: number) {
-	if (bytes < 1024) return `${bytes} B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-	return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 export function ProfileRenameDialog({
@@ -424,7 +498,7 @@ export function ProfileDeleteDialog({
 					</DialogDescription>
 				</DialogHeader>
 				{selectedProfile ? (
-					<div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-sm text-muted-foreground">
+					<div className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
 						{t("profiles.deleteProfileImpact")}
 					</div>
 				) : null}

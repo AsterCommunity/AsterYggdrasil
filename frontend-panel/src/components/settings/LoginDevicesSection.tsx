@@ -1,19 +1,19 @@
 import { type ReactNode, useCallback, useMemo, useReducer } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { DateTimeText } from "@/components/common/DateTimeText";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { SessionPlatformIcon } from "@/components/common/SessionPlatformIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { formatUserAgentLabel } from "@/lib/userAgent";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/authService";
-import { formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import type { AuthSessionInfo, DateTimeStringCursor } from "@/types/api";
 
@@ -81,7 +81,7 @@ export function LoginDevicesSection() {
 	const list = useCursorList<AuthSessionInfo, DateTimeStringCursor>({
 		deps: [pageSize],
 		loadPage: loadSessionPage,
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 	});
 	const { loading, total: sessionTotal } = list;
 	const sessions = list.items;
@@ -115,7 +115,7 @@ export function LoginDevicesSection() {
 				await list.reload();
 				toast.success(t("sessions.sessionRevoked"));
 			} catch (nextError: unknown) {
-				toast.error(formatUnknownError(nextError));
+				toast.error(getApiErrorMessage(nextError));
 			} finally {
 				dispatch({ type: "set_revoke_busy_id", value: null });
 			}
@@ -129,25 +129,19 @@ export function LoginDevicesSection() {
 			toast.success(t("sessions.otherSessionsRevoked"));
 			await list.reloadFirstPage();
 		} catch (nextError: unknown) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "set_revoke_others_busy", value: false });
 		}
 	}, [list, t]);
 
-	function changePageSize(value: string | null) {
-		const parsed = Number(value);
-		const nextPageSize = SESSION_PAGE_SIZE_OPTIONS.includes(
-			parsed as (typeof SESSION_PAGE_SIZE_OPTIONS)[number],
-		)
-			? parsed
-			: DEFAULT_SESSION_PAGE_SIZE;
+	function changePageSize(nextPageSize: number) {
 		// pageSize is a list dep, so the cursor list resets itself.
 		dispatch({ type: "set_page_size", value: nextPageSize });
 	}
 
 	return (
-		<div className="@container/devices rounded-lg border border-border/70 bg-background/55 p-4 dark:border-white/10 dark:bg-input/10">
+		<div className="@container/devices grid gap-4">
 			<div className="flex flex-col gap-3 @min-[42rem]/devices:flex-row @min-[42rem]/devices:items-center @min-[42rem]/devices:justify-between">
 				<div className="min-w-0">
 					<h3 className="text-sm font-semibold">
@@ -158,12 +152,6 @@ export function LoginDevicesSection() {
 					</p>
 				</div>
 				<div className="flex flex-wrap gap-2">
-					<Badge
-						variant="outline"
-						className="rounded-md border-emerald-200 text-emerald-700 dark:border-emerald-400/30 dark:text-emerald-200"
-					>
-						{t("sessions.activeCount", { count: activeSessions })}
-					</Badge>
 					<Button
 						type="button"
 						variant="outline"
@@ -189,7 +177,7 @@ export function LoginDevicesSection() {
 					/>
 				</div>
 			</div>
-			<div className="mt-4 grid overflow-hidden rounded-lg border border-border/70 bg-muted/20 dark:border-white/10 dark:bg-muted/10 @min-[48rem]/devices:grid-cols-3">
+			<div className="grid overflow-hidden rounded-xl bg-secondary/45 @min-[48rem]/devices:grid-cols-3">
 				<SummaryMetric
 					icon="WifiHigh"
 					label={t("sessions.activeSessions")}
@@ -217,9 +205,9 @@ export function LoginDevicesSection() {
 					tone="violet"
 				/>
 			</div>
-			<div className="mt-4">
+			<div>
 				{loading ? (
-					<div className="min-h-52 rounded-lg border border-dashed border-border/80 bg-muted/20 p-4 dark:border-white/12 dark:bg-muted/12">
+					<div className="min-h-52 rounded-xl bg-secondary/35 p-4">
 						<span className="sr-only">{t("common.loading")}</span>
 						<div className="space-y-3">
 							<Skeleton className="h-12 w-full rounded-lg" />
@@ -228,9 +216,9 @@ export function LoginDevicesSection() {
 						</div>
 					</div>
 				) : visibleSessions.length === 0 ? (
-					<div className="grid min-h-52 place-items-center rounded-lg border border-dashed border-border/80 bg-muted/20 px-4 text-center dark:border-white/12 dark:bg-muted/12">
+					<div className="grid min-h-52 place-items-center rounded-xl bg-secondary/35 px-4 text-center">
 						<div>
-							<div className="mx-auto grid size-11 place-items-center rounded-lg bg-background text-muted-foreground shadow-xs dark:bg-input/20 dark:shadow-none">
+							<div className="mx-auto grid size-11 place-items-center rounded-xl bg-card text-muted-foreground">
 								<Icon name="Browsers" className="size-5" />
 							</div>
 							<p className="mt-3 text-sm font-semibold">
@@ -251,17 +239,14 @@ export function LoginDevicesSection() {
 								onRevoke={revokeSession}
 							/>
 						))}
-						<AdminOffsetPagination
+						<ListPagination
 							currentPage={list.currentPage}
 							nextDisabled={list.nextPageDisabled}
 							onNext={list.goNext}
 							onPageSizeChange={changePageSize}
 							onPrevious={list.goPrevious}
-							pageSize={String(pageSize)}
-							pageSizeOptions={SESSION_PAGE_SIZE_OPTIONS.map((size) => ({
-								label: t("admin.pagination.pageSizeOption", { count: size }),
-								value: String(size),
-							}))}
+							pageSize={pageSize}
+							pageSizeOptions={SESSION_PAGE_SIZE_OPTIONS}
 							prevDisabled={list.prevPageDisabled}
 							total={sessionTotal}
 							totalPages={list.totalPages}
@@ -290,10 +275,10 @@ function SessionRow({
 		unknown: t("sessions.unknownDevice"),
 	});
 	return (
-		<article className="@container/session rounded-lg border border-border/70 bg-muted/18 p-3 transition-[border-color,background-color] hover:border-emerald-300/80 hover:bg-emerald-50/45 dark:border-white/10 dark:bg-muted/10 dark:hover:border-emerald-400/35 dark:hover:bg-emerald-400/10 ">
+		<article className="@container/session rounded-xl bg-secondary/35 p-3 transition-colors hover:bg-secondary/55">
 			<div className="flex flex-col gap-3 @min-[44rem]/session:flex-row @min-[44rem]/session:items-center @min-[44rem]/session:justify-between">
 				<div className="flex min-w-0 items-center gap-3">
-					<div className="grid size-10 shrink-0 place-items-center rounded-lg bg-background shadow-xs dark:bg-input/20 dark:shadow-none">
+					<div className="grid size-10 shrink-0 place-items-center rounded-lg bg-card">
 						<SessionPlatformIcon userAgent={session.user_agent} />
 					</div>
 					<div className="min-w-0">
@@ -303,14 +288,14 @@ function SessionRow({
 							</h3>
 							<Badge
 								variant="outline"
-								className="rounded-md border-emerald-200 bg-emerald-50 px-1.5 py-0 text-[11px] text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-200"
+								className="rounded-md border-success/30 bg-success/10 px-1.5 py-0 text-[11px] text-success"
 							>
 								{t("sessions.status.active")}
 							</Badge>
 							{session.is_current ? (
 								<Badge
 									variant="secondary"
-									className="rounded-md bg-emerald-100 px-1.5 py-0 text-[11px] text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-200"
+									className="rounded-md bg-secondary px-1.5 py-0 text-[11px] text-foreground"
 								>
 									{t("sessions.currentSession")}
 								</Badge>
@@ -348,7 +333,7 @@ function SessionRow({
 						className={cn(
 							"h-8 rounded-md px-2 text-xs",
 							!session.is_current &&
-								"border-border/70 bg-background/70 dark:border-white/10 dark:bg-input/18",
+								"border-border/70 bg-background/70 dark:bg-input/18",
 						)}
 					>
 						<Icon
@@ -377,14 +362,12 @@ function SummaryMetric({
 	tone: "green" | "blue" | "violet";
 }) {
 	const toneClass = {
-		green:
-			"bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-200",
-		blue: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-200",
-		violet:
-			"bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-200",
+		green: "bg-success/15 text-success",
+		blue: "bg-primary-soft text-primary",
+		violet: "bg-warm-accent/40 text-foreground",
 	}[tone];
 	return (
-		<div className="flex min-h-20 items-center gap-3 border-t border-border/70 px-4 py-3 first:border-t-0 dark:border-white/10 @min-[48rem]/devices:border-t-0 @min-[48rem]/devices:border-l @min-[48rem]/devices:first:border-l-0">
+		<div className="flex min-h-20 items-center gap-3 border-border/60 px-4 py-3 not-first:border-t @min-[48rem]/devices:border-t-0 @min-[48rem]/devices:not-first:border-l">
 			<div
 				className={cn("grid size-9 place-items-center rounded-lg", toneClass)}
 			>
@@ -408,7 +391,7 @@ function SessionMetaPill({
 	value: ReactNode;
 }) {
 	return (
-		<div className="inline-flex min-h-8 max-w-full items-center gap-2 rounded-md border border-border/60 bg-background/70 px-2.5 text-muted-foreground dark:border-white/10 dark:bg-input/18">
+		<div className="inline-flex min-h-8 max-w-full items-center gap-2 rounded-lg bg-secondary/60 px-2.5 text-muted-foreground">
 			<span className="font-medium">{label}</span>
 			<span className="truncate text-foreground">{value}</span>
 		</div>

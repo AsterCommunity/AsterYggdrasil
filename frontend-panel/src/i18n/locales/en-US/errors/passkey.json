@@ -1,0 +1,5 @@
+{
+	"passkey_name_invalid": "Passkey name is invalid.",
+	"passkey_name_too_long": "Passkey name is too long.",
+	"passkey_not_discoverable": "The browser or security key did not create a discoverable credential. Use a passkey-capable device or browser."
+}

@@ -1,8 +1,8 @@
 import { authEntryMainClassName } from "@/components/auth/AuthFormPrimitives";
-import { LoginEntryFooter } from "@/components/auth/LoginEntryFooter";
 import { LoginFormCard } from "@/components/auth/LoginFormCard";
 import { LoginHero } from "@/components/auth/LoginHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { useLoginPageController } from "@/pages/auth/login-page/useLoginPageController";
 
 /**
@@ -11,32 +11,17 @@ import { useLoginPageController } from "@/pages/auth/login-page/useLoginPageCont
  * separate page (`auth/register-page/RegisterPage.tsx`).
  */
 export default function LoginPage() {
-	const {
-		branding,
-		brandTitle,
-		description,
-		formCardProps,
-		headline,
-		tagline,
-	} = useLoginPageController();
+	const { branding, brandTitle, description, formCardProps, headline } =
+		useLoginPageController();
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			tagline={tagline}
-			variant="auth"
-		>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className={authEntryMainClassName}>
-				<LoginHero
-					isRegister={false}
-					headline={headline}
-					description={description}
-				/>
+				<LoginHero headline={headline} description={description} />
 				<LoginFormCard {...formCardProps} />
 			</main>
 
-			<LoginEntryFooter brandTitle={brandTitle} />
+			<PublicFooter showBanner={false} />
 		</PublicEntryShell>
 	);
 }

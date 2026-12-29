@@ -130,12 +130,15 @@ export function InitFormCard({
 						placeholder="https://skin.example.com"
 						onChange={onPublicSiteUrlChange}
 					/>
-					<p className="text-xs leading-5 text-slate-600 dark:text-white/66">
+					<p className="text-xs leading-5 text-muted-foreground">
 						{t("init.publicSiteUrlHelp")}
 					</p>
 					{publicUrlStatus.valid && publicUrlStatus.insecure ? (
-						<p className="flex items-start gap-2 rounded-lg border border-amber-500/24 bg-amber-400/12 px-3 py-2 text-xs leading-5 text-amber-900 dark:border-amber-300/24 dark:bg-amber-300/10 dark:text-amber-100">
-							<Icon name="Warning" className="mt-0.5 size-4 shrink-0" />
+						<p className="flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2 text-xs leading-5 text-foreground">
+							<Icon
+								name="Warning"
+								className="mt-0.5 size-4 shrink-0 text-warning"
+							/>
 							<span>{t("init.publicSiteUrlHttpWarning")}</span>
 						</p>
 					) : null}

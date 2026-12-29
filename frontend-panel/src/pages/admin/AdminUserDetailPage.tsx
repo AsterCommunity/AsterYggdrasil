@@ -5,7 +5,7 @@ import { UserDetailPanel } from "@/components/admin/admin-users-page/UserDetailP
 import { EmptyState } from "@/components/common/EmptyState";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
@@ -75,7 +75,7 @@ export default function AdminUserDetailPage() {
 	}
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				title={detailPageTitle}
 				description={t("admin.users.detailPageDescription")}
@@ -125,6 +125,6 @@ export default function AdminUserDetailPage() {
 					/>
 				</div>
 			)}
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }

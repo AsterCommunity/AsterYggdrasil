@@ -1,0 +1,22 @@
+{
+	"audit_log_invalid_filter": "Audit log filters are invalid.",
+	"config_action_failed": "Configuration action failed.",
+	"config_action_invalid": "Configuration action is not valid for this target.",
+	"config_action_not_found": "Configuration action was not found.",
+	"config_error": "System configuration is invalid.",
+	"config_not_found": "Configuration item was not found.",
+	"config_public_site_url_invalid": "The configured public site URL is invalid. Set a client-reachable http or https address in system settings.",
+	"config_public_site_url_required": "Configure the public site URL before using this feature.",
+	"config_read_only": "System configuration cannot be deleted or edited directly.",
+	"config_validation_failed": "Configuration value did not pass validation.",
+	"config_value_too_large": "Configuration value is too large (at most 65,535 bytes).",
+	"mail_delivery_failed": "Failed to send email. Please try again later.",
+	"mail_not_configured": "Mail delivery is not configured.",
+	"mail_outbox_not_found": "Mail outbox record was not found.",
+	"mail_template_invalid": "Mail template is invalid.",
+	"task_cleanup_failed": "Task cleanup failed.",
+	"task_invalid_state": "Task state does not allow this operation.",
+	"task_lease_conflict": "Task is being processed by another worker.",
+	"task_not_found": "Task was not found.",
+	"task_retry_not_allowed": "This task cannot be retried."
+}

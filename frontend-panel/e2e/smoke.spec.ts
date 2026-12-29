@@ -88,7 +88,7 @@ test("keeps the public entry usable on mobile", async ({ page }) => {
 	await page.goto("/");
 
 	await expect(
-		page.getByRole("link", { name: "Get started" }).first(),
+		page.getByRole("link", { name: "Sign in" }).first(),
 	).toBeVisible();
 	await expect(
 		page.getByRole("link", { name: "Public texture library" }).first(),

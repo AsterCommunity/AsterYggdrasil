@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { z } from "zod/v4";
 import type { LoginFormCardProps } from "@/components/auth/LoginFormCard";
 import { useAuthCallbackToasts } from "@/components/auth/useAuthCallbackToasts";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCaptchaChallenge } from "@/hooks/useCaptchaChallenge";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { getPasswordScore, passwordStrengthKey } from "@/lib/passwordStrength";
@@ -15,7 +16,6 @@ import {
 	usernameSchema,
 } from "@/lib/validation";
 import { accountPaths, publicPaths } from "@/router/routePaths";
-import { formatUnknownError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
@@ -277,7 +277,7 @@ export function useRegisterPageController() {
 			toast.success(t("login.registerSuccess"));
 			navigate(accountPaths.home);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 			if (captchaRequired) void captcha.refresh();
 		} finally {
 			dispatch({ type: "loading", value: false });
@@ -351,7 +351,11 @@ export function useRegisterPageController() {
 		brandTitle,
 		description: t("login.registerHeroDescription"),
 		formCardProps,
-		headline: t("login.registerHeadline"),
+		headline: {
+			greeting: t("login.registerHeroGreeting"),
+			titleMain: t("login.registerHeroTitleMain"),
+			titleAccent: t("login.registerHeroTitleAccent"),
+		},
 		tagline: t("brand.tagline"),
 	};
 }

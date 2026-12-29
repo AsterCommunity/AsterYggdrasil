@@ -200,6 +200,12 @@ impl AccountUser {
         self.profile.role
     }
 
+    /// The account's user group id; `None` means the default group.
+    #[must_use]
+    pub const fn user_group_id(&self) -> Option<i64> {
+        self.profile.user_group_id
+    }
+
     /// Forge's account.
     #[must_use]
     pub const fn account(&self) -> &Account {

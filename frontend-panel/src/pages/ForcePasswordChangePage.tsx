@@ -7,9 +7,9 @@ import {
 	authPrimaryButtonClassName,
 	authSecondaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
-import { LoginEntryFooter } from "@/components/auth/LoginEntryFooter";
 import { PasswordChangeForm } from "@/components/auth/PasswordChangeForm";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
@@ -62,12 +62,7 @@ export default function ForcePasswordChangePage() {
 	}
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			tagline={t("brand.tagline")}
-			variant="auth"
-		>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
 				<AuthFormCard
 					title={t(
@@ -101,7 +96,7 @@ export default function ForcePasswordChangePage() {
 							navigate(accountPaths.home, { replace: true });
 						}}
 					/>
-					<div className="mt-5 border-black/10 border-t pt-4 dark:border-white/10">
+					<div className="mt-5 border-border/70 border-t pt-4">
 						<Button
 							type="button"
 							variant="outline"
@@ -119,7 +114,7 @@ export default function ForcePasswordChangePage() {
 				</AuthFormCard>
 			</main>
 
-			<LoginEntryFooter brandTitle={brandTitle} />
+			<PublicFooter showBanner={false} />
 		</PublicEntryShell>
 	);
 }

@@ -100,7 +100,7 @@ Wire shape:
 { "code": "auth.credentials_failed", "msg": "...", "error": { "retryable": false } }
 ```
 
-`error` is omitted when the failure carries no retryability metadata; the per-error redundant `code` field was removed when the envelope moved to Forge. The top-level `code` is the stable public contract consumed by the frontend `errors.json` mapping. Wire-byte contract tests in `src/api/response.rs` lock these shapes.
+`error` is omitted when the failure carries no retryability metadata; the per-error redundant `code` field was removed when the envelope moved to Forge. The top-level `code` is the stable public contract consumed by the frontend `errors/` locale mapping. Wire-byte contract tests in `src/api/response.rs` lock these shapes.
 
 ## Auth Model
 

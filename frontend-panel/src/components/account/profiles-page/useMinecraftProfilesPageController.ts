@@ -8,13 +8,15 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { usePendingId } from "@/hooks/usePendingId";
 import { logger } from "@/lib/logger";
 import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
-import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
+import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { profileTextureStore } from "@/stores/profileTextureStore";
 import type {
@@ -24,12 +26,16 @@ import type {
 } from "@/types/api";
 import { useMinecraftProfilesPageState } from "./useMinecraftProfilesPageState";
 
-const DEFAULT_PROFILE_PAGE_SIZE = 5;
-const PROFILE_PAGE_SIZE_OPTIONS = [5, 10] as const;
+export const PROFILE_PAGE_SIZE_OPTIONS = [5, 10] as const;
 const PROFILE_SEARCH_DEBOUNCE_MS = 300;
+const WARDROBE_PICKER_LIMIT = 50;
 
 export function useMinecraftProfilesPageController() {
 	const { t } = useTranslation();
+	const accountQuotas = useAuthStore((state) => state.user?.quotas ?? null);
+	const refreshQuotas = useAuthStore((state) => state.refreshQuotas);
+	const profileQuotaReached = accountQuotas?.remaining_profiles === 0;
+	const textureQuotaReached = accountQuotas?.remaining_textures === 0;
 	const [state, dispatch] = useMinecraftProfilesPageState();
 	const {
 		deletingProfile,
@@ -47,7 +53,11 @@ export function useMinecraftProfilesPageController() {
 		textures,
 		texturesLoading,
 		textureType,
+		textureManageDialogOpen,
+		uploadName,
 		uploadTextureType,
+		wardrobeLoading,
+		wardrobeTextures,
 	} = state;
 
 	usePageTitle(t("profiles.title"));
@@ -85,7 +95,7 @@ export function useMinecraftProfilesPageController() {
 	const list = useCursorList<YggdrasilProfile, IdCursor>({
 		deps: [debouncedQuery, profilePageSize],
 		loadPage: loadProfilePage,
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 	});
 	const profiles = list.items;
 	const profileTotal = list.total;
@@ -130,7 +140,7 @@ export function useMinecraftProfilesPageController() {
 				dispatch({ type: "texturesLoading", value: false });
 			} catch (nextError) {
 				if (generation !== textureLoadGeneration.current) return;
-				toast.error(formatUnknownError(nextError));
+				toast.error(getApiErrorMessage(nextError));
 				dispatch({ type: "textures", value: [] });
 				dispatch({ type: "texturesLoading", value: false });
 			}
@@ -174,6 +184,36 @@ export function useMinecraftProfilesPageController() {
 		void loadTextures(selectedUuid);
 	}, [dispatch, selectedUuid, loadTextures]);
 
+	// Wardrobe picker for the texture manager dialog: keep the list scoped to
+	// the active slot type and ignore stale responses when the tab changes.
+	const wardrobeLoadGeneration = useRef(0);
+	const loadWardrobeTextures = useCallback(
+		async (nextTextureType: MinecraftTextureType) => {
+			const generation = ++wardrobeLoadGeneration.current;
+			dispatch({ type: "wardrobeLoading", value: true });
+			try {
+				const page = await yggdrasilService.listWardrobeTextures({
+					limit: WARDROBE_PICKER_LIMIT,
+					texture_type: nextTextureType,
+				});
+				if (generation !== wardrobeLoadGeneration.current) return;
+				dispatch({ type: "wardrobeTextures", value: page.items });
+				dispatch({ type: "wardrobeLoading", value: false });
+			} catch (nextError) {
+				if (generation !== wardrobeLoadGeneration.current) return;
+				toast.error(getApiErrorMessage(nextError));
+				dispatch({ type: "wardrobeTextures", value: [] });
+				dispatch({ type: "wardrobeLoading", value: false });
+			}
+		},
+		[dispatch],
+	);
+
+	useEffect(() => {
+		if (!textureManageDialogOpen) return;
+		void loadWardrobeTextures(textureType);
+	}, [loadWardrobeTextures, textureManageDialogOpen, textureType]);
+
 	useEffect(() => {
 		void loadProfileSkinUrls();
 	}, [loadProfileSkinUrls]);
@@ -196,6 +236,10 @@ export function useMinecraftProfilesPageController() {
 
 	async function createProfile(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
+		if (profileQuotaReached) {
+			toast.error(t("profiles.quotaReachedToast"));
+			return;
+		}
 		dispatch({ type: "loading", value: true });
 		try {
 			const created = await yggdrasilService.createProfile({
@@ -207,8 +251,9 @@ export function useMinecraftProfilesPageController() {
 			if (page?.items.some((profile) => profile.id === created.id)) {
 				dispatch({ type: "selectedUuid", value: created.id });
 			}
+			void refreshQuotas().catch(() => undefined);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "loading", value: false });
 		}
@@ -238,7 +283,7 @@ export function useMinecraftProfilesPageController() {
 			}
 			toast.success(t("profiles.renameToast"));
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "renaming", value: false });
 		}
@@ -253,8 +298,9 @@ export function useMinecraftProfilesPageController() {
 			dispatch({ type: "selectedUuid", value: "" });
 			await list.reloadFirstPage();
 			toast.success(t("profiles.deleteProfileToast"));
+			void refreshQuotas().catch(() => undefined);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "deletingProfile", value: false });
 		}
@@ -262,33 +308,58 @@ export function useMinecraftProfilesPageController() {
 
 	async function uploadTexture(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
-		if (!file || !selectedUuid) return;
+		if (!file) return;
+		if (textureQuotaReached) {
+			toast.error(t("wardrobe.quotaReachedToast"));
+			return;
+		}
 		if (!(await validateTextureFile(file))) return;
 		dispatch({ type: "loading", value: true });
 		try {
+			// Uploading only adds the texture to the wardrobe; binding happens
+			// afterwards when the user picks it from the wardrobe list.
+			const trimmedName = uploadName.trim();
 			const uploaded = await yggdrasilService.uploadWardrobeTexture({
 				textureType: uploadTextureType,
 				file,
 				model,
-			});
-			await yggdrasilService.bindProfileTexture({
-				uuid: selectedUuid,
-				textureType: uploaded.texture_type,
-				textureId: uploaded.id,
+				...(trimmedName ? { name: trimmedName } : {}),
 			});
 			dispatch({ type: "textureDialogOpen", value: false });
 			dispatch({ type: "file", value: null });
-			toast.success(t("profiles.uploadAndBindToast"));
-			// Mutations changed the server state the cache holds, so refresh the
-			// textures and skin avatars past the TTL.
+			dispatch({ type: "uploadName", value: "" });
+			dispatch({ type: "textureType", value: uploaded.texture_type });
+			toast.success(t("profiles.uploadToWardrobeToast"));
+			void refreshQuotas().catch(() => undefined);
+			await loadWardrobeTextures(uploaded.texture_type);
+		} catch (nextError) {
+			toast.error(getApiErrorMessage(nextError));
+		} finally {
+			dispatch({ type: "loading", value: false });
+		}
+	}
+
+	const { pendingId: bindingTextureId, runWithPending: runBind } =
+		usePendingId<number>();
+
+	async function bindWardrobeTexture(
+		nextTextureType: MinecraftTextureType,
+		textureId: number,
+	) {
+		if (!selectedUuid) return;
+		try {
+			await yggdrasilService.bindProfileTexture({
+				uuid: selectedUuid,
+				textureType: nextTextureType,
+				textureId,
+			});
+			toast.success(t("profiles.bindTextureToast"));
 			await loadTextures(selectedUuid, { force: true });
-			if (uploaded.texture_type === "skin") {
+			if (nextTextureType === "skin") {
 				await loadProfileSkinUrls(profiles, { force: true });
 			}
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
-		} finally {
-			dispatch({ type: "loading", value: false });
+			toast.error(getApiErrorMessage(nextError));
 		}
 	}
 
@@ -341,7 +412,7 @@ export function useMinecraftProfilesPageController() {
 				await loadProfileSkinUrls(profiles, { force: true });
 			}
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "loading", value: false });
 		}
@@ -358,6 +429,7 @@ export function useMinecraftProfilesPageController() {
 					: model,
 		});
 		dispatch({ type: "file", value: null });
+		dispatch({ type: "uploadName", value: "" });
 		dispatch({ type: "dragActive", value: false });
 		dispatch({ type: "textureDialogOpen", value: true });
 	}
@@ -367,13 +439,7 @@ export function useMinecraftProfilesPageController() {
 		dispatch({ type: "deleteDialogOpen", value: true });
 	}
 
-	function changeProfilePageSize(value: string | null) {
-		const parsed = Number(value);
-		const nextPageSize = PROFILE_PAGE_SIZE_OPTIONS.includes(
-			parsed as (typeof PROFILE_PAGE_SIZE_OPTIONS)[number],
-		)
-			? parsed
-			: DEFAULT_PROFILE_PAGE_SIZE;
+	function changeProfilePageSize(nextPageSize: number) {
 		// pageSize is a list dep, so the profile list resets and reloads.
 		dispatch({ type: "profilePageSize", value: nextPageSize });
 	}
@@ -391,6 +457,7 @@ export function useMinecraftProfilesPageController() {
 		profilePageSize,
 		profilePrevDisabled: list.prevPageDisabled,
 		profileSkinUrls,
+		profilesLoading,
 		profileTotal,
 		profileTotalPages: list.totalPages,
 		profiles,
@@ -404,6 +471,18 @@ export function useMinecraftProfilesPageController() {
 		skinTexture,
 		state,
 		texturesLoading,
+		bindingTextureId,
+		accountQuotas,
+		onBindWardrobeTexture: (
+			nextTextureType: MinecraftTextureType,
+			textureId: number,
+		) =>
+			void runBind(textureId, () =>
+				bindWardrobeTexture(nextTextureType, textureId),
+			),
+		profileQuotaReached,
+		wardrobeLoading,
+		wardrobeTextures,
 		onChangePageSize: changeProfilePageSize,
 		onCreateProfile: createProfile,
 		onDeleteProfile: () => void deleteProfile(),

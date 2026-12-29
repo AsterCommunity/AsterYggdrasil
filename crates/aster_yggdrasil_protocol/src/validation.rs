@@ -45,6 +45,12 @@ pub fn validate_yggdrasil_agent_name(value: &str) -> Result<(), ValidationError>
     Err(message_validation_error("agent name must be Minecraft"))
 }
 
+/// Client-facing message shared by every layer that rejects an invalid
+/// Minecraft profile name. The rule itself lives next to it so the wording
+/// cannot drift between the protocol validator and API error codes.
+pub const MINECRAFT_PROFILE_NAME_INVALID_MESSAGE: &str =
+    "profile name must be 3-16 ASCII letters, numbers, or underscores";
+
 /// Whether `name` matches the canonical Minecraft profile name rule:
 /// 3-16 ASCII letters, numbers, or underscores.
 pub fn minecraft_profile_name_is_valid(name: &str) -> bool {
@@ -60,7 +66,7 @@ pub fn validate_minecraft_profile_name(value: &str) -> Result<(), ValidationErro
         return Ok(());
     }
     Err(message_validation_error(
-        "profile name must be 3-16 ASCII letters, numbers, or underscores",
+        MINECRAFT_PROFILE_NAME_INVALID_MESSAGE,
     ))
 }
 

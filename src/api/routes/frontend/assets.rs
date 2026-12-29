@@ -139,9 +139,10 @@ pub(super) fn looks_like_file(relative: &str) -> bool {
 }
 
 /// Whether the built-in landing renders `relative` (sanitized, no leading `/`): the public
-/// texture library. The other landing modes leave these paths to their own site.
+/// texture library and the legal pages. The other landing modes leave these paths to their
+/// own site.
 pub(super) fn is_builtin_landing_page(relative: &str) -> bool {
-    relative == "textures" || relative.starts_with("textures/")
+    matches!(relative, "textures" | "tos" | "privacy") || relative.starts_with("textures/")
 }
 
 /// Honours the deprecated `./frontend-override` directory for one release,

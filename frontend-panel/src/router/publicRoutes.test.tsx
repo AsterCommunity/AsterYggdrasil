@@ -246,7 +246,7 @@ describe("fixed public routes", () => {
 
 			expect(await screen.findByText("Already signed in")).toBeInTheDocument();
 			expect(
-				screen.getByRole("link", { name: "Open workbench" }),
+				screen.getByRole("link", { name: "Open personal space" }),
 			).toHaveAttribute("href", "/app/account");
 			expect(screen.queryByTestId("login-page")).not.toBeInTheDocument();
 		},

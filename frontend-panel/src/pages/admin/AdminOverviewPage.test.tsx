@@ -257,7 +257,7 @@ describe("AdminOverviewPage", () => {
 		).toBeInTheDocument();
 		expect(screen.getByText("v0.1.0")).toBeInTheDocument();
 		expect(screen.getByText("Total players")).toBeInTheDocument();
-		expect(screen.getAllByText("Profiles").length).toBeGreaterThan(0);
+		expect(screen.getAllByText("Identities").length).toBeGreaterThan(0);
 		expect(screen.getAllByText("Textures").length).toBeGreaterThan(0);
 		expect(screen.getByText("Active tokens")).toBeInTheDocument();
 		expect(screen.getAllByText("8").length).toBeGreaterThan(0);

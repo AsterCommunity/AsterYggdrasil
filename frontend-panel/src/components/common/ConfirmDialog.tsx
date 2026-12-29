@@ -38,7 +38,13 @@ export function ConfirmDialog({
 				<DialogHeader>
 					<DialogTitle>{title}</DialogTitle>
 					{description ? (
-						<DialogDescription>{description}</DialogDescription>
+						<DialogDescription
+							className={
+								variant === "destructive" ? "text-destructive" : undefined
+							}
+						>
+							{description}
+						</DialogDescription>
 					) : null}
 				</DialogHeader>
 				<DialogFooter>

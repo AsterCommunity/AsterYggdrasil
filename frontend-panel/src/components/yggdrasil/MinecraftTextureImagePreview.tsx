@@ -34,7 +34,7 @@ export function MinecraftTextureImagePreview({
 	return (
 		<div
 			className={cn(
-				"grid overflow-hidden p-4 place-items-center",
+				"flex items-center justify-center overflow-hidden p-4",
 				CHECKERBOARD_BACKGROUND,
 				PREVIEW_ASPECT_CLASS[aspect],
 				className,
@@ -45,7 +45,7 @@ export function MinecraftTextureImagePreview({
 				alt={alt}
 				crossOrigin="anonymous"
 				draggable={draggable}
-				className="max-h-full max-w-full object-contain [image-rendering:pixelated]"
+				className="size-full object-contain [image-rendering:pixelated]"
 			/>
 		</div>
 	);

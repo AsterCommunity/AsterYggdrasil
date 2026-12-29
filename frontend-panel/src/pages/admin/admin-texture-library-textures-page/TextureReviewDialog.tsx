@@ -60,7 +60,13 @@ export function TextureReviewDialog({
 									)
 								: t("admin.textureLibraryTexturesPage.reviewTitle")}
 						</DialogTitle>
-						<DialogDescription>
+						<DialogDescription
+							className={
+								reviewDialog && reviewDialog.action !== "approve"
+									? "text-destructive"
+									: undefined
+							}
+						>
 							{reviewDialog
 								? t(
 										`admin.textureLibraryTexturesPage.${reviewDialog.action}Description`,

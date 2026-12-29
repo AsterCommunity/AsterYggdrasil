@@ -28,6 +28,19 @@ pub(crate) use aster_yggdrasil_protocol::validation::{
     validate_minecraft_profile_name, validate_optional_minecraft_profile_name,
 };
 
+/// Validates a Minecraft profile name and reports the typed
+/// `minecraft_profile.name_invalid` code so clients can localize the rule
+/// instead of receiving the generic validation message.
+pub(crate) fn validate_profile_name(name: &str) -> Result<()> {
+    if aster_yggdrasil_protocol::minecraft_profile_name_is_valid(name) {
+        return Ok(());
+    }
+    Err(AsterError::validation_error_code(
+        crate::api::error_code::AsterErrorCode::MinecraftProfileNameInvalid,
+        aster_yggdrasil_protocol::MINECRAFT_PROFILE_NAME_INVALID_MESSAGE,
+    ))
+}
+
 fn aster_to_validation_error(error: AsterError) -> ValidationError {
     let mut validation_error = ValidationError::new("invalid");
     validation_error.message = Some(Cow::Owned(error.message().to_string()));

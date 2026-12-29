@@ -98,7 +98,9 @@ describe("InvitePage", () => {
 		renderInvitePage();
 
 		expect(await screen.findByText("invite.cardTitle")).toBeInTheDocument();
-		expect(screen.getByText("login.protocolFooter")).toBeInTheDocument();
+		expect(
+			screen.getByRole("link", { name: "nav.account" }),
+		).toBeInTheDocument();
 		expect(
 			screen.getByRole("button", { name: "login.showPassword" }),
 		).toBeInTheDocument();
@@ -243,7 +245,9 @@ describe("InvitePage", () => {
 
 		renderInvitePage();
 
-		expect(await screen.findByText("invitation not found")).toBeInTheDocument();
+		expect(
+			await screen.findByText("The requested resource was not found."),
+		).toBeInTheDocument();
 		expect(authServiceMock.acceptInvitation).not.toHaveBeenCalled();
 	});
 

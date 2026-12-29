@@ -1,0 +1,10 @@
+{
+	"avatar_empty_image": "头像图片无法识别或内容为空",
+	"avatar_file_required": "请选择要上传的头像文件",
+	"avatar_not_found": "头像不存在或已被移除",
+	"avatar_output_invalid": "头像输出文件无效，请换一张图片再试",
+	"avatar_render_failed": "头像生成失败，请换一张图片再试",
+	"avatar_size_invalid": "头像尺寸请求无效",
+	"avatar_source_invalid": "头像来源无效。上传头像请使用上传按钮",
+	"avatar_upload_read_failed": "头像上传读取失败，请重新选择文件"
+}

@@ -3,7 +3,6 @@ import { useCallback, useMemo, useReducer } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { AdminTaskCleanupDialog } from "@/components/admin/admin-tasks-page/AdminTaskCleanupDialog";
 import { AdminTaskFiltersToolbar } from "@/components/admin/admin-tasks-page/AdminTaskFiltersToolbar";
 import {
@@ -15,10 +14,11 @@ import {
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { EmptyState } from "@/components/common/EmptyState";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
 import { AdminSurface } from "@/components/layout/AdminSurface";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
@@ -32,7 +32,6 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingAction } from "@/hooks/usePendingAction";
 import { usePendingId } from "@/hooks/usePendingId";
 import { dateTimeLocalToIso } from "@/lib/form";
-import { parsePageSizeOption } from "@/lib/pagination";
 import { formatTaskStatusLabel } from "@/lib/tasks";
 import { adminTaskService } from "@/services/adminService";
 import type {
@@ -232,10 +231,6 @@ export default function AdminTasksPage() {
 					(entry): entry is AdminTaskEntry & TaskInfo =>
 						entry.entry === "task" && entry.id === detailDialogTaskId,
 				) ?? null);
-	const pageSizeOptions = TASK_PAGE_SIZE_OPTIONS.map((size) => ({
-		label: t("admin.pagination.pageSizeOption", { count: size }),
-		value: String(size),
-	}));
 	const taskStatusFilterOptions = [
 		{ label: t("admin.tasks.filters.allStatuses"), value: "__all__" },
 		...TASK_STATUS_FILTER_VALUES.map((value) => ({
@@ -262,11 +257,7 @@ export default function AdminTasksPage() {
 		dispatchUi({ type: "reset_cleanup_conditions" });
 	};
 	const handlePageSizeChange = useCallback(
-		(value: string | null) => {
-			const next = parsePageSizeOption(value, TASK_PAGE_SIZE_OPTIONS);
-			if (next == null) {
-				return;
-			}
+		(next: (typeof TASK_PAGE_SIZE_OPTIONS)[number]) => {
 			// The cursor list resets to the first page as pageSize is a dep.
 			setQuery({ pageSize: next });
 		},
@@ -335,14 +326,14 @@ export default function AdminTasksPage() {
 		);
 	const pagination = useMemo(
 		() => (
-			<AdminOffsetPagination
+			<ListPagination
 				currentPage={currentPage}
 				nextDisabled={list.nextPageDisabled}
 				onNext={list.goNext}
 				onPageSizeChange={handlePageSizeChange}
 				onPrevious={list.goPrevious}
-				pageSize={String(pageSize)}
-				pageSizeOptions={pageSizeOptions}
+				pageSize={pageSize}
+				pageSizeOptions={TASK_PAGE_SIZE_OPTIONS}
 				prevDisabled={list.prevPageDisabled}
 				total={total}
 				totalPages={totalPages}
@@ -356,7 +347,6 @@ export default function AdminTasksPage() {
 			list.nextPageDisabled,
 			list.prevPageDisabled,
 			pageSize,
-			pageSizeOptions,
 			total,
 			totalPages,
 		],
@@ -383,7 +373,7 @@ export default function AdminTasksPage() {
 	) : null;
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				title={t("admin.tasks.title")}
 				description={t("admin.tasks.description")}
@@ -508,6 +498,6 @@ export default function AdminTasksPage() {
 				submitDisabled={cleanupRequest == null || cleanupSubmitting}
 				submitting={cleanupSubmitting}
 			/>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }

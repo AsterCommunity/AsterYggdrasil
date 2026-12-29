@@ -2,11 +2,7 @@ import type { DragEvent, FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { TextureUploadForm } from "@/components/yggdrasil/TextureUploadForm";
-import type {
-	MinecraftTextureModel,
-	MinecraftTextureType,
-	MinecraftWardrobeTextureMetadata,
-} from "@/types/api";
+import type { MinecraftTextureModel, MinecraftTextureType } from "@/types/api";
 
 export function WardrobeUploadDialog({
 	clearStateAfterClose,
@@ -24,7 +20,6 @@ export function WardrobeUploadDialog({
 	onSubmit,
 	onTextureTypeChange,
 	open,
-	previewTexture,
 	submitting,
 	textureType,
 	uploadName,
@@ -44,7 +39,6 @@ export function WardrobeUploadDialog({
 	onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 	onTextureTypeChange: (type: MinecraftTextureType) => void;
 	open: boolean;
-	previewTexture: MinecraftWardrobeTextureMetadata | null;
 	submitting: boolean;
 	textureType: MinecraftTextureType;
 	uploadName: string;
@@ -66,13 +60,7 @@ export function WardrobeUploadDialog({
 					model={model}
 					name={uploadName}
 					nameLabel={t("wardrobe.textureName")}
-					namePlaceholder={
-						previewTexture
-							? t("wardrobe.textureNamePlaceholder", {
-									name: previewTexture.name,
-								})
-							: t("wardrobe.textureNamePlaceholderFallback")
-					}
+					namePlaceholder={t("wardrobe.textureNamePlaceholderFallback")}
 					submitLabel={t("common.upload")}
 					submittingLabel={t("wardrobe.uploading")}
 					submitting={submitting}

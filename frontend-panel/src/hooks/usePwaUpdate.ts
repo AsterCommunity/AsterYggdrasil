@@ -1,5 +1,5 @@
 import { useRegisterSW } from "virtual:pwa-register/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { logger } from "@/lib/logger";
@@ -51,29 +51,105 @@ export function reloadAfterUpdateActivation(
 }
 
 /**
- * Applies the waiting worker update. On a controlled page workbox reloads
- * itself from the `controlling` event; on an uncontrolled page the fallback
- * finishes the reload once the waiting worker activates.
+ * Applies the waiting worker update and reloads the page once that worker has
+ * activated, regardless of whether the page was controlled when the service
+ * worker registered. Workbox's own `controlling` reload is skipped in several
+ * real cases (registration before takeover, a stale Workbox waiting handle),
+ * which left the refresh action looking like a no-op.
  */
 export async function applyPwaUpdate(
 	waiting: ServiceWorker | null,
 	updateServiceWorker: (reloadPage?: boolean) => Promise<void>,
-	reloadUncontrolled: (() => void) | null,
+	reload: () => void,
+	reloadImmediately = false,
 ) {
-	await updateServiceWorker(true);
-	if (!reloadUncontrolled) return;
-	reloadAfterUpdateActivation(waiting, reloadUncontrolled);
+	if (!waiting) {
+		try {
+			await updateServiceWorker(true);
+		} catch (error) {
+			logPwaUpdate("apply update failed", error);
+		}
+		reload();
+		return;
+	}
+	if (waiting.state === "activated" || waiting.state === "redundant") {
+		reload();
+		return;
+	}
+
+	let reloaded = false;
+	let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+	const finish = () => {
+		if (reloaded) return;
+		reloaded = true;
+		waiting.removeEventListener("statechange", onStateChange);
+		if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+		reload();
+	};
+	const onStateChange = () => {
+		if (waiting.state === "activated" || waiting.state === "redundant") {
+			finish();
+		}
+	};
+	// Attach the activation listener before skipWaiting runs so an immediate
+	// activation cannot race past the reload.
+	waiting.addEventListener("statechange", onStateChange);
+	if (reloadImmediately) {
+		// Pages outside the worker scope (`/`, `/textures`) are never controlled
+		// by it. Wait for the uploaded worker to settle, but never leave the
+		// click as a silent no-op if the browser delays the state event.
+		fallbackTimer = setTimeout(finish, 2500);
+	}
+	try {
+		await updateServiceWorker(true);
+	} catch (error) {
+		logPwaUpdate("apply update failed", error);
+	}
+	// Workbox only messages the waiting worker it remembers registering. If its
+	// handle is missing or stale the captured waiting worker never activates, so
+	// message it directly as the single source of truth for this update.
+	if (
+		waiting.state === "installed" &&
+		typeof waiting.postMessage === "function"
+	) {
+		waiting.postMessage({ type: "SKIP_WAITING" });
+	}
+	onStateChange();
+}
+
+async function resolveWaitingWorker(
+	registration: ServiceWorkerRegistration | null,
+) {
+	const waiting = registration?.waiting;
+	if (waiting) return waiting;
+	if (!("serviceWorker" in navigator)) return null;
+	try {
+		const current = await navigator.serviceWorker.getRegistration(
+			registration?.scope ?? "/app/",
+		);
+		return current?.waiting ?? null;
+	} catch {
+		return null;
+	}
 }
 
 export function usePwaUpdate() {
 	const { t } = useTranslation();
 	const [registration, setRegistration] =
 		useState<ServiceWorkerRegistration | null>(null);
+	const reloadRequested = useRef(false);
+	const reloadOnce = useCallback(() => {
+		if (reloadRequested.current) return;
+		reloadRequested.current = true;
+		logPwaUpdate("reloading page");
+		window.location.reload();
+	}, []);
 	const {
 		needRefresh: [needRefresh],
 		offlineReady: [offlineReady],
 		updateServiceWorker,
 	} = useRegisterSW({
+		onNeedReload: reloadOnce,
 		onRegistered(registration) {
 			logPwaUpdate("registered", {
 				active: registration?.active?.scriptURL,
@@ -126,14 +202,18 @@ export function usePwaUpdate() {
 	const applyUpdate = useCallback(() => {
 		logPwaUpdate("apply update clicked");
 		// Capture the waiting worker before skipWaiting runs: it is the one
-		// whose activation the uncontrolled-page fallback waits for.
-		const waiting = registration?.waiting ?? null;
-		const reloadUncontrolled =
-			"serviceWorker" in navigator && !navigator.serviceWorker.controller
-				? () => window.location.reload()
-				: null;
-		void applyPwaUpdate(waiting, updateServiceWorker, reloadUncontrolled);
-	}, [registration, updateServiceWorker]);
+		// whose activation the reload waits for.
+		const reloadImmediately =
+			"serviceWorker" in navigator && !navigator.serviceWorker.controller;
+		void resolveWaitingWorker(registration).then((waiting) =>
+			applyPwaUpdate(
+				waiting,
+				updateServiceWorker,
+				reloadOnce,
+				reloadImmediately,
+			),
+		);
+	}, [registration, updateServiceWorker, reloadOnce]);
 
 	useEffect(() => {
 		if (!needRefresh) return;

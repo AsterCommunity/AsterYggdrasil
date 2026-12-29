@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
+import { ListPagination } from "@/components/common/ListPagination";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { MinecraftSkinAvatar } from "@/components/yggdrasil/MinecraftSkinAvatar";
@@ -31,10 +31,10 @@ export function UserDetailMinecraftSection({
 	loading: boolean;
 	nextDisabled: boolean;
 	onNext: () => void;
-	onPageSizeChange: (value: string | null) => void;
+	onPageSizeChange: (pageSize: number) => void;
 	onPrevious: () => void;
 	pageSize: number;
-	pageSizeOptions: Array<{ label: string; value: string }>;
+	pageSizeOptions: readonly number[];
 	prevDisabled: boolean;
 	profiles: UserMinecraftProfileItem[];
 	total: number;
@@ -102,10 +102,10 @@ export function UserDetailMinecraftSection({
 					)}
 				</div>
 			</div>
-			<AdminOffsetPagination
+			<ListPagination
 				currentPage={currentPage}
 				nextDisabled={loading || nextDisabled}
-				pageSize={String(pageSize)}
+				pageSize={pageSize}
 				pageSizeOptions={pageSizeOptions}
 				prevDisabled={loading || prevDisabled}
 				total={total}

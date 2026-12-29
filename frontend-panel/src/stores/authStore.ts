@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import {
 	type CrossTabSessionFacts,
 	runWithCrossTabRefreshLock,
@@ -20,7 +21,6 @@ import { externalAuthService } from "@/services/externalAuthService";
 import {
 	type ApiClientErrorCode,
 	ApiError,
-	formatUnknownError,
 	isApiConnectionError,
 	isTokenAuthError,
 	isTransientApiFailure,
@@ -140,6 +140,8 @@ type AuthState = {
 		token: string,
 	) => Promise<ExternalAuthMailStepConfirmResponse>;
 	refreshUser: () => Promise<void>;
+	/** Re-reads `/auth/me` so quota usage stays in sync after profile or texture changes. */
+	refreshQuotas: () => Promise<void>;
 	updateProfile: (data: UpdateProfileRequest) => Promise<UserProfileInfo>;
 	setAvatarSource: (
 		data: UpdateAvatarSourceRequest,
@@ -511,7 +513,7 @@ async function syncIdentityAfterRefresh(
 		set({
 			...authStateFromUser(null),
 			checking: true,
-			error: formatUnknownError(error),
+			error: getApiErrorMessage(error),
 			errorCode: apiErrorCode(error),
 			expiresAt,
 			isAuthStale: true,
@@ -601,7 +603,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 						set({
 							...authStateFromUser(currentUser),
 							checking: false,
-							error: formatUnknownError(error),
+							error: getApiErrorMessage(error),
 							errorCode,
 							expiresAt: get().expiresAt ?? readStoredExpiresAt(),
 							isAuthStale: true,
@@ -611,7 +613,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 					set({
 						...authStateFromUser(null),
 						checking: false,
-						error: formatUnknownError(error),
+						error: getApiErrorMessage(error),
 						errorCode,
 						expiresAt: null,
 						isAuthStale: false,
@@ -624,7 +626,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 				set({
 					...authStateFromUser(null),
 					checking: false,
-					error: formatUnknownError(error),
+					error: getApiErrorMessage(error),
 					errorCode,
 					expiresAt: null,
 					isAuthStale: false,
@@ -752,6 +754,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		// after a refresh).
 		const generation = sessionGeneration;
 		const user = await authService.me();
+		if (generation !== sessionGeneration) return;
+		setAuthenticatedState(set, user, get().expiresAt ?? readStoredExpiresAt());
+	},
+	async refreshQuotas() {
+		if (!get().user) return;
+		const generation = sessionGeneration;
+		const user = await authService.me({ force: true });
 		if (generation !== sessionGeneration) return;
 		setAuthenticatedState(set, user, get().expiresAt ?? readStoredExpiresAt());
 	},

@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { SettingsCategoryContent } from "./SettingsCategoryContent";
 import { SettingsCategoryNav } from "./SettingsCategoryNav";
@@ -50,7 +50,7 @@ function AdminSettingsPageLayout({
 	} = controller;
 
 	return (
-		<AdminPageShell className="gap-5">
+		<AppPageShell className="gap-5">
 			<AdminPageHeader
 				title={t("settings_title")}
 				description={t("settings_intro")}
@@ -129,7 +129,7 @@ function AdminSettingsPageLayout({
 					dispatch({ type: "set_test_email_target", value })
 				}
 			/>
-		</AdminPageShell>
+		</AppPageShell>
 	);
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatUnknownError } from "@/services/http";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 
 export type ManagedCursorListPage<Item, Cursor> = {
 	items: Item[];
@@ -31,7 +31,7 @@ type UseCursorListArgs<Item, Cursor> = {
 	enabled?: boolean;
 	/**
 	 * Called with the raw error whenever a page load fails. Errors are also
-	 * stored (normalized via formatUnknownError) in `error`. Pages that show
+	 * stored (normalized via getApiErrorMessage) in `error`. Pages that show
 	 * toasts pass handleApiError here; pages that render an error empty state
 	 * omit it.
 	 */
@@ -127,7 +127,7 @@ export function useCursorList<Item, Cursor>({
 			if (generation !== generationRef.current || !mountedRef.current) {
 				return null;
 			}
-			setError(formatUnknownError(caught));
+			setError(getApiErrorMessage(caught));
 			onErrorRef.current?.(caught);
 			return null;
 		} finally {

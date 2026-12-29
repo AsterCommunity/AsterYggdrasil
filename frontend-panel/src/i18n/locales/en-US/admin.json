@@ -1,6 +1,6 @@
 {
 	"admin": {
-		"workspaceTitle": "Admin Workspace",
+		"workspaceTitle": "Admin",
 		"workspaceDescription": "Manage accounts, authentication services, runtime settings, and audit records",
 		"nav": {
 			"overview": "Overview",
@@ -29,7 +29,7 @@
 		"overview": {
 			"title": "Admin Overview",
 			"welcome": "Welcome back, {{username}}",
-			"description": "Current players, profiles, texture assets, and authentication sessions in one place.",
+			"description": "Current players, identities, texture assets, and authentication sessions in one place.",
 			"runningStatus": "System running normally",
 			"loadingStatus": "Syncing status",
 			"instanceVersion": "Server {{version}}",
@@ -37,7 +37,7 @@
 			"retry": "Retry",
 			"stats": {
 				"users": "Total players",
-				"profiles": "Profiles",
+				"profiles": "Identities",
 				"textures": "Textures",
 				"tokens": "Active tokens"
 			},
@@ -111,10 +111,6 @@
 				"noSummary": "The latest health check reported an issue without component details."
 			}
 		},
-		"showFilters": "Filters",
-		"hideFilters": "Hide filters",
-		"filtersActive": "Filters active",
-		"clearFilters": "Clear",
 		"common": {
 			"any": "Any",
 			"asc": "Ascending",
@@ -180,41 +176,41 @@
 			}
 		},
 		"minecraftProfilePage": {
-			"title": "Minecraft profile",
-			"description": "Review one Minecraft profile, its owning account, texture bindings, and launcher-visible state.",
-			"missingUuid": "No profile UUID was provided.",
+			"title": "Minecraft identity",
+			"description": "Review one Minecraft identity, its owning account, texture bindings, and launcher-visible state.",
+			"missingUuid": "No identity UUID was provided.",
 			"backToUsers": "Back to users",
 			"backToOwnerUser": "Back to owner",
-			"profileId": "Profile row",
+			"profileId": "Identity row",
 			"userId": "Owner user",
 			"createdAt": "Created",
 			"updatedAt": "Updated",
-			"recordTitle": "Profile record",
-			"recordDescription": "Operational identifiers and timestamps for this Minecraft profile.",
-			"profileUuid": "Profile UUID",
-			"profileName": "Profile name",
-			"renameAction": "Rename profile",
-			"renameTitle": "Rename Minecraft profile",
-			"renameDescription": "The profile UUID and texture bindings stay unchanged. Selected launcher tokens must refresh before they can be used again.",
-			"renameSuccess": "Profile renamed",
+			"recordTitle": "Identity record",
+			"recordDescription": "Operational identifiers and timestamps for this Minecraft identity.",
+			"profileUuid": "Identity UUID",
+			"profileName": "Player name",
+			"renameAction": "Rename identity",
+			"renameTitle": "Rename Minecraft identity",
+			"renameDescription": "The UUID and texture bindings stay the same. Launchers using this identity need a refreshed sign-in before they work again",
+			"renameSuccess": "Identity renamed",
 			"skin": "Skin",
 			"cape": "Cape",
-			"preview": "Profile preview",
+			"preview": "Identity preview",
 			"textureList": "Bound textures",
-			"textureListDescription": "Review skin and cape records bound to this profile. Launchers use these resources to build texture properties.",
-			"loading": "Loading profile assets...",
-			"noTextures": "No textures are bound to this profile.",
+			"textureListDescription": "Review skin and cape records bound to this identity.",
+			"loading": "Loading identity assets...",
+			"noTextures": "No textures are bound to this identity.",
 			"noTextureSlot": "No texture bound",
 			"boundTexture": "Bound",
 			"boundTextureCount": "{{count}} texture slots are currently bound.",
 			"openTexture": "Open",
-			"deleted": "Profile deleted",
-			"deleteProfileAction": "Delete profile",
+			"deleted": "Identity deleted",
+			"deleteProfileAction": "Delete identity",
 			"textureDeleted": "{{textureType}} deleted",
-			"deleteTitle": "Delete this Minecraft profile?",
-			"deleteDescription": "This removes profile texture bindings, cleans unreferenced texture objects, and revokes launcher tokens selected for this profile.",
+			"deleteTitle": "Delete this Minecraft identity?",
+			"deleteDescription": "This unbinds the identity's textures; you will no longer be able to play as this character.",
 			"deleteTextureTitle": "Delete this texture?",
-			"deleteTextureDescription": "The {{textureType}} binding will be removed from this profile. Unreferenced texture data follows server cleanup rules."
+			"deleteTextureDescription": "The {{textureType}} binding will be removed from this identity."
 		},
 		"textureLibraryPage": {
 			"title": "Texture Library",
@@ -280,7 +276,7 @@
 			"unpublishTitle": "Unpublish this texture?",
 			"unpublishDescription": "{{name}} will be removed from the public texture library.",
 			"deleteTitle": "Delete this texture?",
-			"deleteDescription": "{{name}} will be removed from the uploader's wardrobe and unbound from any Minecraft profiles using it. This cannot be undone.",
+			"deleteDescription": "{{name}} will be removed from the uploader's wardrobe and unbound from any Minecraft identities using it. This cannot be undone.",
 			"reviewNote": "Review note",
 			"reviewNotePlaceholder": "Visible handling note for the uploader",
 			"reviewNoteHint": "Optional. The uploader can see this note.",
@@ -442,7 +438,7 @@
 			"loadErrorTitle": "Failed to load system info",
 			"tagline": "Self-hosted Minecraft skin site and Yggdrasil authentication server",
 			"productBadge": "Auth service",
-			"summary": "AsterYggdrasil handles site accounts, Minecraft profiles, texture management, and launcher authentication in one operations-focused panel.",
+			"summary": "AsterYggdrasil handles site accounts, Minecraft identities, texture management, and launcher authentication in one operations-focused panel.",
 			"metadataNote": "Version and build time come from the admin API so operators can confirm which server instance this panel is connected to.",
 			"resourcesTitle": "Project resources",
 			"resourcesDescription": "Review the docs, source, and license to confirm project origin and deployment context.",
@@ -458,8 +454,8 @@
 			"capabilitiesDescription": "This page identifies the instance. Configuration and data operations are handled in their dedicated admin pages.",
 			"capabilityAuth": "Yggdrasil auth",
 			"capabilityAuthDesc": "Handles launcher login, token lifecycle, join, and hasJoined checks.",
-			"capabilityProfiles": "Player profiles",
-			"capabilityProfilesDesc": "Maintains Minecraft UUIDs, profile names, and account bindings.",
+			"capabilityProfiles": "Player identities",
+			"capabilityProfilesDesc": "Maintains Minecraft UUIDs, identity names, and account bindings.",
 			"capabilityTextures": "Texture management",
 			"capabilityTexturesDesc": "Manages skins, capes, and launcher-readable texture metadata.",
 			"capabilityOperations": "Runtime operations",
@@ -471,7 +467,9 @@
 				"beta": "beta",
 				"rc": "rc",
 				"unknown": "unknown"
-			}
+			},
+			"versionLabel": "Version",
+			"channelLabel": "Release channel"
 		}
 	}
 }

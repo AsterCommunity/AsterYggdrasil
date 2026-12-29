@@ -3,8 +3,6 @@ import type { ReactNode } from "react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
-import { AdminFilterToolbar } from "@/components/common/AdminFilterToolbar";
 import {
 	ADMIN_TABLE_MONO_TEXT_CLASS,
 	ADMIN_TABLE_MUTED_TEXT_CLASS,
@@ -16,14 +14,15 @@ import {
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { EmptyState } from "@/components/common/EmptyState";
+import { FilterToolbar } from "@/components/common/FilterToolbar";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
-import { AdminPageShell } from "@/components/layout/AdminPageShell";
 import { AdminSurface } from "@/components/layout/AdminSurface";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { Input } from "@/components/ui/input";
 import {
 	Select,
 	SelectContent,
@@ -50,7 +49,6 @@ import {
 	getAuditActionBadgeClass,
 	isAuditEntityType,
 } from "@/lib/audit";
-import { parsePageSizeOption } from "@/lib/pagination";
 import type {
 	AuditEntityType,
 	AuditLogEntry,
@@ -155,11 +153,6 @@ export function AuditLogPage({
 			value,
 		})),
 	] satisfies ReadonlyArray<{ label: string; value: AuditEntityTypeFilter }>;
-	const pageSizeOptions = AUDIT_PAGE_SIZE_OPTIONS.map((size) => ({
-		label: t("admin.pagination.pageSizeOption", { count: size }),
-		value: String(size),
-	}));
-
 	const [exporting, setExporting] = useState(false);
 	const handleExport = async () => {
 		if (!exportCsv || exporting) return;
@@ -182,11 +175,7 @@ export function AuditLogPage({
 	}, [setQuery]);
 
 	const handlePageSizeChange = useCallback(
-		(value: string | null) => {
-			const next = parsePageSizeOption(value, AUDIT_PAGE_SIZE_OPTIONS);
-			if (next == null) {
-				return;
-			}
+		(next: (typeof AUDIT_PAGE_SIZE_OPTIONS)[number]) => {
 			setQuery({ pageSize: next });
 		},
 		[setQuery],
@@ -194,14 +183,14 @@ export function AuditLogPage({
 
 	const pagination = useMemo(
 		() => (
-			<AdminOffsetPagination
+			<ListPagination
 				currentPage={currentPage}
 				nextDisabled={auditList.nextPageDisabled}
 				onNext={auditList.goNext}
 				onPageSizeChange={handlePageSizeChange}
 				onPrevious={auditList.goPrevious}
-				pageSize={String(pageSize)}
-				pageSizeOptions={pageSizeOptions}
+				pageSize={pageSize}
+				pageSizeOptions={AUDIT_PAGE_SIZE_OPTIONS}
 				prevDisabled={auditList.prevPageDisabled}
 				total={auditList.total}
 				totalPages={totalPages}
@@ -215,28 +204,52 @@ export function AuditLogPage({
 			auditList.nextPageDisabled,
 			auditList.prevPageDisabled,
 			pageSize,
-			pageSizeOptions,
 			auditList.total,
 			totalPages,
 		],
 	);
 
 	const toolbar = (
-		<AuditFilterToolbar
-			actionFilter={actionFilter}
+		<FilterToolbar
 			activeFilterCount={activeFilterCount}
-			entityTypeFilter={entityTypeFilter}
-			entityTypeOptions={entityTypeOptions}
-			translationPrefix={translationPrefix}
-			onActionFilterChange={(value) => setQuery({ action: value })}
-			onEntityTypeFilterChange={(value) => {
-				if (!value) return;
-				setQuery({
-					entityType: isAuditEntityType(value) ? value : "__all__",
-				});
-			}}
+			contentTestId="audit-filter-popover"
 			onResetFilters={resetFilters}
-		/>
+			search={{
+				value: actionFilter,
+				onChange: (value) => setQuery({ action: value }),
+				placeholder: t(`${translationPrefix}.filters.actionPlaceholder`),
+			}}
+		>
+			<div className="grid gap-1.5">
+				<div className="text-xs font-medium text-muted-foreground">
+					{t(`${translationPrefix}.entity`)}
+				</div>
+				<Select
+					items={entityTypeOptions}
+					value={entityTypeFilter}
+					onValueChange={(value) => {
+						if (!value) return;
+						setQuery({
+							entityType: isAuditEntityType(value) ? value : "__all__",
+						});
+					}}
+				>
+					<SelectTrigger
+						width="full"
+						aria-label={t(`${translationPrefix}.entity`)}
+					>
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent align="start">
+						{entityTypeOptions.map((option) => (
+							<SelectItem key={option.value} value={option.value}>
+								{option.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+		</FilterToolbar>
 	);
 
 	const headerRow = useMemo(
@@ -262,7 +275,7 @@ export function AuditLogPage({
 	);
 
 	return (
-		<AdminPageShell>
+		<AppPageShell>
 			<AdminPageHeader
 				title={t(`${translationPrefix}.title`)}
 				description={t(`${translationPrefix}.description`)}
@@ -308,72 +321,7 @@ export function AuditLogPage({
 				t={t}
 				translationPrefix={translationPrefix}
 			/>
-		</AdminPageShell>
-	);
-}
-
-function AuditFilterToolbar({
-	actionFilter,
-	activeFilterCount,
-	entityTypeFilter,
-	entityTypeOptions,
-	onActionFilterChange,
-	onEntityTypeFilterChange,
-	onResetFilters,
-	translationPrefix,
-}: {
-	actionFilter: string;
-	activeFilterCount: number;
-	entityTypeFilter: AuditEntityTypeFilter;
-	entityTypeOptions: ReadonlyArray<{
-		label: string;
-		value: AuditEntityTypeFilter;
-	}>;
-	onActionFilterChange: (value: string) => void;
-	onEntityTypeFilterChange: (value: string | null) => void;
-	onResetFilters: () => void;
-	translationPrefix: AuditLogPageProps["translationPrefix"];
-}) {
-	const { t } = useTranslation();
-
-	return (
-		<AdminFilterToolbar
-			activeFilterCount={activeFilterCount}
-			inline
-			onResetFilters={onResetFilters}
-		>
-			<div className="relative min-w-[14rem] flex-1 md:max-w-sm">
-				<Icon
-					name="MagnifyingGlass"
-					className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-				/>
-				<Input
-					value={actionFilter}
-					onChange={(event) => onActionFilterChange(event.target.value)}
-					placeholder={t(`${translationPrefix}.filters.actionPlaceholder`)}
-					className="pl-9"
-				/>
-			</div>
-			<Select
-				items={entityTypeOptions}
-				value={entityTypeFilter}
-				onValueChange={onEntityTypeFilterChange}
-			>
-				<SelectTrigger
-					width="compact"
-					aria-label={t(`${translationPrefix}.entity`)}
-				>
-					<SelectValue />
-				</SelectTrigger>
-				<SelectContent align="start">
-					{entityTypeOptions.map((option) => (
-						<SelectItem key={option.value} value={option.value}>
-							{option.label}
-						</SelectItem>
-					))}
-				</SelectContent>
-			</Select>
-		</AdminFilterToolbar>
+		</AppPageShell>
 	);
 }
 

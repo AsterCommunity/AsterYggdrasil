@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import {
@@ -11,7 +11,11 @@ import {
 } from "@/components/auth/AuthFormPrimitives";
 import { CaptchaField } from "@/components/auth/CaptchaField";
 import { Button } from "@/components/ui/button";
-import { Icon } from "@/components/ui/icon";
+import { Icon, type IconName } from "@/components/ui/icon";
+import {
+	slidingIndicatorStyle,
+	useSlidingIndicator,
+} from "@/hooks/useSlidingIndicator";
 import {
 	externalAuthKindIconPath,
 	normalizeExternalAuthIconUrl,
@@ -19,6 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import { publicPaths } from "@/router/routePaths";
 import type { ExternalAuthPublicProvider } from "@/types/api";
+import { AnimateMeasuredHeight } from "./authAnimations";
 import { PasswordStrengthMeter } from "./PasswordStrengthMeter";
 
 type LoginFormField =
@@ -30,6 +35,18 @@ type LoginFormField =
 	| "acceptedTerms";
 
 type LoginFormErrors = Partial<Record<LoginFormField, string>>;
+
+type LoginMode = "account" | "external" | "passkey";
+
+const LOGIN_TABS: ReadonlyArray<{
+	icon: IconName;
+	id: LoginMode;
+	labelKey: string;
+}> = [
+	{ id: "account", icon: "EnvelopeSimple", labelKey: "login.tabAccount" },
+	{ id: "external", icon: "User", labelKey: "login.tabExternal" },
+	{ id: "passkey", icon: "Key", labelKey: "login.tabPasskey" },
+];
 
 export type LoginFormCardProps = {
 	isRegister: boolean;
@@ -90,13 +107,21 @@ export function LoginFormCard(props: LoginFormCardProps) {
 		submitLabel,
 		usesAccountCreationForm,
 	} = props;
-	return (
-		<AuthFormCard
-			key={isRegister ? "register" : "login"}
-			title={cardTitle}
-			description={cardDescription}
-		>
-			<form className="mt-7 grid gap-4" onSubmit={onSubmit} noValidate>
+	const { t } = useTranslation();
+	const [mode, setMode] = useState<LoginMode>("account");
+	const showTabs = !isRegister;
+	const tabIndicator = useSlidingIndicator(
+		isRegister ? "register" : mode,
+		'[aria-pressed="true"]',
+	);
+	const activeKey = isRegister ? "register" : mode;
+	const panel =
+		showTabs && mode === "external" ? (
+			<ExternalLoginPane {...props} />
+		) : showTabs && mode === "passkey" ? (
+			<PasskeyLoginPane {...props} />
+		) : (
+			<form className="grid gap-4" onSubmit={onSubmit} noValidate>
 				{usesAccountCreationForm ? (
 					<AccountCreationFields {...props} />
 				) : (
@@ -116,7 +141,12 @@ export function LoginFormCard(props: LoginFormCardProps) {
 					/>
 					{submitLabel}
 				</Button>
-				<AuthAlternatives {...props} />
+				{!isRegister ? (
+					<AuthQuickAlternatives
+						visibleProviders={props.visibleProviders}
+						onMoreMethods={() => setMode("external")}
+					/>
+				) : null}
 				{allowUserRegistration ? (
 					<AccountModeLink
 						isRegister={isRegister}
@@ -124,7 +154,160 @@ export function LoginFormCard(props: LoginFormCardProps) {
 					/>
 				) : null}
 			</form>
+		);
+
+	return (
+		<AuthFormCard
+			key={isRegister ? "register" : "login"}
+			title={cardTitle}
+			description={cardDescription}
+		>
+			{showTabs ? (
+				<div
+					ref={tabIndicator.containerRef}
+					className="relative mt-6 grid grid-cols-3 gap-1 rounded-xl bg-secondary/55 p-1"
+				>
+					<span
+						aria-hidden="true"
+						data-slot="login-tab-indicator"
+						className={cn(
+							"pointer-events-none absolute top-0 left-0 rounded-lg bg-card shadow-xs duration-200 ease-out motion-reduce:transition-none",
+							tabIndicator.rect && tabIndicator.transitionEnabled
+								? "transition-[transform,width,height]"
+								: "transition-none",
+							tabIndicator.rect ? "opacity-100" : "opacity-0",
+						)}
+						style={slidingIndicatorStyle(tabIndicator.rect)}
+					/>
+					{LOGIN_TABS.map((tab) => {
+						const active = mode === tab.id;
+						return (
+							<button
+								key={tab.id}
+								type="button"
+								aria-pressed={active}
+								onClick={() => setMode(tab.id)}
+								className={cn(
+									"relative z-10 inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors sm:text-sm",
+									active
+										? "text-primary"
+										: "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								<Icon name={tab.icon} className="size-4 shrink-0" />
+								<span className="truncate">{t(tab.labelKey)}</span>
+							</button>
+						);
+					})}
+				</div>
+			) : null}
+
+			<AnimateMeasuredHeight className="mt-5">
+				<div
+					key={activeKey}
+					className="animate-in fade-in duration-200 motion-reduce:animate-none"
+				>
+					{panel}
+				</div>
+			</AnimateMeasuredHeight>
 		</AuthFormCard>
+	);
+}
+
+function ExternalLoginPane({
+	externalLoadingKey,
+	loading,
+	visibleProviders,
+	onExternalLogin,
+}: LoginFormCardProps) {
+	const { t } = useTranslation();
+	return (
+		<div className="grid gap-3">
+			{visibleProviders.length === 0 ? (
+				<div className="rounded-xl bg-secondary/50 px-4 py-6 text-center text-sm text-muted-foreground">
+					{t("login.noExternalProviders")}
+				</div>
+			) : (
+				visibleProviders.map((provider) => (
+					<Button
+						key={provider.key}
+						type="button"
+						variant="outline"
+						className={authSecondaryButtonClassName}
+						onClick={() => onExternalLogin(provider)}
+						disabled={externalLoadingKey !== null || loading}
+					>
+						{externalLoadingKey === provider.key ? (
+							<Icon name="Spinner" className="size-4 animate-spin" />
+						) : (
+							<ExternalProviderButtonIcon provider={provider} />
+						)}
+						{t("login.externalLogin", {
+							provider: provider.display_name,
+						})}
+					</Button>
+				))
+			)}
+		</div>
+	);
+}
+
+function PasskeyLoginPane({
+	loading,
+	onPasskeyLogin,
+	passkeySubmitting,
+	passkeySupported,
+}: LoginFormCardProps) {
+	const { t } = useTranslation();
+	return (
+		<div className="grid gap-4">
+			<p className="text-sm leading-6 text-muted-foreground">
+				{passkeySupported
+					? t("login.passkeyPaneDescription")
+					: t("login.passkeysUnsupported")}
+			</p>
+			<Button
+				type="button"
+				className={authPrimaryButtonClassName}
+				onClick={onPasskeyLogin}
+				disabled={passkeySubmitting || loading || !passkeySupported}
+			>
+				<Icon
+					name={passkeySubmitting ? "Spinner" : "Key"}
+					className={cn("size-4", passkeySubmitting && "animate-spin")}
+				/>
+				{t("login.passkeyLogin")}
+			</Button>
+		</div>
+	);
+}
+
+function AuthQuickAlternatives({
+	visibleProviders,
+	onMoreMethods,
+}: {
+	visibleProviders: ExternalAuthPublicProvider[];
+	onMoreMethods: () => void;
+}) {
+	const { t } = useTranslation();
+	if (visibleProviders.length === 0) return null;
+	return (
+		<div className="grid gap-3">
+			<div className="flex items-center gap-3 text-xs text-muted-foreground">
+				<span className="h-px flex-1 bg-border/70" />
+				<span>{t("login.or")}</span>
+				<span className="h-px flex-1 bg-border/70" />
+			</div>
+			<Button
+				type="button"
+				variant="outline"
+				className={authSecondaryButtonClassName}
+				onClick={onMoreMethods}
+			>
+				<Icon name="User" className="size-4" />
+				{t("login.useExternalLoginAction")}
+			</Button>
+		</div>
 	);
 }
 
@@ -235,7 +418,7 @@ function LoginPasswordField({
 				usesAccountCreationForm || !showPasswordReset ? null : (
 					<Link
 						to={publicPaths.resetPassword}
-						className="text-xs font-semibold text-emerald-700 underline-offset-4 hover:text-emerald-600 hover:underline dark:text-emerald-300 dark:hover:text-emerald-200"
+						className="text-xs font-semibold text-primary underline-offset-4 hover:underline"
 					>
 						{t("login.forgotPassword")}
 					</Link>
@@ -300,7 +483,7 @@ function TermsField({
 	const { t } = useTranslation();
 	return (
 		<>
-			<label className="flex items-center gap-3 rounded-lg border border-black/10 bg-white/55 p-3 text-sm leading-5 text-slate-700 dark:border-white/8 dark:bg-white/5 dark:text-white/76">
+			<label className="flex items-center gap-3 rounded-xl bg-card/60 p-3 text-sm leading-5 text-foreground/80">
 				<input
 					type="checkbox"
 					checked={checked}
@@ -309,75 +492,13 @@ function TermsField({
 					aria-invalid={Boolean(error)}
 					aria-describedby={error ? "accepted-terms-error" : undefined}
 				/>
-				<span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-black/16 bg-white/70 text-transparent transition-colors peer-checked:border-emerald-700/40 peer-checked:bg-emerald-600/12 peer-checked:text-emerald-700 peer-focus-visible:ring-3 peer-focus-visible:ring-emerald-500/20 dark:border-white/16 dark:bg-black/20 dark:peer-checked:border-emerald-300/60 dark:peer-checked:bg-emerald-400/20 dark:peer-checked:text-emerald-300 dark:peer-focus-visible:ring-emerald-400/25">
+				<span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-border/80 bg-card text-transparent transition-colors peer-checked:border-primary/40 peer-checked:bg-primary-soft peer-checked:text-primary peer-focus-visible:ring-3 peer-focus-visible:ring-primary/20">
 					<Icon name="Check" className="size-3.5" />
 				</span>
 				<span>{t("login.acceptTerms")}</span>
 			</label>
 			<AuthFormFieldError id="accepted-terms-error" message={error} />
 		</>
-	);
-}
-
-function AuthAlternatives({
-	externalLoadingKey,
-	isRegister,
-	loading,
-	onExternalLogin,
-	onPasskeyLogin,
-	passkeySubmitting,
-	passkeySupported,
-	showPasskeyLogin,
-	visibleProviders,
-}: LoginFormCardProps) {
-	const { t } = useTranslation();
-	if (isRegister || (!showPasskeyLogin && visibleProviders.length === 0)) {
-		return null;
-	}
-	return (
-		<div className="grid gap-3">
-			<div className="flex items-center gap-3 text-xs text-slate-500 dark:text-white/52">
-				<span className="h-px flex-1 bg-black/10 dark:bg-white/10" />
-				<span>{t("login.or")}</span>
-				<span className="h-px flex-1 bg-black/10 dark:bg-white/10" />
-			</div>
-			<div className="grid gap-2">
-				{showPasskeyLogin ? (
-					<Button
-						type="button"
-						variant="outline"
-						className={authSecondaryButtonClassName}
-						onClick={onPasskeyLogin}
-						disabled={passkeySubmitting || loading || !passkeySupported}
-					>
-						<Icon
-							name={passkeySubmitting ? "Spinner" : "Key"}
-							className={cn("size-4", passkeySubmitting && "animate-spin")}
-						/>
-						{t("login.passkeyLogin")}
-					</Button>
-				) : null}
-				{visibleProviders.map((provider) => (
-					<Button
-						key={provider.key}
-						type="button"
-						variant="outline"
-						className={authSecondaryButtonClassName}
-						onClick={() => onExternalLogin(provider)}
-						disabled={externalLoadingKey !== null}
-					>
-						{externalLoadingKey === provider.key ? (
-							<Icon name="Spinner" className="size-4 animate-spin" />
-						) : (
-							<ExternalProviderButtonIcon provider={provider} />
-						)}
-						{t("login.externalLogin", {
-							provider: provider.display_name,
-						})}
-					</Button>
-				))}
-			</div>
-		</div>
 	);
 }
 
@@ -390,11 +511,11 @@ function AccountModeLink({
 }) {
 	const { t } = useTranslation();
 	return (
-		<p className="text-center text-sm text-slate-700 dark:text-white/78">
+		<p className="text-center text-sm text-muted-foreground">
 			{isRegister ? t("login.hasAccount") : t("login.noAccount")}{" "}
 			<Link
 				to={isRegister ? publicPaths.login : publicPaths.register}
-				className="font-semibold text-emerald-700 underline-offset-4 hover:text-emerald-600 hover:underline dark:text-emerald-300 dark:hover:text-emerald-200"
+				className="font-semibold text-primary underline-offset-4 hover:underline"
 				onClick={onResetAccountOptions}
 			>
 				{isRegister ? t("nav.login") : t("login.registerNow")}

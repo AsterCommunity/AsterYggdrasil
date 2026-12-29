@@ -12,13 +12,14 @@ import {
 	authPrimaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
 import { CaptchaField } from "@/components/auth/CaptchaField";
-import { LoginEntryFooter } from "@/components/auth/LoginEntryFooter";
 import { LoginHero } from "@/components/auth/LoginHero";
 import { PasswordStrengthMeter } from "@/components/auth/PasswordStrengthMeter";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCaptchaChallenge } from "@/hooks/useCaptchaChallenge";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { readLinkToken } from "@/lib/linkToken";
@@ -30,7 +31,6 @@ import {
 } from "@/lib/validation";
 import { publicPaths } from "@/router/routePaths";
 import { authService } from "@/services/authService";
-import { formatUnknownError } from "@/services/http";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { PublicUserInvitationInfo } from "@/types/api";
 
@@ -198,7 +198,7 @@ export default function InvitePage() {
 			})
 			.catch((error) => {
 				if (active) {
-					dispatch({ type: "error", message: formatUnknownError(error) });
+					dispatch({ type: "error", message: getApiErrorMessage(error) });
 				}
 			});
 		return () => {
@@ -236,7 +236,7 @@ export default function InvitePage() {
 			toast.success(t("invite.accepted"));
 			navigate(publicPaths.login);
 		} catch (error) {
-			toast.error(formatUnknownError(error));
+			toast.error(getApiErrorMessage(error));
 			if (captchaRequired) void captcha.refresh();
 		} finally {
 			dispatch({ type: "submitting", value: false });
@@ -293,16 +293,14 @@ export default function InvitePage() {
 	}
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			tagline={t("brand.tagline")}
-			variant="auth"
-		>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className={authEntryMainClassName}>
 				<LoginHero
-					isRegister
-					headline={t("invite.headline")}
+					headline={{
+						greeting: t("invite.heroGreeting"),
+						titleMain: t("invite.heroTitleMain"),
+						titleAccent: t("invite.heroTitleAccent"),
+					}}
 					description={t("invite.heroDescription")}
 				/>
 				<InviteCard
@@ -326,7 +324,7 @@ export default function InvitePage() {
 				/>
 			</main>
 
-			<LoginEntryFooter brandTitle={brandTitle} />
+			<PublicFooter showBanner={false} />
 		</PublicEntryShell>
 	);
 }
@@ -543,11 +541,11 @@ function InviteForm({
 				/>
 				{state.submitting ? t("invite.accepting") : t("invite.accept")}
 			</Button>
-			<p className="text-center text-sm text-slate-700 dark:text-white/78">
+			<p className="text-center text-sm text-muted-foreground">
 				{t("login.hasAccount")}{" "}
 				<Link
 					to={publicPaths.login}
-					className="font-semibold text-emerald-700 underline-offset-4 hover:text-emerald-600 hover:underline dark:text-emerald-300 dark:hover:text-emerald-200"
+					className="font-semibold text-primary underline-offset-4 hover:underline"
 				>
 					{t("nav.login")}
 				</Link>

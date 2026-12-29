@@ -22,8 +22,8 @@ export const publicPaths = {
 	textureLibraryDetail: `${TEXTURE_LIBRARY_BASE_PATH}/:textureId`,
 	invite: "/app/invite",
 	init: "/app/init",
-	tos: "/app/tos",
-	privacy: "/app/privacy",
+	tos: "/tos",
+	privacy: "/privacy",
 	externalAuthConfirmEmail: "/app/external-auth/confirm-email",
 	externalAuthLink: "/app/external-auth/link",
 } as const;
@@ -49,6 +49,7 @@ export const accountPaths = {
 	wardrobe: "/app/account/wardrobe",
 	audit: "/app/account/audit",
 	settings: "/app/account/settings",
+	help: "/app/account/help",
 	settingsSecurityCompat: "/app/settings/security",
 } as const;
 

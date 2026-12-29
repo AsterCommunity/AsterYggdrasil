@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { z } from "zod/v4";
 import type { LoginFormCardProps } from "@/components/auth/LoginFormCard";
 import { useAuthCallbackToasts } from "@/components/auth/useAuthCallbackToasts";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCaptchaChallenge } from "@/hooks/useCaptchaChallenge";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { existingPasswordSchema } from "@/lib/validation";
@@ -18,7 +19,7 @@ import { leaveForReturnTarget } from "@/router/returnTarget";
 import { RETURN_TO_PARAM, safeReturnTo } from "@/router/routePaths";
 import { authService } from "@/services/authService";
 import { externalAuthService } from "@/services/externalAuthService";
-import { ApiError, formatUnknownError } from "@/services/http";
+import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import type { ExternalAuthPublicProvider } from "@/types/api";
@@ -213,7 +214,7 @@ export function useLoginPageController() {
 		) {
 			return t("errors.auth_access_review_pending");
 		}
-		return formatUnknownError(error);
+		return getApiErrorMessage(error);
 	}
 
 	async function submit(event: FormEvent<HTMLFormElement>) {
@@ -264,7 +265,7 @@ export function useLoginPageController() {
 			);
 			window.location.assign(response.authorization_url);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 			dispatch({ type: "externalLoadingKey", value: null });
 		}
 	}
@@ -358,7 +359,11 @@ export function useLoginPageController() {
 		brandTitle,
 		description: t("login.welcomeDescription"),
 		formCardProps,
-		headline: t("login.welcomeTitle"),
+		headline: {
+			greeting: t("login.heroGreeting"),
+			titleMain: t("login.heroTitleMain"),
+			titleAccent: t("login.heroTitleAccent"),
+		},
 		tagline: t("brand.tagline"),
 	};
 }

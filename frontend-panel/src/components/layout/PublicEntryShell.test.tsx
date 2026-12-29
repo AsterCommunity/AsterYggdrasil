@@ -29,13 +29,12 @@ vi.mock("@/components/layout/BrandMark", () => ({
 }));
 
 describe("PublicEntryShell", () => {
-	it("uses layered public backdrop surfaces so theme switches can crossfade", () => {
+	it("shares the token-based sky shell background instead of fixed backdrop images", () => {
 		const { container } = render(
 			<MemoryRouter>
 				<PublicEntryShell
 					branding={DEFAULT_BRANDING}
 					title="AsterYggdrasil"
-					tagline="Yggdrasil API"
 					variant="home"
 				>
 					<main>Content</main>
@@ -47,15 +46,15 @@ describe("PublicEntryShell", () => {
 			"data-theme-surface",
 			"chrome",
 		);
-
-		const backdropLayers = container.querySelectorAll(
-			'[data-theme-surface="public-backdrop"]',
+		expect(container.firstElementChild).toHaveClass(
+			"app-shell",
+			"bg-background",
 		);
-		expect(backdropLayers.length).toBeGreaterThanOrEqual(6);
 		expect(
-			Array.from(backdropLayers).some((layer) =>
-				layer.className.includes("dark:bg-["),
-			),
-		).toBe(false);
+			container.querySelectorAll('[data-theme-surface="public-backdrop"]'),
+		).toHaveLength(0);
+		expect(
+			container.querySelector('[data-slot="public-entry-backdrop-image"]'),
+		).toBeNull();
 	});
 });

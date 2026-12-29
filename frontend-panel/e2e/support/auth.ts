@@ -89,7 +89,7 @@ export async function changeForcedPasswordViaUi(
 /** Creates a Minecraft profile through the profiles page inline form. */
 export async function createProfileViaUi(page: Page, profileName: string) {
 	await page.goto("/app/account/profiles");
-	await page.getByLabel("Profile name").fill(profileName);
+	await page.getByLabel("Player name").fill(profileName);
 	await page.getByRole("button", { name: "Create", exact: true }).click();
 	await expect(page.getByText(profileName).first()).toBeVisible();
 }

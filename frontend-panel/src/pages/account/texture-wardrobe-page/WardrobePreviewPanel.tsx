@@ -40,7 +40,6 @@ export function WardrobePreviewPanel({
 				playerName={texture ? t(`wardrobe.type.${texture.texture_type}`) : null}
 				skinUrl={skinUrl}
 				capeUrl={capeUrl}
-				model={texture?.texture_model ?? "default"}
 				emptyTitle={t("wardrobe.previewEmptyTitle")}
 				emptyDescription={t("wardrobe.previewEmptyDescription")}
 				failedTitle={t("profiles.previewFailedTitle")}
@@ -48,8 +47,6 @@ export function WardrobePreviewPanel({
 				noSkinLabel={t("wardrobe.totalTextures", {
 					count: total.toString(),
 				})}
-				idleLabel={t("profiles.motionIdle")}
-				walkLabel={t("profiles.motionWalk")}
 				frameClassName="h-[34rem]"
 				skeletonClassName="h-[38rem]"
 			/>
@@ -117,6 +114,7 @@ export function WardrobePreviewPanel({
 						disabled={!texture}
 						onClick={onDelete}
 					>
+						<Icon name="Trash" className="size-4" />
 						{t("wardrobe.deleteAction")}
 					</Button>
 				</div>

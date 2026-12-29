@@ -237,7 +237,7 @@ describe("PublicTextureLibraryPage", () => {
 		expect(
 			document.querySelector('img[src="/textures/shared-slim.png"]')
 				?.parentElement,
-		).toHaveClass("grid", "place-items-center");
+		).toHaveClass("flex", "items-center", "justify-center");
 	});
 
 	it("searches public textures without reloading the tag list", async () => {
@@ -249,9 +249,6 @@ describe("PublicTextureLibraryPage", () => {
 		fireEvent.change(screen.getByPlaceholderText("library.searchPlaceholder"), {
 			target: { value: "nj" },
 		});
-		fireEvent.click(
-			screen.getByRole("button", { name: "library.searchAction" }),
-		);
 
 		await waitFor(() => {
 			expect(
@@ -284,9 +281,6 @@ describe("PublicTextureLibraryPage", () => {
 		fireEvent.change(screen.getByPlaceholderText("library.searchPlaceholder"), {
 			target: { value: "  slim  " },
 		});
-		fireEvent.click(
-			screen.getByRole("button", { name: "library.searchAction" }),
-		);
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listPublicTextureLibraryTextures,
@@ -315,9 +309,7 @@ describe("PublicTextureLibraryPage", () => {
 	it("filters public textures by administrator tag", async () => {
 		await renderPage();
 
-		fireEvent.click(
-			screen.getByRole("button", { name: "wardrobe.tagFilterButton" }),
-		);
+		fireEvent.click(screen.getByRole("button", { name: "admin.showFilters" }));
 		expect(
 			screen.getByTestId("library-tag-filter-popover"),
 		).toBeInTheDocument();
@@ -365,6 +357,26 @@ describe("PublicTextureLibraryPage", () => {
 				tag_search_method: "any",
 				texture_type: undefined,
 			});
+		});
+	});
+
+	it("filters public textures by type inside the unified filter popover", async () => {
+		await renderPage();
+
+		expect(
+			screen.queryByRole("button", { name: "wardrobe.type.cape" }),
+		).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "admin.showFilters" }));
+		fireEvent.click(
+			await screen.findByRole("button", { name: "wardrobe.type.cape" }),
+		);
+
+		await waitFor(() => {
+			expect(
+				yggdrasilServiceMock.listPublicTextureLibraryTextures,
+			).toHaveBeenLastCalledWith(
+				expect.objectContaining({ texture_type: "cape" }),
+			);
 		});
 	});
 

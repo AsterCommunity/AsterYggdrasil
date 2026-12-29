@@ -10,11 +10,12 @@ import {
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { readLinkToken } from "@/lib/linkToken";
 import { accountPaths } from "@/router/routePaths";
 import { authService } from "@/services/authService";
-import { ApiError, formatUnknownError } from "@/services/http";
+import { ApiError } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
@@ -63,7 +64,7 @@ export default function EmailChangeConfirmPage() {
 				setState("link-not-valid");
 				return;
 			}
-			toast.error(formatUnknownError(error));
+			toast.error(getApiErrorMessage(error));
 		} finally {
 			setSubmitting(false);
 		}
@@ -77,12 +78,7 @@ export default function EmailChangeConfirmPage() {
 				: t("personalSettings.emailChangeConfirmDescription");
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			tagline={t("brand.tagline")}
-			variant="auth"
-		>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className="app-route-transition mx-auto flex w-full max-w-[36rem] flex-1 items-center px-4 py-8 sm:px-8">
 				<AuthFormCard
 					title={t("personalSettings.emailChangeConfirmTitle")}

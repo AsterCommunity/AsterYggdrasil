@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { AppPageShell } from "@/components/layout/AppPageShell";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { useTextureWardrobePageController } from "./useTextureWardrobePageController";
@@ -19,14 +20,13 @@ export default function TextureWardrobePage() {
 	usePageTitle(t("wardrobe.title"));
 
 	const {
-		activeTab,
 		activeTexture,
 		bindTexture,
 		changeTagSearchMethod,
 		clearBindDialogStateAfterClose,
 		clearDeleteDialogStateAfterClose,
 		clearEditDialogStateAfterClose,
-		clearTagFilter,
+		clearFilters,
 		clearUploadDialogStateAfterClose,
 		deleteDialogOpen,
 		deleteTexture,
@@ -52,13 +52,14 @@ export default function TextureWardrobePage() {
 		openUploadDialog,
 		previewTexture,
 		profileQuery,
+		profileSkinUrls,
 		profiles,
 		query,
 		searchBusy,
 		searchTags,
 		selectedProfileId,
 		selectedTags,
-		selectTab,
+		selectTextureTypeFilter,
 		selectTextureFile,
 		setDragActive,
 		setDraftTagIds,
@@ -75,6 +76,7 @@ export default function TextureWardrobePage() {
 		texturePageSize,
 		textureTotal,
 		textureType,
+		textureTypeFilter,
 		toggleEditTag,
 		updateWardrobeTexture,
 		uploadDialogOpen,
@@ -86,7 +88,7 @@ export default function TextureWardrobePage() {
 	const { dispatch, draftTagIds, tags } = controller;
 
 	return (
-		<div className="mx-auto grid w-full max-w-[96rem] gap-4 px-4 py-5 sm:px-6 lg:px-7">
+		<AppPageShell className="gap-4">
 			<header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 				<div className="min-w-0">
 					<h1 className="text-3xl font-semibold tracking-normal">
@@ -96,19 +98,27 @@ export default function TextureWardrobePage() {
 						{t("wardrobe.description")}
 					</p>
 				</div>
-				<p className="text-sm font-medium text-muted-foreground sm:pt-2">
-					{t("wardrobe.heroAside")}
-				</p>
 			</header>
 
 			<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(24rem,0.48fr)]">
 				<WardrobeListSection
-					activeTab={activeTab}
 					draftTagIds={draftTagIds}
 					hasMoreTags={hasMoreTags}
 					loading={loading}
-					onClearTagFilter={clearTagFilter}
+					onClearTagFilter={clearFilters}
+					onBindTexture={(texture) => {
+						dispatch({ type: "activeTexture", value: texture });
+						openBindDialog(texture);
+					}}
 					onChangeTagSearchMethod={changeTagSearchMethod}
+					onDeleteTexture={(texture) => {
+						dispatch({ type: "activeTexture", value: texture });
+						openDeleteDialog(texture);
+					}}
+					onEditTexture={(texture) => {
+						dispatch({ type: "activeTexture", value: texture });
+						openEditDialog(texture);
+					}}
 					onLoadMoreTags={loadMoreTags}
 					onOpenTagFilter={setTagFilterOpen}
 					onPageSizeChange={(nextPageSize) => {
@@ -120,11 +130,11 @@ export default function TextureWardrobePage() {
 					}
 					onReload={() => void textureList.reload()}
 					onSearchQueryChange={searchTags}
-					onSelectTab={selectTab}
 					onSelectedTagIdsChange={(nextIds) => {
 						setDraftTagIds(nextIds);
 						dispatch({ type: "activeTexture", value: null });
 					}}
+					onTextureTypeChange={selectTextureTypeFilter}
 					onTextureSelect={(texture) =>
 						controller.dispatch({ type: "activeTexture", value: texture })
 					}
@@ -138,6 +148,7 @@ export default function TextureWardrobePage() {
 					tagLoading={tagLoading}
 					tagSearchMethod={tagSearchMethod}
 					tags={tags}
+					textureTypeFilter={textureTypeFilter}
 					textureList={{
 						currentPage: textureList.currentPage,
 						goNext: textureList.goNext,
@@ -146,6 +157,7 @@ export default function TextureWardrobePage() {
 						nextPageDisabled: textureList.nextPageDisabled,
 						prevPageDisabled: textureList.prevPageDisabled,
 						total: textureTotal,
+						totalPages: textureList.totalPages,
 					}}
 					previewTextureId={previewTexture?.id ?? null}
 					uploading={submitting}
@@ -199,7 +211,6 @@ export default function TextureWardrobePage() {
 					setDragActive(false);
 				}}
 				open={uploadDialogOpen}
-				previewTexture={previewTexture}
 				submitting={submitting}
 				textureType={textureType}
 				uploadName={uploadName}
@@ -242,6 +253,7 @@ export default function TextureWardrobePage() {
 				onSubmitBind={() => void bindTexture()}
 				profiles={profiles}
 				profileQuery={profileQuery}
+				profileSkinUrls={profileSkinUrls}
 				selectedProfileId={selectedProfileId}
 				submitting={submitting}
 			/>
@@ -256,6 +268,6 @@ export default function TextureWardrobePage() {
 				onConfirmDelete={() => void deleteWardrobeTexture()}
 				submitting={submitting}
 			/>
-		</div>
+		</AppPageShell>
 	);
 }

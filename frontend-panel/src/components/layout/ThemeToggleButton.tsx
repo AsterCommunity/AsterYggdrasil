@@ -1,61 +1,90 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Icon } from "@/components/ui/icon";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Icon, type IconName } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
-import { useThemeStore } from "@/stores/themeStore";
+import {
+	THEME_MODES,
+	type ThemeMode,
+	useThemeStore,
+} from "@/stores/themeStore";
 
 type ThemeToggleButtonProps = {
 	className?: string;
-	tone?: "default" | "hero";
 };
 
-export function ThemeToggleButton({
-	className,
-	tone = "default",
-}: ThemeToggleButtonProps) {
+const MODE_OPTIONS: readonly {
+	mode: ThemeMode;
+	labelKey: string;
+	icon: IconName;
+}[] = [
+	{ mode: THEME_MODES.light, labelKey: "shell.theme.light", icon: "Sun" },
+	{ mode: THEME_MODES.dark, labelKey: "shell.theme.dark", icon: "Moon" },
+	{
+		mode: THEME_MODES.system,
+		labelKey: "shell.theme.system",
+		icon: "Monitor",
+	},
+];
+
+function iconForMode(mode: ThemeMode): IconName {
+	if (mode === THEME_MODES.dark) return "Moon";
+	if (mode === THEME_MODES.system) return "Monitor";
+	return "Sun";
+}
+
+export function ThemeToggleButton({ className }: ThemeToggleButtonProps) {
 	const { t } = useTranslation();
 	const mode = useThemeStore((state) => state.mode);
-	const toggle = useThemeStore((state) => state.toggle);
-	const isDark = mode === "dark";
+	const setMode = useThemeStore((state) => state.setMode);
 
 	return (
-		<Button
-			type="button"
-			variant="ghost"
-			size="icon-sm"
-			className={cn(
-				"size-9 rounded-full",
-				tone === "hero"
-					? "border border-black/10 bg-white/64 text-[#102118] shadow-lg shadow-black/10 backdrop-blur hover:bg-white/80 dark:border-white/14 dark:bg-white/8 dark:text-white dark:shadow-black/20 dark:hover:bg-white/14"
-					: "border border-border/60 bg-card/70 shadow-xs hover:bg-card",
-				className,
-			)}
-			onClick={toggle}
-			aria-label={t("shell.themeAction")}
-			title={t("shell.themeAction")}
-		>
-			<span className="relative inline-flex size-4 items-center justify-center">
-				<span
-					className={cn(
-						"absolute inset-0 flex items-center justify-center transition-all duration-200 ease-out motion-reduce:transition-none",
-						isDark
-							? "rotate-0 scale-100 opacity-100"
-							: "-rotate-90 scale-75 opacity-0",
-					)}
-				>
-					<Icon name="Sun" className="size-4" />
-				</span>
-				<span
-					className={cn(
-						"absolute inset-0 flex items-center justify-center transition-all duration-200 ease-out motion-reduce:transition-none",
-						isDark
-							? "rotate-90 scale-75 opacity-0"
-							: "rotate-0 scale-100 opacity-100",
-					)}
-				>
-					<Icon name="Moon" className="size-4" />
-				</span>
-			</span>
-		</Button>
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						type="button"
+						variant="ghost"
+						size="icon-sm"
+						data-theme-surface="control"
+						className={cn(
+							"size-9 rounded-full text-muted-foreground hover:bg-secondary/60 hover:text-foreground aria-expanded:bg-secondary/60",
+							className,
+						)}
+						aria-label={t("shell.themeAction")}
+						title={t("shell.themeAction")}
+					/>
+				}
+			>
+				<Icon name={iconForMode(mode)} className="size-4" />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent
+				align="end"
+				className="w-44 border-border/70 bg-popover/95 p-1.5 text-popover-foreground shadow-xl backdrop-blur-xl"
+			>
+				{MODE_OPTIONS.map((option) => (
+					<DropdownMenuItem
+						key={option.mode}
+						render={<button type="button" />}
+						className={cn(
+							"flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-accent focus:bg-accent",
+							mode === option.mode && "bg-accent/70 font-medium",
+						)}
+						onClick={() => setMode(option.mode)}
+					>
+						<Icon name={option.icon} className="size-4 text-muted-foreground" />
+						<span className="flex-1">{t(option.labelKey)}</span>
+						{mode === option.mode ? (
+							<Icon name="Check" className="size-4 text-primary" />
+						) : null}
+					</DropdownMenuItem>
+				))}
+			</DropdownMenuContent>
+		</DropdownMenu>
 	);
 }

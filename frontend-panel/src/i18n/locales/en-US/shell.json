@@ -5,15 +5,15 @@
 	},
 	"nav": {
 		"home": "Home",
-		"account": "Workbench",
-		"backToAccount": "Back to workbench",
-		"profiles": "Profiles",
-		"textureLibrary": "Library",
+		"account": "Overview",
+		"backToAccount": "Back to personal space",
+		"profiles": "Player identities",
+		"textureLibrary": "Texture library",
 		"wardrobe": "Wardrobe",
-		"accountAudit": "Activity",
+		"accountAudit": "Activity log",
 		"launcher": "Launcher",
 		"sessions": "Sessions",
-		"personalSettings": "Personal settings",
+		"personalSettings": "Account & security",
 		"admin": "Admin",
 		"config": "Config",
 		"audit": "Audit",
@@ -21,7 +21,8 @@
 		"login": "Login",
 		"logout": "Logout",
 		"tos": "Terms of Service",
-		"privacy": "Privacy Policy"
+		"privacy": "Privacy Policy",
+		"help": "Help & guide"
 	},
 	"common": {
 		"loading": "Loading",
@@ -32,7 +33,7 @@
 		"configReady": "config ready",
 		"present": "present",
 		"missing": "missing",
-		"openWorkbench": "Open workbench",
+		"openWorkbench": "Open personal space",
 		"backToHome": "Back to home",
 		"refresh": "Refresh",
 		"create": "Create",
@@ -58,11 +59,12 @@
 		"openNavigation": "Open navigation",
 		"expandNavigation": "Expand navigation",
 		"collapseNavigation": "Collapse navigation",
-		"logoutIncomplete": "Signed out locally, but the server session may not have been revoked and could still be active",
+		"logoutIncomplete": "Signed out, but we could not confirm the server ended this session. Refresh to retry.",
 		"logoutSuccess": "Logged out",
 		"navigationTitle": "App navigation",
 		"sections": {
-			"account": "My space",
+			"workspace": "Workspace",
+			"personal": "Personal",
 			"admin": "Administration"
 		},
 		"routeState": {
@@ -73,31 +75,47 @@
 			"setupCompleteDescription": "This instance is already initialized. The setup entry is no longer available.",
 			"setupCompleteAction": "Go to login",
 			"loginRequiredTitle": "Login required",
-			"loginRequiredDescription": "Sign in before opening your workbench, profiles, wardrobe, or admin tools.",
+			"loginRequiredDescription": "Sign in before opening your personal space, profiles, wardrobe, or admin tools.",
 			"loginRequiredAction": "Go to login",
 			"networkErrorTitle": "Connection lost",
-			"networkErrorDescription": "The server could not be reached, so your login state has not been verified. Check the backend service or network connection and try again.",
+			"networkErrorDescription": "Cannot reach the server. Check your network connection and try again.",
 			"networkErrorAction": "Retry connection",
 			"serverUnreachableTitle": "Cannot reach the server",
-			"serverUnreachableDescription": "The server could not be reached while starting up, and there is no local session to fall back on. Check the network or backend service and retry; the login page remains reachable.",
+			"serverUnreachableDescription": "Cannot reach the server at startup. Check your network and try again.",
 			"serverUnreachableAction": "Retry connection",
 			"serverUnreachableLogin": "Go to login anyway",
 			"alreadySignedInTitle": "Already signed in",
-			"alreadySignedInDescription": "You are already signed in. Open the workbench to continue managing profiles and textures.",
-			"alreadySignedInAction": "Open workbench",
+			"alreadySignedInDescription": "You are already signed in. Open the personal space to continue managing profiles and textures.",
+			"alreadySignedInAction": "Open personal space",
 			"forcePasswordChangeTitle": "Password change required",
 			"forcePasswordChangeDescription": "You are signed in, but an administrator requires you to change your password first.",
 			"forcePasswordChangeAction": "Change password",
 			"adminRequiredTitle": "Admin access required",
-			"adminRequiredDescription": "This area requires administrator access. Use the workbench for account, profile, and texture tasks.",
-			"adminRequiredAction": "Back to workbench",
+			"adminRequiredDescription": "This area requires administrator access. Use the personal space for account, identity, and texture tasks.",
+			"adminRequiredAction": "Back to personal space",
 			"localeLoadFailedTitle": "Content failed to load",
 			"localeLoadFailedDescription": "The language assets for this area could not be loaded. Retry, or come back later.",
 			"localeLoadFailedRetryAction": "Retry"
+		},
+		"theme": {
+			"light": "Light",
+			"dark": "Dark",
+			"system": "System"
+		},
+		"views": {
+			"mine": "Personal",
+			"admin": "Admin"
+		},
+		"switchView": "Switch sidebar view",
+		"preferences": {
+			"theme": "Theme",
+			"language": "Language",
+			"en": "EN",
+			"zh": "中文"
 		}
 	},
 	"footer": {
-		"description": "Self-hosted Minecraft identity, profile, and texture management.",
+		"description": "Self-hosted Minecraft identity, wardrobe, and texture management",
 		"navigation": "Navigation",
 		"copyright": "© {{year}} {{name}}. All rights reserved."
 	},
@@ -110,6 +128,8 @@
 			"pageSizeOption": "{{count}} / page",
 			"previous": "Previous page",
 			"previousDisabled": "Already on the first page"
-		}
+		},
+		"showFilters": "Filters",
+		"clearFilters": "Clear"
 	}
 }

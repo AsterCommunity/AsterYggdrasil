@@ -1,6 +1,6 @@
 # AsterYggdrasil Developer Guide
 
-AsterYggdrasil is a self-hosted Minecraft skin site and Yggdrasil authentication server. It is no longer a generic Rust + React template. The current codebase already contains account auth, external auth, passkeys, user profiles, Minecraft profiles, wardrobe textures, authlib-injector-compatible protocol routes, runtime config, background tasks, audit, and an administration frontend.
+AsterYggdrasil is a self-hosted Minecraft skin site and Yggdrasil authentication server. It is no longer a generic Rust + React template. The current codebase already contains account auth, external auth, passkeys, user profiles, Minecraft identities, wardrobe textures, authlib-injector-compatible protocol routes, runtime config, background tasks, audit, and an administration frontend.
 
 These docs describe the current implementation and extension contracts. New work should model Minecraft/Yggdrasil concepts directly and must not reintroduce old file-drive, team-sharing, or generic starter assumptions.
 
@@ -21,7 +21,7 @@ These docs describe the current implementation and extension contracts. New work
 - Use product-domain names such as `yggdrasil`, `minecraft_profile`, `texture`, `skin`, `cape`, `wardrobe`, and `authlib_injector`.
 - Project and admin APIs use the common response envelope; Yggdrasil protocol endpoints must keep their native protocol response shapes.
 - Extend `AsterErrorCode` for new public error reasons. Do not add another client-visible subcode system.
-- Add audit records for administrator actions, security-sensitive changes, Minecraft profile/texture changes, Yggdrasil token/session behavior, and runtime lifecycle events.
+- Add audit records for administrator actions, security-sensitive changes, Minecraft identity/texture changes, Yggdrasil token/session behavior, and runtime lifecycle events.
 - Add OpenAPI schemas and generated frontend types whenever an API contract changes.
 - Keep migrations append-only once a project has shipped.
 - `frontend-panel/` is now product UI. Do not extend it as if it were still a template/demo information architecture.
@@ -33,11 +33,11 @@ The backend currently includes:
 - Local account setup, registration, login, refresh/logout, session management, and user profile updates.
 - Passkey/WebAuthn login and credential management.
 - External auth providers, OAuth/OIDC login, account linking, and email verification flows.
-- Minecraft profile creation, listing, deletion, and texture binding.
+- Minecraft identity creation, listing, deletion, and texture binding.
 - Wardrobe texture library for skin/cape upload, validation, storage, binding, and deletion.
 - Public texture library for wardrobe submission, review, publishing, unpublishing, tags, and signed-in user reports.
 - Yggdrasil/authlib-injector protocol routes for metadata, authenticate, refresh, validate, invalidate, signout, join, hasJoined, profile, and textures, plus optional session forwarding (administrator-configured upstreams and the `forwardedTextures` proxy).
-- Admin APIs for config, users, Minecraft profiles, audit logs, external auth providers, background tasks, Yggdrasil session forwarding, and system info.
+- Admin APIs for config, users, Minecraft identities, audit logs, external auth providers, background tasks, Yggdrasil session forwarding, and system info.
 - Runtime config, mail outbox, audit, background tasks, metrics, CORS/CSRF, security headers, and rate limiting.
 
 The frontend currently includes:
@@ -47,12 +47,13 @@ The frontend currently includes:
 - `/login` and `/register` account entry with external auth and passkey login.
 - `/reset-password` and `/invite/:token` password-reset and invitation registration entry points.
 - `/force-password-change` forced password-change entry.
-- `/account` account workbench.
-- `/account/profiles` Minecraft profile and launcher/texture workflow.
+- `/account` personal space home (greeting, primary identity, quick starts, recent looks).
+- `/account/profiles` player identities: create, rename, delete, and bind skins/capes per identity.
 - `/account/wardrobe` current-user texture library, public library submission state, and review/unpublish notes.
+- `/account/help` help and guide: launcher setup (API root, drag-to-launcher, server JVM args) and common questions.
 - `/account/audit` current-user audit log.
-- `/account/settings` personal settings, sessions, and passkeys; `/settings/security` remains as a compatibility route for the old security settings entry.
-- `/admin/*` config, users, user invitations, Minecraft profiles, public texture library, external auth, audit, task, and about pages.
+- `/account/settings` Account & security, sessions, and passkeys; `/settings/security` remains as a compatibility route for the old security settings entry.
+- `/admin/*` config, users, user invitations, Minecraft identities, public texture library, external auth, audit, task, and about pages.
 - `/tos` and `/privacy` legal pages.
 
 ## Backend Extension Path
@@ -164,7 +165,7 @@ Use audit for:
 - admin task retry and cleanup
 - admin user capability ban create, update, and revoke
 - mail send and mail delivery failure
-- Minecraft profile create and delete
+- Minecraft identity create and delete
 - Minecraft texture upload, bind, and delete
 - Public texture library submit, withdraw, approve, reject, unpublish, and report handling
 - Yggdrasil authenticate, refresh, invalidate, signout, and join server
@@ -181,7 +182,7 @@ Project APIs use the common envelope in `src/api/response.rs`:
 { "code": "success", "msg": "", "data": {} }
 ```
 
-Client-facing failures expose stable `AsterErrorCode` values. Existing domains cover auth, external auth, mail, config, audit logs, tasks, Minecraft profiles, Minecraft textures, wardrobe, passkeys, avatars, and frontend config.
+Client-facing failures expose stable `AsterErrorCode` values. Existing domains cover auth, external auth, mail, config, audit logs, tasks, Minecraft identities, Minecraft textures, wardrobe, passkeys, avatars, and frontend config.
 
 Yggdrasil/authlib-injector protocol endpoints are the exception: they return protocol-compatible status codes, fields, and error bodies without the project envelope. Protocol error mapping lives in `crates/aster_yggdrasil_protocol/src/error.rs` and is rendered into responses by the route layer around `src/api/routes/yggdrasil.rs`; do not pollute the global error system with protocol-only shapes.
 

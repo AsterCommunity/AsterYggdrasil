@@ -9,12 +9,13 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useTextureTagPager } from "@/hooks/useTextureTagPager";
 import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
-import { formatUnknownError } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
+import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { profileTextureStore } from "@/stores/profileTextureStore";
 import { textureTagStore } from "@/stores/textureTagStore";
@@ -215,15 +216,21 @@ function sameNumberArray(left: number[], right: number[]) {
 	);
 }
 
+export type WardrobeTextureTypeFilter = MinecraftTextureType | "all";
+
 export function useTextureWardrobePageController() {
 	const { t } = useTranslation();
 	const [state, dispatch] = useReducer(dialogReducer, initialDialogState);
 	const [texturePageSize, setTexturePageSize] = useState<number>(10);
-	const [activeTab, setActiveTab] = useState<MinecraftTextureType>("skin");
+	const [textureTypeFilter, setTextureTypeFilter] =
+		useState<WardrobeTextureTypeFilter>("all");
 	const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
 	const [uploadRefreshKey, setUploadRefreshKey] = useState(0);
 	const [dragActive, setDragActive] = useState(false);
 	const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+	const [profileSkinUrls, setProfileSkinUrls] = useState<
+		Record<string, string | null>
+	>({});
 	const [draftTagIds, setDraftTagIds] = useState<number[]>([]);
 	const [tagFilterOpen, setTagFilterOpen] = useState(false);
 	const [tagSearchMethod, setTagSearchMethod] =
@@ -231,6 +238,9 @@ export function useTextureWardrobePageController() {
 	const [editTagIds, setEditTagIds] = useState<number[]>([]);
 	const [editTagQuery, setEditTagQuery] = useState("");
 	const yggdrasilConfig = useFrontendConfigStore((store) => store.yggdrasil);
+	const textureQuota = useAuthStore((state) => state.user?.quotas ?? null);
+	const refreshQuotas = useAuthStore((state) => state.refreshQuotas);
+	const textureQuotaReached = textureQuota?.remaining_textures === 0;
 	const {
 		activeTexture,
 		deleteDialogOpen,
@@ -251,24 +261,47 @@ export function useTextureWardrobePageController() {
 		uploadName,
 	} = state;
 
-	const libraryTextureType: MinecraftTextureType =
-		activeTab === "cape" ? "cape" : "skin";
+	const defaultUploadType: MinecraftTextureType =
+		textureTypeFilter === "cape" ? "cape" : "skin";
 
 	const loadProfiles = useCallback(async () => {
 		try {
 			const nextProfiles = await yggdrasilService.listProfiles();
 			dispatch({ type: "profilesSuccess", profiles: nextProfiles.items });
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		}
 	}, []);
+
+	useEffect(() => {
+		if (!dialogOpen || profiles.length === 0) return;
+		let cancelled = false;
+		void Promise.all(
+			profiles.map(async (profile) => {
+				try {
+					const url = await profileTextureStore.getProfileSkinTextureUrl(
+						profile.id,
+						() => yggdrasilService.listProfileTextures(profile.id),
+					);
+					return [profile.id, url] as const;
+				} catch {
+					return [profile.id, null] as const;
+				}
+			}),
+		).then((entries) => {
+			if (!cancelled) setProfileSkinUrls(Object.fromEntries(entries));
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [dialogOpen, profiles]);
 
 	const tagPager = useTextureTagPager({
 		loadPage: (params) =>
 			textureTagStore.getTextureTagPage(params, () =>
 				yggdrasilService.listTextureLibraryTagsPage(params),
 			),
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 		retainedTagIds: [...draftTagIds, ...editTagIds],
 	});
 	const {
@@ -307,7 +340,8 @@ export function useTextureWardrobePageController() {
 					limit: texturePageSize,
 					after_updated_at: cursor?.value,
 					after_id: cursor?.id,
-					texture_type: libraryTextureType,
+					texture_type:
+						textureTypeFilter === "all" ? undefined : textureTypeFilter,
 					keyword: debouncedQuery || undefined,
 					tag_ids: tagIds.length > 0 ? tagIds : undefined,
 					tag_search_method: tagIds.length > 0 ? tagSearchMethod : undefined,
@@ -322,7 +356,7 @@ export function useTextureWardrobePageController() {
 		},
 		[
 			debouncedQuery,
-			libraryTextureType,
+			textureTypeFilter,
 			selectedTagIds,
 			tagSearchMethod,
 			texturePageSize,
@@ -334,14 +368,14 @@ export function useTextureWardrobePageController() {
 	>({
 		deps: [
 			texturePageSize,
-			libraryTextureType,
+			textureTypeFilter,
 			debouncedQuery,
 			selectedTagIds,
 			tagSearchMethod,
 			uploadRefreshKey,
 		],
 		loadPage: loadTexturePage,
-		onError: (error) => toast.error(formatUnknownError(error)),
+		onError: (error) => toast.error(getApiErrorMessage(error)),
 	});
 	const { setItems: setTextureItems } = textureList;
 
@@ -394,6 +428,10 @@ export function useTextureWardrobePageController() {
 	async function uploadTexture(event: FormEvent<HTMLFormElement>) {
 		event.preventDefault();
 		if (!file) return;
+		if (textureQuotaReached) {
+			toast.error(t("wardrobe.quotaReachedToast"));
+			return;
+		}
 		if (!(await validateTextureFile(file))) return;
 		dispatch({ type: "submitting", value: true });
 		try {
@@ -404,11 +442,14 @@ export function useTextureWardrobePageController() {
 				name: uploadName,
 			});
 			toast.success(t("wardrobe.uploadSuccess"));
+			void refreshQuotas().catch(() => undefined);
 			// The uploaded row is already on the server's first page. Bumping
-			// the list key reloads that page with the tab and filters current
-			// when the upload settles, even if the visible tab changed while
-			// the request was in flight.
-			setActiveTab(uploaded.texture_type);
+			// the list key reloads that page with the filter and query current
+			// when the upload settles, even if the type filter changed while
+			// the request was in flight. An "all" view keeps showing everything.
+			if (textureTypeFilter !== "all") {
+				setTextureTypeFilter(uploaded.texture_type);
+			}
 			dispatch({ type: "activeTexture", value: uploaded });
 			dispatch({ type: "file", value: null });
 			dispatch({ type: "uploadName", value: "" });
@@ -416,7 +457,7 @@ export function useTextureWardrobePageController() {
 			setDragActive(false);
 			setUploadRefreshKey((current) => current + 1);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -441,7 +482,7 @@ export function useTextureWardrobePageController() {
 		dispatch({ type: "file", value: nextFile });
 	}
 
-	function openUploadDialog(nextType = libraryTextureType) {
+	function openUploadDialog(nextType = defaultUploadType) {
 		dispatch({ type: "textureType", value: nextType });
 		dispatch({ type: "file", value: null });
 		dispatch({ type: "uploadName", value: "" });
@@ -496,7 +537,7 @@ export function useTextureWardrobePageController() {
 			);
 			dispatch({ type: "dialogOpen", value: false });
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -602,10 +643,10 @@ export function useTextureWardrobePageController() {
 			} catch (tagError) {
 				// Metadata is saved; keep the dialog open with the tag draft
 				// intact so the retry only completes the tag write.
-				toast.error(formatUnknownError(tagError));
+				toast.error(getApiErrorMessage(tagError));
 			}
 		} catch (metadataError) {
-			toast.error(formatUnknownError(metadataError));
+			toast.error(getApiErrorMessage(metadataError));
 		} finally {
 			dispatch({ type: "edit_save_settled", session });
 		}
@@ -620,10 +661,11 @@ export function useTextureWardrobePageController() {
 				dispatch({ type: "activeTexture", value: null });
 			}
 			toast.success(t("wardrobe.deleteSuccess"));
+			void refreshQuotas().catch(() => undefined);
 			dispatch({ type: "deleteDialogOpen", value: false });
 			await textureList.reload();
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -651,7 +693,7 @@ export function useTextureWardrobePageController() {
 					: t("wardrobe.librarySubmitSuccessPending"),
 			);
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
@@ -668,16 +710,19 @@ export function useTextureWardrobePageController() {
 			replaceTextureEverywhere(updated);
 			toast.success(t("wardrobe.libraryWithdrawSuccess"));
 		} catch (nextError) {
-			toast.error(formatUnknownError(nextError));
+			toast.error(getApiErrorMessage(nextError));
 		} finally {
 			dispatch({ type: "submitting", value: false });
 		}
 	}
 
-	function selectTab(tab: MinecraftTextureType) {
-		// The tab is a list dep, so the cursor list resets itself.
-		setActiveTab(tab);
-		dispatch({ type: "textureType", value: tab });
+	function selectTextureTypeFilter(nextFilter: WardrobeTextureTypeFilter) {
+		// The filter is a list dep, so the cursor list resets itself.
+		setTextureTypeFilter(nextFilter);
+		dispatch({
+			type: "textureType",
+			value: nextFilter === "cape" ? "cape" : "skin",
+		});
 		dispatch({ type: "activeTexture", value: null });
 	}
 
@@ -689,8 +734,9 @@ export function useTextureWardrobePageController() {
 		);
 	}
 
-	function clearTagFilter() {
+	function clearFilters() {
 		setDraftTagIds([]);
+		setTextureTypeFilter("all");
 		dispatch({ type: "activeTexture", value: null });
 	}
 
@@ -701,14 +747,13 @@ export function useTextureWardrobePageController() {
 	}
 
 	return {
-		activeTab,
 		activeTexture,
 		bindTexture,
 		changeTagSearchMethod,
 		clearBindDialogStateAfterClose,
 		clearDeleteDialogStateAfterClose,
 		clearEditDialogStateAfterClose,
-		clearTagFilter,
+		clearFilters,
 		clearUploadDialogStateAfterClose,
 		deleteDialogOpen,
 		dispatch,
@@ -736,13 +781,14 @@ export function useTextureWardrobePageController() {
 		openUploadDialog,
 		previewTexture,
 		profileQuery,
+		profileSkinUrls,
 		profiles,
 		query,
 		searchBusy,
 		searchTags,
 		selectedProfileId,
 		selectedTags,
-		selectTab,
+		selectTextureTypeFilter,
 		selectTextureFile,
 		setDragActive,
 		setDraftTagIds,
@@ -760,6 +806,7 @@ export function useTextureWardrobePageController() {
 		texturePageSize,
 		textureTotal,
 		textureType,
+		textureTypeFilter,
 		toggleEditTag,
 		updateWardrobeTexture,
 		uploadDialogOpen,

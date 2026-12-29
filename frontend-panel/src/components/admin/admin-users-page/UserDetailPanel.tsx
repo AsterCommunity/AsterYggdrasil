@@ -240,9 +240,8 @@ export function UserDetailPanel({
 		useState<IdCursor[]>([]);
 	const [minecraftProfileNextCursor, setMinecraftProfileNextCursor] =
 		useState<IdCursor | null>(null);
-	const [minecraftProfilePageSize, setMinecraftProfilePageSize] = useState<
-		(typeof MINECRAFT_PROFILE_PAGE_SIZE_OPTIONS)[number]
-	>(DEFAULT_MINECRAFT_PROFILE_PAGE_SIZE);
+	const [minecraftProfilePageSize, setMinecraftProfilePageSize] =
+		useState<number>(DEFAULT_MINECRAFT_PROFILE_PAGE_SIZE);
 	const previousMinecraftProfileUserIdRef = useRef(user.id);
 	const standingActionLockRef = useRef(false);
 	const [profilesLoading, setProfilesLoading] = useState(true);
@@ -565,14 +564,7 @@ export function UserDetailPanel({
 								currentPage={minecraftProfileCursorStack.length + 1}
 								loading={profilesLoading}
 								pageSize={minecraftProfilePageSize}
-								pageSizeOptions={MINECRAFT_PROFILE_PAGE_SIZE_OPTIONS.map(
-									(size) => ({
-										label: t("admin.pagination.pageSizeOption", {
-											count: size,
-										}),
-										value: String(size),
-									}),
-								)}
+								pageSizeOptions={MINECRAFT_PROFILE_PAGE_SIZE_OPTIONS}
 								profiles={minecraftProfiles}
 								total={minecraftProfileTotal}
 								totalPages={Math.max(
@@ -590,12 +582,8 @@ export function UserDetailPanel({
 										minecraftProfileNextCursor,
 									]);
 								}}
-								onPageSizeChange={(value) => {
-									const next = MINECRAFT_PROFILE_PAGE_SIZE_OPTIONS.find(
-										(size) => String(size) === value,
-									);
-									if (!next) return;
-									setMinecraftProfilePageSize(next);
+								onPageSizeChange={(nextPageSize) => {
+									setMinecraftProfilePageSize(nextPageSize);
 									setMinecraftProfileCursorStack([]);
 									setMinecraftProfileNextCursor(null);
 								}}

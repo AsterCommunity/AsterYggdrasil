@@ -1,0 +1,5 @@
+{
+	"passkey_name_invalid": "Passkey 名称无效",
+	"passkey_name_too_long": "Passkey 名称过长",
+	"passkey_not_discoverable": "浏览器或安全密钥未创建可发现凭据，请换用支持 Passkey 的设备或浏览器"
+}

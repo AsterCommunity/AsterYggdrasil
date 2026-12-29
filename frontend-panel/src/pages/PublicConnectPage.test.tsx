@@ -13,9 +13,26 @@ const authServiceMock = vi.hoisted(() => ({
 	me: vi.fn(),
 }));
 
+const yggdrasilServiceMock = vi.hoisted(() => ({
+	listPublicTextureLibraryTextures: vi.fn(),
+}));
+
 vi.mock("@/services/authService", () => ({
 	authService: authServiceMock,
 }));
+
+vi.mock("@/services/yggdrasilService", async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import("@/services/yggdrasilService")>();
+	return {
+		...actual,
+		yggdrasilService: {
+			...actual.yggdrasilService,
+			listPublicTextureLibraryTextures:
+				yggdrasilServiceMock.listPublicTextureLibraryTextures,
+		},
+	};
+});
 
 function renderPublicConnectPage() {
 	return render(
@@ -32,6 +49,12 @@ describe("PublicConnectPage", () => {
 		useFrontendConfigStore.getState().invalidate();
 		useInitStatusStore.getState().reset();
 		authServiceMock.me.mockRejectedValue(new Error("unauthenticated"));
+		yggdrasilServiceMock.listPublicTextureLibraryTextures.mockResolvedValue({
+			items: [],
+			limit: 9,
+			next_cursor: null,
+			total: 0,
+		});
 	});
 
 	it("renders the public Yggdrasil entry route from public frontend config", async () => {
@@ -84,7 +107,7 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your Minecraft identity and skin hub/,
+				name: /Your identity, your world/,
 			}),
 		).toBeInTheDocument();
 		expect(
@@ -94,18 +117,28 @@ describe("PublicConnectPage", () => {
 		expect(
 			screen.getByRole("link", { name: "Login / Register" }),
 		).toHaveAttribute("href", "/app/login");
-		expect(screen.getByRole("link", { name: /Get started/ })).toHaveAttribute(
+		expect(screen.getByRole("link", { name: /^Get started$/ })).toHaveAttribute(
 			"href",
 			"/app/login",
 		);
-		expect(screen.queryByText("Learn more")).not.toBeInTheDocument();
-		expect(screen.getByText("Safe and reliable")).toBeInTheDocument();
-		expect(screen.getByText("Skin management")).toBeInTheDocument();
-		expect(screen.getByText("Fast and stable")).toBeInTheDocument();
-		expect(screen.getByText("Server support")).toBeInTheDocument();
-		expect(screen.getByText("Developer friendly")).toBeInTheDocument();
-		expect(screen.getByText("Skin ecosystem")).toBeInTheDocument();
-		expect(screen.getByText("Community driven")).toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "Learn more" })).toHaveAttribute(
+			"href",
+			"#about",
+		);
+		expect(
+			screen.getByText("More than just a skin server"),
+		).toBeInTheDocument();
+		expect(screen.getByText("Your Identity")).toBeInTheDocument();
+		expect(screen.getByText("Your Appearance")).toBeInTheDocument();
+		expect(screen.getByText("Your Community")).toBeInTheDocument();
+		expect(
+			screen.getByRole("heading", {
+				name: "Your identity, everywhere you play",
+			}),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("heading", { name: "Explore the Community" }),
+		).toBeInTheDocument();
 	});
 
 	it("renders the public entry through the shared public shell", async () => {
@@ -114,19 +147,22 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your Minecraft identity and skin hub/,
+				name: /Your identity, your world/,
 			}),
 		).toBeInTheDocument();
 
 		const brandLink = within(screen.getByRole("banner")).getByRole("link", {
-			name: /AsterYggdrasil.*Minecraft skin site and Yggdrasil authentication server/,
+			name: /AsterYggdrasil/,
 		});
 		expect(brandLink).toHaveAttribute("href", "/");
 		expect(brandLink.querySelector("img")).toHaveClass("size-10");
 
 		expect(
+			document.querySelector('[data-theme-surface="public-shell"]'),
+		).toHaveClass("app-shell", "bg-background");
+		expect(
 			document.querySelector('[data-slot="public-entry-backdrop-image"]'),
-		).toHaveClass("fixed", "inset-0", "bg-cover", "bg-center");
+		).toBeNull();
 		expect(screen.getByLabelText("Language")).toHaveClass("size-10");
 		expect(document.querySelector(".public-home-enter")).toBeInTheDocument();
 		expect(
@@ -142,9 +178,11 @@ describe("PublicConnectPage", () => {
 		renderPublicConnectPage();
 
 		expect(
-			await screen.findByRole("link", { name: /Enter console/ }),
+			await screen.findByRole("link", { name: /Open personal space/ }),
 		).toHaveAttribute("href", "/app/account");
-		expect(screen.queryByText("Learn more")).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("link", { name: "Learn more" }),
+		).toBeInTheDocument();
 		expect(screen.queryByText("Get started")).not.toBeInTheDocument();
 	});
 
@@ -167,15 +205,15 @@ describe("PublicConnectPage", () => {
 		expect(
 			await screen.findByRole("heading", {
 				level: 1,
-				name: /Your Minecraft identity and skin hub/,
+				name: /Your identity, your world/,
 			}),
 		).toBeInTheDocument();
-		expect(screen.getByRole("link", { name: /Get started/ })).toHaveAttribute(
+		expect(screen.getByRole("link", { name: /^Get started$/ })).toHaveAttribute(
 			"href",
 			"/app/login",
 		);
 		expect(
-			screen.queryByRole("link", { name: /Enter console/ }),
+			screen.queryByRole("link", { name: /Open personal space/ }),
 		).not.toBeInTheDocument();
 
 		// Session recovery is owned by the app-level bootstrap; drive it here
@@ -184,7 +222,7 @@ describe("PublicConnectPage", () => {
 		me.resolve(user);
 
 		expect(
-			await screen.findByRole("link", { name: /Enter console/ }),
+			await screen.findByRole("link", { name: /Open personal space/ }),
 		).toHaveAttribute("href", "/app/account");
 		expect(screen.queryByText("Get started")).not.toBeInTheDocument();
 	});

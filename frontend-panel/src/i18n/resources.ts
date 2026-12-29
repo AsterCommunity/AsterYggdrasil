@@ -41,20 +41,84 @@ export const ALL_LOCALE_FILES = [
 
 /**
  * Lazy loaders for every locale JSON. Vite turns each entry into its own
- * chunk, so only the requested files are ever fetched.
+ * chunk, so only the requested files are ever fetched. Domains that outgrow a
+ * single file split into `locales/<lang>/<file>/<part>.json` and are merged
+ * under the original top-level key (see `SPLIT_LOCALE_FILES`).
  */
 export const LOCALE_FILE_MODULES = import.meta.glob(
 	"./locales/*/*.json",
 ) as Record<string, LocaleFileLoader>;
 
+const SPLIT_LOCALE_MODULES = import.meta.glob(
+	"./locales/*/errors/*.json",
+) as Record<string, LocaleFileLoader>;
+
+const SPLIT_LOCALE_FILES = {
+	errors: [
+		"avatar",
+		"auth",
+		"external-auth",
+		"generic",
+		"operations",
+		"passkey",
+		"profile",
+		"texture",
+		"user",
+	],
+} as const satisfies Record<string, readonly string[]>;
+
+type SplitLocaleFile = keyof typeof SPLIT_LOCALE_FILES;
+
 function localeModulePath(lang: BundledLocale, file: string) {
 	return `./locales/${lang}/${file}.json`;
+}
+
+function splitLocaleModulePath(
+	lang: BundledLocale,
+	file: SplitLocaleFile,
+	part: string,
+) {
+	return `./locales/${lang}/${file}/${part}.json`;
+}
+
+async function loadSplitLocaleFile(
+	lang: BundledLocale,
+	file: SplitLocaleFile,
+): Promise<LocaleFilePart> {
+	const contents = await Promise.all(
+		SPLIT_LOCALE_FILES[file].map(async (part) => {
+			const path = splitLocaleModulePath(lang, file, part);
+			const loader = SPLIT_LOCALE_MODULES[path];
+			if (!loader) {
+				throw new Error(`Missing i18n locale module: ${path}`);
+			}
+			return [part, (await loader()).default] as const;
+		}),
+	);
+	const merged: Record<string, unknown> = {};
+	const owners = new Map<string, string>();
+	for (const [part, content] of contents) {
+		for (const [key, value] of Object.entries(content)) {
+			const owner = owners.get(key);
+			if (owner !== undefined) {
+				throw new Error(
+					`Duplicate i18n key "${file}.${key}" defined in both "${owner}" and "${part}" split locale files`,
+				);
+			}
+			owners.set(key, part);
+			merged[key] = value;
+		}
+	}
+	return { file: `${lang}/${file}.json`, content: { [file]: merged } };
 }
 
 export async function loadLocaleFile(
 	lang: BundledLocale,
 	file: string,
 ): Promise<LocaleFilePart> {
+	if (Object.hasOwn(SPLIT_LOCALE_FILES, file)) {
+		return loadSplitLocaleFile(lang, file as SplitLocaleFile);
+	}
 	const loader = LOCALE_FILE_MODULES[localeModulePath(lang, file)];
 	if (!loader) {
 		throw new Error(

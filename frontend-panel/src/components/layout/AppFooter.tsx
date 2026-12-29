@@ -1,7 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { BrandMark } from "@/components/layout/BrandMark";
-import { Icon } from "@/components/ui/icon";
 import { accountPaths, publicPaths } from "@/router/routePaths";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
@@ -37,7 +36,7 @@ export function AppFooter() {
 	);
 
 	return (
-		<footer className="min-w-0 overflow-x-clip border-black/10 border-t bg-public-footer text-slate-700 backdrop-blur-xl dark:border-white/10 dark:text-slate-300">
+		<footer className="min-w-0 overflow-x-clip border-t border-border/70 bg-card/40 text-muted-foreground">
 			<div className="mx-auto grid w-full min-w-0 max-w-7xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-[minmax(0,1fr)_280px]">
 				<div className="min-w-0 max-w-xl">
 					<Link
@@ -50,22 +49,17 @@ export function AppFooter() {
 							branding={branding}
 							className="size-9 shrink-0 object-contain"
 						/>
-						<span className="min-w-0">
-							<span className="block truncate font-semibold text-public-foreground">
-								{title}
-							</span>
-							<span className="block truncate font-medium text-[0.68rem] text-emerald-700 uppercase tracking-[0.18em] dark:text-emerald-300">
-								{t("brand.tagline")}
-							</span>
+						<span className="block truncate font-semibold text-foreground">
+							{title}
 						</span>
 					</Link>
-					<p className="mt-4 max-w-md text-sm leading-6 text-slate-600 dark:text-slate-400">
+					<p className="mt-4 max-w-md text-sm leading-6 text-muted-foreground">
 						{description}
 					</p>
 				</div>
 
 				<nav aria-label={t("footer.navigation")} className="grid gap-3">
-					<div className="text-xs font-semibold text-slate-500 uppercase tracking-[0.16em] dark:text-slate-500">
+					<div className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
 						{t("footer.navigation")}
 					</div>
 					<div className="grid gap-2">
@@ -75,16 +69,15 @@ export function AppFooter() {
 								to={link.to}
 								reloadDocument={"reloadDocument" in link}
 								onClick={scrollToPageTop}
-								className="inline-flex items-center gap-2 text-sm text-slate-700 transition-colors hover:text-emerald-700 dark:text-slate-300 dark:hover:text-emerald-300"
+								className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-primary"
 							>
-								<Icon name="ArrowRight" className="size-3.5" />
 								{t(link.label)}
 							</Link>
 						))}
 					</div>
 				</nav>
 			</div>
-			<div className="min-w-0 border-black/10 border-t px-4 py-4 text-center text-xs text-slate-500 dark:border-white/10 dark:text-slate-500">
+			<div className="min-w-0 border-t border-border/70 px-4 py-4 text-center text-xs text-muted-foreground">
 				{t("footer.copyright", { year, name: title })}
 			</div>
 		</footer>

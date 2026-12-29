@@ -30,7 +30,7 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 400);
         let body: Value = test::read_body_json(resp).await;
-        assert_eq!(body["code"], "bad_request");
+        assert_eq!(body["code"], "minecraft_profile.name_invalid");
     }
 
     // The search below matches UUIDs too: the name has letters no hex UUID contains.
@@ -475,7 +475,7 @@ async fn minecraft_profile_rename_rejects_invalid_duplicate_missing_and_foreign_
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "bad_request");
+    assert_eq!(body["code"], "minecraft_profile.name_invalid");
 
     let req = crate::common::request::put()
         .uri(&format!(

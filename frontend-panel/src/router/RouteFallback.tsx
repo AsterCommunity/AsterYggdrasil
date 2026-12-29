@@ -1,7 +1,9 @@
+import { useTranslation } from "react-i18next";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Loading } from "@/router/Loading";
 
 export function AppRouteFallback() {
+	const { t } = useTranslation();
 	return (
 		<section className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
 			<div className="space-y-5" aria-hidden="true">
@@ -25,12 +27,13 @@ export function AppRouteFallback() {
 					</div>
 				</div>
 			</div>
-			<span className="sr-only">Loading route</span>
+			<span className="sr-only">{t("common.loading")}</span>
 		</section>
 	);
 }
 
 export function AdminRouteFallback() {
+	const { t } = useTranslation();
 	return (
 		<section className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
 			<div className="space-y-4" aria-hidden="true">
@@ -60,7 +63,7 @@ export function AdminRouteFallback() {
 					</div>
 				</div>
 			</div>
-			<span className="sr-only">Loading admin route</span>
+			<span className="sr-only">{t("common.loading")}</span>
 		</section>
 	);
 }

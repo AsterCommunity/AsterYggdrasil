@@ -52,7 +52,7 @@ export function TextureLibraryTextureAvatar({
 		<span
 			aria-hidden="true"
 			className={cn(
-				"grid size-10 shrink-0 place-items-center overflow-hidden rounded-md bg-muted/45 text-muted-foreground shadow-xs dark:bg-white/7",
+				"grid size-10 shrink-0 place-items-center overflow-hidden rounded-md bg-muted/45 text-muted-foreground shadow-xs",
 				className,
 			)}
 			data-testid={testId}

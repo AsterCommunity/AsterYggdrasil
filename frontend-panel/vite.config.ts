@@ -1,7 +1,7 @@
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 function getNodeModuleInfo(id: string) {
@@ -84,24 +84,56 @@ const STARTUP_FORBIDDEN_PRECACHE_GLOBS = [
 	"assets/**/*admin*",
 	"assets/**/*MinecraftPreview*",
 	"assets/**/*RechartsTrendPlot*",
-	"assets/**/*StaticSkinPreview*",
 	"assets/**/*TextureWardrobe*",
-	"assets/**/*vendor-3d*",
-	"assets/**/*vendor-skinview3d*",
-	"assets/**/*vendor-three*",
 	"assets/**/*preview-data*",
 	"assets/**/*pwaWarmup*",
 ];
 
+/**
+ * The production server serves the built-in landing pages (`/` and
+ * `/textures/...`) from the same index.html as the app. The dev server only
+ * mounts that document under the `/app/` base, so rewrite those landing
+ * navigations to the app HTML while leaving the browser URL untouched for the
+ * router. Only active for `vite serve`.
+ */
+function devLandingRoutes(): Plugin {
+	return {
+		name: "dev-landing-routes",
+		apply: "serve",
+		configureServer(server) {
+			server.middlewares.use((req, _res, next) => {
+				if (!req.url || (req.method !== "GET" && req.method !== "HEAD")) {
+					next();
+					return;
+				}
+				const url = new URL(req.url, "http://127.0.0.1");
+				if (/^\/(?:textures?(?:\/.*)?|tos|privacy)?$/.test(url.pathname)) {
+					req.url = `/app/index.html${url.search}`;
+				} else if (url.pathname.startsWith("/static/")) {
+					req.url = `/app${url.pathname}${url.search}`;
+				}
+				next();
+			});
+		},
+	};
+}
+
 export default defineConfig(({ command }) => {
 	const isDevServer = command === "serve";
-	const rootReactPath = path.resolve(__dirname, "./node_modules/react");
-	const rootReactDomPath = path.resolve(__dirname, "./node_modules/react-dom");
+	const rootReactPath = path.resolve(
+		import.meta.dirname,
+		"./node_modules/react",
+	);
+	const rootReactDomPath = path.resolve(
+		import.meta.dirname,
+		"./node_modules/react-dom",
+	);
 
 	return {
 		plugins: [
 			react(),
 			tailwindcss(),
+			devLandingRoutes(),
 			VitePWA({
 				// Prompt mode keeps a new service worker in `waiting` until the user
 				// confirms the refresh in the update toast (usePwaUpdate), mirroring
@@ -183,7 +215,7 @@ export default defineConfig(({ command }) => {
 		base: "/app/",
 		resolve: {
 			alias: [
-				{ find: "@", replacement: path.resolve(__dirname, "./src") },
+				{ find: "@", replacement: path.resolve(import.meta.dirname, "./src") },
 				{
 					find: "react/jsx-dev-runtime",
 					replacement: path.resolve(rootReactPath, "./jsx-dev-runtime.js"),
@@ -217,7 +249,6 @@ export default defineConfig(({ command }) => {
 			// modulepreload links for every static entry dependency races the
 			// service worker's precache install on first visit (mirrors AsterDrive).
 			modulePreload: false,
-			// skinview3d carries its Three.js renderer in a lazy preview-only chunk.
 			chunkSizeWarningLimit: 560,
 			rollupOptions: {
 				output: {
@@ -266,14 +297,6 @@ export default defineConfig(({ command }) => {
 
 						if (packageName === "react-icons") {
 							return "vendor-react-icons";
-						}
-
-						if (packageName === "skinview3d") {
-							return "vendor-skinview3d";
-						}
-
-						if (packageName === "three" || packageName === "@types/three") {
-							return "vendor-three";
 						}
 					},
 				},

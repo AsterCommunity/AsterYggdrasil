@@ -3,21 +3,18 @@ import enAccount from "@/i18n/locales/en-US/account.json";
 import zhAccount from "@/i18n/locales/zh-CN/account.json";
 
 describe("account copy regressions", () => {
-	it("warns that wardrobe deletion can remove local files and unbind profiles", () => {
-		expect(zhAccount.wardrobe.deleteDialogDescription).toContain("材质文件");
-		expect(zhAccount.wardrobe.deleteDialogDescription).toContain(
-			"解除当前材质绑定",
+	it("explains that wardrobe deletion unbinds identities without backend jargon", () => {
+		expect(zhAccount.wardrobe.deleteDialogDescription).toContain("解除绑定");
+		expect(zhAccount.wardrobe.deleteDialogDescription).not.toContain(
+			"服务端规则清理",
 		);
 		expect(zhAccount.wardrobe.deleteDialogDescription).not.toContain(
-			"不会被解绑",
+			"材质文件",
 		);
 
-		expect(enAccount.wardrobe.deleteDialogDescription).toContain(
-			"local texture file",
-		);
 		expect(enAccount.wardrobe.deleteDialogDescription).toContain("unbound");
 		expect(enAccount.wardrobe.deleteDialogDescription).not.toContain(
-			"stay unchanged",
+			"server rules",
 		);
 	});
 });

@@ -1,64 +1,57 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { AuthUserMenu } from "@/components/common/AuthUserMenu";
-import { AppFooter } from "@/components/layout/AppFooter";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
-import { Badge } from "@/components/ui/badge";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { buttonVariants } from "@/components/ui/buttonVariants";
-import { Icon } from "@/components/ui/icon";
+import { Icon, type IconName } from "@/components/ui/icon";
+import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
 import { cn } from "@/lib/utils";
-import { accountPaths, publicPaths } from "@/router/routePaths";
+import {
+	accountPaths,
+	publicPaths,
+	publicTexturePath,
+} from "@/router/routePaths";
+import { yggdrasilService } from "@/services/yggdrasilService";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
+import type { PublicTextureLibraryTextureMetadata } from "@/types/api";
 
-const featureKeys = [
-	{
-		id: "secure",
-		icon: "Shield",
-		title: "home.featureSecureTitle",
-		description: "home.featureSecureDescription",
-	},
-	{
-		id: "textures",
-		icon: "FileImage",
-		title: "home.featureTexturesTitle",
-		description: "home.featureTexturesDescription",
-	},
-	{
-		id: "auth",
-		icon: "WifiHigh",
-		title: "home.featureStableTitle",
-		description: "home.featureStableDescription",
-	},
-] as const;
+const PLAYER_DOCS_URL = "https://yggdrasil.docs.astercosm.com/players/";
 
-const audienceKeys = [
+const VALUE_CARDS: ReadonlyArray<{
+	id: string;
+	icon: IconName;
+	title: string;
+	description: string;
+}> = [
 	{
-		id: "server",
-		icon: "Queue",
-		title: "home.audienceServerTitle",
-		description: "home.audienceServerDescription",
+		id: "identity",
+		icon: "User",
+		title: "home.valueIdentityTitle",
+		description: "home.valueIdentityDescription",
 	},
 	{
-		id: "developer",
-		icon: "BracketsCurly",
-		title: "home.audienceDeveloperTitle",
-		description: "home.audienceDeveloperDescription",
-	},
-	{
-		id: "skin",
-		icon: "FileImage",
-		title: "home.audienceSkinTitle",
-		description: "home.audienceSkinDescription",
+		id: "appearance",
+		icon: "TShirt",
+		title: "home.valueAppearanceTitle",
+		description: "home.valueAppearanceDescription",
 	},
 	{
 		id: "community",
-		icon: "User",
-		title: "home.audienceCommunityTitle",
-		description: "home.audienceCommunityDescription",
+		icon: "Images",
+		title: "home.valueCommunityTitle",
+		description: "home.valueCommunityDescription",
 	},
-] as const;
+];
+
+function imageUrlFor(texture: PublicTextureLibraryTextureMetadata) {
+	if (texture.texture_type === "skin") {
+		return texture.preview_url ?? texture.url;
+	}
+	return texture.url;
+}
 
 export default function PublicConnectPage() {
 	const { t } = useTranslation();
@@ -67,192 +60,376 @@ export default function PublicConnectPage() {
 		(state) => state.textureLibrary.enabled,
 	);
 	const { isAuthenticated, logout, user } = usePublicSession();
+	const [textures, setTextures] = useState<
+		PublicTextureLibraryTextureMetadata[]
+	>([]);
+	const [showcaseLoading, setShowcaseLoading] = useState(textureLibraryEnabled);
 	const serverName = branding.title || t("home.titleFallback");
 	const heroCopy = branding.description || t("home.heroCopy");
+
 	usePageTitle(serverName);
+
+	useEffect(() => {
+		if (!textureLibraryEnabled) {
+			setTextures([]);
+			setShowcaseLoading(false);
+			return;
+		}
+		let cancelled = false;
+		setShowcaseLoading(true);
+		yggdrasilService
+			.listPublicTextureLibraryTextures({ limit: 9 })
+			.then((page) => {
+				if (cancelled) return;
+				setTextures(page.items);
+			})
+			.catch(() => {
+				if (!cancelled) setTextures([]);
+			})
+			.finally(() => {
+				if (!cancelled) setShowcaseLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [textureLibraryEnabled]);
+
+	const communityTextures = textures.slice(0, 6);
 
 	return (
 		<PublicEntryShell
 			branding={branding}
 			title={serverName}
-			tagline={t("brand.tagline")}
 			variant="home"
 			hideLanguageOnMobile
-			headerActions={
-				isAuthenticated && user ? (
-					<AuthUserMenu
-						user={user}
-						scope="public"
-						className="border-black/10 bg-white/64 text-[#102118] shadow-lg shadow-black/12 backdrop-blur hover:bg-white/80 aria-expanded:bg-white/80 dark:border-white/14 dark:bg-white/8 dark:text-white dark:shadow-black/20 dark:hover:bg-white/14 dark:aria-expanded:bg-white/14"
-						onLogout={() => void logout()}
-					/>
-				) : (
-					<Link
-						to={publicPaths.login}
-						className={cn(
-							buttonVariants({ variant: "default", size: "sm" }),
-							"h-10 rounded-lg border-emerald-300/24 bg-emerald-500 px-3 text-white shadow-lg shadow-emerald-950/35 hover:bg-emerald-400 sm:px-4",
-						)}
+			hidePreferenceControls={isAuthenticated && Boolean(user)}
+			headerNav={
+				<>
+					<a href="#about" className="transition-colors hover:text-foreground">
+						{t("home.navFeatures")}
+					</a>
+					<a
+						href="#community"
+						className="transition-colors hover:text-foreground"
 					>
-						<Icon name="SignIn" className="size-4" />
-						<span className="hidden sm:inline">{t("home.loginRegister")}</span>
-					</Link>
-				)
+						{t("home.navCommunity")}
+					</a>
+					{textureLibraryEnabled ? (
+						<Link
+							to={publicPaths.textureLibrary}
+							className="transition-colors hover:text-foreground"
+						>
+							{t("nav.textureLibrary")}
+						</Link>
+					) : null}
+					<a
+						href={PLAYER_DOCS_URL}
+						target="_blank"
+						rel="noreferrer"
+						className="transition-colors hover:text-foreground"
+					>
+						{t("home.navDocs")}
+					</a>
+				</>
 			}
-			footer={<AppFooter />}
+			headerActions={
+				<PublicHeaderActions
+					isAuthenticated={isAuthenticated}
+					user={user}
+					onLogout={() => void logout()}
+				/>
+			}
+			footer={<PublicFooter />}
 		>
-			<div className="relative min-h-[calc(100svh-5rem)] overflow-hidden">
-				<main className="relative z-10 mx-auto flex min-h-[calc(100svh-5rem)] max-w-[92rem] flex-col justify-between gap-10 px-4 pt-10 pb-8 sm:px-8 lg:px-12 lg:pt-16">
-					<section className="grid items-center">
-						<div className="public-home-enter max-w-4xl">
-							<Badge className="rounded-full border-emerald-700/20 bg-emerald-600/12 px-3 py-1 text-emerald-800 shadow-lg shadow-black/10 dark:border-emerald-300/24 dark:bg-emerald-400/14 dark:text-emerald-100">
-								<Icon name="SignIn" className="size-3.5" />
-								{t("home.heroEyebrow")}
-							</Badge>
-							<h1 className="mt-6 max-w-3xl text-balance font-black text-5xl leading-[0.98] tracking-normal sm:text-7xl lg:text-8xl">
-								{t("home.heroTitlePrefix")}{" "}
-								<span className="text-emerald-700 drop-shadow-[0_0_28px_rgba(22,163,74,0.16)] dark:text-emerald-300 dark:drop-shadow-[0_0_28px_rgba(52,211,153,0.28)]">
-									{t("home.heroTitleAccent")}
-								</span>
-							</h1>
-							<p className="mt-6 max-w-2xl text-base leading-7 text-slate-700 sm:text-lg dark:text-slate-200">
-								{heroCopy}
-							</p>
-							<div className="mt-8 flex flex-wrap gap-3">
-								{isAuthenticated ? null : (
-									<Link
-										to={publicPaths.login}
-										className={cn(
-											buttonVariants({ size: "lg" }),
-											"h-12 min-w-44 rounded-lg border-emerald-300/28 bg-emerald-500 px-5 text-white shadow-xl shadow-emerald-950/40 hover:bg-emerald-400",
-										)}
-									>
-										<Icon name="SignIn" className="size-5" />
-										{t("home.primaryAction")}
-									</Link>
-								)}
-								{textureLibraryEnabled ? (
-									<Link
-										to={publicPaths.textureLibrary}
-										className={cn(
-											buttonVariants({ variant: "outline", size: "lg" }),
-											"h-12 min-w-40 rounded-lg border-black/12 bg-white/70 px-5 text-[#102118] backdrop-blur hover:border-black/18 hover:bg-white/85 dark:border-white/22 dark:bg-white/7 dark:text-white dark:hover:border-white/38 dark:hover:bg-white/13",
-										)}
-									>
-										<Icon name="Images" className="size-5" />
-										{t("home.textureLibraryAction")}
-									</Link>
-								) : null}
-								{isAuthenticated ? (
-									<Link
-										to={accountPaths.home}
-										className={cn(
-											buttonVariants({ variant: "outline", size: "lg" }),
-											"h-12 min-w-40 rounded-lg border-black/12 bg-white/70 px-5 text-[#102118] backdrop-blur hover:border-black/18 hover:bg-white/85 dark:border-white/22 dark:bg-white/7 dark:text-white dark:hover:border-white/38 dark:hover:bg-white/13",
-										)}
-									>
-										<Icon name="Gauge" className="size-5" />
-										{t("home.consoleAction")}
-									</Link>
-								) : null}
-							</div>
-							<div className="mt-10 grid max-w-3xl gap-4 sm:grid-cols-3">
-								{featureKeys.map((feature, index) => (
-									<HeroFeature
-										key={feature.id}
-										icon={feature.icon}
-										title={t(feature.title)}
-										description={t(feature.description)}
-										delayMs={120 + index * 70}
-									/>
-								))}
-							</div>
-						</div>
-					</section>
+			<main className="min-w-0 flex-1">
+				<HomeHero heroCopy={heroCopy} isAuthenticated={isAuthenticated} />
 
-					<section
-						className="public-home-enter pt-2"
-						style={{ animationDelay: "260ms" }}
-					>
-						<div className="text-center">
-							<h2 className="text-2xl font-semibold tracking-normal sm:text-3xl">
-								{t("home.audienceHeadlinePrefix")}{" "}
-								<span className="text-emerald-700 dark:text-emerald-300">
-									{t("home.audienceHeadlineAccent")}
-								</span>
+				<section
+					id="about"
+					aria-labelledby="home-value-title"
+					className="mx-auto w-full max-w-[92rem] px-4 py-16 sm:px-8 lg:px-12"
+				>
+					<div className="grid items-center gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)]">
+						<div className="min-w-0">
+							<h2
+								id="home-value-title"
+								className="max-w-sm text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
+							>
+								{t("home.valueTitle")}
 							</h2>
-							<p className="mx-auto mt-3 max-w-3xl text-sm leading-6 text-slate-700 dark:text-slate-300">
-								{t("home.audienceDescription")}
+							<p className="mt-4 max-w-md text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
+								{t("home.valueDescription")}
 							</p>
 						</div>
-						<div className="mx-auto mt-7 grid max-w-6xl gap-4 md:grid-cols-2 xl:grid-cols-4">
-							{audienceKeys.map((feature) => (
-								<AudienceTile
-									key={feature.id}
-									icon={feature.icon}
-									title={t(feature.title)}
-									description={t(feature.description)}
-								/>
+						<div className="grid gap-3 sm:grid-cols-3">
+							{VALUE_CARDS.map((card) => (
+								<article
+									key={card.id}
+									className="min-w-0 rounded-2xl bg-card p-5"
+								>
+									<div className="mb-5 flex h-36 items-center justify-center overflow-hidden rounded-xl bg-secondary/45">
+										<span className="grid size-12 place-items-center rounded-xl bg-card text-primary">
+											<Icon name={card.icon} className="size-6" />
+										</span>
+									</div>
+									<h3 className="text-base font-semibold text-foreground">
+										{t(card.title)}
+									</h3>
+									<p className="mt-1.5 text-sm leading-6 text-muted-foreground">
+										{t(card.description)}
+									</p>
+								</article>
 							))}
 						</div>
-					</section>
-				</main>
-			</div>
+					</div>
+				</section>
+
+				<HomeAuthSection />
+
+				<HomeCommunityWall
+					enabled={textureLibraryEnabled}
+					loading={showcaseLoading}
+					textures={communityTextures}
+				/>
+			</main>
 		</PublicEntryShell>
 	);
 }
 
-function HeroFeature({
-	icon,
-	title,
-	description,
-	delayMs,
+function HomeHero({
+	heroCopy,
+	isAuthenticated,
 }: {
-	icon: (typeof featureKeys)[number]["icon"];
-	title: string;
-	description: string;
-	delayMs: number;
+	heroCopy: string;
+	isAuthenticated: boolean;
 }) {
+	const { t } = useTranslation();
+	const primaryHref = isAuthenticated ? accountPaths.home : publicPaths.login;
+	const primaryLabel = isAuthenticated
+		? t("home.consoleAction")
+		: t("home.primaryAction");
+
 	return (
-		<div
-			className="public-home-enter grid grid-cols-[auto_minmax(0,1fr)] gap-3"
-			style={{ animationDelay: `${delayMs}ms` }}
-		>
-			<div className="flex size-11 items-center justify-center rounded-xl border border-emerald-700/16 bg-emerald-600/10 text-emerald-700 shadow-lg shadow-black/10 backdrop-blur-md dark:border-emerald-300/18 dark:bg-emerald-400/12 dark:text-emerald-200">
-				<Icon name={icon} className="size-5" />
+		<section className="relative -mt-20 overflow-hidden">
+			<div aria-hidden="true" className="absolute inset-0">
+				<img
+					src={`${import.meta.env.BASE_URL}static/images/home-hero.webp`}
+					alt=""
+					className="size-full object-cover object-center dark:brightness-[.72] dark:saturate-[.9]"
+					style={{
+						WebkitMaskImage:
+							"linear-gradient(to bottom, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0) 100%)",
+						maskImage:
+							"linear-gradient(to bottom, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0) 100%)",
+					}}
+				/>
+				<div className="absolute inset-0 bg-gradient-to-r from-background from-10% via-background/65 via-42% to-transparent to-68% dark:via-background/70 dark:to-background/15" />
 			</div>
-			<div className="min-w-0">
-				<div className="font-semibold text-[#102118] dark:text-white">
-					{title}
+
+			<div className="relative mx-auto grid min-h-[34rem] w-full max-w-[92rem] items-center gap-10 px-4 pt-28 pb-12 sm:px-8 lg:min-h-[40rem] lg:grid-cols-[minmax(0,1fr)] lg:px-12 lg:pt-36 lg:pb-16">
+				<div className="public-home-enter min-w-0">
+					<h1 className="max-w-2xl text-balance text-4xl font-semibold leading-[1.08] tracking-normal text-foreground sm:text-6xl">
+						{t("home.heroTitlePrefix")}
+						<br />
+						<span className="text-primary">{t("home.heroTitleAccent")}</span>
+					</h1>
+					<p className="mt-5 max-w-xl text-sm leading-6 text-foreground/80 sm:text-base sm:leading-7">
+						{heroCopy}
+					</p>
+					<div className="mt-8 flex flex-wrap items-center gap-3">
+						<Link
+							to={primaryHref}
+							className={cn(
+								buttonVariants({ size: "lg" }),
+								"h-11 rounded-full px-5",
+							)}
+						>
+							{primaryLabel}
+							<Icon name="ArrowRight" className="size-4" />
+						</Link>
+						<a
+							href="#about"
+							className={cn(
+								buttonVariants({ variant: "outline", size: "lg" }),
+								"h-11 rounded-full border-border/70 bg-card/70 px-5",
+							)}
+						>
+							{t("home.learnMore")}
+						</a>
+					</div>
 				</div>
-				<p className="mt-1 text-sm leading-5 text-slate-700 dark:text-slate-300">
-					{description}
-				</p>
 			</div>
-		</div>
+		</section>
 	);
 }
 
-function AudienceTile({
-	icon,
-	title,
-	description,
-}: {
-	icon: (typeof audienceKeys)[number]["icon"];
-	title: string;
-	description: string;
-}) {
+function HomeAuthSection() {
+	const { t } = useTranslation();
+
 	return (
-		<div className="group rounded-lg border border-black/10 bg-white/58 p-5 shadow-xl shadow-black/10 backdrop-blur-md transition-[transform,background-color,border-color,box-shadow] duration-300 ease-out hover:-translate-y-1 hover:border-emerald-700/18 hover:bg-white/76 hover:shadow-2xl hover:shadow-emerald-950/12 dark:border-white/10 dark:bg-white/[0.06] dark:shadow-black/18 dark:hover:border-emerald-300/24 dark:hover:bg-white/[0.085] dark:hover:shadow-black/24">
-			<div className="mb-4 flex size-11 items-center justify-center rounded-md border border-emerald-700/16 bg-emerald-600/10 text-emerald-700 transition-[transform,background-color,border-color,color] duration-300 ease-out group-hover:scale-105 group-hover:border-emerald-700/24 group-hover:bg-emerald-600/14 dark:border-emerald-300/16 dark:bg-emerald-400/12 dark:text-emerald-200 dark:group-hover:border-emerald-300/26 dark:group-hover:bg-emerald-400/16">
-				<Icon name={icon} className="size-6" />
+		<section
+			aria-labelledby="home-auth-title"
+			className="mx-auto w-full max-w-[92rem] px-4 py-12 sm:px-8 lg:px-12 lg:py-16"
+		>
+			<div className="relative overflow-hidden rounded-[2rem]">
+				<img
+					src={`${import.meta.env.BASE_URL}static/images/home-auth-bg.webp`}
+					alt=""
+					aria-hidden="true"
+					className="absolute inset-0 size-full object-cover object-center dark:brightness-[.68] dark:saturate-[.9]"
+				/>
+				<div className="absolute inset-0 bg-gradient-to-r from-background/20 via-background/45 to-background/85 dark:from-background/35 dark:via-background/65 dark:to-background/90" />
+				<div className="relative grid items-center gap-8 px-5 py-10 sm:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:px-12 lg:py-14">
+					<div aria-hidden="true" className="hidden lg:block" />
+					<div className="min-w-0 rounded-[1.75rem] bg-card/90 p-6 backdrop-blur-md sm:p-8">
+						<h2
+							id="home-auth-title"
+							className="max-w-lg text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
+						>
+							{t("home.authTitle")}
+						</h2>
+						<p className="mt-4 max-w-lg text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
+							{t("home.authDescription")}
+						</p>
+						<div className="mt-6 grid gap-4 sm:grid-cols-2">
+							<div className="flex gap-3">
+								<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+									<Icon name="Shield" className="size-4" />
+								</span>
+								<div className="min-w-0">
+									<h3 className="text-sm font-semibold text-foreground">
+										{t("home.authServiceTitle")}
+									</h3>
+									<p className="mt-1 text-xs leading-5 text-muted-foreground">
+										{t("home.authServiceDescription")}
+									</p>
+								</div>
+							</div>
+							<div className="flex gap-3">
+								<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary">
+									<Icon name="User" className="size-4" />
+								</span>
+								<div className="min-w-0">
+									<h3 className="text-sm font-semibold text-foreground">
+										{t("home.authProfilesTitle")}
+									</h3>
+									<p className="mt-1 text-xs leading-5 text-muted-foreground">
+										{t("home.authProfilesDescription")}
+									</p>
+								</div>
+							</div>
+						</div>
+						<a
+							href={PLAYER_DOCS_URL}
+							target="_blank"
+							rel="noreferrer"
+							className="mt-6 inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold text-primary hover:underline focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+						>
+							{t("home.authDocsAction")}
+							<Icon name="ArrowRight" className="size-4" />
+						</a>
+					</div>
+				</div>
 			</div>
-			<h3 className="text-base font-semibold text-[#102118] dark:text-white">
-				{title}
-			</h3>
-			<p className="mt-2 text-sm leading-6 text-slate-700 dark:text-slate-300">
-				{description}
-			</p>
-		</div>
+		</section>
+	);
+}
+
+function HomeCommunityWall({
+	enabled,
+	loading,
+	textures,
+}: {
+	enabled: boolean;
+	loading: boolean;
+	textures: PublicTextureLibraryTextureMetadata[];
+}) {
+	const { t } = useTranslation();
+
+	return (
+		<section
+			id="community"
+			aria-labelledby="home-community-title"
+			className="mx-auto w-full max-w-[92rem] px-4 py-12 sm:px-8 lg:px-12 lg:py-16"
+		>
+			<div className="grid gap-8 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,1.5fr)] lg:items-center">
+				<div className="min-w-0">
+					<h2
+						id="home-community-title"
+						className="text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl"
+					>
+						{t("home.communityTitle")}
+					</h2>
+					<p className="mt-4 max-w-md text-sm leading-6 text-muted-foreground sm:text-base sm:leading-7">
+						{t("home.communityDescription")}
+					</p>
+					{enabled ? (
+						<Link
+							to={publicPaths.textureLibrary}
+							className={cn(
+								buttonVariants({ size: "lg" }),
+								"mt-5 h-11 rounded-full px-5",
+							)}
+						>
+							{t("home.communityExploreAction")}
+							<Icon name="ArrowRight" className="size-4" />
+						</Link>
+					) : null}
+				</div>
+
+				<div className="min-w-0">
+					{loading ? (
+						<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+							{[
+								"community-skeleton-1",
+								"community-skeleton-2",
+								"community-skeleton-3",
+							].map((key) => (
+								<div
+									key={key}
+									className="aspect-[4/5] animate-pulse rounded-2xl bg-secondary/45 motion-reduce:animate-none"
+								/>
+							))}
+						</div>
+					) : textures.length === 0 ? (
+						<div className="grid min-h-56 place-items-center rounded-2xl bg-secondary/40 px-4 text-center text-sm text-muted-foreground">
+							{t("home.communityEmpty")}
+						</div>
+					) : (
+						<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+							{textures.map((texture, index) => (
+								<Link
+									key={texture.id}
+									to={publicTexturePath(texture.id)}
+									className={cn(
+										"group min-w-0 overflow-hidden rounded-2xl bg-card p-1.5 transition-transform duration-200 ease-out hover:-translate-y-1 motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+										index % 3 === 0 && "sm:translate-y-3",
+										index % 3 === 2 && "sm:-translate-y-1",
+									)}
+								>
+									<div className="grid aspect-[4/5] place-items-center overflow-hidden rounded-xl bg-secondary/50 p-3">
+										<img
+											src={imageUrlFor(texture)}
+											alt={texture.name}
+											crossOrigin="anonymous"
+											draggable={false}
+											className="max-h-full max-w-full object-contain transition-transform duration-200 [image-rendering:pixelated] group-hover:scale-[1.03] motion-reduce:transition-none"
+										/>
+									</div>
+									<div className="flex items-center justify-between gap-2 px-2 pt-2 pb-1.5">
+										<span className="min-w-0 truncate text-xs font-semibold text-foreground">
+											{texture.name}
+										</span>
+										<span className="shrink-0 text-[10px] text-muted-foreground">
+											{texture.uploader?.name ?? t("library.unknownUploader")}
+										</span>
+									</div>
+								</Link>
+							))}
+						</div>
+					)}
+				</div>
+			</div>
+		</section>
 	);
 }

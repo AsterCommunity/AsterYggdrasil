@@ -45,6 +45,7 @@ import {
 	PiFolder,
 	PiFolderOpen,
 	PiFolderPlus,
+	PiFunnel,
 	PiGauge,
 	PiGear,
 	PiGlobe,
@@ -81,6 +82,7 @@ import {
 	PiScroll,
 	PiShield,
 	PiShuffle,
+	PiSidebarSimple,
 	PiSignIn,
 	PiSignOut,
 	PiSkipBack,
@@ -93,6 +95,7 @@ import {
 	PiSun,
 	PiTable,
 	PiTrash,
+	PiTShirt,
 	PiUploadSimple,
 	PiUser,
 	PiVinylRecord,
@@ -149,6 +152,7 @@ export type IconName =
 	| "Folder"
 	| "FolderOpen"
 	| "FolderPlus"
+	| "Filter"
 	| "Gauge"
 	| "Gear"
 	| "Github"
@@ -187,6 +191,7 @@ export type IconName =
 	| "Scale"
 	| "Scroll"
 	| "Shield"
+	| "SidebarSimple"
 	| "SignIn"
 	| "SignOut"
 	| "Shuffle"
@@ -199,6 +204,7 @@ export type IconName =
 	| "Spinner"
 	| "Sun"
 	| "Table"
+	| "TShirt"
 	| "Trash"
 	| "Undo"
 	| "Upload"
@@ -255,6 +261,7 @@ const iconMap: Record<IconName, ComponentType<{ className?: string }>> = {
 	Folder: PiFolder,
 	FolderOpen: PiFolderOpen,
 	FolderPlus: PiFolderPlus,
+	Filter: PiFunnel,
 	Gauge: PiGauge,
 	Gear: PiGear,
 	Github: FaGithub,
@@ -293,6 +300,7 @@ const iconMap: Record<IconName, ComponentType<{ className?: string }>> = {
 	Scale: LuScale,
 	Scroll: PiScroll,
 	Shield: PiShield,
+	SidebarSimple: PiSidebarSimple,
 	SignIn: PiSignIn,
 	SignOut: PiSignOut,
 	Shuffle: PiShuffle,
@@ -305,6 +313,7 @@ const iconMap: Record<IconName, ComponentType<{ className?: string }>> = {
 	Spinner: PiSpinner,
 	Sun: PiSun,
 	Table: PiTable,
+	TShirt: PiTShirt,
 	Trash: PiTrash,
 	Undo: PiArrowUUpLeft,
 	Upload: PiUploadSimple,

@@ -5,7 +5,8 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MinecraftProfilesPage from "@/pages/account/MinecraftProfilesPage";
 import {
 	baseProfiles,
@@ -17,10 +18,11 @@ import {
 	queryTableRowFor,
 	renderPage,
 	rowFor,
-	tableHeader,
 	texture,
+	topDialog,
 	uploadedTexture,
 } from "@/pages/account/minecraft-profiles-page/testSupport";
+import { useAuthStore } from "@/stores/authStore";
 import { profileTextureStore } from "@/stores/profileTextureStore";
 
 const toastMock = vi.hoisted(() => ({
@@ -40,6 +42,7 @@ const yggdrasilServiceMock = vi.hoisted(() => ({
 	deleteProfile: vi.fn(),
 	listProfileTextures: vi.fn(),
 	listProfiles: vi.fn(),
+	listWardrobeTextures: vi.fn(),
 	renameProfile: vi.fn(),
 	unbindProfileTexture: vi.fn(),
 	uploadWardrobeTexture: vi.fn(),
@@ -111,7 +114,38 @@ vi.mock("@/components/yggdrasil/MinecraftPreview", () => ({
 	),
 }));
 
+const originalRefreshQuotas = useAuthStore.getState().refreshQuotas;
+
+function quotaUser(quotas: Record<string, unknown>) {
+	return {
+		id: 7,
+		username: "alex",
+		email: "alex@example.com",
+		email_change_pending: false,
+		email_standing: "proven",
+		must_change_password: false,
+		has_password: true,
+		operator_scopes: [],
+		profile: {
+			display_name: null,
+			avatar: {
+				source: "none",
+				url_512: null,
+				url_1024: null,
+				version: 0,
+			},
+		},
+		role: "user",
+		status: "active",
+		quotas,
+	};
+}
+
 describe("MinecraftProfilesPage", () => {
+	afterEach(() => {
+		useAuthStore.setState({ user: null, refreshQuotas: originalRefreshQuotas });
+	});
+
 	beforeEach(() => {
 		vi.clearAllMocks();
 		// The profile texture cache is a module-level singleton; without this
@@ -120,6 +154,12 @@ describe("MinecraftProfilesPage", () => {
 		yggdrasilServiceMock.listProfiles.mockResolvedValue(
 			cursorPage(baseProfiles),
 		);
+		yggdrasilServiceMock.listWardrobeTextures.mockResolvedValue({
+			items: [],
+			limit: 50,
+			next_cursor: null,
+			total: 0,
+		});
 		yggdrasilServiceMock.listProfileTextures.mockResolvedValue([]);
 		yggdrasilServiceMock.createProfile.mockResolvedValue(
 			profile("created-profile", "CreatedName"),
@@ -165,7 +205,7 @@ describe("MinecraftProfilesPage", () => {
 		).toBeInTheDocument();
 	});
 
-	it("keeps the left table scoped to profile names and row actions", async () => {
+	it("renders identity cards with avatars, short UUID and row actions", async () => {
 		yggdrasilServiceMock.listProfileTextures.mockImplementation(
 			async (uuid: string) =>
 				uuid === "profile-one"
@@ -181,16 +221,12 @@ describe("MinecraftProfilesPage", () => {
 
 		await renderPage();
 
-		const header = tableHeader();
-		expect(within(header).getByText("common.actions")).toBeVisible();
-		expect(screen.queryByText("profiles.uuid")).not.toBeInTheDocument();
-		expect(screen.queryByText("profiles.textures")).not.toBeInTheDocument();
-		expect(screen.queryByText("profile-one")).not.toBeInTheDocument();
 		expect(
 			screen.queryByText("profiles.totalProfiles"),
 		).not.toBeInTheDocument();
 
 		const firstRow = rowFor("OldName");
+		expect(within(firstRow).getByText("profile-one")).toBeInTheDocument();
 		await waitFor(() => {
 			const avatarImage = within(firstRow).getByTestId(
 				"profile-skin-avatar-image-profile-one",
@@ -201,24 +237,28 @@ describe("MinecraftProfilesPage", () => {
 			);
 			expect(avatarImage).toHaveAttribute("draggable", "false");
 		});
+		fireEvent.click(
+			within(firstRow).getByTestId("profile-actions-profile-one"),
+		);
 		expect(
-			within(firstRow).getByTestId("profile-textures-action-profile-one"),
+			await screen.findByTestId("profile-textures-action-profile-one"),
 		).toBeVisible();
 		expect(
-			within(firstRow).getByTestId("profile-rename-action-profile-one"),
+			screen.getByTestId("profile-rename-action-profile-one"),
 		).toBeVisible();
 		expect(
-			within(firstRow).getByTestId("profile-delete-action-profile-one"),
+			screen.getByTestId("profile-card-delete-action-profile-one"),
 		).toBeVisible();
 		expect(
-			screen.getAllByText("profiles.manageTexturesAction")[0],
-		).toHaveAttribute("role", "tooltip");
+			screen.getByTestId("profile-delete-action-profile-one"),
+		).toBeVisible();
 		expect(
-			screen.getAllByText("profiles.renameShortAction")[0],
-		).toHaveAttribute("role", "tooltip");
-		expect(
-			screen.getAllByText("profiles.deleteProfileAction")[0],
-		).toHaveAttribute("role", "tooltip");
+			screen.getByRole("button", { name: "profiles.copyUuid" }),
+		).toBeInTheDocument();
+		expect(screen.getByText("profiles.dangerZoneTitle")).toBeInTheDocument();
+		expect(screen.getByText("profiles.dangerZoneDescription")).toHaveClass(
+			"text-destructive",
+		);
 
 		const secondRow = rowFor("SecondName");
 		expect(
@@ -318,7 +358,11 @@ describe("MinecraftProfilesPage", () => {
 	it("shows the empty profile state without pagination when the account has no profiles", async () => {
 		yggdrasilServiceMock.listProfiles.mockResolvedValueOnce(cursorPage([]));
 
-		render(<MinecraftProfilesPage />);
+		render(
+			<MemoryRouter>
+				<MinecraftProfilesPage />
+			</MemoryRouter>,
+		);
 
 		expect(await screen.findByText("profiles.noProfiles")).toBeInTheDocument();
 		expect(
@@ -410,11 +454,11 @@ describe("MinecraftProfilesPage", () => {
 		).toBeInTheDocument();
 		expect(screen.getAllByText("profiles.textureTitle")).toHaveLength(1);
 		expect(
-			within(dialog).getByText("home.textureTypeSkin"),
-		).toBeInTheDocument();
+			within(dialog).getAllByText("wardrobe.type.skin").length,
+		).toBeGreaterThan(0);
 		expect(
-			within(dialog).getByText("home.textureTypeCape"),
-		).toBeInTheDocument();
+			within(dialog).getAllByText("wardrobe.type.cape").length,
+		).toBeGreaterThan(0);
 	});
 
 	it("treats default fallback textures as unbound in the texture manager", async () => {
@@ -449,7 +493,7 @@ describe("MinecraftProfilesPage", () => {
 		expect(
 			within(manager).getAllByRole("button", {
 				hidden: true,
-				name: /profiles.uploadTextureAction/,
+				name: /profiles.uploadToWardrobeAction/,
 			})[0],
 		).toBeEnabled();
 	});
@@ -462,7 +506,7 @@ describe("MinecraftProfilesPage", () => {
 				profile("profile-two", "SecondName"),
 			]),
 		);
-		const dialog = openRenameDialog("profile-one");
+		const dialog = await openRenameDialog("profile-one");
 
 		const input = within(dialog).getByLabelText("profiles.profileName");
 		expect(input).toHaveValue("OldName");
@@ -488,7 +532,7 @@ describe("MinecraftProfilesPage", () => {
 			new Error("invalid profile name"),
 		);
 		await renderPage();
-		let dialog = openRenameDialog("profile-one");
+		let dialog = await openRenameDialog("profile-one");
 
 		fireEvent.change(within(dialog).getByLabelText("profiles.profileName"), {
 			target: { value: "   " },
@@ -524,6 +568,9 @@ describe("MinecraftProfilesPage", () => {
 				'profiles.deleteProfileDescription {"name":"OldName"}',
 			),
 		).toBeInTheDocument();
+		expect(
+			within(dialog).getByText("profiles.deleteProfileImpact"),
+		).toHaveClass("text-destructive");
 		fireEvent.click(
 			within(dialog).getByRole("button", {
 				name: /profiles.deleteProfileAction/,
@@ -582,5 +629,94 @@ describe("MinecraftProfilesPage", () => {
 		expect(screen.getByTestId("minecraft-preview")).toHaveTextContent(
 			"OldName",
 		);
+	});
+
+	it("starts profile deletion from the identity card more menu", async () => {
+		await renderPage();
+		fireEvent.click(screen.getByTestId("profile-actions-profile-two"));
+		fireEvent.click(
+			await screen.findByTestId("profile-card-delete-action-profile-two"),
+		);
+		const dialog = topDialog();
+		expect(
+			within(dialog).getByText(
+				'profiles.deleteProfileDescription {"name":"SecondName"}',
+			),
+		).toBeInTheDocument();
+	});
+
+	it("opens the same actions from the identity card right-click menu", async () => {
+		await renderPage();
+		fireEvent.contextMenu(screen.getByTestId("profile-card-profile-two"), {
+			clientX: 24,
+			clientY: 24,
+		});
+		fireEvent.click(
+			await screen.findByTestId("profile-card-delete-action-profile-two"),
+		);
+		const dialog = topDialog();
+		expect(
+			within(dialog).getByText(
+				'profiles.deleteProfileDescription {"name":"SecondName"}',
+			),
+		).toBeInTheDocument();
+	});
+
+	it("shows the profile quota hint and blocks creation when the limit is reached", async () => {
+		useAuthStore.setState({
+			user: quotaUser({
+				max_profiles: 1,
+				max_textures: 0,
+				used_profiles: 1,
+				used_textures: 0,
+				remaining_profiles: 0,
+				remaining_textures: null,
+			}),
+		});
+		await renderPage();
+
+		expect(
+			screen.getByText('profiles.quotaReached {"used":1,"max":1}'),
+		).toBeInTheDocument();
+		const input = screen.getByLabelText("profiles.profileName");
+		fireEvent.change(input, { target: { value: "BlockedName" } });
+		expect(
+			screen.getByRole("button", { name: /common.create/ }),
+		).toBeDisabled();
+		fireEvent.submit(input.closest("form") as HTMLFormElement);
+		expect(yggdrasilServiceMock.createProfile).not.toHaveBeenCalled();
+		expect(toastMock.error).toHaveBeenCalledWith("profiles.quotaReachedToast");
+	});
+
+	it("shows remaining quota under the limit and refreshes quotas after creation", async () => {
+		const refreshQuotas = vi.fn().mockResolvedValue(undefined);
+		useAuthStore.setState({
+			user: quotaUser({
+				max_profiles: 2,
+				max_textures: 0,
+				used_profiles: 0,
+				used_textures: 0,
+				remaining_profiles: 2,
+				remaining_textures: null,
+			}),
+			refreshQuotas,
+		});
+		await renderPage();
+
+		expect(
+			screen.getByText(
+				'profiles.quotaRemaining {"used":0,"max":2,"remaining":2}',
+			),
+		).toBeInTheDocument();
+		fireEvent.change(screen.getByLabelText("profiles.profileName"), {
+			target: { value: "CreatedName" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: /common.create/ }));
+		await waitFor(() => {
+			expect(yggdrasilServiceMock.createProfile).toHaveBeenCalledWith({
+				name: "CreatedName",
+			});
+		});
+		await waitFor(() => expect(refreshQuotas).toHaveBeenCalled());
 	});
 });

@@ -1,8 +1,9 @@
 import type { ReactDoctorConfig } from "react-doctor/api";
 
-// react-doctor 门禁配置。模式沿用 AsterDrive：全局只关有充分理由的规则，
+// react-doctor 配置。模式沿用 AsterDrive：全局只关有充分理由的规则，
 // 其余豁免一律 per-file、per-rule，且每条必须带理由。
-// 运行：bunx react-doctor（质量链集成位置见 AGENTS.md / issue #54）。
+// 运行：bunx react-doctor . --no-supply-chain（本地 advisory 检查，尚未进 CI
+// 硬门禁：当前仍有既有 error 项待清零，见 AGENTS.md）。
 export default {
 	ignore: {
 		// 全局关闭：无。当前没有值得全仓豁免的规则。
