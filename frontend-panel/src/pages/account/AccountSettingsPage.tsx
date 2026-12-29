@@ -86,15 +86,10 @@ export default function AccountSettingsPage() {
 
 	return (
 		<AppPageShell className="gap-4">
-			<header className="flex items-center gap-3">
-				<span className="grid size-10 shrink-0 place-items-center rounded-xl bg-warm-accent/40 text-foreground">
-					<Icon name="Shield" className="size-5" />
-				</span>
-				<SettingsPageIntro
-					title={t("personalSettings.title")}
-					description={t("personalSettings.description")}
-				/>
-			</header>
+			<SettingsPageIntro
+				title={t("personalSettings.title")}
+				description={t("personalSettings.description")}
+			/>
 
 			<SecuritySummaryCard
 				user={user}
