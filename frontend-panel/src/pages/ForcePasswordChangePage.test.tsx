@@ -169,12 +169,7 @@ describe("ForcePasswordChangePage", () => {
 		renderPage();
 
 		expect(await screen.findByText("Change password")).toBeInTheDocument();
-		expect(
-			screen.getByText("AsterYggdrasil provides authentication."),
-		).toBeInTheDocument();
-		expect(
-			screen.getByText("Yggdrasil Authentication Server"),
-		).toBeInTheDocument();
+		expect(screen.getByRole("contentinfo")).toBeInTheDocument();
 		expect(
 			screen.getByRole("button", { name: "Show password" }),
 		).toBeInTheDocument();

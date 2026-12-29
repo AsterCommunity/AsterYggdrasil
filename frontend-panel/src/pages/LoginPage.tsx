@@ -1,8 +1,8 @@
 import { authEntryMainClassName } from "@/components/auth/AuthFormPrimitives";
-import { LoginEntryFooter } from "@/components/auth/LoginEntryFooter";
 import { LoginFormCard } from "@/components/auth/LoginFormCard";
 import { LoginHero } from "@/components/auth/LoginHero";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { useLoginPageController } from "@/pages/auth/login-page/useLoginPageController";
 
 /**
@@ -25,7 +25,7 @@ export default function LoginPage() {
 				<LoginFormCard {...formCardProps} />
 			</main>
 
-			<LoginEntryFooter brandTitle={brandTitle} />
+			<PublicFooter showBanner={false} />
 		</PublicEntryShell>
 	);
 }

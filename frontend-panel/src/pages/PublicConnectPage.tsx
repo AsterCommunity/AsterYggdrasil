@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { BrandMark } from "@/components/layout/BrandMark";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { MinecraftSkinAvatar } from "@/components/yggdrasil/MinecraftSkinAvatar";
 import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
-import type { AppliedBranding } from "@/lib/branding";
 import { cn } from "@/lib/utils";
 import {
 	accountPaths,
@@ -138,9 +137,7 @@ export default function PublicConnectPage() {
 					onLogout={() => void logout()}
 				/>
 			}
-			footer={
-				<HomeFooter branding={branding} isAuthenticated={isAuthenticated} />
-			}
+			footer={<PublicFooter />}
 		>
 			<main className="min-w-0 flex-1">
 				<HomeHero heroCopy={heroCopy} isAuthenticated={isAuthenticated} />
@@ -171,7 +168,7 @@ export default function PublicConnectPage() {
 									<div className="mb-5 flex h-36 items-center justify-center overflow-hidden rounded-xl bg-secondary/45">
 										{card.id === "identity" ? (
 											<img
-												src="/static/images/home-identity.webp"
+												src={`${import.meta.env.BASE_URL}static/images/home-identity.webp`}
 												alt=""
 												className="size-full object-contain"
 											/>
@@ -222,7 +219,7 @@ function HomeHero({
 		<section className="relative -mt-20 overflow-hidden">
 			<div aria-hidden="true" className="absolute inset-0">
 				<img
-					src="/static/images/home-hero.webp"
+					src={`${import.meta.env.BASE_URL}static/images/home-hero.webp`}
 					alt=""
 					className="size-full object-cover object-center dark:brightness-[.72] dark:saturate-[.9]"
 					style={{
@@ -454,90 +451,5 @@ function HomeCommunityWall({
 				</div>
 			</div>
 		</section>
-	);
-}
-
-function HomeFooter({
-	branding,
-	isAuthenticated,
-}: {
-	branding: AppliedBranding;
-	isAuthenticated: boolean;
-}) {
-	const { t } = useTranslation();
-	const year = new Date().getFullYear();
-	const textureLibraryEnabled = useFrontendConfigStore(
-		(state) => state.textureLibrary.enabled,
-	);
-	const title = branding.title || t("brand.name");
-	const description = branding.description || t("footer.description");
-	const footerLinks = [
-		{ id: "account", to: accountPaths.home, label: "nav.account" },
-		{
-			id: "texture-library",
-			to: publicPaths.textureLibrary,
-			label: "nav.textureLibrary",
-			reloadDocument: true,
-		},
-		{ id: "tos", to: publicPaths.tos, label: "nav.tos" },
-		{ id: "privacy", to: publicPaths.privacy, label: "nav.privacy" },
-	].filter((link) => link.id !== "texture-library" || textureLibraryEnabled);
-
-	return (
-		<footer className="mx-auto w-full max-w-[92rem] px-4 pb-8 sm:px-8 lg:px-12">
-			<div className="grid items-center gap-6 rounded-[2rem] bg-primary-soft/80 px-6 py-8 sm:px-10 lg:grid-cols-[minmax(0,1fr)_auto]">
-				<div className="min-w-0">
-					<h2 className="text-xl font-semibold tracking-normal text-foreground sm:text-2xl">
-						{t("home.footerTitle")}
-					</h2>
-					<p className="mt-1 text-sm text-muted-foreground">
-						{t("home.footerDescription")}
-					</p>
-				</div>
-				<Link
-					to={isAuthenticated ? accountPaths.home : publicPaths.login}
-					className={cn(
-						buttonVariants({ size: "lg" }),
-						"h-11 justify-center rounded-full px-5",
-					)}
-				>
-					{t("home.footerAction")}
-					<Icon name="ArrowRight" className="size-4" />
-				</Link>
-			</div>
-
-			<div className="mt-8 grid gap-6 border-b border-border/70 pb-6 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
-				<div className="flex min-w-0 items-center gap-3">
-					<BrandMark branding={branding} className="size-9 shrink-0" />
-					<div className="min-w-0">
-						<div className="truncate text-sm font-semibold text-foreground">
-							{title}
-						</div>
-						<p className="mt-1 max-w-md text-xs leading-5 text-muted-foreground">
-							{description}
-						</p>
-					</div>
-				</div>
-				<nav
-					aria-label={t("footer.navigation")}
-					className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground"
-				>
-					{footerLinks.map((link) => (
-						<Link
-							key={link.id}
-							to={link.to}
-							reloadDocument={"reloadDocument" in link}
-							className="transition-colors hover:text-foreground"
-						>
-							{t(link.label)}
-						</Link>
-					))}
-				</nav>
-			</div>
-
-			<div className="mt-5 text-xs text-muted-foreground">
-				{t("footer.copyright", { year, name: title })}
-			</div>
-		</footer>
 	);
 }

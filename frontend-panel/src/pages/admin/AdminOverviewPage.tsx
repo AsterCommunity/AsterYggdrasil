@@ -329,7 +329,7 @@ function OverviewHero({
 		<section className="relative overflow-hidden rounded-xl border border-border/70 bg-card text-card-foreground shadow-sm dark:border-white/10 dark:bg-card/78 dark:shadow-none">
 			<div
 				className="absolute inset-y-0 right-0 w-[82%] bg-cover bg-center opacity-55 sm:w-[68%] md:opacity-75 dark:opacity-24"
-				style={{ backgroundImage: "url('/static/images/home-hero.webp')" }}
+				style={{ backgroundImage: "url('/app/static/images/home-hero.webp')" }}
 			/>
 			<div className="absolute inset-0 bg-[linear-gradient(90deg,var(--card)_0%,var(--card)_43%,color-mix(in_oklch,var(--card)_88%,transparent)_64%,color-mix(in_oklch,var(--card)_30%,transparent)_100%)]" />
 			<div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-emerald-500/0 via-emerald-500/70 to-sky-500/0" />

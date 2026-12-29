@@ -10,8 +10,8 @@ import {
 	authPrimaryButtonClassName,
 	authSecondaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
-import { LoginEntryFooter } from "@/components/auth/LoginEntryFooter";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { getApiErrorMessage } from "@/hooks/useApiError";
@@ -455,7 +455,7 @@ export default function ResetPasswordPage() {
 					)}
 				</AuthFormCard>
 			</main>
-			<LoginEntryFooter brandTitle={brandTitle} />
+			<PublicFooter showBanner={false} />
 		</PublicEntryShell>
 	);
 }

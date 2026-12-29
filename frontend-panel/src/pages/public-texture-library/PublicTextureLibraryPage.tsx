@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { FilterToolbar } from "@/components/common/FilterToolbar";
 import { ListPagination } from "@/components/common/ListPagination";
-import { AppFooter } from "@/components/layout/AppFooter";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions";
@@ -67,7 +67,7 @@ export default function PublicTextureLibraryPage() {
 					onLogout={() => void logout()}
 				/>
 			}
-			footer={<AppFooter />}
+			footer={<PublicFooter />}
 		>
 			<main className="relative z-10 min-w-0 flex-1">
 				<div className="mx-auto grid w-full max-w-[92rem] gap-5 px-4 pt-6 pb-10 sm:px-8 lg:px-12">

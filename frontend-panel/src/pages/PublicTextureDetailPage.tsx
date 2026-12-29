@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { RefreshButton } from "@/components/common/RefreshButton";
-import { AppFooter } from "@/components/layout/AppFooter";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/buttonVariants";
@@ -124,7 +124,7 @@ export default function PublicTextureDetailPage() {
 					onLogout={() => void logout()}
 				/>
 			}
-			footer={<AppFooter />}
+			footer={<PublicFooter />}
 		>
 			<main className="relative z-10 min-w-0 flex-1">
 				<div className="mx-auto grid w-full max-w-[92rem] gap-5 px-4 pt-6 pb-10 sm:px-8 lg:px-12">

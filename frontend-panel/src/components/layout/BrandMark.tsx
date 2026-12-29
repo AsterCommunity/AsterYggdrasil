@@ -23,7 +23,7 @@ export function BrandMark({
 
 	return (
 		<img
-			src="/favicon.svg"
+			src={`${import.meta.env.BASE_URL}favicon.svg`}
 			alt={branding.title}
 			className={className ?? "size-10 shrink-0 object-contain"}
 		/>

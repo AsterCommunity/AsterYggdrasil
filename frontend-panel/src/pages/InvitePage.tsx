@@ -12,11 +12,11 @@ import {
 	authPrimaryButtonClassName,
 } from "@/components/auth/AuthFormPrimitives";
 import { CaptchaField } from "@/components/auth/CaptchaField";
-import { LoginEntryFooter } from "@/components/auth/LoginEntryFooter";
 import { LoginHero } from "@/components/auth/LoginHero";
 import { PasswordStrengthMeter } from "@/components/auth/PasswordStrengthMeter";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
+import { PublicFooter } from "@/components/layout/PublicFooter";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { getApiErrorMessage } from "@/hooks/useApiError";
@@ -321,7 +321,7 @@ export default function InvitePage() {
 				/>
 			</main>
 
-			<LoginEntryFooter brandTitle={brandTitle} />
+			<PublicFooter showBanner={false} />
 		</PublicEntryShell>
 	);
 }

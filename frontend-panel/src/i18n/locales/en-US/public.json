@@ -330,7 +330,7 @@
 		"welcomeTitle": "Welcome back. Sign in to your Aster account.",
 		"welcomePrefix": "Welcome back. Sign in to your",
 		"welcomeSuffix": "account.",
-		"welcomeDescription": "Manage Minecraft identities, skins, capes, launcher sessions, and account permissions from your personal space.",
+		"welcomeDescription": "Sign in to continue your journey and manage your identity and look.",
 		"headline": "Manage Minecraft identities and textures after signing in.",
 		"setupHeadline": "Initialize this Yggdrasil server before players sign in.",
 		"description": "Site accounts control identity ownership, texture uploads, external auth bindings, and admin access. Launcher protocol login still uses the Yggdrasil API.",
@@ -472,7 +472,17 @@
 		"registerFeatureProfileDescription": "Manage Minecraft identities and textures after signing in.",
 		"registerFeatureAuditTitle": "Access control",
 		"registerFeatureAuditDescription": "Permission changes are recorded in the audit log.",
-		"registerConsentHint": "Registration means your account joins this Aster authentication server."
+		"registerConsentHint": "Registration means your account joins this Aster authentication server.",
+		"heroGreeting": "Welcome back,",
+		"heroTitleMain": "the world of Minecraft",
+		"heroTitleAccent": "is brighter with you",
+		"cardBrandSubtitle": "Your Minecraft identity",
+		"tabAccount": "Account",
+		"tabExternal": "Third-party",
+		"tabPasskey": "Passkey",
+		"noExternalProviders": "No third-party sign-in providers are configured yet.",
+		"moreMethods": "More methods",
+		"passkeyPaneDescription": "Sign in directly with a passkey on this device."
 	},
 	"invite": {
 		"pageTitle": "Accept invitation",

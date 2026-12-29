@@ -30,7 +30,7 @@ export function CaptchaField({
 		<div className="grid gap-2">
 			<Label
 				htmlFor="captcha-answer"
-				className="text-slate-700 dark:text-white/88"
+				className="text-sm font-medium text-foreground"
 			>
 				{t("login.captcha")}
 			</Label>
@@ -56,14 +56,14 @@ export function CaptchaField({
 				/>
 				<button
 					type="button"
-					className="flex h-14 w-full min-w-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-transparent p-0 text-slate-500 transition-shadow outline-none focus-visible:ring-3 focus-visible:ring-emerald-500/18 disabled:cursor-not-allowed disabled:opacity-60 dark:text-white/50 dark:focus-visible:ring-emerald-400/20 sm:w-[12.75rem]"
+					className="flex h-12 w-full min-w-0 cursor-pointer items-center justify-center overflow-hidden rounded-xl bg-card/60 p-0 text-muted-foreground transition-shadow outline-none focus-visible:ring-3 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60 sm:w-[12.75rem]"
 					onClick={onRefresh}
 					disabled={disabled || loading}
 					aria-label={t("login.refreshCaptcha")}
 					title={t("login.refreshCaptcha")}
 				>
 					{loading ? (
-						<Skeleton className="h-14 w-full rounded-lg" />
+						<Skeleton className="h-12 w-full rounded-xl" />
 					) : imageBase64 ? (
 						<img
 							src={imageBase64}
@@ -72,7 +72,7 @@ export function CaptchaField({
 							draggable={false}
 						/>
 					) : (
-						<span className="text-xs text-slate-500 dark:text-white/50">
+						<span className="text-xs text-muted-foreground">
 							{t("login.captchaUnavailable")}
 						</span>
 					)}

@@ -330,7 +330,7 @@
 		"welcomeTitle": "登录 Aster 账户",
 		"welcomePrefix": "登录你的",
 		"welcomeSuffix": "账户",
-		"welcomeDescription": "在个人空间里管理 Minecraft 玩家身份、皮肤、披风、启动器会话和账户权限",
+		"welcomeDescription": "登录以继续你的旅程，管理你的身份与外观",
 		"headline": "登录后管理 Minecraft 玩家身份和材质",
 		"setupHeadline": "先初始化这个 Yggdrasil 服务器，再允许玩家登录",
 		"description": "站点账户用于身份归属、材质上传、外部认证绑定和管理权限。启动器协议登录仍走 Yggdrasil API",
@@ -472,7 +472,17 @@
 		"registerFeatureProfileDescription": "登录后管理 Minecraft 身份和材质",
 		"registerFeatureAuditTitle": "权限管理",
 		"registerFeatureAuditDescription": "权限变更会记入审计日志",
-		"registerConsentHint": "注册即表示你的账户将加入此 Aster 认证服务器"
+		"registerConsentHint": "注册即表示你的账户将加入此 Aster 认证服务器",
+		"heroGreeting": "欢迎回来，",
+		"heroTitleMain": "Minecraft 的世界",
+		"heroTitleAccent": "因你而精彩",
+		"cardBrandSubtitle": "你的 Minecraft 身份",
+		"tabAccount": "账号登录",
+		"tabExternal": "第三方登录",
+		"tabPasskey": "Passkey",
+		"noExternalProviders": "当前没有配置可用的第三方登录方式",
+		"moreMethods": "更多方式",
+		"passkeyPaneDescription": "使用设备上的通行密钥直接登录"
 	},
 	"invite": {
 		"pageTitle": "接受邀请",
