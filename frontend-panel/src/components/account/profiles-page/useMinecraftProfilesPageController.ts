@@ -14,6 +14,7 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingId } from "@/hooks/usePendingId";
 import { logger } from "@/lib/logger";
+import { detectMinecraftTextureFromFile } from "@/lib/minecraftTextureDetection";
 import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useAuthStore } from "@/stores/authStore";
@@ -313,7 +314,7 @@ export function useMinecraftProfilesPageController() {
 			toast.error(t("wardrobe.quotaReachedToast"));
 			return;
 		}
-		if (!(await validateTextureFile(file))) return;
+		if (!(await validateTextureFile(file, uploadTextureType))) return;
 		dispatch({ type: "loading", value: true });
 		try {
 			// Uploading only adds the texture to the wardrobe; binding happens
@@ -363,10 +364,13 @@ export function useMinecraftProfilesPageController() {
 		}
 	}
 
-	async function validateTextureFile(nextFile: File) {
+	async function validateTextureFile(
+		nextFile: File,
+		nextType: MinecraftTextureType,
+	) {
 		const validation = await validateMinecraftTextureFile(
 			nextFile,
-			uploadTextureType,
+			nextType,
 			yggdrasilConfig,
 		);
 		if (validation.ok) return true;
@@ -375,9 +379,19 @@ export function useMinecraftProfilesPageController() {
 	}
 
 	async function selectTextureFile(nextFile: File | null) {
-		if (nextFile && !(await validateTextureFile(nextFile))) {
+		if (!nextFile) {
 			dispatch({ type: "file", value: null });
 			return;
+		}
+		const detected = await detectMinecraftTextureFromFile(nextFile);
+		const nextType = detected?.textureType ?? uploadTextureType;
+		if (!(await validateTextureFile(nextFile, nextType))) {
+			dispatch({ type: "file", value: null });
+			return;
+		}
+		if (nextType !== uploadTextureType) {
+			dispatch({ type: "textureType", value: nextType });
+			dispatch({ type: "uploadTextureType", value: nextType });
 		}
 		dispatch({ type: "file", value: nextFile });
 	}

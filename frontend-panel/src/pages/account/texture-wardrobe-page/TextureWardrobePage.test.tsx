@@ -65,6 +65,12 @@ vi.mock("@/services/yggdrasilService", async (importOriginal) => {
 	};
 });
 
+const detectTextureMock = vi.hoisted(() => vi.fn());
+
+vi.mock("@/lib/minecraftTextureDetection", () => ({
+	detectMinecraftTextureFromFile: detectTextureMock,
+}));
+
 vi.mock("@/components/yggdrasil/MinecraftPreview", () => ({
 	MinecraftPreview: ({
 		capeUrl,
@@ -218,6 +224,8 @@ function topDialog() {
 describe("TextureWardrobePage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		detectTextureMock.mockReset();
+		detectTextureMock.mockResolvedValue(null);
 		vi.useRealTimers();
 		// The tag cache owner is module-level; tests must not inherit entries.
 		textureTagStore.clearTextureTagPages();
@@ -614,6 +622,34 @@ describe("TextureWardrobePage", () => {
 				model: "default",
 				name: "",
 				textureType: "skin",
+			});
+		});
+	});
+
+	it("auto-detects a cape upload and switches the upload type", async () => {
+		detectTextureMock.mockResolvedValue({
+			model: null,
+			textureType: "cape",
+		});
+		await renderPage();
+
+		fireEvent.click(screen.getByRole("button", { name: "wardrobe.uploadTab" }));
+		const dialog = topDialog();
+		const capeFile = pngFile(64, 32, "cape.png");
+		fireEvent.change(within(dialog).getByLabelText("profiles.file"), {
+			target: { files: [capeFile] },
+		});
+		await within(dialog).findAllByText("profiles.selectedFileLabel");
+		fireEvent.click(
+			within(dialog).getByRole("button", { name: "common.upload" }),
+		);
+
+		await waitFor(() => {
+			expect(yggdrasilServiceMock.uploadWardrobeTexture).toHaveBeenCalledWith({
+				file: capeFile,
+				model: "default",
+				name: "",
+				textureType: "cape",
 			});
 		});
 	});

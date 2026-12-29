@@ -17,7 +17,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { detectSkinModelFromFile } from "@/lib/minecraftSkinModelDetection";
+import {
+	type DetectedMinecraftTexture,
+	detectMinecraftTextureFromFile,
+} from "@/lib/minecraftTextureDetection";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/authStore";
 import type { MinecraftTextureModel, MinecraftTextureType } from "@/types/api";
@@ -81,9 +84,11 @@ export function TextureUploadForm({
 	const textureQuota = useAuthStore((state) => state.user?.quotas ?? null);
 	const textureQuotaReached = textureQuota?.remaining_textures === 0;
 	const onModelChangeRef = useRef(onModelChange);
-	const [detectedModel, setDetectedModel] =
-		useState<MinecraftTextureModel | null>(null);
+	const [detectedTexture, setDetectedTexture] =
+		useState<DetectedMinecraftTexture | null>(null);
 	const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+	const detectedModel =
+		detectedTexture?.textureType === "skin" ? detectedTexture.model : null;
 
 	useEffect(() => {
 		onModelChangeRef.current = onModelChange;
@@ -91,17 +96,19 @@ export function TextureUploadForm({
 
 	useEffect(() => {
 		let cancelled = false;
-		setDetectedModel(null);
-		if (!file || textureType !== "skin") return;
-		void detectSkinModelFromFile(file, textureType).then((model) => {
-			if (cancelled || !model) return;
-			setDetectedModel(model);
-			onModelChangeRef.current(model);
+		setDetectedTexture(null);
+		if (!file) return;
+		void detectMinecraftTextureFromFile(file).then((detected) => {
+			if (cancelled || !detected) return;
+			setDetectedTexture(detected);
+			if (detected.textureType === "skin" && detected.model) {
+				onModelChangeRef.current(detected.model);
+			}
 		});
 		return () => {
 			cancelled = true;
 		};
-	}, [file, textureType]);
+	}, [file]);
 
 	useEffect(() => {
 		if (!file || typeof URL.createObjectURL !== "function") {
@@ -133,17 +140,28 @@ export function TextureUploadForm({
 			</DialogHeader>
 			<div className="grid gap-3">
 				{textureTypeLocked ? null : (
-					<SegmentedChoiceField
-						label={t("profiles.textureType")}
-						value={textureType}
-						onChange={(next) =>
-							onTextureTypeChange(next as MinecraftTextureType)
-						}
-						options={[
-							{ label: t("home.textureTypeSkin"), value: "skin" },
-							{ label: t("home.textureTypeCape"), value: "cape" },
-						]}
-					/>
+					<div className="grid gap-1.5">
+						<SegmentedChoiceField
+							label={t("profiles.textureType")}
+							value={textureType}
+							onChange={(next) =>
+								onTextureTypeChange(next as MinecraftTextureType)
+							}
+							options={[
+								{ label: t("home.textureTypeSkin"), value: "skin" },
+								{ label: t("home.textureTypeCape"), value: "cape" },
+							]}
+						/>
+						{detectedTexture ? (
+							<p role="status" className="text-xs text-muted-foreground">
+								{t(
+									detectedTexture.textureType === "cape"
+										? "profiles.textureTypeDetectedCape"
+										: "profiles.textureTypeDetectedSkin",
+								)}
+							</p>
+						) : null}
+					</div>
 				)}
 				{textureType === "skin" ? (
 					<div className="grid gap-1.5">
