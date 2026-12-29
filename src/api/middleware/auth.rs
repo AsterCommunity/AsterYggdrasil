@@ -75,8 +75,15 @@ where
             match user {
                 Ok(user) => {
                     // Forge's request span declares `account_id = _` for the authenticated
-                    // account; the completion event carries the same id as `user_id`.
+                    // account; the completion event carries the same id as `user_id`, read
+                    // from the request extensions or the slot that survives the error path.
                     tracing::Span::current().record("account_id", user.id);
+                    if let Some(observation) =
+                        req.extensions()
+                            .get::<crate::api::middleware::request_log::RequestObservation>()
+                    {
+                        observation.record_account(user.id);
+                    }
                     req.extensions_mut().insert(user);
                     svc.call(req).await
                 }

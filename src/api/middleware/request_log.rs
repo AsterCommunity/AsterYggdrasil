@@ -12,6 +12,8 @@
 //! can carry tokens or identifiers).
 
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Instant;
 
 use actix_web::http::StatusCode;
@@ -34,6 +36,53 @@ pub(crate) const LOGGED_PATH_PREFIX: &str = "/api/";
 /// protocol error name, and rate-limit answers `rate_limited` / `TooManyRequestsException`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RequestErrorCode(pub(crate) &'static str);
+
+/// Request-scoped observation filled by `JwtAuth` (the resolved account) and by middleware
+/// that returns an actix error after routing (the matched route). The completion event reads
+/// it on the error path too, where actix consumes the request before this middleware sees the
+/// error (a service-level refusal such as `RequireAdmin`).
+#[derive(Clone, Default)]
+pub(crate) struct RequestObservation {
+    account: Arc<AtomicI64>,
+    route: Arc<std::sync::Mutex<Option<String>>>,
+}
+
+impl RequestObservation {
+    /// Records the authenticated user id; ids are positive, so zero means unset.
+    pub(crate) fn record_account(&self, user_id: i64) {
+        self.account.store(user_id, Ordering::Relaxed);
+    }
+
+    /// The recorded user id, when an authenticated session was resolved.
+    pub(crate) fn account(&self) -> Option<i64> {
+        match self.account.load(Ordering::Relaxed) {
+            0 => None,
+            user_id => Some(user_id),
+        }
+    }
+
+    /// Records the matched route template for an error path that discards the request.
+    fn record_route(&self, route: Option<String>) {
+        if let Some(route) = route
+            && let Ok(mut slot) = self.route.lock()
+        {
+            *slot = Some(route);
+        }
+    }
+
+    /// The recorded route template, when one was captured before the request was dropped.
+    fn route(&self) -> Option<String> {
+        self.route.lock().ok().and_then(|slot| slot.clone())
+    }
+}
+
+/// Captures the matched route template before a middleware returns an actix error, so the
+/// completion event can still name the route.
+pub(crate) fn record_refusal_route(req: &ServiceRequest) {
+    if let Some(observation) = req.extensions().get::<RequestObservation>() {
+        observation.record_route(req.match_pattern());
+    }
+}
 
 /// Marks `response` as a failure with the stable classification `code`.
 pub(crate) fn mark_error_code(response: &mut HttpResponse, code: &'static str) {
@@ -143,6 +192,10 @@ where
                 .get::<RequestId>()
                 .map(|id| id.as_str().to_owned())
         });
+        let observation = RequestObservation::default();
+        if log {
+            req.extensions_mut().insert(observation.clone());
+        }
 
         Box::pin(async move {
             let result = svc.call(req).await;
@@ -167,7 +220,8 @@ where
                             .request()
                             .extensions()
                             .get::<AuthUserInfo>()
-                            .map(|user| user.id);
+                            .map(|user| user.id)
+                            .or_else(|| observation.account());
                         Completion {
                             request_id: request_id.as_deref(),
                             method,
@@ -185,13 +239,16 @@ where
                             .as_error::<AsterError>()
                             .map(|error| error.api_error_code().as_str())
                             .or_else(|| status_classification(status));
+                        let route = observation
+                            .route()
+                            .unwrap_or_else(|| "unmatched".to_owned());
                         Completion {
                             request_id: request_id.as_deref(),
                             method,
-                            route: "unmatched",
+                            route: &route,
                             status: status.as_u16(),
                             duration_ms,
-                            user_id: None,
+                            user_id: observation.account(),
                             error_code,
                         }
                         .emit();

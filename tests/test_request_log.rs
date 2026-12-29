@@ -17,6 +17,7 @@ use actix_web::dev::{Service, ServiceResponse};
 use actix_web::{Error, test};
 use aster_forge_logging::Level;
 use aster_forge_logging::test_support::{CapturedEvent, CapturedLogs};
+use aster_yggdrasil::api::error_code::AsterErrorCode;
 
 fn finished(logs: &CapturedLogs) -> Vec<CapturedEvent> {
     logs.events()
@@ -188,4 +189,39 @@ async fn health_probes_emit_no_completion_event() {
     let status = call(&logs, &app, req).await;
     assert_eq!(status, 200);
     assert!(finished(&logs).is_empty(), "{}", logs.text());
+}
+
+#[actix_web::test]
+async fn a_middleware_refusal_keeps_the_route_and_authenticated_user_id() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let (admin_token, _refresh) = register_and_login!(app);
+    let _plain_id = admin_create_user!(
+        &app,
+        admin_token,
+        "plain_user",
+        "plain@example.org",
+        common::accounts::TEST_ACCOUNT_PASSWORD
+    );
+    let plain = login_user!(&app, "plain_user", common::accounts::TEST_ACCOUNT_PASSWORD);
+
+    let logs = CapturedLogs::new();
+    let req = common::request::get()
+        .uri("/api/v1/admin/config")
+        .insert_header(common::bearer_header(&plain))
+        .to_request();
+    let status = call(&logs, &app, req).await;
+    assert_eq!(status, 403);
+
+    let events = finished(&logs);
+    assert_eq!(events.len(), 1, "{}", logs.text());
+    let event = &events[0];
+    assert_eq!(event.field("route"), Some("/api/v1/admin/config"));
+    assert_eq!(event.field("status"), Some("403"));
+    assert_eq!(
+        event.field("error_code"),
+        Some(AsterErrorCode::AuthAdminRequired.as_str())
+    );
+    assert!(event.field("user_id").is_some());
+    assert_ne!(event.field("user_id"), Some("1"));
 }
