@@ -273,9 +273,14 @@ function HomeHero({
 					src="/static/images/home-hero.webp"
 					alt=""
 					className="size-full object-cover object-center dark:brightness-[.72] dark:saturate-[.9]"
+					style={{
+						WebkitMaskImage:
+							"linear-gradient(to bottom, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0) 100%)",
+						maskImage:
+							"linear-gradient(to bottom, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0) 100%)",
+					}}
 				/>
 				<div className="absolute inset-0 bg-gradient-to-r from-background from-10% via-background/65 via-42% to-transparent to-68% dark:via-background/70 dark:to-background/15" />
-				<div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent" />
 			</div>
 
 			<div className="relative mx-auto grid min-h-[34rem] w-full max-w-[92rem] items-center gap-10 px-4 pt-28 pb-12 sm:px-8 lg:min-h-[40rem] lg:grid-cols-[minmax(0,1fr)] lg:px-12 lg:pt-36 lg:pb-16">
