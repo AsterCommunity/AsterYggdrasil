@@ -116,7 +116,7 @@ export default function AdminOverviewPage() {
 					</div>
 				</div>
 
-				<aside className="space-y-5 xl:sticky xl:top-20 xl:self-start">
+				<aside className="space-y-5 xl:sticky xl:top-6 xl:self-start">
 					<ServiceStatusPanel
 						services={overview?.services ?? []}
 						loading={loading}

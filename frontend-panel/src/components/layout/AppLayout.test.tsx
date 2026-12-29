@@ -448,6 +448,10 @@ describe("AppLayout", () => {
 			await screen.findByText("admin-user-detail-route"),
 		).toBeInTheDocument();
 		expect(scrollTo).not.toHaveBeenCalled();
+		const main = document.querySelector("main") as HTMLElement;
+		expect(main).toHaveClass("overflow-y-auto");
+		expect(main).toHaveClass("min-h-0");
+		main.scrollTop = 320;
 
 		fireEvent.click(
 			screen.getByRole("link", { name: "open-minecraft-profile" }),
@@ -456,6 +460,7 @@ describe("AppLayout", () => {
 		expect(
 			await screen.findByText("admin-minecraft-profile-route"),
 		).toBeInTheDocument();
+		expect(main.scrollTop).toBe(0);
 		expect(scrollTo).toHaveBeenLastCalledWith({
 			top: 0,
 			left: 0,

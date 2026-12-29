@@ -20,7 +20,7 @@ export function SettingsCategoryNav({
 	const { t } = useTranslation();
 
 	return (
-		<aside className="min-w-0 xl:sticky xl:top-20 xl:self-start">
+		<aside className="min-w-0 xl:sticky xl:top-6 xl:self-start">
 			<AdminSurface padded={false} className="overflow-hidden">
 				<div className="border-b border-border/70 px-4 py-3 dark:border-white/10">
 					<div className="text-sm font-semibold">

@@ -473,7 +473,7 @@ function ProfilePreviewSidebar({
 		skinTexture?.texture_model ?? profile?.texture_model ?? "default";
 
 	return (
-		<aside className="grid min-w-0 max-w-full gap-3 xl:sticky xl:top-20 xl:self-start">
+		<aside className="grid min-w-0 max-w-full gap-3 xl:sticky xl:top-6 xl:self-start">
 			<MinecraftPreviewPanel
 				label={t("admin.minecraftProfilePage.preview")}
 				playerName={profile?.name}
