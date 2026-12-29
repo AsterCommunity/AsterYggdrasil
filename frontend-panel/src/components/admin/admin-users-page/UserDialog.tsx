@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Field } from "@/components/common/FormControls";
 import { Button } from "@/components/ui/button";
 import {
 	DialogDescription,
@@ -363,35 +364,5 @@ function UserDialogForm({
 				</DialogFooter>
 			</form>
 		</>
-	);
-}
-
-function Field({
-	children,
-	description,
-	error,
-	htmlFor,
-	label,
-	required,
-}: {
-	children: React.ReactNode;
-	description?: string;
-	error?: string;
-	htmlFor?: string;
-	label: string;
-	required?: boolean;
-}) {
-	return (
-		<div className="space-y-2">
-			<Label htmlFor={htmlFor}>
-				{label}
-				{required ? <span className="text-destructive"> *</span> : null}
-			</Label>
-			{children}
-			{description ? (
-				<p className="text-xs leading-5 text-muted-foreground">{description}</p>
-			) : null}
-			{error ? <p className="text-destructive text-sm">{error}</p> : null}
-		</div>
 	);
 }

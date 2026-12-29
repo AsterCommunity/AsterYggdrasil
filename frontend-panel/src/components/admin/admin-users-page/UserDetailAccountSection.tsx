@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Field } from "@/components/common/FormControls";
 import { Input } from "@/components/ui/input";
 import {
 	Select,
@@ -17,7 +18,6 @@ import {
 	AdminScopePolicyNote,
 	OperatorScopeSelector,
 } from "./OperatorScopeSelector";
-import { UserDetailField } from "./UserDetailField";
 import { RoleBadge, StatusBadge } from "./UsersTable";
 
 export function UserDetailAccountSection({
@@ -68,15 +68,15 @@ export function UserDetailAccountSection({
 				</p>
 			</div>
 			<div className="grid gap-4 md:grid-cols-2">
-				<UserDetailField label={t("admin.users.username")} required>
+				<Field label={t("admin.users.username")} required>
 					<Input
 						id="admin-user-detail-username"
 						value={username}
 						disabled={savingProfile}
 						onChange={(event) => onUsernameChange(event.target.value)}
 					/>
-				</UserDetailField>
-				<UserDetailField label={t("admin.users.email")} required>
+				</Field>
+				<Field label={t("admin.users.email")} required>
 					<Input
 						id="admin-user-detail-email"
 						type="email"
@@ -84,8 +84,8 @@ export function UserDetailAccountSection({
 						disabled={savingProfile}
 						onChange={(event) => onEmailChange(event.target.value)}
 					/>
-				</UserDetailField>
-				<UserDetailField label={t("admin.users.roleLabel")}>
+				</Field>
+				<Field label={t("admin.users.roleLabel")}>
 					<Select
 						value={role}
 						onValueChange={(value) => onRoleChange(value as UserRole)}
@@ -112,8 +112,8 @@ export function UserDetailAccountSection({
 							</SelectItem>
 						</SelectContent>
 					</Select>
-				</UserDetailField>
-				<UserDetailField label={t("admin.users.statusLabel")}>
+				</Field>
+				<Field label={t("admin.users.statusLabel")}>
 					<Select
 						value={status}
 						onValueChange={(value) => onStatusChange(value as UserStatus)}
@@ -139,8 +139,8 @@ export function UserDetailAccountSection({
 							</SelectItem>
 						</SelectContent>
 					</Select>
-				</UserDetailField>
-				<UserDetailField label={t("admin.users.groupLabel")}>
+				</Field>
+				<Field label={t("admin.users.groupLabel")}>
 					<Select
 						value={String(groupId)}
 						onValueChange={(value) => {
@@ -169,7 +169,7 @@ export function UserDetailAccountSection({
 							))}
 						</SelectContent>
 					</Select>
-				</UserDetailField>
+				</Field>
 				{role === "operator" ? (
 					<div className="md:col-span-2">
 						<OperatorScopeSelector

@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Field } from "@/components/common/FormControls";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
@@ -640,28 +641,6 @@ function SummaryItem({
 		<div>
 			<dt className="text-xs text-muted-foreground">{label}</dt>
 			<dd className="mt-1 break-words text-xs">{children}</dd>
-		</div>
-	);
-}
-
-function Field({
-	children,
-	className,
-	label,
-	required,
-}: {
-	children: React.ReactNode;
-	className?: string;
-	label: string;
-	required?: boolean;
-}) {
-	return (
-		<div className={cn("space-y-2", className)}>
-			<Label>
-				{label}
-				{required ? <span className="text-destructive"> *</span> : null}
-			</Label>
-			{children}
 		</div>
 	);
 }

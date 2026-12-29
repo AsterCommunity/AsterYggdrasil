@@ -183,7 +183,7 @@ async function renderPage(path = "/textures/21") {
 		</MemoryRouter>,
 	);
 	if (path === "/textures/21") {
-		await screen.findByRole("heading", { name: "Shared Slim" });
+		await screen.findByTestId("public-texture-detail-preview");
 	}
 }
 
@@ -248,7 +248,13 @@ describe("PublicTextureDetailPage", () => {
 			"data-model",
 			"slim",
 		);
-		expect(screen.getAllByText("Texture Artist").length).toBeGreaterThan(0);
+		expect(screen.getAllByText("Texture Artist")).toHaveLength(1);
+		expect(screen.getByText("library.textureName")).toBeInTheDocument();
+		expect(screen.getByText("library.textureType")).toBeInTheDocument();
+		expect(screen.getByText("library.uploader")).toBeInTheDocument();
+		expect(
+			screen.queryByRole("heading", { name: "Shared Slim" }),
+		).not.toBeInTheDocument();
 		expect(screen.getByText("Featured")).toBeInTheDocument();
 		expect(screen.queryByText("64x64")).not.toBeInTheDocument();
 		expect(screen.queryByText("2.0 KiB")).not.toBeInTheDocument();
@@ -264,6 +270,7 @@ describe("PublicTextureDetailPage", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "library.copyAction" }));
 		const copyDialog = topDialog();
+		expect(copyDialog.querySelector("form")).toHaveClass("focus-ring-space");
 		fireEvent.change(
 			within(copyDialog).getByLabelText("library.copyNameLabel"),
 			{
@@ -321,7 +328,7 @@ describe("PublicTextureDetailPage", () => {
 
 	it("requires sign-in before reporting a texture and comes back after it", async () => {
 		await renderPage("/textures/21?from=card");
-		await screen.findByRole("heading", { name: "Shared Slim" });
+		await screen.findByTestId("public-texture-detail-preview");
 
 		fireEvent.click(
 			screen.getByRole("button", { name: "library.reportAction" }),
