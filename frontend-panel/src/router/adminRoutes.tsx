@@ -1,8 +1,15 @@
+import { Suspense } from "react";
 import type { RouteObject } from "react-router-dom";
-import { AppShell } from "@/components/shell/AppShell";
 import { lazyWithPreload } from "@/lib/lazyWithPreload";
 import { AdminOnlyGate } from "@/router/AdminOnlyGate";
+import { AdminRouteFallback } from "@/router/RouteFallback";
 import { adminPaths } from "@/router/routePaths";
+
+const AppShell = lazyWithPreload(() =>
+	import("@/components/shell/AppShell").then((module) => ({
+		default: module.AppShell,
+	})),
+);
 
 const AdminSettingsPage = lazyWithPreload(
 	() => import("@/pages/admin/admin-settings-page/AdminSettingsPage"),
@@ -76,7 +83,11 @@ export const adminRoutes = [
 		element: <AdminOnlyGate />,
 		children: [
 			{
-				element: <AppShell scope="admin" />,
+				element: (
+					<Suspense fallback={<AdminRouteFallback />}>
+						<AppShell scope="admin" />
+					</Suspense>
+				),
 				children: [
 					{
 						path: adminPaths.overview,

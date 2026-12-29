@@ -6,15 +6,12 @@ import { publicPaths } from "@/router/routePaths";
 import { useInitStatusStore } from "@/stores/initStatusStore";
 
 export function InitializedGate() {
-	const checking = useInitStatusStore((state) => state.checking);
 	const initialized = useInitStatusStore((state) => state.initialized);
 
-	// The init check fires once from the App-level bootstrap alongside the
-	// auth bootstrap; this gate is a pure projection of that store.
+	// The init check fires once from the App-level bootstrap after the first
+	// render; this gate never blocks the first paint while it is in flight.
+	// A later `initialized: false` result switches the page to setup required.
 
-	if (checking && initialized === null) {
-		return <PublicRouteFallback />;
-	}
 	if (initialized === false) {
 		return (
 			<RouteAccessState

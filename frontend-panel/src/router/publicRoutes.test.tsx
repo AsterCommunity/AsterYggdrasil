@@ -183,6 +183,36 @@ describe("fixed public routes", () => {
 		expect(screen.queryByText("Setup required")).not.toBeInTheDocument();
 	});
 
+	it.each([
+		publicPaths.home,
+		publicPaths.textureLibrary,
+		publicPaths.login,
+		publicPaths.register,
+		publicPaths.resetPassword,
+	])("renders %s immediately while the init check is pending", async (path) => {
+		useInitStatusStore.setState({
+			checking: true,
+			error: null,
+			initialized: null,
+		});
+
+		renderPublicRoute(path);
+
+		expect(
+			await screen.findByTestId(
+				path === publicPaths.home
+					? "public-connect-page"
+					: path === publicPaths.textureLibrary
+						? "public-texture-library-page"
+						: path === publicPaths.register
+							? "register-page"
+							: path === publicPaths.resetPassword
+								? "reset-password-page"
+								: "login-page",
+			),
+		).toBeInTheDocument();
+	});
+
 	it("renders init only when the instance is not initialized", async () => {
 		setInitializedState(false);
 

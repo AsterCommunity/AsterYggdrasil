@@ -350,13 +350,36 @@ describe("route guards: init gate", () => {
 
 		render(<RouterProvider router={router} />);
 
-		expect(screen.getByText("Setup required")).toBeInTheDocument();
+		expect(await screen.findByText("Setup required")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "Start setup" })).toHaveAttribute(
 			"href",
 			"/app/init",
 		);
 		expect(screen.queryByText("register-route")).not.toBeInTheDocument();
 		expect(screen.queryByText("init-route")).not.toBeInTheDocument();
+	});
+
+	it("renders the route immediately while the init check is still pending", async () => {
+		useInitStatusStore.setState({ checking: true, initialized: null });
+		const router = createMemoryRouter(
+			[
+				{
+					element: <InitializedGate />,
+					children: [
+						{
+							path: "/app/login",
+							element: <div>login-route</div>,
+						},
+					],
+				},
+			],
+			{ initialEntries: ["/app/login"] },
+		);
+
+		render(<RouterProvider router={router} />);
+
+		expect(await screen.findByText("login-route")).toBeInTheDocument();
+		expect(screen.queryByText("Loading")).not.toBeInTheDocument();
 	});
 });
 
@@ -389,6 +412,14 @@ describe("route guards: authenticated gate", () => {
 		expect(router.state.location.search).toBe(
 			`?next=${encodeURIComponent("/app/account/wardrobe?tab=capes")}`,
 		);
+	});
+
+	it("starts session hydration when a protected gate is reached with checking still pending", async () => {
+		authState.checking = true;
+
+		renderAuthenticatedRoute("/app/account");
+
+		expect(authState.bootstrap).toHaveBeenCalledTimes(1);
 	});
 
 	it("shows network error state for protected routes when auth hydration cannot reach the server", async () => {

@@ -17,7 +17,8 @@ const ALI_HEADER: &str = "X-Authlib-Injector-API-Location";
 
 pub(super) fn render_template(html: &str, state: &AppState) -> String {
     let runtime_config = state.runtime_config();
-    html.replace("%ASTERYGGDRASIL_VERSION%", env!("CARGO_PKG_VERSION"))
+    let rendered = html
+        .replace("%ASTERYGGDRASIL_VERSION%", env!("CARGO_PKG_VERSION"))
         .replace(
             "%ASTERYGGDRASIL_TITLE%",
             &escape_html(runtime_config.branding().title.clone()),
@@ -38,7 +39,21 @@ pub(super) fn render_template(html: &str, state: &AppState) -> String {
             "%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%",
             &escape_html(runtime_config.branding().wordmark_light_url.clone()),
         )
-        .replace("%ASTERYGGDRASIL_CSP%", &escape_html(FRONTEND_CSP_META))
+        .replace("%ASTERYGGDRASIL_CSP%", &escape_html(FRONTEND_CSP_META));
+    strip_empty_preload_lines(&rendered)
+}
+
+/// Drops image preload tags whose URL placeholder resolved to empty (branding
+/// without wordmarks), so the browser never preloads the document itself.
+fn strip_empty_preload_lines(html: &str) -> String {
+    html.split_inclusive('\n')
+        .filter(|line| {
+            let trimmed = line.trim();
+            !(trimmed.starts_with("<link")
+                && trimmed.contains("rel=\"preload\"")
+                && trimmed.contains("href=\"\""))
+        })
+        .collect()
 }
 
 /// 200 page used by the external-redirect landing mode for `/`: browsers
@@ -123,5 +138,19 @@ pub(super) fn content_type_for(path: &str) -> &'static str {
         Some("ttf") => "font/ttf",
         Some("wasm") => "application/wasm",
         _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_empty_preload_lines;
+
+    #[test]
+    fn drops_only_empty_preload_lines() {
+        let html = "<head>\n\t<link rel=\"preload\" as=\"image\" href=\"\" media=\"(prefers-color-scheme: light)\" />\n\t<link rel=\"preload\" as=\"image\" href=\"/dark.svg\" media=\"(prefers-color-scheme: dark)\" />\n</head>\n";
+        let cleaned = strip_empty_preload_lines(html);
+        assert!(!cleaned.contains("href=\"\""));
+        assert!(cleaned.contains("href=\"/dark.svg\""));
+        assert!(cleaned.contains("<head>"));
     }
 }

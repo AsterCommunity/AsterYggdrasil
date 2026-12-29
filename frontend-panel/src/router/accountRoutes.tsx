@@ -1,7 +1,14 @@
+import { Suspense } from "react";
 import type { RouteObject } from "react-router-dom";
-import { AppShell } from "@/components/shell/AppShell";
 import { lazyWithPreload } from "@/lib/lazyWithPreload";
+import { AppRouteFallback } from "@/router/RouteFallback";
 import { accountPaths } from "@/router/routePaths";
+
+const AppShell = lazyWithPreload(() =>
+	import("@/components/shell/AppShell").then((module) => ({
+		default: module.AppShell,
+	})),
+);
 
 const AccountOverviewPage = lazyWithPreload(
 	() => import("@/pages/account/AccountOverviewPage"),
@@ -22,7 +29,11 @@ const HelpPage = lazyWithPreload(() => import("@/pages/account/HelpPage"));
 
 export const accountRoutes = [
 	{
-		element: <AppShell scope="account" />,
+		element: (
+			<Suspense fallback={<AppRouteFallback />}>
+				<AppShell scope="account" />
+			</Suspense>
+		),
 		children: [
 			{ path: accountPaths.home, element: <AccountOverviewPage /> },
 			{ path: accountPaths.profiles, element: <MinecraftProfilesPage /> },

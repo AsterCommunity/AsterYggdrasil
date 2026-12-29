@@ -1,4 +1,5 @@
 import type { AppliedBranding } from "@/lib/branding";
+import { useThemeStore } from "@/stores/themeStore";
 
 type BrandMarkProps = {
 	branding: AppliedBranding;
@@ -11,10 +12,16 @@ export function BrandMark({
 	className,
 	wordmarkClassName,
 }: BrandMarkProps) {
-	if (branding.wordmarkDarkUrl) {
+	const resolvedTheme = useThemeStore((state) => state.resolvedTheme);
+	const wordmarkUrl =
+		resolvedTheme === "dark"
+			? branding.wordmarkLightUrl || branding.wordmarkDarkUrl
+			: branding.wordmarkDarkUrl || branding.wordmarkLightUrl;
+
+	if (wordmarkUrl) {
 		return (
 			<img
-				src={branding.wordmarkDarkUrl}
+				src={wordmarkUrl}
 				alt={branding.title}
 				className={wordmarkClassName ?? "h-9 max-w-44 object-contain"}
 			/>

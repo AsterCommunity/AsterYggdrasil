@@ -38,6 +38,10 @@ export function AuthenticatedGate() {
 		useState<DeferredLocaleState>("pending");
 	const [localeAttempt, setLocaleAttempt] = useState(0);
 
+	useEffect(() => {
+		if (checking) void bootstrap();
+	}, [bootstrap, checking]);
+
 	// biome-ignore lint/correctness/useExhaustiveDependencies: localeAttempt is the retry trigger
 	useEffect(() => {
 		if (!isAuthenticated) {
