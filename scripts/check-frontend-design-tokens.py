@@ -80,7 +80,6 @@ BASELINE = {
     "frontend-panel/src/pages/ErrorPage.tsx": 13,
     "frontend-panel/src/pages/InvitePage.tsx": 1,
     "frontend-panel/src/pages/LegalPage.tsx": 6,
-    "frontend-panel/src/pages/PublicConnectPage.tsx": 12,
     "frontend-panel/src/pages/ResetPasswordPage.tsx": 1,
     "frontend-panel/src/pages/admin/AdminOverviewPage.tsx": 5,
     "frontend-panel/src/pages/admin/admin-external-auth-page/ExternalAuthProviderFormPanels.tsx": 1,

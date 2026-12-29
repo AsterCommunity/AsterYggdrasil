@@ -37,7 +37,10 @@
 		"audienceSkinTitle": "材质衣柜",
 		"audienceSkinDescription": "在材质衣柜里管理自己的皮肤，公开材质库里能找到其他玩家分享的",
 		"audienceCommunityTitle": "公开分享",
-		"audienceCommunityDescription": "把做好的材质提交到公开材质库，其他玩家可以复制到自己的材质衣柜"
+		"audienceCommunityDescription": "把做好的材质提交到公开材质库，其他玩家可以复制到自己的材质衣柜",
+		"quickConnectTitle": "添加到启动器",
+		"quickConnectDescription": "把 API Root 填进支持 authlib-injector 的启动器",
+		"featuresTitle": "常用功能"
 	},
 	"legal": {
 		"common": {

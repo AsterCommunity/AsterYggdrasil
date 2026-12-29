@@ -37,7 +37,10 @@
 		"audienceSkinTitle": "Wardrobe",
 		"audienceSkinDescription": "Keep your skins in the wardrobe and find others in the public library.",
 		"audienceCommunityTitle": "Public sharing",
-		"audienceCommunityDescription": "Submit finished textures to the public library so other players can copy them to their wardrobe."
+		"audienceCommunityDescription": "Submit finished textures to the public library so other players can copy them to their wardrobe.",
+		"quickConnectTitle": "Add to your launcher",
+		"quickConnectDescription": "Paste the API Root into an authlib-injector compatible launcher",
+		"featuresTitle": "What's included"
 	},
 	"legal": {
 		"common": {
