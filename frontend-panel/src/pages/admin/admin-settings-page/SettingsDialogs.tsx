@@ -83,7 +83,7 @@ function TemplateVariableCard({
 	const description = translateOrFallback(t, variable.description_i18n_key, "");
 
 	return (
-		<div className="rounded-lg border border-border/60 bg-card/40 p-3">
+		<div className="rounded-lg bg-secondary/40 p-3">
 			<div className="flex flex-wrap items-center gap-2">
 				<code className="break-all rounded bg-muted px-2 py-1 font-mono text-xs">
 					{variable.token}

@@ -380,7 +380,7 @@ function EnumSetControl({
 					})}
 				</span>
 			</div>
-			<div className="flex max-h-72 flex-wrap gap-2 overflow-auto rounded-lg border border-border/70 bg-muted/15 p-2 dark:border-white/10">
+			<div className="flex max-h-72 flex-wrap gap-2 overflow-auto rounded-lg bg-secondary/45 p-2">
 				{visibleOptions.map((option) => {
 					const active = selected.has(option.value);
 					return (
@@ -435,7 +435,7 @@ function StringEnumControl({
 		<fieldset
 			id={controlId}
 			aria-labelledby={labelledById}
-			className="flex max-h-72 flex-wrap gap-2 overflow-auto rounded-lg border border-border/70 bg-muted/15 p-2 dark:border-white/10"
+			className="flex max-h-72 flex-wrap gap-2 overflow-auto rounded-lg bg-secondary/45 p-2"
 		>
 			{options.map((option) => {
 				const active = selected === option.value;
@@ -577,8 +577,8 @@ function CodeTextControl({
 		[lines],
 	);
 	return (
-		<div className="overflow-hidden rounded-lg border border-border/70 bg-background dark:border-white/10">
-			<div className="flex items-center justify-between border-b border-border/70 bg-muted/35 px-3 py-2 dark:border-white/10">
+		<div className="overflow-hidden rounded-lg bg-secondary/40">
+			<div className="flex items-center justify-between border-b border-border/70 bg-muted/35 px-3 py-2">
 				<div className="text-xs font-semibold text-muted-foreground">
 					{language.toUpperCase()}
 				</div>
@@ -589,7 +589,7 @@ function CodeTextControl({
 				) : null}
 			</div>
 			<div className="grid grid-cols-[3rem_minmax(0,1fr)]">
-				<div className="select-none border-r border-border/70 bg-muted/20 py-2 text-right font-mono text-xs leading-5 text-muted-foreground dark:border-white/10">
+				<div className="select-none border-r border-border/70 bg-muted/20 py-2 text-right font-mono text-xs leading-5 text-muted-foreground">
 					{lineNumbers.map((lineNumber) => (
 						<div key={`line-${lineNumber}`} className="px-2">
 							{lineNumber}

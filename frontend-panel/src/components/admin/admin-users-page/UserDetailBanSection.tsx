@@ -230,8 +230,8 @@ export function UserDetailBanSection({ userId }: { userId: number }) {
 	}
 
 	return (
-		<section className="overflow-hidden rounded-lg border border-border/70 bg-background/55 dark:border-white/10 dark:bg-input/10">
-			<div className="flex flex-col gap-3 border-b border-border/70 p-4 dark:border-white/10 sm:flex-row sm:items-start sm:justify-between">
+		<section className="overflow-hidden rounded-lg bg-secondary/40">
+			<div className="flex flex-col gap-3 border-b border-border/70 p-4 sm:flex-row sm:items-start sm:justify-between">
 				<div>
 					<div className="flex flex-wrap items-center gap-2">
 						<h3 className="font-medium text-foreground">
@@ -257,7 +257,7 @@ export function UserDetailBanSection({ userId }: { userId: number }) {
 				</div>
 			</div>
 
-			<div className="divide-y divide-border/70 dark:divide-white/10">
+			<div className="divide-y divide-border/70">
 				{loading ? (
 					<p className="p-4 text-sm text-muted-foreground">
 						{t("common.loading")}
@@ -427,7 +427,7 @@ function BanFormDialog({
 				keepMounted
 				className="flex max-h-[min(720px,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
 			>
-				<DialogHeader className="shrink-0 border-border/70 border-b px-5 pt-5 pb-4 dark:border-white/10">
+				<DialogHeader className="shrink-0 border-border/70 border-b px-5 pt-5 pb-4">
 					<DialogTitle>{t(`admin.users.bans.${mode}Title`)}</DialogTitle>
 					<DialogDescription>
 						{t(`admin.users.bans.${mode}Description`)}
@@ -443,7 +443,7 @@ function BanFormDialog({
 						<div className="grid gap-2">
 							<Label>{t("admin.users.bans.scopeLabel")}</Label>
 							{registry.status !== "ready" ? (
-								<div className="flex items-center justify-between gap-3 rounded-md border border-border/70 bg-muted/20 px-3 py-2 text-sm dark:border-white/10 dark:bg-white/[0.03]">
+								<div className="flex items-center justify-between gap-3 rounded-md bg-secondary/40 px-3 py-2 text-sm">
 									<span className="text-muted-foreground">
 										{registry.status === "loading"
 											? t("admin.users.bans.registryLoading")
@@ -461,13 +461,13 @@ function BanFormDialog({
 									) : null}
 								</div>
 							) : null}
-							<div className="grid gap-2 rounded-md border border-border/70 bg-muted/20 p-2 dark:border-white/10 dark:bg-white/[0.03]">
+							<div className="grid gap-2 rounded-md bg-secondary/40 p-2">
 								{capabilities.map((permission) => (
 									<label
 										key={permission.id}
 										htmlFor={`user-ban-scope-${permission.id}`}
 										className={cn(
-											"flex cursor-pointer items-center gap-2 rounded-md border border-transparent px-2.5 py-2 text-sm transition-colors hover:bg-background/70 dark:hover:bg-white/[0.04]",
+											"flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-background/70 hover:bg-secondary/70",
 											form.scopes.includes(permission.id)
 												? "border-primary/25 bg-primary/8 text-foreground"
 												: "text-muted-foreground",
@@ -695,7 +695,7 @@ function BanEventsDialog({
 				keepMounted
 				className="flex max-h-[min(720px,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
 			>
-				<DialogHeader className="shrink-0 border-border/70 border-b px-5 pt-5 pb-4 dark:border-white/10">
+				<DialogHeader className="shrink-0 border-border/70 border-b px-5 pt-5 pb-4">
 					<DialogTitle>{t("admin.users.bans.eventsTitle")}</DialogTitle>
 					<DialogDescription>
 						{state
@@ -709,7 +709,7 @@ function BanEventsDialog({
 							{t("common.loading")}
 						</p>
 					) : state?.events.length ? (
-						<div className="divide-y divide-border/70 dark:divide-white/10">
+						<div className="divide-y divide-border/70">
 							{state.events.map((event) => (
 								<div key={event.id} className="grid gap-2 p-3 text-sm">
 									<div className="flex flex-wrap items-center justify-between gap-2">

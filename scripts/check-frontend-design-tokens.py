@@ -62,45 +62,10 @@ PATTERNS = (
     ("raw fixed color utility", RAW_FIXED),
 )
 
-# Shrink-only baseline: repo-relative file -> number of matches. Seeded at guard
-# introduction time (2026-12-29; 127 matches across 44 files after the shell and
-# account overview pass), then expanded the same day to cover every raw Tailwind
-# palette scale plus raw white/black utilities (176 matches across 57 files).
-# These are legacy debt from the green-era design and the admin/public/auth
-# surfaces scheduled for later passes; the account workspace and shell refactor
-# removes its entries. Never raise an entry after this expansion.
-BASELINE = {
-    "frontend-panel/src/components/admin/admin-overview-page/OverviewTrendChartContent.tsx": 5,
-    "frontend-panel/src/components/admin/admin-tasks-page/AdminTaskTable.tsx": 6,
-    "frontend-panel/src/components/admin/admin-users-page/OperatorScopeSelector.tsx": 4,
-    "frontend-panel/src/components/admin/admin-users-page/UserDetailAccountSection.tsx": 1,
-    "frontend-panel/src/components/admin/admin-users-page/UserDetailBanSection.tsx": 9,
-    "frontend-panel/src/components/admin/admin-users-page/UserDetailFooterActions.tsx": 1,
-    "frontend-panel/src/components/admin/admin-users-page/UserDetailMinecraftSection.tsx": 2,
-    "frontend-panel/src/components/admin/admin-users-page/UserDetailPanel.tsx": 2,
-    "frontend-panel/src/components/admin/admin-users-page/UserDetailSecuritySection.tsx": 3,
-    "frontend-panel/src/components/admin/admin-users-page/UserDetailSidebar.tsx": 2,
-    "frontend-panel/src/components/admin/admin-users-page/UserDialog.tsx": 1,
-    "frontend-panel/src/components/admin/admin-users-page/UserInvitationsTable.tsx": 3,
-    "frontend-panel/src/components/admin/admin-users-page/UsersTable.tsx": 5,
-    "frontend-panel/src/components/layout/AdminPageHeader.tsx": 1,
-    "frontend-panel/src/components/layout/AdminSurface.tsx": 1,
-    "frontend-panel/src/lib/audit.ts": 4,
-    "frontend-panel/src/lib/tasks.ts": 4,
-    "frontend-panel/src/pages/admin/AdminMinecraftProfilePage.tsx": 3,
-    "frontend-panel/src/pages/admin/AdminOverviewPage.tsx": 16,
-    "frontend-panel/src/pages/admin/AdminUserDetailPage.tsx": 2,
-    "frontend-panel/src/pages/admin/admin-external-auth-page/ExternalAuthProviderFormPanels.tsx": 2,
-    "frontend-panel/src/pages/admin/admin-external-auth-page/ExternalAuthProvidersTable.tsx": 1,
-    "frontend-panel/src/pages/admin/admin-settings-page/SettingControls.tsx": 5,
-    "frontend-panel/src/pages/admin/admin-settings-page/SettingsCategoryContent.tsx": 2,
-    "frontend-panel/src/pages/admin/admin-settings-page/SettingsCategoryNav.tsx": 2,
-    "frontend-panel/src/pages/admin/admin-settings-page/SettingsSaveBar.tsx": 1,
-    "frontend-panel/src/pages/admin/admin-texture-library-textures-page/AdminTextureDetailContent.tsx": 2,
-    "frontend-panel/src/pages/admin/admin-texture-library-textures-page/TextureReviewDialog.tsx": 1,
-    "frontend-panel/src/pages/admin/admin-texture-library-textures-page/libraryTextureView.tsx": 1,
-    "frontend-panel/src/pages/admin/admin-yggdrasil-forwarding-page/ForwardServerTable.tsx": 4,
-}
+# Shrink-only baseline: repo-relative file -> number of matches. The admin
+# refactor cleared the last legacy entries, so the baseline is empty and any
+# raw color is refused.
+BASELINE = {}
 
 # Patterns that may legitimately appear in the generated SDK (none expected,
 # but the file is excluded like in the protocol-route guard).

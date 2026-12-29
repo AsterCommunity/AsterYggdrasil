@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { ActionTooltipButton } from "@/components/common/ActionTooltipButton";
 import {
 	ADMIN_TABLE_MUTED_TEXT_CLASS,
 	AdminTableCell as TableCell,
@@ -10,14 +10,8 @@ import {
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { UserAvatarImage } from "@/components/common/UserAvatarImage";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { canAdminister } from "@/lib/adminActor";
 import { getNormalizedDisplayName, getUserDisplayName } from "@/lib/user";
 import { cn } from "@/lib/utils";
@@ -146,70 +140,38 @@ export function UsersTableRow({
 				onKeyDown={(event) => event.stopPropagation()}
 			>
 				<div className="flex justify-end gap-1">
-					<TooltipProvider>
-						<ActionTooltip label={t("admin.users.edit")}>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								onClick={() => onEdit(user)}
-								aria-label={t("admin.users.edit")}
-							>
-								<Icon name="PencilSimple" className="size-4" />
-							</Button>
-						</ActionTooltip>
-						<ActionTooltip label={t("admin.users.revokeSessions")}>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								disabled={revoking || !manageable}
-								onClick={() => onRevokeSessions(user)}
-								aria-label={t("admin.users.revokeSessions")}
-							>
-								<Icon
-									name={revoking ? "Spinner" : "Key"}
-									className={cn("size-4", revoking && "animate-spin")}
-								/>
-							</Button>
-						</ActionTooltip>
-						<ActionTooltip label={t("admin.users.delete")}>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								disabled={deleting || !manageable}
-								onClick={() => onDelete(user)}
-								aria-label={t("admin.users.delete")}
-								className="text-destructive hover:text-destructive"
-							>
-								<Icon
-									name={deleting ? "Spinner" : "Trash"}
-									className={cn("size-4", deleting && "animate-spin")}
-								/>
-							</Button>
-						</ActionTooltip>
+					<TooltipProvider delay={100}>
+						<ActionTooltipButton
+							label={t("admin.users.edit")}
+							onClick={() => onEdit(user)}
+						>
+							<Icon name="PencilSimple" className="size-4" />
+						</ActionTooltipButton>
+						<ActionTooltipButton
+							label={t("admin.users.revokeSessions")}
+							disabled={revoking || !manageable}
+							onClick={() => onRevokeSessions(user)}
+						>
+							<Icon
+								name={revoking ? "Spinner" : "Key"}
+								className={cn("size-4", revoking && "animate-spin")}
+							/>
+						</ActionTooltipButton>
+						<ActionTooltipButton
+							label={t("admin.users.delete")}
+							disabled={deleting || !manageable}
+							className="text-destructive hover:text-destructive"
+							onClick={() => onDelete(user)}
+						>
+							<Icon
+								name={deleting ? "Spinner" : "Trash"}
+								className={cn("size-4", deleting && "animate-spin")}
+							/>
+						</ActionTooltipButton>
 					</TooltipProvider>
 				</div>
 			</TableCell>
 		</TableRow>
-	);
-}
-
-function ActionTooltip({
-	children,
-	label,
-}: {
-	children: ReactNode;
-	label: string;
-}) {
-	return (
-		<Tooltip>
-			<TooltipTrigger render={<span className="inline-flex size-8" />}>
-				{children}
-			</TooltipTrigger>
-			<TooltipContent>{label}</TooltipContent>
-		</Tooltip>
 	);
 }
 
@@ -221,9 +183,9 @@ export function RoleBadge({ userRole }: { userRole: AdminUserInfo["role"] }) {
 			className={cn(
 				"rounded-md",
 				userRole === "admin"
-					? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-200"
+					? "bg-primary-soft text-primary"
 					: userRole === "operator"
-						? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-200"
+						? "bg-warning/10 text-warning"
 						: "border-muted-foreground/30 bg-muted/40 text-muted-foreground",
 			)}
 		>
@@ -249,9 +211,9 @@ export function EmailStandingBadge({
 			className={cn(
 				"rounded-md",
 				standing === "proven"
-					? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200"
+					? "bg-success/10 text-success"
 					: standing === "awaiting_activation"
-						? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-200"
+						? "bg-warning/10 text-warning"
 						: "border-muted-foreground/30 bg-muted/40 text-muted-foreground",
 			)}
 		>
@@ -268,7 +230,7 @@ export function StatusBadge({ status }: { status: AdminUserInfo["status"] }) {
 			className={cn(
 				"rounded-md",
 				status === "active"
-					? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200"
+					? "bg-success/10 text-success"
 					: "border-destructive/30 bg-destructive/10 text-destructive",
 			)}
 		>

@@ -14,7 +14,7 @@ export function UserDetailSidebar({ user }: { user: AdminUserInfo }) {
 		getNormalizedDisplayName(user.profile.display_name) != null &&
 		displayName !== user.username;
 	return (
-		<aside className="border-b border-border/70 bg-muted/20 lg:border-r lg:border-b-0 dark:border-white/10">
+		<aside className="border-b border-border/70 bg-muted/20 lg:border-r lg:border-b-0">
 			<div className="space-y-5 p-5">
 				<div className="flex items-start gap-3">
 					<UserAvatarImage
@@ -85,7 +85,7 @@ function SidebarMetric({
 	value: ReactNode;
 }) {
 	return (
-		<div className="space-y-1 rounded-lg border border-border/70 bg-background/60 p-3 dark:border-white/10">
+		<div className="space-y-1 rounded-lg bg-secondary/40 p-3">
 			<p className="text-muted-foreground text-xs uppercase">{label}</p>
 			<p
 				className={cn(

@@ -22,7 +22,7 @@ export function SettingsCategoryNav({
 	return (
 		<aside className="min-w-0 xl:sticky xl:top-6 xl:self-start">
 			<AdminSurface padded={false} className="overflow-hidden">
-				<div className="border-b border-border/70 px-4 py-3 dark:border-white/10">
+				<div className="border-b border-border/70 px-4 py-3">
 					<div className="text-sm font-semibold">
 						{t("settings_navigation")}
 					</div>
@@ -84,7 +84,7 @@ function CategoryButton({
 					{t(meta.descriptionKey)}
 				</span>
 			</span>
-			<span className="rounded-full bg-background/80 px-1.5 py-0.5 text-[11px] font-semibold text-foreground dark:bg-white/12 dark:text-current">
+			<span className="rounded-full bg-background/80 px-1.5 py-0.5 text-[11px] font-semibold text-foreground">
 				{count}
 			</span>
 		</Button>

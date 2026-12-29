@@ -8,7 +8,7 @@ import {
 	AdminTableRow,
 } from "@/components/common/AdminTable";
 import { DateTimeText } from "@/components/common/DateTimeText";
-import { UserAvatarImage } from "@/components/common/UserAvatarImage";
+import { UserIdentity } from "@/components/common/UserIdentity";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { TextureLibraryTextureAvatar } from "@/components/yggdrasil/TextureLibraryTextureAvatar";
@@ -102,28 +102,13 @@ export function TextureTableRow({
 				</div>
 			</AdminTableCell>
 			<AdminTableCell>
-				<div className="flex min-w-0 items-center gap-2.5">
-					{texture.uploader ? (
-						<UserAvatarImage
-							avatar={texture.uploader.avatar}
-							name={texture.uploader.name}
-							alt=""
-							size="sm"
-							className="rounded-lg"
-						/>
-					) : null}
-					<div className="min-w-0">
-						<div className="truncate">
-							{texture.uploader?.name ??
-								t("admin.textureLibraryTexturesPage.unknownUploader")}
-						</div>
-						<div className={ADMIN_TABLE_MUTED_TEXT_CLASS}>
-							{texture.uploader
-								? `@${texture.uploader.username} · #${texture.uploader.id}`
-								: "-"}
-						</div>
-					</div>
-				</div>
+				<UserIdentity
+					avatar={texture.uploader?.avatar}
+					id={texture.uploader?.id}
+					name={texture.uploader?.name}
+					username={texture.uploader?.username}
+					fallbackLabel={t("admin.textureLibraryTexturesPage.unknownUploader")}
+				/>
 			</AdminTableCell>
 			<AdminTableCell>
 				<div className="grid gap-1">

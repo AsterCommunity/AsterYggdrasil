@@ -462,12 +462,12 @@ export function UserDetailPanel({
 	return (
 		<div
 			key={userDetailDraftKey(user)}
-			className="overflow-hidden rounded-lg border border-border/70 bg-card text-card-foreground shadow-xs dark:border-white/10 dark:bg-card/90 dark:shadow-none"
+			className="overflow-hidden rounded-xl bg-card text-card-foreground dark:shadow-none"
 		>
 			<div className="grid min-h-[calc(100dvh-13rem)] lg:grid-cols-[20rem_minmax(0,1fr)]">
 				<UserDetailSidebar user={user} />
 				<div className="flex min-w-0 flex-col">
-					<div className="border-b border-border/70 px-5 py-4 dark:border-white/10">
+					<div className="border-b border-border/70 px-5 py-4">
 						<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 							<div>
 								<h2 className="text-lg font-semibold">

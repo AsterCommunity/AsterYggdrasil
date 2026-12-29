@@ -16,7 +16,7 @@ export function ExternalAuthCreateProgress({
 
 	return (
 		<div className="space-y-3">
-			<div className="rounded-lg border border-border/70 bg-muted/20 p-4">
+			<div className="rounded-lg bg-secondary/45 p-4">
 				<div className="flex items-start justify-between gap-4">
 					<div className="min-w-0 space-y-1">
 						<p className="text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
@@ -59,7 +59,7 @@ export function ExternalAuthCreateProgress({
 									: "border-border/60 bg-muted/20 text-muted-foreground",
 						)}
 					>
-						<span className="grid size-6 shrink-0 place-items-center rounded-md border border-border/70 bg-background text-[11px] font-semibold">
+						<span className="grid size-6 shrink-0 place-items-center rounded-md bg-secondary/60 text-[11px] font-semibold">
 							{index + 1}
 						</span>
 						<span className="truncate font-medium">{step.title}</span>

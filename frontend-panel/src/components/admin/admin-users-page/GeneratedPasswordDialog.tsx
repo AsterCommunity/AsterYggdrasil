@@ -37,7 +37,7 @@ export function GeneratedPasswordDialog({
 						{t("admin.users.generatedPasswordDialogDescription", { username })}
 					</DialogDescription>
 				</DialogHeader>
-				<div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
+				<div className="space-y-3 rounded-lg bg-primary/10 p-3">
 					<div className="flex items-start gap-2">
 						<Icon name="Key" className="mt-0.5 size-4 shrink-0 text-primary" />
 						<p className="text-muted-foreground text-sm">

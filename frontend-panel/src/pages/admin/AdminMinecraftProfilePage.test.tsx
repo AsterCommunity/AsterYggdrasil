@@ -297,7 +297,7 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
 		fireEvent.click(
-			screen.getByRole("link", {
+			screen.getByRole("button", {
 				name: "Back to owner",
 			}),
 		);

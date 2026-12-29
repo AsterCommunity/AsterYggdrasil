@@ -65,7 +65,10 @@
 		"sections": {
 			"workspace": "工作区",
 			"personal": "个人",
-			"admin": "管理后台"
+			"admin": "管理后台",
+			"adminAccess": "访问",
+			"adminContent": "内容",
+			"adminSystem": "系统"
 		},
 		"routeState": {
 			"setupRequiredTitle": "需要初始化",

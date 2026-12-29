@@ -22,7 +22,7 @@ export function OperatorScopeSelector({
 	const selected = new Set(value);
 
 	return (
-		<div className="rounded-lg border border-border/70 bg-background/70 p-4 dark:border-white/10 dark:bg-input/10">
+		<div className="rounded-lg bg-secondary/40 p-4">
 			<div className="mb-3">
 				<div className="font-medium text-sm">
 					{t("admin.users.operatorScopesLabel")}
@@ -32,7 +32,7 @@ export function OperatorScopeSelector({
 				</p>
 			</div>
 			{registry.status === "error" ? (
-				<div className="flex items-center justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm">
+				<div className="flex items-center justify-between gap-3 rounded-md bg-destructive/10 px-3 py-2 text-sm">
 					<span className="text-destructive">
 						{t("admin.users.permissionsLoadFailed")}
 					</span>
@@ -46,7 +46,7 @@ export function OperatorScopeSelector({
 					</Button>
 				</div>
 			) : registry.status === "loading" ? (
-				<div className="rounded-md border border-border/60 bg-muted/20 px-3 py-2 text-muted-foreground text-sm dark:border-white/10 dark:bg-white/[0.03]">
+				<div className="rounded-md bg-secondary/45 px-3 py-2 text-muted-foreground text-sm">
 					{t("admin.users.operatorScopesLoading")}
 				</div>
 			) : (
@@ -57,7 +57,7 @@ export function OperatorScopeSelector({
 						return (
 							<div
 								key={permission.id}
-								className="flex items-center justify-between gap-3 rounded-md border border-border/60 bg-card/55 px-3 py-2 dark:border-white/10 dark:bg-card/40"
+								className="flex items-center justify-between gap-3 rounded-md bg-secondary/45 px-3 py-2"
 							>
 								<Label htmlFor={inputId} className="min-w-0 text-sm leading-5">
 									{permissionLabel(permission, t)}
@@ -88,7 +88,7 @@ export function OperatorScopeSelector({
 export function AdminScopePolicyNote() {
 	const { t } = useTranslation();
 	return (
-		<div className="rounded-lg border border-sky-500/25 bg-sky-500/10 p-4 text-sky-900 text-sm leading-6 dark:text-sky-100">
+		<div className="rounded-lg bg-primary-soft/70 p-4 text-foreground text-sm leading-6">
 			{t("admin.users.adminScopePolicy")}
 		</div>
 	);

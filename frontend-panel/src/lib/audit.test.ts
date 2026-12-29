@@ -174,12 +174,12 @@ describe("audit i18n helpers", () => {
 		expect(formatAuditDetail(zh, entry)).toBe(
 			"检查 Yggdrasil compatible upstream，用户 AptS_1548，结果 matched，材质转发 true",
 		);
-		expect(
-			getAuditActionBadgeClass("yggdrasil_session_forward_check"),
-		).toContain("amber");
+		expect(getAuditActionBadgeClass("yggdrasil_session_forward_check")).toBe(
+			"bg-warning/10 text-warning",
+		);
 		expect(
 			getAuditActionBadgeClass("admin_update_yggdrasil_session_forward_server"),
-		).toContain("sky");
+		).toBe("bg-primary-soft text-primary");
 	});
 
 	it("formats Minecraft profile rename audit entries in Chinese", async () => {

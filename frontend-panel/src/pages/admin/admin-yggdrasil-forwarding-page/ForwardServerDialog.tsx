@@ -112,7 +112,7 @@ export function ForwardServerDialog({
 							max={10000}
 							onChange={(value) => onFieldChange("timeoutMs", value)}
 						/>
-						<div className="flex flex-col justify-end gap-3 rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
+						<div className="flex flex-col justify-end gap-3 rounded-lg bg-secondary/45 px-3 py-2">
 							<div className="flex items-center justify-between gap-3">
 								<span className="text-sm font-medium">
 									{t("admin.yggdrasilForwarding.enabled")}

@@ -119,26 +119,6 @@ describe("AdminTextureLibraryPage", () => {
 			after_name: undefined,
 			after_sort_order: undefined,
 		});
-		expect(
-			screen.getByRole("link", {
-				name: /admin.textureLibraryTexturesPage.allTextures/,
-			}),
-		).toHaveAttribute("href", "/app/admin/texture-library");
-		expect(
-			screen.getByRole("link", {
-				name: /admin.textureLibraryTexturesPage.reviewQueue/,
-			}),
-		).toHaveAttribute("href", "/app/admin/texture-library/reviews");
-		expect(
-			screen.getByRole("link", {
-				name: /admin.textureLibraryReportsPage.reports/,
-			}),
-		).toHaveAttribute("href", "/app/admin/texture-library/reports");
-		expect(
-			screen.getByRole("link", {
-				name: /admin.textureLibraryTexturesPage.tags/,
-			}),
-		).toHaveAttribute("href", "/app/admin/texture-library/tags");
 		expect(screen.getByText("Featured")).toBeInTheDocument();
 		expect(screen.getByText("#228855")).toBeInTheDocument();
 	});

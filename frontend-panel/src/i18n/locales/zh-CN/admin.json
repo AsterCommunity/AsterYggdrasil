@@ -11,10 +11,14 @@
 			"externalAuth": "外部认证",
 			"yggdrasilForwarding": "Yggdrasil 转发",
 			"textureLibrary": "材质库",
+			"textureReviews": "审核队列",
+			"textureReports": "材质举报",
+			"textureTags": "材质标签",
 			"audit": "审计",
 			"tasks": "任务",
 			"about": "关于",
-			"developer": "开发工具"
+			"developer": "开发工具",
+			"minecraftProfiles": "Minecraft 玩家身份"
 		},
 		"navDesc": {
 			"settings": "认证服务与站点策略",
@@ -210,7 +214,8 @@
 			"deleteTitle": "删除这个 Minecraft 玩家身份？",
 			"deleteDescription": "将解除该玩家身份的材质绑定，你将无法再次使用此角色游玩游戏",
 			"deleteTextureTitle": "删除这个材质？",
-			"deleteTextureDescription": "将解除该玩家身份的 {{textureType}} 绑定"
+			"deleteTextureDescription": "将解除该玩家身份的 {{textureType}} 绑定",
+			"backToProfiles": "返回玩家身份列表"
 		},
 		"textureLibraryPage": {
 			"title": "材质库管理",
@@ -470,6 +475,22 @@
 			},
 			"versionLabel": "版本",
 			"channelLabel": "发布通道"
+		},
+		"minecraftProfilesPage": {
+			"navLabel": "Minecraft 玩家身份",
+			"pageTitle": "Minecraft 玩家身份",
+			"pageDescription": "查看 Minecraft 玩家身份、所属账户、已绑定材质以及启动器可见状态。",
+			"searchPlaceholder": "搜索玩家名或 UUID",
+			"owner": "所属用户",
+			"model": "皮肤模型",
+			"uploadableTextures": "可上传材质",
+			"updated": "更新时间",
+			"emptyTitle": "暂无 Minecraft 玩家身份",
+			"emptyDescription": "账户创建的玩家身份会显示在这里。",
+			"filteredEmptyTitle": "没有匹配的玩家身份",
+			"filteredEmptyDescription": "调整搜索条件后重试",
+			"open": "打开身份",
+			"ownerUser": "用户 #{{id}}"
 		}
 	}
 }

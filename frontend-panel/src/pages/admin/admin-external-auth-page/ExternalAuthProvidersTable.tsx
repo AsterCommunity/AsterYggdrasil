@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { ActionTooltipButton } from "@/components/common/ActionTooltipButton";
 import {
 	ADMIN_TABLE_MONO_TEXT_CLASS,
 	ADMIN_TABLE_MUTED_TEXT_CLASS,
@@ -9,7 +10,6 @@ import {
 } from "@/components/common/AdminTable";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type {
@@ -85,7 +85,7 @@ export function ExternalAuthProvidersTableRow({
 		>
 			<TableCell>
 				<div className="flex min-w-0 items-center gap-3">
-					<div className="grid size-10 shrink-0 place-items-center rounded-lg border border-border/70 bg-background shadow-xs">
+					<div className="grid size-10 shrink-0 place-items-center rounded-lg bg-secondary/60">
 						<ExternalAuthProviderIcon
 							iconUrl={provider.icon_url}
 							kind={provider.provider_kind}
@@ -133,7 +133,7 @@ export function ExternalAuthProvidersTableRow({
 						className={cn(
 							"rounded-md",
 							provider.enabled
-								? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200"
+								? "bg-success/10 text-success"
 								: "border-muted-foreground/30 bg-muted/50 text-muted-foreground",
 						)}
 					>
@@ -160,53 +160,42 @@ export function ExternalAuthProvidersTableRow({
 				onKeyDown={(event) => event.stopPropagation()}
 			>
 				<div className="flex justify-end gap-1">
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						disabled={deleting || testing || !provider.callback_url}
-						aria-label={t("admin.externalAuth.copyCallback")}
-						title={
+					<ActionTooltipButton
+						label={t("admin.externalAuth.copyCallback")}
+						tooltip={
 							provider.callback_url
 								? t("admin.externalAuth.copyCallback")
 								: t("admin.externalAuth.callbackUrlUnavailable")
 						}
+						disabled={deleting || testing || !provider.callback_url}
 						onClick={() => {
 							if (provider.callback_url)
 								onCopyCallbackUrl(provider.callback_url);
 						}}
 					>
 						<Icon name="Copy" className="size-4" />
-					</Button>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
+					</ActionTooltipButton>
+					<ActionTooltipButton
+						label={t("admin.externalAuth.test")}
 						disabled={deleting || testing}
-						aria-label={t("admin.externalAuth.test")}
-						title={t("admin.externalAuth.test")}
 						onClick={() => onTestProvider(provider)}
 					>
 						<Icon
 							name={testing ? "Spinner" : "WifiHigh"}
 							className={cn("size-4", testing && "animate-spin")}
 						/>
-					</Button>
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
+					</ActionTooltipButton>
+					<ActionTooltipButton
+						label={t("admin.externalAuth.delete")}
 						disabled={deleting || testing}
 						className="text-destructive hover:text-destructive"
-						aria-label={t("admin.externalAuth.delete")}
-						title={t("admin.externalAuth.delete")}
 						onClick={() => onRequestDelete(provider)}
 					>
 						<Icon
 							name={deleting ? "Spinner" : "Trash"}
 							className={cn("size-4", deleting && "animate-spin")}
 						/>
-					</Button>
+					</ActionTooltipButton>
 				</div>
 			</TableCell>
 		</TableRow>

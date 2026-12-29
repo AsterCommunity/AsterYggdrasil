@@ -1,10 +1,4 @@
-import {
-	type FormEvent,
-	useCallback,
-	useEffect,
-	useMemo,
-	useReducer,
-} from "react";
+import { type FormEvent, useCallback, useEffect, useReducer } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -17,8 +11,8 @@ import type {
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { RefreshButton } from "@/components/common/RefreshButton";
-import { UserAvatarImage } from "@/components/common/UserAvatarImage";
-import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
+import { UserIdentity } from "@/components/common/UserIdentity";
+import { AdminDetailPageShell } from "@/components/layout/AdminDetailPageShell";
 import { AdminSurface } from "@/components/layout/AdminSurface";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
@@ -63,7 +57,9 @@ function readReturnTo(value: unknown) {
 	}
 
 	const returnTo = value.returnTo.trim();
-	return /^\/app\/admin\/users\/[^/?#]+$/.test(returnTo) ? returnTo : null;
+	return /^\/app\/admin\/(?:users\/[^/?#]+|minecraft-profiles)$/.test(returnTo)
+		? returnTo
+		: null;
 }
 
 type PageState = {
@@ -281,27 +277,11 @@ export default function AdminMinecraftProfilePage() {
 		}
 	};
 
-	const headerActions = useMemo(
-		() => (
-			<>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					render={<Link to={backPath} />}
-				>
-					<Icon name="ArrowLeft" className="mr-2 size-4" />
-					{t(
-						returnTo
-							? "admin.minecraftProfilePage.backToOwnerUser"
-							: "admin.minecraftProfilePage.backToUsers",
-					)}
-				</Button>
-				<RefreshButton loading={loading} onClick={() => void load()} />
-			</>
-		),
-		[backPath, load, loading, returnTo, t],
-	);
+	const backLabel = returnTo?.startsWith("/app/admin/minecraft-profiles")
+		? t("admin.minecraftProfilePage.backToProfiles")
+		: returnTo
+			? t("admin.minecraftProfilePage.backToOwnerUser")
+			: t("admin.minecraftProfilePage.backToUsers");
 
 	if (!uuid) {
 		return (
@@ -322,135 +302,142 @@ export default function AdminMinecraftProfilePage() {
 
 	return (
 		<AppPageShell>
-			<AdminPageHeader
+			<AdminDetailPageShell
+				backLabel={backLabel}
 				title={profile?.name ?? t("admin.minecraftProfilePage.title")}
 				description={t("admin.minecraftProfilePage.description")}
-				actions={headerActions}
-			/>
-
-			<div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.72fr)]">
-				<AdminSurface padded={false} className="min-w-0 overflow-hidden">
-					<ProfileIdentityHeader
-						profile={profile}
-						uuid={uuid}
-						onRename={openRenameDialog}
-					/>
-					<div className="grid gap-5 p-4 sm:p-5">
-						<ProfileRecordSection
-							ownerUser={ownerUser}
-							profile={profile}
-							uuid={uuid}
-						/>
-						<ProfileTextureList
-							deletingTexture={deletingTexture}
-							loading={loading}
-							textures={textures}
-							onRefresh={() => void load()}
-							onSelectDelete={(texture) =>
-								dispatch({ type: "textureToDelete", value: texture })
-							}
-						/>
-					</div>
-				</AdminSurface>
-
-				<ProfilePreviewSidebar
-					capeTexture={capeTexture}
-					deletingProfile={deletingProfile}
-					profile={profile}
-					skinTexture={skinTexture}
-					onDelete={() => dispatch({ type: "deleteDialogOpen", value: true })}
-				/>
-			</div>
-
-			<ConfirmDialog
-				open={deleteDialogOpen}
-				onOpenChange={(open) =>
-					dispatch({ type: "deleteDialogOpen", value: open })
-				}
-				title={t("admin.minecraftProfilePage.deleteTitle")}
-				description={t("admin.minecraftProfilePage.deleteDescription")}
-				cancelLabel={t("common.cancel")}
-				confirmLabel={t("common.delete")}
-				variant="destructive"
-				loading={deletingProfile}
-				onConfirm={() => void handleDeleteProfile()}
-			/>
-
-			<Dialog
-				open={renameDialogOpen}
-				onOpenChange={(open) =>
-					dispatch({ type: "renameDialogOpen", value: open })
+				onBack={() => void navigate(backPath)}
+				actions={
+					<RefreshButton loading={loading} onClick={() => void load()} />
 				}
 			>
-				<DialogContent className="sm:max-w-md">
-					<form className="grid gap-4" onSubmit={handleRenameProfile}>
-						<DialogHeader>
-							<DialogTitle>
-								{t("admin.minecraftProfilePage.renameTitle")}
-							</DialogTitle>
-							<DialogDescription>
-								{t("admin.minecraftProfilePage.renameDescription")}
-							</DialogDescription>
-						</DialogHeader>
-						<div className="grid gap-2">
-							<Label htmlFor="admin-profile-rename-name">
-								{t("admin.minecraftProfilePage.profileName")}
-							</Label>
-							<Input
-								id="admin-profile-rename-name"
-								value={renameName}
-								required
-								autoComplete="off"
-								onChange={(event) =>
-									dispatch({
-										type: "renameName",
-										value: event.currentTarget.value,
-									})
+				<div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.72fr)]">
+					<AdminSurface padded={false} className="min-w-0 overflow-hidden">
+						<ProfileIdentityHeader
+							profile={profile}
+							uuid={uuid}
+							onRename={openRenameDialog}
+						/>
+						<div className="grid gap-5 p-4 sm:p-5">
+							<ProfileRecordSection
+								ownerUser={ownerUser}
+								profile={profile}
+								uuid={uuid}
+							/>
+							<ProfileTextureList
+								deletingTexture={deletingTexture}
+								loading={loading}
+								textures={textures}
+								onRefresh={() => void load()}
+								onSelectDelete={(texture) =>
+									dispatch({ type: "textureToDelete", value: texture })
 								}
 							/>
 						</div>
-						<DialogFooter>
-							<Button
-								type="button"
-								variant="outline"
-								disabled={renamingProfile}
-								onClick={() =>
-									dispatch({ type: "renameDialogOpen", value: false })
-								}
-							>
-								{t("common.cancel")}
-							</Button>
-							<Button
-								type="submit"
-								disabled={renamingProfile || !renameName.trim()}
-							>
-								{renamingProfile ? (
-									<Icon name="Spinner" className="mr-2 size-4 animate-spin" />
-								) : (
-									<Icon name="PencilSimple" className="mr-2 size-4" />
-								)}
-								{t("common.save")}
-							</Button>
-						</DialogFooter>
-					</form>
-				</DialogContent>
-			</Dialog>
+					</AdminSurface>
 
-			<ConfirmDialog
-				open={textureToDelete != null}
-				onOpenChange={(open) => {
-					if (!open) dispatch({ type: "textureToDelete", value: null });
-				}}
-				title={t("admin.minecraftProfilePage.deleteTextureTitle")}
-				description={t("admin.minecraftProfilePage.deleteTextureDescription", {
-					textureType: textureToDelete?.texture_type.toUpperCase() ?? "",
-				})}
-				cancelLabel={t("common.cancel")}
-				confirmLabel={t("common.delete")}
-				variant="destructive"
-				loading={deletingTexture}
-				onConfirm={() => void handleDeleteTexture()}
-			/>
+					<ProfilePreviewSidebar
+						capeTexture={capeTexture}
+						deletingProfile={deletingProfile}
+						profile={profile}
+						skinTexture={skinTexture}
+						onDelete={() => dispatch({ type: "deleteDialogOpen", value: true })}
+					/>
+				</div>
+
+				<ConfirmDialog
+					open={deleteDialogOpen}
+					onOpenChange={(open) =>
+						dispatch({ type: "deleteDialogOpen", value: open })
+					}
+					title={t("admin.minecraftProfilePage.deleteTitle")}
+					description={t("admin.minecraftProfilePage.deleteDescription")}
+					cancelLabel={t("common.cancel")}
+					confirmLabel={t("common.delete")}
+					variant="destructive"
+					loading={deletingProfile}
+					onConfirm={() => void handleDeleteProfile()}
+				/>
+
+				<Dialog
+					open={renameDialogOpen}
+					onOpenChange={(open) =>
+						dispatch({ type: "renameDialogOpen", value: open })
+					}
+				>
+					<DialogContent className="sm:max-w-md">
+						<form className="grid gap-4" onSubmit={handleRenameProfile}>
+							<DialogHeader>
+								<DialogTitle>
+									{t("admin.minecraftProfilePage.renameTitle")}
+								</DialogTitle>
+								<DialogDescription>
+									{t("admin.minecraftProfilePage.renameDescription")}
+								</DialogDescription>
+							</DialogHeader>
+							<div className="grid gap-2">
+								<Label htmlFor="admin-profile-rename-name">
+									{t("admin.minecraftProfilePage.profileName")}
+								</Label>
+								<Input
+									id="admin-profile-rename-name"
+									value={renameName}
+									required
+									autoComplete="off"
+									onChange={(event) =>
+										dispatch({
+											type: "renameName",
+											value: event.currentTarget.value,
+										})
+									}
+								/>
+							</div>
+							<DialogFooter>
+								<Button
+									type="button"
+									variant="outline"
+									disabled={renamingProfile}
+									onClick={() =>
+										dispatch({ type: "renameDialogOpen", value: false })
+									}
+								>
+									{t("common.cancel")}
+								</Button>
+								<Button
+									type="submit"
+									disabled={renamingProfile || !renameName.trim()}
+								>
+									{renamingProfile ? (
+										<Icon name="Spinner" className="mr-2 size-4 animate-spin" />
+									) : (
+										<Icon name="PencilSimple" className="mr-2 size-4" />
+									)}
+									{t("common.save")}
+								</Button>
+							</DialogFooter>
+						</form>
+					</DialogContent>
+				</Dialog>
+
+				<ConfirmDialog
+					open={textureToDelete != null}
+					onOpenChange={(open) => {
+						if (!open) dispatch({ type: "textureToDelete", value: null });
+					}}
+					title={t("admin.minecraftProfilePage.deleteTextureTitle")}
+					description={t(
+						"admin.minecraftProfilePage.deleteTextureDescription",
+						{
+							textureType: textureToDelete?.texture_type.toUpperCase() ?? "",
+						},
+					)}
+					cancelLabel={t("common.cancel")}
+					confirmLabel={t("common.delete")}
+					variant="destructive"
+					loading={deletingTexture}
+					onConfirm={() => void handleDeleteTexture()}
+				/>
+			</AdminDetailPageShell>
 		</AppPageShell>
 	);
 }
@@ -487,8 +474,8 @@ function ProfilePreviewSidebar({
 				frameClassName="h-[34rem]"
 				skeletonClassName="h-[38rem]"
 			/>
-			<div className="grid gap-3 rounded-lg border border-border/70 bg-card/95 p-4 shadow-xs dark:border-white/10">
-				<div className="rounded-lg border border-border/70 bg-muted/20 p-3 text-sm dark:border-white/10">
+			<div className="grid gap-3 rounded-xl bg-secondary/40 p-4">
+				<div className="rounded-lg bg-secondary/45 p-3 text-sm">
 					<div className="flex min-w-0 flex-wrap items-center gap-2">
 						<Badge variant="secondary" className="rounded-md">
 							{model}
@@ -538,7 +525,7 @@ function ProfileIdentityHeader({
 }) {
 	const { t } = useTranslation();
 	return (
-		<div className="border-b border-border/70 bg-muted/16 px-4 py-4 dark:border-white/10 dark:bg-white/4 sm:px-5">
+		<div className="border-b border-border/70 bg-muted/16 px-4 py-4 sm:px-5">
 			<div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
 				<div className="min-w-0 max-w-full">
 					<div className="flex min-w-0 items-center gap-2">
@@ -626,33 +613,23 @@ function OwnerUserTile({
 	userId: number | null | undefined;
 }) {
 	const { t } = useTranslation();
-	const displayName = ownerUser ? getUserDisplayName(ownerUser) : null;
-
 	return (
-		<div className="min-w-0 rounded-lg border border-border/70 bg-background/60 p-3">
+		<div className="min-w-0 rounded-lg bg-secondary/40 p-3">
 			<p className="text-xs uppercase tracking-wide text-muted-foreground">
 				{t("admin.minecraftProfilePage.userId")}
 			</p>
 			{ownerUser ? (
 				<Link
 					to={adminUserPath(ownerUser.id)}
-					className="mt-2 flex min-w-0 items-center gap-3 rounded-md outline-none transition-colors hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/35"
+					className="mt-2 flex min-w-0 items-center rounded-md outline-none transition-colors hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/35"
 				>
-					<UserAvatarImage
+					<UserIdentity
 						avatar={ownerUser.profile.avatar}
-						name={displayName ?? ownerUser.username}
-						alt=""
-						size="sm"
-						className="rounded-lg"
+						id={ownerUser.id}
+						name={getUserDisplayName(ownerUser)}
+						username={ownerUser.username}
+						className="gap-3"
 					/>
-					<div className="min-w-0">
-						<div className="truncate text-sm font-medium text-foreground">
-							{displayName}
-						</div>
-						<div className="mt-1 truncate text-xs text-muted-foreground">
-							@{ownerUser.username} · #{ownerUser.id}
-						</div>
-					</div>
 				</Link>
 			) : (
 				<p className="mt-1 break-all font-mono text-sm">

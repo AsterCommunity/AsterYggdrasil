@@ -22,7 +22,7 @@ export function AdminTableList<T>({
 	pagination,
 	renderRow,
 	rows = 5,
-	toolbar,
+	tableClassName,
 }: {
 	className?: string;
 	columns: number;
@@ -40,15 +40,10 @@ export function AdminTableList<T>({
 	pagination?: ReactNode;
 	renderRow: (item: T) => ReactNode;
 	rows?: number;
-	toolbar?: ReactNode;
+	tableClassName?: string;
 }) {
 	return (
 		<div className={cn("flex min-h-0 flex-col gap-3", className)}>
-			{toolbar ? (
-				<AdminSurface padded={false} className="px-3 py-2">
-					<div className="flex flex-wrap items-center gap-2">{toolbar}</div>
-				</AdminSurface>
-			) : null}
 			{loading ? (
 				<AdminTableShell>
 					<SkeletonTable columns={columns} rows={rows} />
@@ -70,7 +65,7 @@ export function AdminTableList<T>({
 				</AdminSurface>
 			) : (
 				<AdminTableShell>
-					<AdminTable>
+					<AdminTable className={tableClassName}>
 						{headerRow}
 						<AdminTableBody>{items.map(renderRow)}</AdminTableBody>
 					</AdminTable>

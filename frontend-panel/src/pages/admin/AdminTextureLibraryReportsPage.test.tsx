@@ -168,11 +168,6 @@ describe("AdminTextureLibraryReportsPage", () => {
 			status: "pending",
 		});
 		expect(
-			screen.getByRole("link", {
-				name: /admin.textureLibraryReportsPage.reports/,
-			}),
-		).toHaveAttribute("href", "/app/admin/texture-library/reports");
-		expect(
 			screen.getByText("admin.textureLibraryReportsPage.reason.copyright"),
 		).toBeInTheDocument();
 	});

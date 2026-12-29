@@ -60,6 +60,8 @@ export const adminPaths = {
 	userInvitations: "/app/admin/users/invitations",
 	userGroups: "/app/admin/user-groups",
 	externalAuth: "/app/admin/external-auth",
+	externalAuthNew: "/app/admin/external-auth/new",
+	externalAuthDetail: "/app/admin/external-auth/:providerId",
 	yggdrasilForwarding: "/app/admin/yggdrasil-forwarding",
 	textureLibrary: "/app/admin/texture-library",
 	textureLibraryDetail: "/app/admin/texture-library/:textureId",
@@ -71,12 +73,17 @@ export const adminPaths = {
 	settings: "/app/admin/settings",
 	settingsCategory: "/app/admin/settings/:category",
 	about: "/app/admin/about",
+	minecraftProfiles: "/app/admin/minecraft-profiles",
 	minecraftProfile: "/app/admin/minecraft-profiles/:uuid",
 	userDetail: "/app/admin/users/:id",
 } as const;
 
 export function adminMinecraftProfilePath(uuid: string) {
 	return `/app/admin/minecraft-profiles/${encodeURIComponent(uuid)}`;
+}
+
+export function adminExternalAuthProviderPath(id: number | string) {
+	return `/app/admin/external-auth/${encodeURIComponent(String(id))}`;
 }
 
 export function adminTextureLibraryPath(textureId: number | string) {

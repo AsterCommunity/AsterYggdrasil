@@ -1,7 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { UsersSectionNav } from "@/components/admin/UsersSectionNav";
 import {
 	AdminTableCell,
 	AdminTableHead,
@@ -166,7 +165,6 @@ export default function AdminUserGroupsPage() {
 				description={t("admin.users.groups.description")}
 				actions={
 					<>
-						<UsersSectionNav active="groups" />
 						<Button type="button" size="sm" onClick={openCreate}>
 							<Icon name="Plus" className="mr-2 size-4" />
 							{t("admin.users.groups.create")}
@@ -213,7 +211,18 @@ export default function AdminUserGroupsPage() {
 					</AdminTableHeader>
 				}
 				renderRow={(group) => (
-					<AdminTableRow key={group.id}>
+					<AdminTableRow
+						key={group.id}
+						className="cursor-pointer"
+						tabIndex={0}
+						onClick={() => openEdit(group)}
+						onKeyDown={(event) => {
+							if (event.key === "Enter" || event.key === " ") {
+								event.preventDefault();
+								openEdit(group);
+							}
+						}}
+					>
 						<AdminTableCell>
 							<div className="flex flex-wrap items-center gap-2">
 								<span className="font-medium">{group.name}</span>
@@ -237,7 +246,10 @@ export default function AdminUserGroupsPage() {
 									type="button"
 									variant="outline"
 									size="sm"
-									onClick={() => openEdit(group)}
+									onClick={(event) => {
+										event.stopPropagation();
+										openEdit(group);
+									}}
 								>
 									{t("admin.users.groups.editAction")}
 								</Button>
@@ -252,7 +264,10 @@ export default function AdminUserGroupsPage() {
 												? t("admin.users.groups.deleteNotEmptyHint")
 												: undefined
 										}
-										onClick={() => setDeleting(group)}
+										onClick={(event) => {
+											event.stopPropagation();
+											setDeleting(group);
+										}}
 									>
 										{t("admin.users.groups.deleteAction")}
 									</Button>

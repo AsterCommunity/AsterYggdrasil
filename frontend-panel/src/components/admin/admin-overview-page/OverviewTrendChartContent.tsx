@@ -21,35 +21,31 @@ export function ActivityTrendChart({
 	const series = useMemo<TrendSeries[]>(
 		() => [
 			{
-				badgeClass:
-					"border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+				badgeClass: "bg-secondary text-muted-foreground",
 				key: "active_users",
 				label: t("admin.overview.chart.users"),
-				stroke: "#059669",
+				stroke: "var(--chart-1)",
 				strokeWidth: 2.5,
 			},
 			{
-				badgeClass:
-					"border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+				badgeClass: "bg-secondary text-muted-foreground",
 				key: "active_players",
 				label: t("admin.overview.chart.profiles"),
-				stroke: "#0284c7",
+				stroke: "var(--chart-2)",
 				strokeWidth: 2.5,
 			},
 			{
-				badgeClass:
-					"border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300",
+				badgeClass: "bg-secondary text-muted-foreground",
 				key: "new_textures",
 				label: t("admin.overview.chart.textures"),
-				stroke: "#7c3aed",
+				stroke: "var(--chart-4)",
 				strokeWidth: 2.5,
 			},
 			{
-				badgeClass:
-					"border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+				badgeClass: "bg-secondary text-muted-foreground",
 				key: "yggdrasil_api_calls",
 				label: t("admin.overview.chart.yggdrasil"),
-				stroke: "#d97706",
+				stroke: "var(--chart-3)",
 				strokeWidth: 2.5,
 			},
 		],
@@ -77,13 +73,13 @@ export function ActivityTrendChart({
 			</div>
 
 			{hasTrendData ? (
-				<div className="mt-5 min-w-0 overflow-hidden rounded-xl border border-border/70 bg-linear-to-br from-emerald-500/5 via-background to-sky-500/5 p-4 dark:from-emerald-400/8 dark:to-sky-400/8">
+				<div className="mt-5 min-w-0 overflow-hidden rounded-xl bg-secondary/40 p-4">
 					<div className="mb-3 flex flex-wrap items-center gap-2">
 						{series.map((seriesItem) => (
 							<Badge
 								key={seriesItem.key}
-								variant="outline"
-								className={cn("gap-2 border", seriesItem.badgeClass)}
+								variant="secondary"
+								className={cn("gap-2", seriesItem.badgeClass)}
 							>
 								<span
 									className="inline-flex size-2 rounded-full"
@@ -111,7 +107,7 @@ export function ActivityTrendChart({
 					) : null}
 				</div>
 			) : (
-				<div className="mt-5 grid h-[280px] place-items-center rounded-xl border border-dashed border-border/70 bg-muted/20 text-sm text-muted-foreground">
+				<div className="mt-5 grid h-[280px] place-items-center rounded-xl bg-secondary/40 text-sm text-muted-foreground">
 					{loading
 						? t("admin.overview.chartLoading")
 						: t("admin.overview.chartEmpty")}

@@ -8,7 +8,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AdminUserFiltersToolbar } from "@/components/admin/admin-users-page/AdminUserFiltersToolbar";
 import { GeneratedPasswordDialog } from "@/components/admin/admin-users-page/GeneratedPasswordDialog";
@@ -23,7 +23,6 @@ import {
 	USER_PAGE_SIZE_OPTIONS,
 	type UserFilterValue,
 } from "@/components/admin/admin-users-page/userPageFilters";
-import { UsersSectionNav } from "@/components/admin/UsersSectionNav";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ListPagination } from "@/components/common/ListPagination";
@@ -47,7 +46,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingAction } from "@/hooks/usePendingAction";
 import { usePendingId } from "@/hooks/usePendingId";
 import { inviteUserSchema } from "@/lib/validation";
-import { adminUserPath } from "@/router/routePaths";
+import { adminPaths, adminUserPath } from "@/router/routePaths";
 import { adminUserService } from "@/services/adminService";
 import type {
 	AdminUserInfo,
@@ -560,10 +559,18 @@ function AdminUsersPageActions({
 
 	return (
 		<>
-			<UsersSectionNav active="users" />
 			<Button type="button" variant="outline" size="sm" onClick={onInvite}>
 				<Icon name="EnvelopeSimple" className="mr-2 size-4" />
 				{t("admin.users.inviteUser")}
+			</Button>
+			<Button
+				type="button"
+				variant="outline"
+				size="sm"
+				render={<Link to={adminPaths.userInvitations} />}
+			>
+				<Icon name="ListBullets" className="mr-2 size-4" />
+				{t("admin.users.invitationRecords")}
 			</Button>
 			<Button type="button" size="sm" onClick={onCreate}>
 				<Icon name="Plus" className="mr-2 size-4" />

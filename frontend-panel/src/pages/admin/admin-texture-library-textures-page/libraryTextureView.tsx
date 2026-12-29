@@ -56,10 +56,8 @@ export function LibraryStatusBadge({
 			variant={status === "published" ? "default" : "outline"}
 			className={cn(
 				"w-fit rounded-md",
-				status === "pending_review" &&
-					"border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-				status === "rejected" &&
-					"border-destructive/35 bg-destructive/10 text-destructive",
+				status === "pending_review" && "bg-warning/10 text-warning",
+				status === "rejected" && "bg-destructive/10 text-destructive",
 			)}
 		>
 			{t(`admin.textureLibraryTexturesPage.libraryStatus.${status}`)}

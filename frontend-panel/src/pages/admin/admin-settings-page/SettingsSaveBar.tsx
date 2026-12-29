@@ -85,7 +85,7 @@ export function SettingsSaveBar({
 			>
 				<AdminSurface
 					className={cn(
-						"flex flex-col gap-3 bg-background/95 shadow-2xl shadow-black/10 ring-1 backdrop-blur-xl dark:bg-card/95 dark:shadow-none sm:flex-row sm:items-center sm:justify-between",
+						"flex flex-col gap-3 bg-card/95 shadow-lg shadow-overlay/20 ring-1 ring-border/60 backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between",
 						displayState.error
 							? "border-destructive/40 ring-destructive/10"
 							: "border-primary/35 ring-border/50",

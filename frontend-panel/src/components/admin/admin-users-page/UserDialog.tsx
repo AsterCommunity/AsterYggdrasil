@@ -316,7 +316,7 @@ function UserDialogForm({
 						</SelectContent>
 					</Select>
 				</Field>
-				<div className="rounded-lg border border-border/70 bg-background/70 p-4 md:col-span-2 dark:border-white/10 dark:bg-input/10">
+				<div className="rounded-lg bg-secondary/40 p-4 md:col-span-2">
 					<div className="flex items-start justify-between gap-4">
 						<div className="space-y-1">
 							<Label htmlFor="admin-create-user-must-change-password">

@@ -65,7 +65,10 @@
 		"sections": {
 			"workspace": "Workspace",
 			"personal": "Personal",
-			"admin": "Administration"
+			"admin": "Administration",
+			"adminAccess": "Access",
+			"adminContent": "Content",
+			"adminSystem": "System"
 		},
 		"routeState": {
 			"setupRequiredTitle": "Setup required",

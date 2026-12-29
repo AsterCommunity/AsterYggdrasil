@@ -60,7 +60,7 @@ function TaskStatusBadge({ status }: { status: BackgroundTaskStatus }) {
 	const { t } = useTranslation();
 	return (
 		<span
-			className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${taskStatusBadgeClass(status)}`}
+			className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${taskStatusBadgeClass(status)}`}
 		>
 			{formatTaskStatusLabel(t, status)}
 		</span>
@@ -206,7 +206,7 @@ function TaskMeta({
 		return null;
 	}
 	return (
-		<div className="rounded-lg border border-border/70 bg-muted/15 px-3 py-2 dark:border-white/10 dark:bg-muted/10">
+		<div className="rounded-lg bg-secondary/45 px-3 py-2">
 			<div className="text-[11px] font-semibold tracking-normal text-muted-foreground uppercase">
 				{label}
 			</div>
@@ -239,7 +239,7 @@ function TaskSteps({ steps, task }: { steps: TaskStepInfo[]; task: TaskInfo }) {
 					return (
 						<div
 							key={step.key}
-							className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 rounded-lg border border-border/70 bg-card/65 p-3 dark:border-white/10"
+							className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 rounded-lg bg-secondary/45 p-3"
 						>
 							<div
 								className={cn(
@@ -303,23 +303,23 @@ export function AdminTaskTableHeader() {
 	return (
 		<TableHeader>
 			<TableRow>
-				<TableHead className="min-w-[18rem]">
+				<TableHead className="min-w-[14rem]">
 					{t("admin.tasks.table.task")}
 				</TableHead>
-				<TableHead className="w-[9rem]">{t("common.status")}</TableHead>
-				<TableHead className="w-[11rem]">
+				<TableHead className="w-[7rem]">{t("common.status")}</TableHead>
+				<TableHead className="w-[9rem]">
 					{t("admin.tasks.table.progress")}
 				</TableHead>
-				<TableHead className="w-[13rem]">
+				<TableHead className="w-[9rem]">
 					{t("admin.tasks.table.source")}
 				</TableHead>
-				<TableHead className="w-[13rem]">
+				<TableHead className="w-[9.5rem]">
 					{t("admin.tasks.table.updated")}
 				</TableHead>
-				<TableHead className="min-w-[18rem]">
+				<TableHead className="w-[22%]">
 					{t("admin.tasks.table.detail")}
 				</TableHead>
-				<TableHead className="w-[8rem] text-right">
+				<TableHead className="w-[7rem] text-right">
 					{t("common.actions")}
 				</TableHead>
 			</TableRow>
@@ -433,7 +433,7 @@ export function AdminTaskDetailDialog({
 					id={`admin-task-detail-${retainedTask.id}`}
 					className="flex max-h-[min(860px,calc(100dvh-2rem))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(920px,calc(100vw-2rem))]"
 				>
-					<DialogHeader className="shrink-0 border-b border-border/70 px-6 pt-5 pb-4 pr-14 dark:border-white/10 max-lg:px-4 max-lg:pt-4">
+					<DialogHeader className="shrink-0 border-b border-border/70 px-6 pt-5 pb-4 pr-14 max-lg:px-4 max-lg:pt-4">
 						<DialogTitle className="truncate text-lg">
 							{formatTaskTitle(t, retainedTask)}
 						</DialogTitle>
@@ -447,7 +447,7 @@ export function AdminTaskDetailDialog({
 					</DialogHeader>
 					<div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-4 max-lg:px-4">
 						<div className="grid gap-3 md:grid-cols-3">
-							<div className="rounded-lg border border-border/70 bg-muted/15 px-3 py-2 dark:border-white/10 dark:bg-muted/10">
+							<div className="rounded-lg bg-secondary/45 px-3 py-2">
 								<div className="text-[11px] font-semibold tracking-normal text-muted-foreground uppercase">
 									{t("admin.tasks.detail.source")}
 								</div>
@@ -485,7 +485,7 @@ export function AdminTaskDetailDialog({
 							<h3 className="text-sm font-semibold text-foreground">
 								{t("admin.tasks.detail.currentState")}
 							</h3>
-							<div className="rounded-lg border border-border/70 bg-muted/15 p-3 text-sm leading-6 text-muted-foreground dark:border-white/10 dark:bg-muted/10">
+							<div className="rounded-lg bg-secondary/45 p-3 text-sm leading-6 text-muted-foreground">
 								{formatTaskDetail(t, retainedTask)}
 							</div>
 						</section>
@@ -493,7 +493,7 @@ export function AdminTaskDetailDialog({
 						<TaskSteps steps={retainedTask.steps} task={retainedTask} />
 					</div>
 					{retainedTask.can_retry || taskIsCancelable(retainedTask) ? (
-						<DialogFooter className="shrink-0 border-t border-border/70 px-6 py-3 dark:border-white/10 max-lg:px-4">
+						<DialogFooter className="shrink-0 border-t border-border/70 px-6 py-3 max-lg:px-4">
 							<TaskActionButton
 								task={retainedTask}
 								pendingTaskId={pendingTaskId}

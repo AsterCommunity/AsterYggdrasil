@@ -102,7 +102,7 @@ export function TextureReviewDialog({
 					{roundOutdated ? (
 						<div
 							role="alert"
-							className="flex items-start gap-2 rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
+							className="flex items-start gap-2 rounded-md bg-warning/10 px-3 py-2 text-sm text-warning"
 						>
 							<Icon name="Warning" className="mt-0.5 size-4 shrink-0" />
 							<p>{t("admin.textureLibraryTexturesPage.reviewOutdated")}</p>

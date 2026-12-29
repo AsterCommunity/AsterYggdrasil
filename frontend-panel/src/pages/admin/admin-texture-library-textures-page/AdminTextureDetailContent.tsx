@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { ADMIN_TABLE_MONO_TEXT_CLASS } from "@/components/common/AdminTable";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { RefreshButton } from "@/components/common/RefreshButton";
-import { UserAvatarImage } from "@/components/common/UserAvatarImage";
-import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
+import { UserIdentity } from "@/components/common/UserIdentity";
+import { AdminDetailPageShell } from "@/components/layout/AdminDetailPageShell";
 import { AdminSurface } from "@/components/layout/AdminSurface";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,6 +42,7 @@ export function AdminTextureDetailContent({
 	validTextureId: number | null;
 }) {
 	const { t } = useTranslation();
+	const navigate = useNavigate();
 
 	if (!validTextureId) {
 		return (
@@ -69,30 +70,17 @@ export function AdminTextureDetailContent({
 		texture?.library_status === "published" && hasReviewRound;
 
 	return (
-		<>
-			<AdminPageHeader
-				title={
-					texture
-						? textureDisplayName(texture)
-						: t("admin.textureLibraryDetailPage.title")
-				}
-				description={t("admin.textureLibraryDetailPage.description")}
-				actions={
-					<>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							render={<Link to={adminPaths.textureLibrary} />}
-						>
-							<Icon name="ArrowLeft" className="size-4" />
-							{t("admin.textureLibraryDetailPage.backToLibrary")}
-						</Button>
-						<RefreshButton loading={loading} onClick={onRefresh} />
-					</>
-				}
-			/>
-
+		<AdminDetailPageShell
+			backLabel={t("admin.textureLibraryDetailPage.backToLibrary")}
+			title={
+				texture
+					? textureDisplayName(texture)
+					: t("admin.textureLibraryDetailPage.title")
+			}
+			description={t("admin.textureLibraryDetailPage.description")}
+			onBack={() => void navigate(adminPaths.textureLibrary)}
+			actions={<RefreshButton loading={loading} onClick={onRefresh} />}
+		>
 			{loading ? (
 				<div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.72fr)]">
 					<Skeleton className="h-[34rem] rounded-lg" />
@@ -146,14 +134,14 @@ export function AdminTextureDetailContent({
 					</aside>
 				</div>
 			)}
-		</>
+		</AdminDetailPageShell>
 	);
 }
 
 function TextureDetailHeader({ texture }: { texture: LibraryTexture }) {
 	const { t } = useTranslation();
 	return (
-		<div className="border-b border-border/70 bg-muted/16 px-4 py-4 dark:border-white/10 dark:bg-white/4 sm:px-5">
+		<div className="border-b border-border/70 bg-muted/16 px-4 py-4 sm:px-5">
 			<div className="flex min-w-0 items-start gap-3">
 				<TextureLibraryTextureAvatar
 					texture={texture}
@@ -257,33 +245,18 @@ function TextureUploaderTile({ texture }: { texture: LibraryTexture }) {
 	const uploader = texture.uploader;
 
 	return (
-		<div className="min-w-0 rounded-lg border border-border/70 bg-background/60 p-3">
+		<div className="min-w-0 rounded-lg bg-secondary/40 p-3">
 			<p className="text-xs uppercase tracking-wide text-muted-foreground">
 				{t("admin.textureLibraryDetailPage.uploader")}
 			</p>
-			{uploader ? (
-				<div className="mt-2 flex min-w-0 items-center gap-3 rounded-md">
-					<UserAvatarImage
-						avatar={uploader.avatar}
-						name={uploader.name}
-						alt=""
-						size="sm"
-						className="rounded-lg"
-					/>
-					<div className="min-w-0">
-						<div className="truncate text-sm font-medium text-foreground">
-							{uploader.name}
-						</div>
-						<div className="mt-1 truncate text-xs text-muted-foreground">
-							@{uploader.username} · #{uploader.id}
-						</div>
-					</div>
-				</div>
-			) : (
-				<p className="mt-2 text-sm text-muted-foreground">
-					{t("admin.textureLibraryTexturesPage.unknownUploader")}
-				</p>
-			)}
+			<UserIdentity
+				avatar={uploader?.avatar}
+				id={uploader?.id}
+				name={uploader?.name}
+				username={uploader?.username}
+				fallbackLabel={t("admin.textureLibraryTexturesPage.unknownUploader")}
+				className="mt-2 gap-3"
+			/>
 		</div>
 	);
 }
@@ -314,7 +287,7 @@ function TextureReviewSection({ texture }: { texture: LibraryTexture }) {
 					value={<DateTimeText value={texture.library_reviewed_at} />}
 				/>
 			</div>
-			<div className="rounded-lg border border-border/70 bg-background/60 p-3">
+			<div className="rounded-lg bg-secondary/40 p-3">
 				<div className="text-xs font-medium text-muted-foreground">
 					{t("admin.textureLibraryTexturesPage.reviewNote")}
 				</div>
@@ -347,7 +320,7 @@ function TextureReviewActions({
 }) {
 	const { t } = useTranslation();
 	return (
-		<div className="grid gap-3 rounded-lg border border-border/70 bg-card/95 p-4 shadow-xs dark:border-white/10">
+		<div className="grid gap-3 rounded-xl bg-secondary/40 p-4">
 			<div className="flex min-w-0 flex-wrap items-center gap-2">
 				<LibraryStatusBadge status={texture.library_status} />
 			</div>
@@ -400,7 +373,7 @@ function TextureInfoTile({
 	value: ReactNode;
 }) {
 	return (
-		<div className="min-w-0 rounded-lg border border-border/70 bg-background/60 p-3">
+		<div className="min-w-0 rounded-lg bg-secondary/40 p-3">
 			<p className="text-xs uppercase tracking-wide text-muted-foreground">
 				{label}
 			</p>

@@ -91,7 +91,7 @@ export function InviteUserDialog({
 						</p>
 					)}
 					{createdInvitation ? (
-						<div className="space-y-1 rounded-lg border border-border/70 bg-muted/25 p-3">
+						<div className="space-y-1 rounded-lg bg-secondary/45 p-3">
 							<p className="text-sm font-medium">
 								{t("admin.users.invitationCreated")}
 							</p>

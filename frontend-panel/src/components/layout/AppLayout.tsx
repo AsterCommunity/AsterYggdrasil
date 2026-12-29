@@ -154,10 +154,10 @@ export function AppLayout({ scope }: { scope?: ShellScope }) {
 		<div
 			data-theme-surface="chrome"
 			className={cn(
-				"app-shell text-foreground",
+				"text-foreground",
 				isAdminScope
-					? "admin-shell h-dvh overflow-hidden"
-					: "min-h-dvh bg-background",
+					? "admin-shell h-dvh overflow-hidden bg-background"
+					: "app-shell min-h-dvh bg-background",
 			)}
 		>
 			<div className={cn(isAdminScope ? "flex h-dvh" : "min-h-dvh lg:flex")}>

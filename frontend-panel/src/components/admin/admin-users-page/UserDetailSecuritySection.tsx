@@ -57,7 +57,7 @@ export function UserDetailSecuritySection({
 	const proven = emailStanding === "proven";
 	const [confirmUnproveOpen, setConfirmUnproveOpen] = useState(false);
 	return (
-		<section className="rounded-lg border border-border/70 bg-background/55 p-4 dark:border-white/10 dark:bg-input/10">
+		<section className="rounded-lg bg-secondary/40 p-4">
 			<div className="mb-4">
 				<h3 className="font-medium text-foreground">
 					{t("admin.users.securitySection")}
@@ -125,7 +125,7 @@ export function UserDetailSecuritySection({
 				onConfirm={() => onStandingAction("unprove")}
 			/>
 			{awaitingActivation ? (
-				<div className="mb-5 rounded-lg border border-border/70 bg-background/70 p-4 dark:border-white/10 dark:bg-input/10">
+				<div className="mb-5 rounded-lg bg-secondary/40 p-4">
 					<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 						<div>
 							<p className="font-medium text-sm">{t("admin.users.activate")}</p>
@@ -194,7 +194,7 @@ export function UserDetailSecuritySection({
 				</div>
 			</div>
 
-			<div className="mt-5 rounded-lg border border-border/70 bg-background/70 p-4 dark:border-white/10 dark:bg-input/10">
+			<div className="mt-5 rounded-lg bg-secondary/40 p-4">
 				<div className="flex items-start justify-between gap-4">
 					<div className="space-y-1">
 						<Label htmlFor="admin-user-force-password-change">
@@ -227,7 +227,7 @@ export function UserDetailSecuritySection({
 				</div>
 			</div>
 
-			<div className="mt-5 rounded-lg border border-destructive/30 bg-destructive/10 p-4">
+			<div className="mt-5 rounded-lg bg-destructive/10 p-4">
 				<div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 					<div>
 						<p className="font-medium text-destructive text-sm">

@@ -10,11 +10,12 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, NavLink, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { UserAvatarImage } from "@/components/common/UserAvatarImage";
 import { BrandMark } from "@/components/layout/BrandMark";
 import {
 	getShellNavSections,
+	isShellNavItemActive,
 	type ShellNavItem,
 } from "@/components/shell/shellNavigation";
 import { Icon } from "@/components/ui/icon";
@@ -60,14 +61,13 @@ export function ShellSidebar({
 		textureLibraryEnabled,
 	});
 	const hasAdminView = navSections.some(
-		(section) => section.id === "admin" && section.items.length > 0,
+		(section) => section.view === "admin" && section.items.length > 0,
 	);
 	const resolvedView =
 		activeView === "admin" && hasAdminView ? "admin" : "account";
-	const visibleSections =
-		resolvedView === "admin"
-			? navSections.filter((section) => section.id === "admin")
-			: navSections.filter((section) => section.id !== "admin");
+	const visibleSections = navSections.filter(
+		(section) => section.view === resolvedView,
+	);
 
 	return (
 		<>
@@ -134,7 +134,7 @@ export function ShellSidebar({
 				) : null}
 				<ShellSidebarNavigation
 					navSections={visibleSections}
-					className={cn("flex-1 py-5", desktopCollapsed ? "px-0" : "px-3")}
+					className={cn("flex-1 py-3", desktopCollapsed ? "px-0" : "px-3")}
 					collapsed={desktopCollapsed}
 				/>
 				<ShellSidebarFooter collapsed={desktopCollapsed} user={user ?? null} />
@@ -392,7 +392,7 @@ export function ShellSidebarNavigation({
 				aria-label={t("shell.navigationTitle")}
 				onMouseLeave={() => setHoverRect(null)}
 				className={cn(
-					"relative flex flex-col gap-7",
+					"relative flex flex-col gap-5",
 					collapsed && "items-center",
 					className,
 				)}
@@ -488,12 +488,14 @@ export function ShellSidebarNavLink({
 	) => void;
 	onNavigate?: () => void;
 }) {
+	const { pathname } = useLocation();
+	const isActive = isShellNavItemActive(item, pathname);
 	const link = (
-		<NavLink
+		<Link
 			to={item.to}
-			end={item.end}
 			reloadDocument={item.reloadDocument}
 			aria-label={label}
+			aria-current={isActive ? "page" : undefined}
 			onFocus={(event) => {
 				void item.preload?.();
 				onHover?.(event);
@@ -503,17 +505,15 @@ export function ShellSidebarNavLink({
 				onHover?.(event);
 			}}
 			onClick={onNavigate}
-			className={({ isActive }) =>
-				cn(
-					"relative z-10 flex min-h-11 items-center rounded-xl text-sm font-medium transition-colors duration-150 ease-out focus-visible:ring-3 focus-visible:ring-sidebar-ring/30 focus-visible:outline-none motion-reduce:transition-none",
-					collapsed
-						? "mx-auto size-11 justify-center gap-0 px-0"
-						: "w-full justify-start gap-3 px-3",
-					isActive
-						? "font-semibold text-sidebar-accent-foreground"
-						: "text-muted-foreground hover:text-sidebar-foreground",
-				)
-			}
+			className={cn(
+				"relative z-10 flex min-h-11 items-center rounded-xl text-sm font-medium transition-colors duration-150 ease-out focus-visible:ring-3 focus-visible:ring-sidebar-ring/30 focus-visible:outline-none motion-reduce:transition-none",
+				collapsed
+					? "mx-auto size-11 justify-center gap-0 px-0"
+					: "w-full justify-start gap-3 px-3",
+				isActive
+					? "font-semibold text-sidebar-accent-foreground"
+					: "text-muted-foreground hover:text-sidebar-foreground",
+			)}
 		>
 			<span className="grid size-5 shrink-0 place-items-center">
 				<Icon name={item.icon} className="block size-full" />
@@ -528,7 +528,7 @@ export function ShellSidebarNavLink({
 			>
 				{label}
 			</span>
-		</NavLink>
+		</Link>
 	);
 
 	if (!collapsed) {

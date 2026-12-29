@@ -17,6 +17,7 @@ import { EmptyState } from "@/components/common/EmptyState";
 import { FilterToolbar } from "@/components/common/FilterToolbar";
 import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
+import { UserIdentity } from "@/components/common/UserIdentity";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AdminSurface } from "@/components/layout/AdminSurface";
 import { AppPageShell } from "@/components/layout/AppPageShell";
@@ -30,6 +31,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/ui/select";
+import { useAdminUsersByIds } from "@/hooks/useAdminUsersByIds";
 import { handleApiError } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import {
@@ -49,7 +51,9 @@ import {
 	getAuditActionBadgeClass,
 	isAuditEntityType,
 } from "@/lib/audit";
+import { getUserDisplayName } from "@/lib/user";
 import type {
+	AdminUserInfo,
 	AuditEntityType,
 	AuditLogEntry,
 	AuditLogPage as AuditLogPageData,
@@ -137,6 +141,9 @@ export function AuditLogPage({
 		deps: [actionFilter, entityTypeFilter, pageSize],
 		loadPage: loadAuditPage,
 	});
+	const actorUsers = useAdminUsersByIds(
+		showActor ? auditList.items.map((item) => item.user_id) : [],
+	);
 	const { currentPage, error, totalPages } = auditList;
 
 	const activeFilterCount =
@@ -308,6 +315,7 @@ export function AuditLogPage({
 			/>
 
 			<AuditLogTable
+				actorUsers={actorUsers}
 				emptyIcon={emptyIcon}
 				error={error}
 				filteredEmptyAction={filteredEmptyAction}
@@ -359,6 +367,7 @@ function AuditTableHeader({
 }
 
 function AuditLogTable({
+	actorUsers,
 	emptyIcon,
 	error,
 	filteredEmptyAction,
@@ -372,6 +381,7 @@ function AuditLogTable({
 	t,
 	translationPrefix,
 }: {
+	actorUsers: Record<number, AdminUserInfo | null>;
 	emptyIcon: ReactNode;
 	error: string | null;
 	filteredEmptyAction: ReactNode;
@@ -422,9 +432,11 @@ function AuditLogTable({
 			items={items}
 			loading={loading}
 			pagination={pagination}
+			tableClassName={showActor ? "min-w-[68rem]" : "min-w-[56rem]"}
 			renderRow={(item) => (
 				<AuditLogTableRow
 					key={item.id}
+					actorUser={actorUsers[item.user_id] ?? null}
 					item={item}
 					showActor={showActor}
 					t={t}
@@ -437,11 +449,13 @@ function AuditLogTable({
 }
 
 function AuditLogTableRow({
+	actorUser,
 	item,
 	showActor,
 	t,
 	translationPrefix,
 }: {
+	actorUser: AdminUserInfo | null;
 	item: AuditLogEntry;
 	showActor: boolean;
 	t: TFunction;
@@ -462,14 +476,15 @@ function AuditLogTableRow({
 			</AdminTableCell>
 			{showActor ? (
 				<AdminTableCell>
-					<div className="grid gap-1">
-						<span className="text-sm text-foreground">
-							{item.user?.username || t("admin.auditPage.systemActor")}
-						</span>
-						<span className={ADMIN_TABLE_MUTED_TEXT_CLASS}>
-							{t("admin.auditPage.userId", { id: item.user_id })}
-						</span>
-					</div>
+					<UserIdentity
+						avatar={actorUser?.profile.avatar}
+						fallbackLabel={t("admin.auditPage.systemActor")}
+						id={item.user && item.user_id > 0 ? item.user_id : null}
+						name={
+							actorUser ? getUserDisplayName(actorUser) : item.user?.username
+						}
+						username={actorUser?.username ?? item.user?.username}
+					/>
 				</AdminTableCell>
 			) : null}
 			<AdminTableCell>

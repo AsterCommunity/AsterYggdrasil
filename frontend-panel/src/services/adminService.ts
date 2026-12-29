@@ -6,6 +6,8 @@ import type {
 	AdminExternalAuthProviderListQuery,
 	AdminExternalAuthProviderPage,
 	AdminMinecraftProfileInfo,
+	AdminMinecraftProfileListQuery,
+	AdminMinecraftProfilePage,
 	AdminOverview,
 	AdminTaskCleanupRequest,
 	AdminTaskListQuery,
@@ -302,6 +304,17 @@ export const adminTextureLibraryService = {
 };
 
 export const adminMinecraftProfileService = {
+	list: (params: AdminMinecraftProfileListQuery = {}) =>
+		api.get<AdminMinecraftProfilePage>(
+			withQuery("/admin/minecraft-profiles", {
+				limit: params.limit,
+				after_id: params.after_id,
+				user_id: params.user_id,
+				name: params.name,
+				uuid: params.uuid,
+				query: params.query,
+			}),
+		),
 	get: (uuid: string) =>
 		api.get<AdminMinecraftProfileInfo>(`/admin/minecraft-profiles/${uuid}`),
 	rename: (uuid: string, data: RenameMinecraftProfileRequest) =>
