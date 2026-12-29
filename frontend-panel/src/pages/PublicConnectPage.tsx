@@ -60,6 +60,23 @@ function imageUrlFor(texture: PublicTextureLibraryTextureMetadata) {
 	return texture.url;
 }
 
+function scrollToSection(
+	event: { preventDefault: () => void },
+	sectionId: string,
+) {
+	event.preventDefault();
+	const target = document.getElementById(sectionId);
+	if (!target) return;
+	const reduceMotion = window.matchMedia?.(
+		"(prefers-reduced-motion: reduce)",
+	).matches;
+	target.scrollIntoView({
+		behavior: reduceMotion ? "auto" : "smooth",
+		block: "start",
+	});
+	window.history.replaceState(null, "", `#${sectionId}`);
+}
+
 export default function PublicConnectPage() {
 	const { t } = useTranslation();
 	const branding = useFrontendConfigStore((state) => state.branding);
@@ -112,8 +129,19 @@ export default function PublicConnectPage() {
 			hidePreferenceControls={isAuthenticated && Boolean(user)}
 			headerNav={
 				<>
-					<a href="#about" className="transition-colors hover:text-foreground">
+					<a
+						href="#about"
+						className="transition-colors hover:text-foreground"
+						onClick={(event) => scrollToSection(event, "about")}
+					>
 						{t("home.navFeatures")}
+					</a>
+					<a
+						href="#community"
+						className="transition-colors hover:text-foreground"
+						onClick={(event) => scrollToSection(event, "community")}
+					>
+						{t("home.navCommunity")}
 					</a>
 					<a
 						href={PLAYER_DOCS_URL}
@@ -122,12 +150,6 @@ export default function PublicConnectPage() {
 						className="transition-colors hover:text-foreground"
 					>
 						{t("home.navDocs")}
-					</a>
-					<a
-						href="#community"
-						className="transition-colors hover:text-foreground"
-					>
-						{t("home.navCommunity")}
 					</a>
 				</>
 			}
@@ -262,6 +284,7 @@ function HomeHero({
 								buttonVariants({ variant: "outline", size: "lg" }),
 								"h-11 rounded-full border-border/70 bg-card/70 px-5",
 							)}
+							onClick={(event) => scrollToSection(event, "about")}
 						>
 							{t("home.learnMore")}
 						</a>
