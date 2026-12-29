@@ -8,6 +8,12 @@ export function OverviewHero({ displayName }: { displayName: string }) {
 			aria-labelledby="overview-hero-title"
 			className="relative overflow-hidden rounded-[1.75rem]"
 		>
+			<img
+				aria-hidden="true"
+				src={`${import.meta.env.BASE_URL}static/images/home-hero.webp`}
+				alt=""
+				className="absolute inset-y-0 right-0 hidden h-full w-[64%] object-cover object-center opacity-80 sm:block dark:opacity-35"
+			/>
 			<div
 				aria-hidden="true"
 				className="absolute inset-0 bg-gradient-to-r from-background via-background/85 to-transparent"
