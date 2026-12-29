@@ -61,6 +61,7 @@ export async function applyPwaUpdate(
 	waiting: ServiceWorker | null,
 	updateServiceWorker: (reloadPage?: boolean) => Promise<void>,
 	reload: () => void,
+	reloadImmediately = false,
 ) {
 	if (!waiting) {
 		try {
@@ -75,9 +76,30 @@ export async function applyPwaUpdate(
 		reload();
 		return;
 	}
+
+	let reloaded = false;
+	let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+	const finish = () => {
+		if (reloaded) return;
+		reloaded = true;
+		waiting.removeEventListener("statechange", onStateChange);
+		if (fallbackTimer !== null) clearTimeout(fallbackTimer);
+		reload();
+	};
+	const onStateChange = () => {
+		if (waiting.state === "activated" || waiting.state === "redundant") {
+			finish();
+		}
+	};
 	// Attach the activation listener before skipWaiting runs so an immediate
 	// activation cannot race past the reload.
-	reloadAfterUpdateActivation(waiting, reload);
+	waiting.addEventListener("statechange", onStateChange);
+	if (reloadImmediately) {
+		// Pages outside the worker scope (`/`, `/textures`) are never controlled
+		// by it. Wait for the uploaded worker to settle, but never leave the
+		// click as a silent no-op if the browser delays the state event.
+		fallbackTimer = setTimeout(finish, 2500);
+	}
 	try {
 		await updateServiceWorker(true);
 	} catch (error) {
@@ -92,6 +114,7 @@ export async function applyPwaUpdate(
 	) {
 		waiting.postMessage({ type: "SKIP_WAITING" });
 	}
+	onStateChange();
 }
 
 async function resolveWaitingWorker(
@@ -101,7 +124,9 @@ async function resolveWaitingWorker(
 	if (waiting) return waiting;
 	if (!("serviceWorker" in navigator)) return null;
 	try {
-		const current = await navigator.serviceWorker.getRegistration();
+		const current = await navigator.serviceWorker.getRegistration(
+			registration?.scope ?? "/app/",
+		);
 		return current?.waiting ?? null;
 	} catch {
 		return null;
@@ -178,8 +203,15 @@ export function usePwaUpdate() {
 		logPwaUpdate("apply update clicked");
 		// Capture the waiting worker before skipWaiting runs: it is the one
 		// whose activation the reload waits for.
+		const reloadImmediately =
+			"serviceWorker" in navigator && !navigator.serviceWorker.controller;
 		void resolveWaitingWorker(registration).then((waiting) =>
-			applyPwaUpdate(waiting, updateServiceWorker, reloadOnce),
+			applyPwaUpdate(
+				waiting,
+				updateServiceWorker,
+				reloadOnce,
+				reloadImmediately,
+			),
 		);
 	}, [registration, updateServiceWorker, reloadOnce]);
 

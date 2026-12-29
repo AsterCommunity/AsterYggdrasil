@@ -221,6 +221,36 @@ describe("usePwaUpdate", () => {
 		expect(listeners.size).toBe(0);
 	});
 
+	it("reloads uncontrolled pages once the waiting worker activates or after the fallback delay", async () => {
+		const listeners = new Set<() => void>();
+		const waiting = {
+			state: "installed",
+			postMessage: vi.fn(),
+			addEventListener: (_type: string, listener: () => void) => {
+				listeners.add(listener);
+			},
+			removeEventListener: (_type: string, listener: () => void) => {
+				listeners.delete(listener);
+			},
+		};
+		const updateServiceWorker = vi.fn(async () => {});
+		const reload = vi.fn();
+
+		await applyPwaUpdate(
+			waiting as unknown as ServiceWorker,
+			updateServiceWorker,
+			reload,
+			true,
+		);
+
+		expect(updateServiceWorker).toHaveBeenCalledWith(true);
+		expect(waiting.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
+		expect(reload).not.toHaveBeenCalled();
+		waiting.state = "activated";
+		for (const listener of listeners) listener();
+		expect(reload).toHaveBeenCalledTimes(1);
+	});
+
 	it("reloads the page even when no waiting worker is available", async () => {
 		const updateServiceWorker = vi.fn(async () => {});
 		const reload = vi.fn();
