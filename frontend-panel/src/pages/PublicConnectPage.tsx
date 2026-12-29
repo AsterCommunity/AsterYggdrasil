@@ -203,20 +203,13 @@ export default function PublicConnectPage() {
 									key={card.id}
 									className="min-w-0 rounded-2xl bg-card p-5"
 								>
-									<div className="mb-5 flex h-24 items-center justify-center rounded-xl bg-secondary/45">
+									<div className="mb-5 flex h-28 items-center justify-center overflow-hidden rounded-xl bg-secondary/45">
 										{card.id === "identity" ? (
-											<div className="flex items-center gap-2">
-												<MinecraftSkinAvatar
-													name="Alex"
-													skinUrl={FALLBACK_SKIN_URL}
-													className="size-12 rounded-xl bg-card"
-												/>
-												<MinecraftSkinAvatar
-													name="Steve"
-													skinUrl={FALLBACK_SKIN_URL}
-													className="size-12 rounded-xl bg-card"
-												/>
-											</div>
+											<img
+												src="/static/images/home-identity.webp"
+												alt=""
+												className="size-full object-cover object-[center_38%]"
+											/>
 										) : (
 											<span className="grid size-12 place-items-center rounded-xl bg-card text-primary">
 												<Icon name={card.icon} className="size-6" />
