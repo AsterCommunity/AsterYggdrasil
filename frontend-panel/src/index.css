@@ -173,6 +173,12 @@
 	html {
 		@apply font-sans;
 		overscroll-behavior-y: none;
+		scroll-behavior: smooth;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		html {
+			scroll-behavior: auto;
+		}
 	}
 	.app-shell {
 		background:
