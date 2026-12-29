@@ -77,6 +77,7 @@ function renderPage(entry: string) {
 					element={<ExternalAuthConfirmEmailPage />}
 				/>
 				<Route path="/app/external-auth/link" element={<div>link route</div>} />
+				<Route path="/app/login" element={<div>login route</div>} />
 				<Route path="/app/account" element={<div>account route</div>} />
 				<Route
 					path="/app/account/wardrobe"
@@ -136,7 +137,10 @@ describe("ExternalAuthConfirmEmailPage", () => {
 		fireEvent.change(email, { target: { value: " alex@example.com " } });
 		fireEvent.click(submit);
 
-		expect(await screen.findByText("Check your mail")).toBeInTheDocument();
+		expect(await screen.findByText("login route")).toBeInTheDocument();
+		expect(toastMock.success).toHaveBeenCalledWith(
+			"Confirmation mail sent. Open the mailed link in this browser.",
+		);
 		expect(externalAuthServiceMock.requestMailStep).toHaveBeenCalledWith({
 			pending: "pending-1",
 			email: "alex@example.com",
@@ -257,8 +261,10 @@ describe("ExternalAuthConfirmEmailPage", () => {
 		);
 
 		expect(
-			await screen.findByText("Open the link where you started"),
-		).toBeInTheDocument();
+			await screen.findByRole("heading", {
+				name: "Open the link where you started",
+			}),
+		).not.toHaveClass("sr-only");
 		expect(useAuthStore.getState().isAuthenticated).toBe(false);
 	});
 

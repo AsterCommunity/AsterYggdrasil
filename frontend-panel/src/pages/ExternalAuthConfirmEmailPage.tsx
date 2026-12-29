@@ -30,10 +30,10 @@ import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 
 /**
- * What the page shows: the address form, "check your mail", the mailed
- * link's confirm button, "open it where you started", or "start again".
+ * What the page shows: the address form, the mailed link's confirm button,
+ * "open it where you started", or "start again".
  */
-type MailStepView = "address" | "sent" | "confirm" | "paste" | "startAgain";
+type MailStepView = "address" | "confirm" | "paste" | "startAgain";
 
 /**
  * The pending sign-in and the mailed link's secret. The callback sends the
@@ -95,7 +95,8 @@ export default function ExternalAuthConfirmEmailPage() {
 		setSubmitting(true);
 		try {
 			await externalAuthService.requestMailStep({ pending, email: address });
-			setView("sent");
+			toast.success(t("login.externalAuthConfirmEmailSentToast"));
+			navigate(publicPaths.login, { replace: true });
 		} catch (error) {
 			if (isExternalSignInGone(error)) {
 				setView("startAgain");
@@ -146,10 +147,6 @@ export default function ExternalAuthConfirmEmailPage() {
 			title: t("login.externalAuthConfirmEmailTitle"),
 			description: t("login.externalAuthConfirmEmailDescription"),
 		},
-		sent: {
-			title: t("login.externalAuthConfirmEmailSentTitle"),
-			description: t("login.externalAuthConfirmEmailSentDescription"),
-		},
 		confirm: {
 			title: t("login.externalAuthConfirmEmailLinkTitle"),
 			description: t("login.externalAuthConfirmEmailLinkDescription"),
@@ -185,7 +182,11 @@ export default function ExternalAuthConfirmEmailPage() {
 		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className={authEntryMainClassName}>
 				<LoginHero headline={heroHeadline} description={heroDescription} />
-				<AuthFormCard title={copy.title} description={copy.description}>
+				<AuthFormCard
+					title={copy.title}
+					description={copy.description}
+					showHeader={view !== "address"}
+				>
 					{view === "address" ? (
 						<form className="mt-7 grid gap-4" onSubmit={requestMail} noValidate>
 							<AuthIconTextField
