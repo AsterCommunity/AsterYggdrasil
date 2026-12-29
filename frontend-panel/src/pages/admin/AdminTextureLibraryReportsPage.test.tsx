@@ -160,13 +160,16 @@ describe("AdminTextureLibraryReportsPage", () => {
 
 		await screen.findByText("Reported Skin");
 
-		expect(adminTextureLibraryServiceMock.listReports).toHaveBeenCalledWith({
-			after_created_at: undefined,
-			after_id: undefined,
-			limit: 20,
-			reason: undefined,
-			status: "pending",
-		});
+		expect(adminTextureLibraryServiceMock.listReports).toHaveBeenCalledWith(
+			{
+				after_created_at: undefined,
+				after_id: undefined,
+				limit: 20,
+				reason: undefined,
+				status: "pending",
+			},
+			expect.any(AbortSignal),
+		);
 		expect(
 			screen.getByText("admin.textureLibraryReportsPage.reason.copyright"),
 		).toBeInTheDocument();

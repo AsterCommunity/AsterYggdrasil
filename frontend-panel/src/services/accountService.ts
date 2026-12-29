@@ -8,10 +8,15 @@ import type {
 } from "@/types/api";
 import { api } from "./http";
 
+function read<T>(url: string, signal?: AbortSignal) {
+	return signal ? api.get<T>(url, { signal }) : api.get<T>(url);
+}
+
 export const accountService = {
-	overview: () => api.get<AccountOverview>("/me/overview"),
-	listAuditLogs: (params: AccountAuditLogQuery = {}) =>
-		api.get<AccountAuditLogPage>(
+	overview: (signal?: AbortSignal) =>
+		read<AccountOverview>("/me/overview", signal),
+	listAuditLogs: (params: AccountAuditLogQuery = {}, signal?: AbortSignal) =>
+		read<AccountAuditLogPage>(
 			withQuery("/me/audit-logs", {
 				limit: params.limit,
 				action: params.action,
@@ -22,9 +27,10 @@ export const accountService = {
 				after_created_at: params.after_created_at,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
-	listBans: (params: AccountUserBanListQuery = {}) =>
-		api.get<AccountUserBanPage>(
+	listBans: (params: AccountUserBanListQuery = {}, signal?: AbortSignal) =>
+		read<AccountUserBanPage>(
 			withQuery("/me/bans", {
 				limit: params.limit,
 				scope: params.scope,
@@ -33,5 +39,6 @@ export const accountService = {
 				after_created_at: params.after_created_at,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
 };

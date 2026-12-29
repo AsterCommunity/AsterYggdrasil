@@ -64,12 +64,21 @@ export function LoginDevicesSection() {
 	const { pageSize, revokeBusyId, revokeOthersBusy } = state;
 
 	const loadSessionPage = useCallback(
-		async ({ cursor }: { cursor: DateTimeStringCursor | null }) => {
-			const next = await authService.sessionsPage({
-				limit: pageSize,
-				after_last_seen_at: cursor?.value,
-				after_id: cursor?.id,
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: DateTimeStringCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const next = await authService.sessionsPage(
+				{
+					limit: pageSize,
+					after_last_seen_at: cursor?.value,
+					after_id: cursor?.id,
+				},
+				signal,
+			);
 			return {
 				items: sortSessions(next.items),
 				nextCursor: next.next_cursor ?? null,

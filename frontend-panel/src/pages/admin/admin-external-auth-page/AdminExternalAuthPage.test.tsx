@@ -167,11 +167,14 @@ describe("AdminExternalAuthPage", () => {
 	it("loads providers and provider kinds into the table", async () => {
 		await renderLoadedPage();
 
-		expect(adminExternalAuthServiceMock.list).toHaveBeenCalledWith({
-			after_display_name: undefined,
-			after_id: undefined,
-			limit: 20,
-		});
+		expect(adminExternalAuthServiceMock.list).toHaveBeenCalledWith(
+			{
+				after_display_name: undefined,
+				after_id: undefined,
+				limit: 20,
+			},
+			expect.any(AbortSignal),
+		);
 		expect(adminExternalAuthServiceMock.kinds).toHaveBeenCalledTimes(1);
 		expect(screen.getByText("Corporate OIDC")).toBeInTheDocument();
 		expect(screen.getByText("corporate")).toBeInTheDocument();

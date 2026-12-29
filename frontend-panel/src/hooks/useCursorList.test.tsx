@@ -379,6 +379,41 @@ describe("useCursorList", () => {
 });
 
 describe("useCursorList abort behavior", () => {
+	it("ignores canceled errors without reporting them to onError", async () => {
+		const onError = vi.fn();
+		const signals: AbortSignal[] = [];
+		const loadPage = vi
+			.fn()
+			.mockImplementation(({ signal }: { signal: AbortSignal }) => {
+				signals.push(signal);
+				if (signals.length === 1) {
+					return new Promise<{
+						items: Row[];
+						nextCursor: Cursor | null;
+						total: number;
+					}>((_, reject) => {
+						signal.addEventListener(
+							"abort",
+							() => reject(new DOMException("Aborted", "AbortError")),
+							{ once: true },
+						);
+					});
+				}
+				return Promise.resolve(page(1, null, [2]));
+			});
+
+		const { rerender } = render(
+			<Probe deps={["a"]} loadPage={loadPage} onError={onError} />,
+		);
+		await waitFor(() => expect(signals).toHaveLength(1));
+
+		rerender(<Probe deps={["b"]} loadPage={loadPage} onError={onError} />);
+		await waitFor(() => {
+			expect(screen.getByText("row:2")).toBeInTheDocument();
+		});
+		expect(onError).not.toHaveBeenCalled();
+	});
+
 	it("aborts the superseded in-flight request when deps change", async () => {
 		const signals: AbortSignal[] = [];
 		const firstPage = deferred<{

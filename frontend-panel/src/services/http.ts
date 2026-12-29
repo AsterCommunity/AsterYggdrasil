@@ -169,7 +169,7 @@ export function isTokenAuthError(error: unknown) {
 	);
 }
 
-function isRequestCanceled(error: unknown): boolean {
+export function isRequestCanceled(error: unknown): boolean {
 	if (typeof axios.isCancel === "function" && axios.isCancel(error)) {
 		return true;
 	}

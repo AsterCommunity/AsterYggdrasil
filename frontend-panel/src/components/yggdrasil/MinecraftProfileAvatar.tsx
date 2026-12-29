@@ -25,15 +25,15 @@ export function MinecraftProfileAvatar({
 	const [skinUrl, setSkinUrl] = useState<string | null>(null);
 
 	useEffect(() => {
-		let active = true;
+		const controller = new AbortController();
 		setSkinUrl(null);
 		if (!profileUuid) return;
-		void loadMinecraftProfileSkinUrl(profileUuid).then((url) => {
-			if (active) setSkinUrl(url);
-		});
-		return () => {
-			active = false;
-		};
+		void loadMinecraftProfileSkinUrl(profileUuid, controller.signal).then(
+			(url) => {
+				if (!controller.signal.aborted) setSkinUrl(url);
+			},
+		);
+		return () => controller.abort();
 	}, [profileUuid]);
 
 	return (

@@ -11,6 +11,7 @@ import {
 	adminMinecraftProfileService,
 	adminUserGroupService,
 } from "@/services/adminService";
+import { isRequestCanceled } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import type {
 	AdminUserInfo,
@@ -264,7 +265,7 @@ export function UserDetailPanel({
 	}, [user.id]);
 
 	useEffect(() => {
-		let cancelled = false;
+		const controller = new AbortController();
 		async function loadProfiles() {
 			try {
 				setProfilesLoading(true);
@@ -274,8 +275,9 @@ export function UserDetailPanel({
 						limit: minecraftProfilePageSize,
 						after_id: minecraftProfileCursorStack.at(-1)?.id,
 					},
+					controller.signal,
 				);
-				if (cancelled) return;
+				if (controller.signal.aborted) return;
 				if (
 					page.items.length === 0 &&
 					page.total > 0 &&
@@ -291,31 +293,31 @@ export function UserDetailPanel({
 				setMinecraftProfileTotal(page.total);
 				setMinecraftProfileNextCursor(page.next_cursor ?? null);
 			} catch (error) {
-				if (!cancelled) handleApiError(error);
+				if (!controller.signal.aborted && !isRequestCanceled(error)) {
+					handleApiError(error);
+				}
 			} finally {
-				if (!cancelled) setProfilesLoading(false);
+				if (!controller.signal.aborted) setProfilesLoading(false);
 			}
 		}
 		void loadProfiles();
-		return () => {
-			cancelled = true;
-		};
+		return () => controller.abort();
 	}, [minecraftProfileCursorStack, minecraftProfilePageSize, user.id]);
 
 	useEffect(() => {
-		let cancelled = false;
+		const controller = new AbortController();
 		async function loadGroups() {
 			try {
-				const list = await adminUserGroupService.list();
-				if (!cancelled) setGroups(list);
+				const list = await adminUserGroupService.list(controller.signal);
+				if (!controller.signal.aborted) setGroups(list);
 			} catch (error) {
-				if (!cancelled) handleApiError(error);
+				if (!controller.signal.aborted && !isRequestCanceled(error)) {
+					handleApiError(error);
+				}
 			}
 		}
 		void loadGroups();
-		return () => {
-			cancelled = true;
-		};
+		return () => controller.abort();
 	}, []);
 
 	const runPanelAction = async (

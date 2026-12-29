@@ -4,8 +4,10 @@ import { accountService } from "@/services/accountService";
 
 export default function AccountAuditPage() {
 	const listAuditLogs = useCallback(
-		(query: Parameters<typeof accountService.listAuditLogs>[0]) =>
-			accountService.listAuditLogs(query),
+		(
+			query: Parameters<typeof accountService.listAuditLogs>[0],
+			signal: AbortSignal,
+		) => accountService.listAuditLogs(query, signal),
 		[],
 	);
 

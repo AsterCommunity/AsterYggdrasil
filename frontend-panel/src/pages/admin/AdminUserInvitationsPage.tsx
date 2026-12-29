@@ -131,12 +131,21 @@ export default function AdminUserInvitationsPage() {
 	const { pageSize } = query;
 
 	const loadInvitationsPage = useCallback(
-		async ({ cursor }: { cursor: InvitationCursor | null }) => {
-			const page = await adminUserService.listInvitations({
-				limit: pageSize,
-				after_created_at: cursor?.value,
-				after_id: cursor?.id,
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: InvitationCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await adminUserService.listInvitations(
+				{
+					limit: pageSize,
+					after_created_at: cursor?.value,
+					after_id: cursor?.id,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,

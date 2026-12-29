@@ -91,14 +91,23 @@ export default function AdminTextureLibraryReportsPage() {
 	usePageTitle(t("admin.textureLibraryReportsPage.title"));
 
 	const loadReportPage = useCallback(
-		async ({ cursor }: { cursor: ReportCursor | null }) => {
-			const page = await adminTextureLibraryService.listReports({
-				limit: pageSize,
-				after_created_at: cursor?.value,
-				after_id: cursor?.id,
-				status: status === ALL_VALUE ? undefined : status,
-				reason: reason === ALL_VALUE ? undefined : reason,
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: ReportCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await adminTextureLibraryService.listReports(
+				{
+					limit: pageSize,
+					after_created_at: cursor?.value,
+					after_id: cursor?.id,
+					status: status === ALL_VALUE ? undefined : status,
+					reason: reason === ALL_VALUE ? undefined : reason,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,

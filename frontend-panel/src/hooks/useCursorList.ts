@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getApiErrorMessage } from "@/hooks/useApiError";
+import { isRequestCanceled } from "@/services/http";
 
 export type ManagedCursorListPage<Item, Cursor> = {
 	items: Item[];
@@ -124,7 +125,11 @@ export function useCursorList<Item, Cursor>({
 			setNextCursor(page.nextCursor);
 			return page;
 		} catch (caught) {
-			if (generation !== generationRef.current || !mountedRef.current) {
+			if (
+				generation !== generationRef.current ||
+				!mountedRef.current ||
+				isRequestCanceled(caught)
+			) {
 				return null;
 			}
 			setError(getApiErrorMessage(caught));

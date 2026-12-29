@@ -6,6 +6,7 @@ import {
 	resolveBranding,
 } from "@/lib/branding";
 import { logger } from "@/lib/logger";
+import { ResourceCache } from "@/lib/resourceCache";
 import {
 	readStorageItem,
 	removeStorageItem,
@@ -57,7 +58,10 @@ interface FrontendConfigState {
 	load: (options?: { force?: boolean }) => Promise<void>;
 }
 
-let inFlightLoad: Promise<void> | null = null;
+const frontendConfigCache = new ResourceCache<PublicFrontendConfig>({
+	maxEntries: 1,
+	ttlMs: FRONTEND_CONFIG_REVALIDATE_INTERVAL_MS,
+});
 let lastRevalidationAttemptAt = 0;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -278,6 +282,7 @@ export const useFrontendConfigStore = create<FrontendConfigState>(
 		yggdrasil: initialCachedConfig?.yggdrasil ?? null,
 
 		invalidate: () => {
+			frontendConfigCache.invalidate("current");
 			clearCachedFrontendConfig();
 			lastRevalidationAttemptAt = 0;
 			set({
@@ -296,30 +301,27 @@ export const useFrontendConfigStore = create<FrontendConfigState>(
 
 		load: async ({ force = false } = {}) => {
 			if (shouldSkipRevalidation(force, get().isLoaded)) return;
-			if (inFlightLoad) return inFlightLoad;
-
-			inFlightLoad = (async () => {
-				lastRevalidationAttemptAt = Date.now();
-				try {
-					const config = await frontendConfigService.get();
-					if (!isFrontendConfig(config)) {
-						throw new Error("invalid frontend config response");
-					}
-					writeCachedFrontendConfig(config);
-					set(applyFrontendConfig(config));
-				} catch (error) {
-					logger.warn(
-						"frontend config bootstrap failed, using cached/defaults",
-						error,
-					);
-					if (get().isLoaded) return;
-					set(fallbackState());
-				} finally {
-					inFlightLoad = null;
+			lastRevalidationAttemptAt = Date.now();
+			try {
+				const config = await frontendConfigCache.load(
+					"current",
+					(signal) => frontendConfigService.get(signal),
+					{ force },
+				);
+				if (!isFrontendConfig(config)) {
+					throw new Error("invalid frontend config response");
 				}
-			})();
-
-			return inFlightLoad;
+				writeCachedFrontendConfig(config);
+				set(applyFrontendConfig(config));
+			} catch (error) {
+				frontendConfigCache.invalidate("current");
+				logger.warn(
+					"frontend config bootstrap failed, using cached/defaults",
+					error,
+				);
+				if (get().isLoaded) return;
+				set(fallbackState());
+			}
 		},
 	}),
 );

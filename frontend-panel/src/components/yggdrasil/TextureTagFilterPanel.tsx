@@ -6,6 +6,7 @@ import {
 	TextureTagChips,
 	TextureTagPickerList,
 } from "@/components/yggdrasil/TextureTagList";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { cn } from "@/lib/utils";
 import type {
 	MinecraftTextureTagInfo,
@@ -46,15 +47,11 @@ export function TextureTagFilterPanel({
 }) {
 	const { t } = useTranslation();
 	const [query, setQuery] = useState("");
-	const [debouncedQuery, setDebouncedQuery] = useState("");
+	const debouncedQuery = useDebouncedValue(
+		query.trim(),
+		TAG_FILTER_SEARCH_DEBOUNCE_MS,
+	);
 	const showTypeFilter = textureType !== undefined && onTextureTypeChange;
-
-	useEffect(() => {
-		const timer = window.setTimeout(() => {
-			setDebouncedQuery(query.trim());
-		}, TAG_FILTER_SEARCH_DEBOUNCE_MS);
-		return () => window.clearTimeout(timer);
-	}, [query]);
 
 	useEffect(() => {
 		onSearchQueryChange(debouncedQuery);

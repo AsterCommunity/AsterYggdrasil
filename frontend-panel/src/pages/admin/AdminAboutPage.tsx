@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AsterYggdrasilWordmark } from "@/components/common/AsterYggdrasilWordmark";
 import { DateTimeText } from "@/components/common/DateTimeText";
@@ -8,8 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { config } from "@/config/app";
-import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { cn } from "@/lib/utils";
 import { adminSystemService } from "@/services/adminService";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
@@ -63,27 +62,15 @@ export default function AdminAboutPage() {
 
 	usePageTitle(t("admin.aboutPage.title"));
 
-	const [systemInfo, setSystemInfo] = useState<SystemInfoResponse | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState<string | null>(null);
-
-	const load = useCallback(async () => {
-		setLoading(true);
-		setError(null);
-		try {
-			const nextInfo = await adminSystemService.getInfo();
-			setSystemInfo(nextInfo);
-		} catch (nextError) {
-			setSystemInfo(null);
-			setError(getApiErrorMessage(nextError));
-		} finally {
-			setLoading(false);
-		}
-	}, []);
-
-	useEffect(() => {
-		void load();
-	}, [load]);
+	const {
+		data: systemInfo,
+		error,
+		loading,
+	} = useResourceQuery<SystemInfoResponse>({
+		clearOnError: true,
+		deps: [],
+		load: ({ signal }) => adminSystemService.getInfo(signal),
+	});
 
 	const backendVersion = systemInfo?.version ?? "unknown";
 	const channel = releaseChannel(backendVersion);

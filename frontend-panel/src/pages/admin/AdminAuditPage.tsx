@@ -4,8 +4,10 @@ import { adminAuditService } from "@/services/adminService";
 
 export default function AdminAuditPage() {
 	const listAuditLogs = useCallback(
-		(query: Parameters<typeof adminAuditService.list>[0]) =>
-			adminAuditService.list(query),
+		(
+			query: Parameters<typeof adminAuditService.list>[0],
+			signal: AbortSignal,
+		) => adminAuditService.list(query, signal),
 		[],
 	);
 

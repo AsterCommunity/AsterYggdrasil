@@ -236,7 +236,7 @@ describe("PublicTextureDetailPage", () => {
 
 		expect(
 			yggdrasilServiceMock.getPublicTextureLibraryTexture,
-		).toHaveBeenCalledWith(21);
+		).toHaveBeenCalledWith(21, expect.any(AbortSignal));
 		expect(
 			screen.getByRole("link", { name: "library.backToLibrary" }),
 		).toHaveAttribute("href", "/textures");

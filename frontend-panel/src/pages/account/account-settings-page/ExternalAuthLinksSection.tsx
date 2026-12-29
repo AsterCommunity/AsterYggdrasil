@@ -57,12 +57,21 @@ export function ExternalAuthLinksSection() {
 	const { busyIds } = state;
 
 	const loadLinkPage = useCallback(
-		async ({ cursor }: { cursor: DateTimeIdCursor | null }) => {
-			const page = await externalAuthService.listLinksPage({
-				limit: EXTERNAL_AUTH_LINK_PAGE_SIZE,
-				after_created_at: cursor?.value,
-				after_id: cursor?.id,
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: DateTimeIdCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await externalAuthService.listLinksPage(
+				{
+					limit: EXTERNAL_AUTH_LINK_PAGE_SIZE,
+					after_created_at: cursor?.value,
+					after_id: cursor?.id,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,

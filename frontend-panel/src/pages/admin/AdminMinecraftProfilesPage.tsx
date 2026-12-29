@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	Link,
@@ -29,7 +29,7 @@ import { MinecraftProfileAvatar } from "@/components/yggdrasil/MinecraftProfileA
 import { useAdminUsersByIds } from "@/hooks/useAdminUsersByIds";
 import { handleApiError } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
-import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useDebouncedQueryDraft } from "@/hooks/useDebouncedQueryDraft";
 import {
 	managedPageSizeField,
 	managedStringField,
@@ -70,23 +70,33 @@ export default function AdminMinecraftProfilesPage() {
 	});
 	const { pageSize } = query;
 	const committedQuery = query.query;
-	const [searchDraft, setSearchDraft] = useState(committedQuery);
-	const debouncedSearch = useDebouncedValue(searchDraft, 250);
-
-	useEffect(() => {
-		const trimmed = debouncedSearch.trim();
-		if (trimmed !== committedQuery) {
-			setQuery({ query: trimmed });
-		}
-	}, [committedQuery, debouncedSearch, setQuery]);
+	const {
+		draft: searchDraft,
+		resetDraft: resetSearchDraft,
+		setDraft: setSearchDraft,
+	} = useDebouncedQueryDraft({
+		initial: committedQuery,
+		sourceKey: committedQuery,
+		normalize: (value) => value.trim(),
+		onCommit: (value) => setQuery({ query: value }),
+	});
 
 	const loadProfilePage = useCallback(
-		async ({ cursor }: { cursor: ProfileCursor | null }) => {
-			const page = await adminMinecraftProfileService.list({
-				limit: pageSize,
-				after_id: cursor?.id,
-				query: committedQuery || undefined,
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: ProfileCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await adminMinecraftProfileService.list(
+				{
+					limit: pageSize,
+					after_id: cursor?.id,
+					query: committedQuery || undefined,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,
@@ -110,9 +120,9 @@ export default function AdminMinecraftProfilesPage() {
 	);
 
 	const resetFilters = useCallback(() => {
-		setSearchDraft("");
+		resetSearchDraft();
 		setQuery({ query: "" });
-	}, [setQuery]);
+	}, [resetSearchDraft, setQuery]);
 
 	const pagination = useMemo(
 		() => (

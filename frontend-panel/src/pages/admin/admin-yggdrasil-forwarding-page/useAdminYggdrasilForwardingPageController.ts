@@ -64,25 +64,34 @@ export function useAdminYggdrasilForwardingPageController() {
 		t(`admin.yggdrasilForwarding.sort.${DEFAULT_SORT}`);
 
 	const loadServerPage = useCallback(
-		async ({ cursor }: { cursor: ForwardCursor | null }) => {
-			const page = await adminYggdrasilSessionForwardService.list({
-				limit: pageSize,
-				sort_by: sort,
-				after_enabled:
-					cursor && "call_order" in cursor
-						? cursor.call_order.enabled
-						: undefined,
-				after_priority:
-					cursor && "call_order" in cursor
-						? cursor.call_order.priority
-						: undefined,
-				after_id:
-					cursor && "call_order" in cursor
-						? cursor.call_order.id
-						: cursor && "id" in cursor
-							? cursor.id.id
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: ForwardCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await adminYggdrasilSessionForwardService.list(
+				{
+					limit: pageSize,
+					sort_by: sort,
+					after_enabled:
+						cursor && "call_order" in cursor
+							? cursor.call_order.enabled
 							: undefined,
-			});
+					after_priority:
+						cursor && "call_order" in cursor
+							? cursor.call_order.priority
+							: undefined,
+					after_id:
+						cursor && "call_order" in cursor
+							? cursor.call_order.id
+							: cursor && "id" in cursor
+								? cursor.id.id
+								: undefined,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,

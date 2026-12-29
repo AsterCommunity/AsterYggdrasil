@@ -90,11 +90,17 @@ function normalizeTagKeyword(keyword: string | null | undefined) {
 	return trimmed ? trimmed : undefined;
 }
 
+function read<T>(url: string, signal?: AbortSignal) {
+	return signal ? api.get<T>(url, { signal }) : api.get<T>(url);
+}
+
 function listProfileTextures(
 	uuid: YggdrasilProfileByUuidPath["uuid"],
+	signal?: AbortSignal,
 ): Promise<MinecraftTextureMetadata[]> {
-	return api.get<MinecraftTextureMetadata[]>(
+	return read<MinecraftTextureMetadata[]>(
 		`/me/minecraft-profiles/${uuid}/textures`,
+		signal,
 	);
 }
 
@@ -150,9 +156,12 @@ export const yggdrasilService = {
 			}),
 			{ signal },
 		),
-	listTextureLibraryTagsPage: (params: MinecraftTextureTagQuery = {}) => {
+	listTextureLibraryTagsPage: (
+		params: MinecraftTextureTagQuery = {},
+		signal?: AbortSignal,
+	) => {
 		const keyword = normalizeTagKeyword(params.keyword);
-		return api.get<MinecraftTextureTagPage>(
+		return read<MinecraftTextureTagPage>(
 			withQuery("/me/wardrobe/tags", {
 				limit: params.limit ?? TEXTURE_TAG_PAGE_SIZE,
 				keyword: keyword ?? undefined,
@@ -160,14 +169,18 @@ export const yggdrasilService = {
 				after_name: params.after_name ?? undefined,
 				after_id: params.after_id ?? undefined,
 			}),
+			signal,
 		);
 	},
 	listWardrobeTextureItems: async (
 		params: MinecraftWardrobeTextureQuery = {},
 	) => (await yggdrasilService.listWardrobeTextures(params)).items,
-	listPublicTextureLibraryTags: (params: PublicTextureLibraryTagQuery = {}) => {
+	listPublicTextureLibraryTags: (
+		params: PublicTextureLibraryTagQuery = {},
+		signal?: AbortSignal,
+	) => {
 		const keyword = normalizeTagKeyword(params.keyword);
-		return api.get<PublicTextureLibraryTagPage>(
+		return read<PublicTextureLibraryTagPage>(
 			withQuery("/pub/texture-library/tags", {
 				limit: params.limit ?? TEXTURE_TAG_PAGE_SIZE,
 				keyword: keyword ?? undefined,
@@ -175,10 +188,14 @@ export const yggdrasilService = {
 				after_name: params.after_name ?? undefined,
 				after_id: params.after_id ?? undefined,
 			}),
+			signal,
 		);
 	},
-	listPublicTextureLibraryTextures: (params: PublicTextureLibraryQuery = {}) =>
-		api.get<PublicTextureLibraryPage>(
+	listPublicTextureLibraryTextures: (
+		params: PublicTextureLibraryQuery = {},
+		signal?: AbortSignal,
+	) =>
+		read<PublicTextureLibraryPage>(
 			withQuery("/pub/texture-library/textures", {
 				limit: params.limit,
 				after_updated_at: params.after_updated_at,
@@ -190,10 +207,12 @@ export const yggdrasilService = {
 				tag_ids: params.tag_ids,
 				tag_search_method: params.tag_search_method,
 			}),
+			signal,
 		),
-	getPublicTextureLibraryTexture: (textureId: number) =>
-		api.get<PublicTextureLibraryTextureMetadata>(
+	getPublicTextureLibraryTexture: (textureId: number, signal?: AbortSignal) =>
+		read<PublicTextureLibraryTextureMetadata>(
 			`/pub/texture-library/textures/${textureId}`,
+			signal,
 		),
 	submitTextureLibraryReview: (textureId: number) =>
 		api.post<MinecraftWardrobeTextureMetadata>(

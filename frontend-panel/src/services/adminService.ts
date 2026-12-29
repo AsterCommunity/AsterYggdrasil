@@ -70,6 +70,10 @@ import type {
 } from "@/types/api";
 import { api, downloadFile } from "./http";
 
+function read<T>(url: string, signal?: AbortSignal) {
+	return signal ? api.get<T>(url, { signal }) : api.get<T>(url);
+}
+
 type AdminConfigPath = OperationPath<"get_config">;
 type AdminExternalAuthProviderPath =
 	OperationPath<"admin_get_external_auth_provider">;
@@ -90,8 +94,8 @@ type AdminYggdrasilSessionForwardServerPath =
 	OperationPath<"admin_get_yggdrasil_session_forward_server">;
 
 export const adminAuditService = {
-	list: (params: AdminAuditLogQuery = {}) =>
-		api.get<AuditLogPage>(
+	list: (params: AdminAuditLogQuery = {}, signal?: AbortSignal) =>
+		read<AuditLogPage>(
 			withQuery("/admin/audit-logs", {
 				limit: params.limit,
 				user_id: params.user_id,
@@ -103,6 +107,7 @@ export const adminAuditService = {
 				after_created_at: params.after_created_at,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
 	export: (params: AdminAuditLogExportQuery = {}) =>
 		downloadFile(
@@ -119,31 +124,34 @@ export const adminAuditService = {
 };
 
 export const adminOverviewService = {
-	get: () => api.get<AdminOverview>("/admin/overview"),
+	get: (signal?: AbortSignal) => read<AdminOverview>("/admin/overview", signal),
 };
 
 export const adminSystemService = {
-	getInfo: () => api.get<SystemInfoResponse>("/admin/system-info"),
+	getInfo: (signal?: AbortSignal) =>
+		read<SystemInfoResponse>("/admin/system-info", signal),
 };
 
 export const adminConfigService = {
-	list: (params: ConfigListQuery = {}) =>
-		api.get<SystemConfigPage>(
+	list: (params: ConfigListQuery = {}, signal?: AbortSignal) =>
+		read<SystemConfigPage>(
 			withQuery("/admin/config", {
 				limit: params.limit,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
-	schema: () => api.get<ConfigSchemaItem[]>("/admin/config/schema"),
-	get: (key: AdminConfigPath["key"]) =>
-		api.get<SystemConfig>(`/admin/config/${encodeURIComponent(key)}`),
+	schema: (signal?: AbortSignal) =>
+		read<ConfigSchemaItem[]>("/admin/config/schema", signal),
+	get: (key: AdminConfigPath["key"], signal?: AbortSignal) =>
+		read<SystemConfig>(`/admin/config/${encodeURIComponent(key)}`, signal),
 	set: (key: AdminConfigPath["key"], data: SetConfigRequest) =>
 		api.put<SetConfigResponse, OperationRequestBody<"set_config">>(
 			`/admin/config/${encodeURIComponent(key)}`,
 			data,
 		),
-	templateVariables: () =>
-		api.get<TemplateVariableGroup[]>("/admin/config/template-variables"),
+	templateVariables: (signal?: AbortSignal) =>
+		read<TemplateVariableGroup[]>("/admin/config/template-variables", signal),
 	action: (key: AdminConfigPath["key"], data: ExecuteConfigActionRequest) =>
 		api.post<
 			ExecuteConfigActionResponse,
@@ -179,14 +187,15 @@ export const adminConfigService = {
 };
 
 export const adminTaskService = {
-	list: (params: AdminTaskListQuery = {}) =>
-		api.get<AdminTaskPage>(
+	list: (params: AdminTaskListQuery = {}, signal?: AbortSignal) =>
+		read<AdminTaskPage>(
 			withQuery("/admin/tasks", {
 				limit: params.limit,
 				kind: params.kind,
 				status: params.status,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
 	cleanup: (data: AdminTaskCleanupRequest) =>
 		api.post<RemovedCountResponse, OperationRequestBody<"admin_cleanup_tasks">>(
@@ -200,8 +209,8 @@ export const adminTaskService = {
 };
 
 export const adminTextureLibraryService = {
-	listTextures: (params: AdminTextureLibraryQuery = {}) =>
-		api.get<AdminTextureLibraryPage>(
+	listTextures: (params: AdminTextureLibraryQuery = {}, signal?: AbortSignal) =>
+		read<AdminTextureLibraryPage>(
 			withQuery("/admin/texture-library/textures", {
 				limit: params.limit,
 				after_updated_at: params.after_updated_at,
@@ -215,10 +224,15 @@ export const adminTextureLibraryService = {
 				tag_ids: params.tag_ids,
 				tag_search_method: params.tag_search_method,
 			}),
+			signal,
 		),
-	getTexture: (textureId: AdminTextureLibraryTexturePath["texture_id"]) =>
-		api.get<OperationData<"admin_get_texture_library_texture">>(
+	getTexture: (
+		textureId: AdminTextureLibraryTexturePath["texture_id"],
+		signal?: AbortSignal,
+	) =>
+		read<OperationData<"admin_get_texture_library_texture">>(
 			`/admin/texture-library/textures/${textureId}`,
+			signal,
 		),
 	deleteTexture: (textureId: AdminTextureLibraryTexturePath["texture_id"]) =>
 		api.delete<void>(`/admin/texture-library/textures/${textureId}`),
@@ -246,8 +260,8 @@ export const adminTextureLibraryService = {
 			OperationData<"admin_unpublish_texture_library_texture">,
 			OperationRequestBody<"admin_unpublish_texture_library_texture">
 		>(`/admin/texture-library/rounds/${roundId}/unpublish`, data),
-	listReports: (params: AdminTextureReportQuery = {}) =>
-		api.get<AdminTextureReportPage>(
+	listReports: (params: AdminTextureReportQuery = {}, signal?: AbortSignal) =>
+		read<AdminTextureReportPage>(
 			withQuery("/admin/texture-library/reports", {
 				limit: params.limit,
 				status: params.status,
@@ -256,10 +270,15 @@ export const adminTextureLibraryService = {
 				after_created_at: params.after_created_at,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
-	getReport: (reportId: AdminTextureReportPath["report_id"]) =>
-		api.get<OperationData<"admin_get_texture_library_report">>(
+	getReport: (
+		reportId: AdminTextureReportPath["report_id"],
+		signal?: AbortSignal,
+	) =>
+		read<OperationData<"admin_get_texture_library_report">>(
 			`/admin/texture-library/reports/${reportId}`,
+			signal,
 		),
 	acceptReport: (
 		reportId: AdminTextureReportPath["report_id"],
@@ -277,14 +296,15 @@ export const adminTextureLibraryService = {
 			OperationData<"admin_reject_texture_library_report">,
 			OperationRequestBody<"admin_reject_texture_library_report">
 		>(`/admin/texture-library/reports/${reportId}/reject`, data),
-	listTags: (params: AdminTextureLibraryTagQuery = {}) =>
-		api.get<AdminTextureLibraryTagPage>(
+	listTags: (params: AdminTextureLibraryTagQuery = {}, signal?: AbortSignal) =>
+		read<AdminTextureLibraryTagPage>(
 			withQuery("/admin/texture-library/tags", {
 				limit: params.limit,
 				after_sort_order: params.after_sort_order,
 				after_name: params.after_name,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
 	createTag: (data: CreateMinecraftTextureTagRequest) =>
 		api.post<
@@ -304,8 +324,8 @@ export const adminTextureLibraryService = {
 };
 
 export const adminMinecraftProfileService = {
-	list: (params: AdminMinecraftProfileListQuery = {}) =>
-		api.get<AdminMinecraftProfilePage>(
+	list: (params: AdminMinecraftProfileListQuery = {}, signal?: AbortSignal) =>
+		read<AdminMinecraftProfilePage>(
 			withQuery("/admin/minecraft-profiles", {
 				limit: params.limit,
 				after_id: params.after_id,
@@ -314,17 +334,22 @@ export const adminMinecraftProfileService = {
 				uuid: params.uuid,
 				query: params.query,
 			}),
+			signal,
 		),
-	get: (uuid: string) =>
-		api.get<AdminMinecraftProfileInfo>(`/admin/minecraft-profiles/${uuid}`),
+	get: (uuid: string, signal?: AbortSignal) =>
+		read<AdminMinecraftProfileInfo>(
+			`/admin/minecraft-profiles/${uuid}`,
+			signal,
+		),
 	rename: (uuid: string, data: RenameMinecraftProfileRequest) =>
 		api.put<
 			AdminMinecraftProfileInfo,
 			OperationRequestBody<"admin_rename_minecraft_profile">
 		>(`/admin/minecraft-profiles/${uuid}/name`, data),
-	listTextures: (uuid: string) =>
-		api.get<MinecraftTextureMetadata[]>(
+	listTextures: (uuid: string, signal?: AbortSignal) =>
+		read<MinecraftTextureMetadata[]>(
 			`/admin/minecraft-profiles/${uuid}/textures`,
+			signal,
 		),
 	listByUser: (userId: number, params: AdminUserMinecraftProfileQuery = {}) =>
 		api
@@ -338,12 +363,14 @@ export const adminMinecraftProfileService = {
 	listByUserPage: (
 		userId: number,
 		params: AdminUserMinecraftProfileQuery = {},
+		signal?: AbortSignal,
 	) =>
-		api.get<YggdrasilProfilePage>(
+		read<YggdrasilProfilePage>(
 			withQuery(`/admin/users/${userId}/minecraft-profiles`, {
 				limit: params.limit,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
 	delete: (uuid: string) =>
 		api.delete<void>(`/admin/minecraft-profiles/${uuid}`),
@@ -354,8 +381,8 @@ export const adminMinecraftProfileService = {
 };
 
 export const adminUserService = {
-	list: (params: AdminUserListQuery = {}) =>
-		api.get<AdminUserPage>(
+	list: (params: AdminUserListQuery = {}, signal?: AbortSignal) =>
+		read<AdminUserPage>(
 			withQuery("/admin/users", {
 				limit: params.limit,
 				keyword: params.keyword,
@@ -364,9 +391,10 @@ export const adminUserService = {
 				after_created_at: params.after_created_at,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
-	get: (id: AdminUserPath["id"]) =>
-		api.get<OperationData<"admin_get_user">>(`/admin/users/${id}`),
+	get: (id: AdminUserPath["id"], signal?: AbortSignal) =>
+		read<OperationData<"admin_get_user">>(`/admin/users/${id}`, signal),
 	create: (data: CreateAdminUserRequest) =>
 		api.post<
 			OperationData<"admin_create_user", 201>,
@@ -382,8 +410,8 @@ export const adminUserService = {
 		api.post<OperationData<"admin_revoke_user_sessions">>(
 			`/admin/users/${id}/sessions/revoke`,
 		),
-	listBans: (params: AdminUserBanListQuery = {}) =>
-		api.get<AdminUserBanPage>(
+	listBans: (params: AdminUserBanListQuery = {}, signal?: AbortSignal) =>
+		read<AdminUserBanPage>(
 			withQuery("/admin/user-bans", {
 				limit: params.limit,
 				user_id: params.user_id,
@@ -393,6 +421,7 @@ export const adminUserService = {
 				after_created_at: params.after_created_at,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
 	createBan: (id: AdminUserPath["id"], data: CreateUserBanRequest) =>
 		api.post<
@@ -412,17 +441,22 @@ export const adminUserService = {
 			OperationData<"admin_revoke_user_ban">,
 			OperationRequestBody<"admin_revoke_user_ban">
 		>(`/admin/user-bans/${id}/revoke`, data),
-	listBanEvents: (id: AdminUserBanPath["ban_id"]) =>
-		api.get<OperationData<"admin_list_user_ban_events">>(
+	listBanEvents: (id: AdminUserBanPath["ban_id"], signal?: AbortSignal) =>
+		read<OperationData<"admin_list_user_ban_events">>(
 			`/admin/user-bans/${id}/events`,
+			signal,
 		),
-	listInvitations: (params: AdminUserInvitationQuery = {}) =>
-		api.get<AdminUserInvitationPage>(
+	listInvitations: (
+		params: AdminUserInvitationQuery = {},
+		signal?: AbortSignal,
+	) =>
+		read<AdminUserInvitationPage>(
 			withQuery("/admin/users/invitations", {
 				limit: params.limit,
 				after_created_at: params.after_created_at,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
 	createInvitation: (data: CreateUserInvitationRequest) =>
 		api.post<AdminUserInvitationInfo, CreateUserInvitationRequest>(
@@ -434,9 +468,13 @@ export const adminUserService = {
 };
 
 export const adminUserGroupService = {
-	list: () => api.get<UserGroupInfo[]>("/admin/user-groups"),
-	get: (id: number) =>
-		api.get<OperationData<"admin_get_user_group">>(`/admin/user-groups/${id}`),
+	list: (signal?: AbortSignal) =>
+		read<UserGroupInfo[]>("/admin/user-groups", signal),
+	get: (id: number, signal?: AbortSignal) =>
+		read<OperationData<"admin_get_user_group">>(
+			`/admin/user-groups/${id}`,
+			signal,
+		),
 	create: (data: CreateUserGroupRequest) =>
 		api.post<
 			OperationData<"admin_create_user_group", 201>,
@@ -454,21 +492,27 @@ export const adminUserGroupService = {
 };
 
 export const adminExternalAuthService = {
-	kinds: () =>
-		api.get<ExternalAuthProviderKindInfo[]>(
+	kinds: (signal?: AbortSignal) =>
+		read<ExternalAuthProviderKindInfo[]>(
 			"/admin/external-auth/provider-kinds",
+			signal,
 		),
-	list: (params: AdminExternalAuthProviderListQuery = {}) =>
-		api.get<AdminExternalAuthProviderPage>(
+	list: (
+		params: AdminExternalAuthProviderListQuery = {},
+		signal?: AbortSignal,
+	) =>
+		read<AdminExternalAuthProviderPage>(
 			withQuery("/admin/external-auth/providers", {
 				limit: params.limit,
 				after_display_name: params.after_display_name,
 				after_id: params.after_id,
 			}),
+			signal,
 		),
-	get: (id: AdminExternalAuthProviderPath["id"]) =>
-		api.get<AdminExternalAuthProviderInfo>(
+	get: (id: AdminExternalAuthProviderPath["id"], signal?: AbortSignal) =>
+		read<AdminExternalAuthProviderInfo>(
 			`/admin/external-auth/providers/${id}`,
+			signal,
 		),
 	create: (data: CreateExternalAuthProviderRequest) =>
 		api.post<
@@ -497,8 +541,11 @@ export const adminExternalAuthService = {
 };
 
 export const adminYggdrasilSessionForwardService = {
-	list: (params: AdminYggdrasilSessionForwardServerQuery = {}) =>
-		api.get<AdminYggdrasilSessionForwardServerPage>(
+	list: (
+		params: AdminYggdrasilSessionForwardServerQuery = {},
+		signal?: AbortSignal,
+	) =>
+		read<AdminYggdrasilSessionForwardServerPage>(
 			withQuery("/admin/yggdrasil/session-forward-servers", {
 				limit: params.limit,
 				sort_by: params.sort_by,
@@ -506,10 +553,15 @@ export const adminYggdrasilSessionForwardService = {
 				after_enabled: params.after_enabled,
 				after_priority: params.after_priority,
 			}),
+			signal,
 		),
-	get: (id: AdminYggdrasilSessionForwardServerPath["id"]) =>
-		api.get<AdminYggdrasilSessionForwardServerInfo>(
+	get: (
+		id: AdminYggdrasilSessionForwardServerPath["id"],
+		signal?: AbortSignal,
+	) =>
+		read<AdminYggdrasilSessionForwardServerInfo>(
 			`/admin/yggdrasil/session-forward-servers/${id}`,
+			signal,
 		),
 	create: (data: CreateYggdrasilSessionForwardServerRequest) =>
 		api.post<

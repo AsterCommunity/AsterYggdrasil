@@ -60,6 +60,7 @@ describe("AuditLogPage", () => {
 		await waitFor(() => {
 			expect(listMock).toHaveBeenLastCalledWith(
 				expect.objectContaining({ action: "auth.login" }),
+				expect.any(AbortSignal),
 			);
 		});
 	});
@@ -72,6 +73,7 @@ describe("AuditLogPage", () => {
 		await waitFor(() => {
 			expect(listMock).toHaveBeenLastCalledWith(
 				expect.objectContaining({ action: "auth.login" }),
+				expect.any(AbortSignal),
 			);
 		});
 		expect(search).toBeVisible();
@@ -85,6 +87,7 @@ describe("AuditLogPage", () => {
 		await waitFor(() => {
 			expect(listMock).toHaveBeenLastCalledWith(
 				expect.objectContaining({ action: undefined }),
+				expect.any(AbortSignal),
 			);
 		});
 		expect(search).toBeVisible();
@@ -148,7 +151,7 @@ describe("AuditLogPage", () => {
 
 		expect(await screen.findByText("Esap Display")).toBeInTheDocument();
 		expect(screen.getByText("@esap · #5")).toBeInTheDocument();
-		expect(adminUserGetMock).toHaveBeenCalledWith(5);
+		expect(adminUserGetMock).toHaveBeenCalledWith(5, expect.any(AbortSignal));
 		expect(
 			document.querySelector('img[src*="/admin/avatars/users/5/512"]'),
 		).not.toBeNull();

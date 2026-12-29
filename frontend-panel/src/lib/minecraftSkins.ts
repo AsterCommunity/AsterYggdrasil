@@ -1,5 +1,6 @@
 import { logger } from "@/lib/logger";
 import { adminMinecraftProfileService } from "@/services/adminService";
+import { isRequestCanceled } from "@/services/http";
 import type { MinecraftTextureMetadata } from "@/types/api";
 
 export function findBoundSkinTexture(textures: MinecraftTextureMetadata[]) {
@@ -8,13 +9,20 @@ export function findBoundSkinTexture(textures: MinecraftTextureMetadata[]) {
 	);
 }
 
-export async function loadMinecraftProfileSkinUrl(profileUuid: string) {
+export async function loadMinecraftProfileSkinUrl(
+	profileUuid: string,
+	signal?: AbortSignal,
+) {
 	try {
-		const textures =
-			await adminMinecraftProfileService.listTextures(profileUuid);
+		const textures = await adminMinecraftProfileService.listTextures(
+			profileUuid,
+			signal,
+		);
 		return findBoundSkinTexture(textures)?.url ?? null;
 	} catch (error) {
-		logger.warn("Failed to load Minecraft profile skin avatar", error);
+		if (!isRequestCanceled(error)) {
+			logger.warn("Failed to load Minecraft profile skin avatar", error);
+		}
 		return null;
 	}
 }

@@ -52,12 +52,21 @@ export function useAdminExternalAuthPageController() {
 	const { copy } = useClipboard();
 
 	const loadProviderPage = useCallback(
-		async ({ cursor }: { cursor: ProviderCursor | null }) => {
-			const page = await adminExternalAuthService.list({
-				limit: pageSize,
-				after_display_name: cursor?.value,
-				after_id: cursor?.id,
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: ProviderCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await adminExternalAuthService.list(
+				{
+					limit: pageSize,
+					after_display_name: cursor?.value,
+					after_id: cursor?.id,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,
@@ -76,22 +85,20 @@ export function useAdminExternalAuthPageController() {
 
 	// Provider kinds are static metadata for the whole page; load them once.
 	useEffect(() => {
-		let cancelled = false;
+		const controller = new AbortController();
 		adminExternalAuthService
-			.kinds()
+			.kinds(controller.signal)
 			.then((kinds) => {
-				if (!cancelled) {
+				if (!controller.signal.aborted) {
 					setProviderKinds(sortExternalAuthProviderKinds(kinds));
 				}
 			})
 			.catch((error) => {
-				if (!cancelled) {
+				if (!controller.signal.aborted) {
 					handleApiError(error);
 				}
 			});
-		return () => {
-			cancelled = true;
-		};
+		return () => controller.abort();
 	}, []);
 
 	const updatePagination = useCallback(

@@ -464,13 +464,16 @@ describe("TextureWardrobePage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listTextureLibraryTagsPage,
-			).toHaveBeenLastCalledWith({
-				after_id: undefined,
-				after_name: undefined,
-				after_sort_order: undefined,
-				limit: 30,
-				keyword: "rare",
-			});
+			).toHaveBeenLastCalledWith(
+				{
+					after_id: undefined,
+					after_name: undefined,
+					after_sort_order: undefined,
+					limit: 30,
+					keyword: "rare",
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		await waitFor(() => {
 			expect(within(popover).getByText("Rare Nether")).toBeInTheDocument();
@@ -510,13 +513,16 @@ describe("TextureWardrobePage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listTextureLibraryTagsPage,
-			).toHaveBeenLastCalledWith({
-				after_id: undefined,
-				after_name: undefined,
-				after_sort_order: undefined,
-				limit: 30,
-				keyword: undefined,
-			});
+			).toHaveBeenLastCalledWith(
+				{
+					after_id: undefined,
+					after_name: undefined,
+					after_sort_order: undefined,
+					limit: 30,
+					keyword: undefined,
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		await waitFor(() => {
 			expect(
@@ -554,13 +560,16 @@ describe("TextureWardrobePage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listTextureLibraryTagsPage,
-			).toHaveBeenLastCalledWith({
-				after_id: undefined,
-				after_name: undefined,
-				after_sort_order: undefined,
-				limit: 30,
-				keyword: "rare",
-			});
+			).toHaveBeenLastCalledWith(
+				{
+					after_id: undefined,
+					after_name: undefined,
+					after_sort_order: undefined,
+					limit: 30,
+					keyword: "rare",
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		await waitFor(() => {
 			expect(within(dialog).getByText("Rare Nether")).toBeInTheDocument();
@@ -574,13 +583,16 @@ describe("TextureWardrobePage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listTextureLibraryTagsPage,
-			).toHaveBeenLastCalledWith({
-				after_id: undefined,
-				after_name: undefined,
-				after_sort_order: undefined,
-				limit: 30,
-				keyword: "missing",
-			});
+			).toHaveBeenLastCalledWith(
+				{
+					after_id: undefined,
+					after_name: undefined,
+					after_sort_order: undefined,
+					limit: 30,
+					keyword: "missing",
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		await waitFor(() => {
 			expect(within(dialog).queryByText("Rare Nether")).not.toBeInTheDocument();

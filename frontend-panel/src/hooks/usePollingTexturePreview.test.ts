@@ -366,6 +366,30 @@ describe("usePollingTexturePreview", () => {
 		).not.toBe(previewBeforeSwitch);
 	});
 
+	it("does not retry a request rejected with a cancellation error", async () => {
+		const fetchSpy = stubFetch(() => {
+			throw new DOMException("Aborted", "AbortError");
+		});
+		const { result } = renderHook(() =>
+			usePollingTexturePreview(
+				"/api/v1/pub/texture-previews/hash/a.png",
+				"/textures/skin.png",
+			),
+		);
+
+		await act(async () => {});
+		expect(fetchSpy).toHaveBeenCalledTimes(1);
+		expect(result.current).toEqual({
+			kind: "source",
+			src: "/textures/skin.png",
+		});
+
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(60_000);
+		});
+		expect(fetchSpy).toHaveBeenCalledTimes(1);
+	});
+
 	it("revokes the previous object url and refetches when the preview url changes", async () => {
 		stubFetch(() => jsonResponse(200));
 		const { result, rerender } = renderHook(

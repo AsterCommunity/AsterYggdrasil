@@ -251,7 +251,9 @@ describe("authService", () => {
 		await authService.renamePasskey(7, { name: "Desk Mac" });
 		await authService.deletePasskey(7);
 
-		expect(apiMock.get).toHaveBeenCalledWith("/auth/passkeys?limit=20");
+		expect(apiMock.get).toHaveBeenCalledWith("/auth/passkeys?limit=20", {
+			signal: expect.any(AbortSignal),
+		});
 		expect(apiMock.post).toHaveBeenCalledWith("/auth/passkeys/register/start", {
 			name: "MacBook",
 		});
@@ -301,8 +303,12 @@ describe("authService", () => {
 		const refreshed = await authService.me({ force: true });
 
 		expect(apiMock.get).toHaveBeenCalledTimes(2);
-		expect(apiMock.get).toHaveBeenNthCalledWith(1, "/auth/me");
-		expect(apiMock.get).toHaveBeenNthCalledWith(2, "/auth/me");
+		expect(apiMock.get).toHaveBeenNthCalledWith(1, "/auth/me", {
+			signal: expect.any(AbortSignal),
+		});
+		expect(apiMock.get).toHaveBeenNthCalledWith(2, "/auth/me", {
+			signal: expect.any(AbortSignal),
+		});
 		expect(cached.profile.display_name).toBe("Steve");
 		expect(refreshed.username).toBe("alex");
 	});
@@ -1142,14 +1148,14 @@ describe("externalAuthService", () => {
 			1,
 			"/auth/external-auth/providers?limit=20",
 			{
-				signal: undefined,
+				signal: expect.any(AbortSignal),
 			},
 		);
 		expect(apiMock.get).toHaveBeenNthCalledWith(
 			2,
 			"/auth/external-auth/providers?limit=20",
 			{
-				signal: undefined,
+				signal: expect.any(AbortSignal),
 			},
 		);
 	});
@@ -1176,15 +1182,20 @@ describe("externalAuthService", () => {
 		expect(apiMock.get).toHaveBeenCalledTimes(1);
 
 		const signal = new AbortController().signal;
+		await expect(externalAuthService.listPublic(signal)).resolves.toHaveLength(
+			1,
+		);
+		expect(apiMock.get).toHaveBeenCalledTimes(1);
+
 		apiMock.get.mockResolvedValueOnce(
 			cursorPage([externalAuthProvider({ key: "oidc" })], 20),
 		);
-		await externalAuthService.listPublic(signal);
+		await externalAuthService.listPublic({ force: true, signal });
 
 		expect(apiMock.get).toHaveBeenCalledTimes(2);
 		expect(apiMock.get).toHaveBeenLastCalledWith(
 			"/auth/external-auth/providers?limit=20",
-			{ signal },
+			{ signal: expect.any(AbortSignal) },
 		);
 	});
 

@@ -1,4 +1,4 @@
-import { TtlPromiseCache } from "@/lib/ttlPromiseCache";
+import { ResourceCache } from "@/lib/resourceCache";
 import type {
 	MinecraftTextureTagPage,
 	MinecraftTextureTagQuery,
@@ -7,14 +7,17 @@ import type {
 } from "@/types/api";
 
 export const TEXTURE_TAG_CACHE_TTL_MS = 60_000;
+const TEXTURE_TAG_CACHE_MAX_ENTRIES = 100;
 
 const textureTagCaches = {
-	textureTagPageCache: new TtlPromiseCache<MinecraftTextureTagPage>(
-		TEXTURE_TAG_CACHE_TTL_MS,
-	),
-	publicTextureTagPageCache: new TtlPromiseCache<PublicTextureLibraryTagPage>(
-		TEXTURE_TAG_CACHE_TTL_MS,
-	),
+	textureTagPageCache: new ResourceCache<MinecraftTextureTagPage>({
+		maxEntries: TEXTURE_TAG_CACHE_MAX_ENTRIES,
+		ttlMs: TEXTURE_TAG_CACHE_TTL_MS,
+	}),
+	publicTextureTagPageCache: new ResourceCache<PublicTextureLibraryTagPage>({
+		maxEntries: TEXTURE_TAG_CACHE_MAX_ENTRIES,
+		ttlMs: TEXTURE_TAG_CACHE_TTL_MS,
+	}),
 };
 
 function tagPageCacheKey(params: {
@@ -37,29 +40,30 @@ function tagPageCacheKey(params: {
  * Cache owner for texture-tag lookups shared across pickers (wardrobe and
  * public library tag filters). The yggdrasil service stays a pure adapter;
  * this module is the single explicit home for tag caching: normalized query
- * key, 60s TTL, in-flight deduplication and explicit force refresh.
+ * key, 60s TTL, bounded capacity, in-flight deduplication, consumer
+ * cancellation and explicit force refresh.
  */
 export const textureTagStore = {
 	getTextureTagPage(
 		params: MinecraftTextureTagQuery,
-		loader: () => Promise<MinecraftTextureTagPage>,
-		options: { force?: boolean } = {},
+		loader: (signal: AbortSignal) => Promise<MinecraftTextureTagPage>,
+		options: { force?: boolean; signal?: AbortSignal } = {},
 	) {
-		return textureTagCaches.textureTagPageCache.run(
+		return textureTagCaches.textureTagPageCache.load(
 			tagPageCacheKey(params),
 			loader,
-			Boolean(options.force),
+			options,
 		);
 	},
 	getPublicTextureTagPage(
 		params: PublicTextureLibraryTagQuery,
-		loader: () => Promise<PublicTextureLibraryTagPage>,
-		options: { force?: boolean } = {},
+		loader: (signal: AbortSignal) => Promise<PublicTextureLibraryTagPage>,
+		options: { force?: boolean; signal?: AbortSignal } = {},
 	) {
-		return textureTagCaches.publicTextureTagPageCache.run(
+		return textureTagCaches.publicTextureTagPageCache.load(
 			tagPageCacheKey(params),
 			loader,
-			Boolean(options.force),
+			options,
 		);
 	},
 	clearTextureTagPages() {

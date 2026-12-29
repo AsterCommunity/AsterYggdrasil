@@ -1,6 +1,10 @@
 import { toast } from "sonner";
 import { i18next } from "@/i18n";
-import { ApiError, transportErrorKind } from "@/services/http";
+import {
+	ApiError,
+	isRequestCanceled,
+	transportErrorKind,
+} from "@/services/http";
 import { isApiErrorCode } from "@/types/apiErrorCode";
 
 /**
@@ -74,5 +78,6 @@ export function getApiErrorMessage(error: unknown) {
 }
 
 export function handleApiError(error: unknown) {
+	if (isRequestCanceled(error)) return;
 	toast.error(getApiErrorMessage(error));
 }

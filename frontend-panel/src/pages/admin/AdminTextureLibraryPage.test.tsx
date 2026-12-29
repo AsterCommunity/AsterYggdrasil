@@ -113,12 +113,15 @@ describe("AdminTextureLibraryPage", () => {
 	it("loads paginated administrator texture tags", async () => {
 		await renderPage();
 
-		expect(adminTextureLibraryServiceMock.listTags).toHaveBeenCalledWith({
-			limit: 20,
-			after_id: undefined,
-			after_name: undefined,
-			after_sort_order: undefined,
-		});
+		expect(adminTextureLibraryServiceMock.listTags).toHaveBeenCalledWith(
+			{
+				limit: 20,
+				after_id: undefined,
+				after_name: undefined,
+				after_sort_order: undefined,
+			},
+			expect.any(AbortSignal),
+		);
 		expect(screen.getByText("Featured")).toBeInTheDocument();
 		expect(screen.getByText("#228855")).toBeInTheDocument();
 	});

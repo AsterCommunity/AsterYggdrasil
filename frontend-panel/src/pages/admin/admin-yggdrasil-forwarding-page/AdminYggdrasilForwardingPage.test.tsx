@@ -178,13 +178,16 @@ describe("AdminYggdrasilForwardingPage", () => {
 	it("loads local and remote forwarding servers", async () => {
 		await renderPage();
 
-		expect(adminYggdrasilSessionForwardServiceMock.list).toHaveBeenCalledWith({
-			after_enabled: undefined,
-			after_id: undefined,
-			after_priority: undefined,
-			limit: 20,
-			sort_by: "call_order",
-		});
+		expect(adminYggdrasilSessionForwardServiceMock.list).toHaveBeenCalledWith(
+			{
+				after_enabled: undefined,
+				after_id: undefined,
+				after_priority: undefined,
+				limit: 20,
+				sort_by: "call_order",
+			},
+			expect.any(AbortSignal),
+		);
 		expect(
 			screen.getByText("admin.yggdrasilForwarding.sort.call_order"),
 		).toBeInTheDocument();
@@ -224,13 +227,16 @@ describe("AdminYggdrasilForwardingPage", () => {
 	it("loads the selected sort mode from search params", async () => {
 		await renderPage("/app/admin/yggdrasil-forwarding?sort_by=id");
 
-		expect(adminYggdrasilSessionForwardServiceMock.list).toHaveBeenCalledWith({
-			after_enabled: undefined,
-			after_id: undefined,
-			after_priority: undefined,
-			limit: 20,
-			sort_by: "id",
-		});
+		expect(adminYggdrasilSessionForwardServiceMock.list).toHaveBeenCalledWith(
+			{
+				after_enabled: undefined,
+				after_id: undefined,
+				after_priority: undefined,
+				limit: 20,
+				sort_by: "id",
+			},
+			expect.any(AbortSignal),
+		);
 		expect(
 			screen.getByText("admin.yggdrasilForwarding.sort.id"),
 		).toBeInTheDocument();

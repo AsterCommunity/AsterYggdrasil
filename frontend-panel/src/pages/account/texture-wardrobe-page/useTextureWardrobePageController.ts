@@ -5,6 +5,7 @@ import {
 	useEffect,
 	useMemo,
 	useReducer,
+	useRef,
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +16,7 @@ import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useTextureTagPager } from "@/hooks/useTextureTagPager";
 import { detectMinecraftTextureFromFile } from "@/lib/minecraftTextureDetection";
 import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
+import { isRequestCanceled } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
@@ -265,42 +267,84 @@ export function useTextureWardrobePageController() {
 	const defaultUploadType: MinecraftTextureType =
 		textureTypeFilter === "cape" ? "cape" : "skin";
 
+	const profilesAbortRef = useRef<AbortController | null>(null);
+	const profileSkinUrlsAbortRef = useRef<AbortController | null>(null);
 	const loadProfiles = useCallback(async () => {
+		profilesAbortRef.current?.abort();
+		const controller = new AbortController();
+		profilesAbortRef.current = controller;
 		try {
-			const nextProfiles = await yggdrasilService.listProfiles();
+			const nextProfiles = await yggdrasilService.listProfiles(
+				{},
+				controller.signal,
+			);
+			if (controller.signal.aborted) return;
 			dispatch({ type: "profilesSuccess", profiles: nextProfiles.items });
 		} catch (nextError) {
+			if (isRequestCanceled(nextError)) return;
 			toast.error(getApiErrorMessage(nextError));
+		} finally {
+			if (profilesAbortRef.current === controller) {
+				profilesAbortRef.current = null;
+			}
 		}
 	}, []);
 
+	useEffect(
+		() => () => {
+			profilesAbortRef.current?.abort();
+			profileSkinUrlsAbortRef.current?.abort();
+		},
+		[],
+	);
+
 	useEffect(() => {
 		if (!dialogOpen || profiles.length === 0) return;
-		let cancelled = false;
+		const controller = new AbortController();
+		profileSkinUrlsAbortRef.current?.abort();
+		profileSkinUrlsAbortRef.current = controller;
 		void Promise.all(
 			profiles.map(async (profile) => {
 				try {
 					const url = await profileTextureStore.getProfileSkinTextureUrl(
 						profile.id,
-						() => yggdrasilService.listProfileTextures(profile.id),
+						(requestSignal) =>
+							yggdrasilService.listProfileTextures(profile.id, requestSignal),
+						{ signal: controller.signal },
 					);
 					return [profile.id, url] as const;
-				} catch {
+				} catch (error) {
+					if (isRequestCanceled(error)) throw error;
 					return [profile.id, null] as const;
 				}
 			}),
-		).then((entries) => {
-			if (!cancelled) setProfileSkinUrls(Object.fromEntries(entries));
-		});
+		)
+			.then((entries) => {
+				if (!controller.signal.aborted) {
+					setProfileSkinUrls(Object.fromEntries(entries));
+				}
+			})
+			.catch(() => undefined)
+			.finally(() => {
+				if (profileSkinUrlsAbortRef.current === controller) {
+					profileSkinUrlsAbortRef.current = null;
+				}
+			});
 		return () => {
-			cancelled = true;
+			controller.abort();
+			if (profileSkinUrlsAbortRef.current === controller) {
+				profileSkinUrlsAbortRef.current = null;
+			}
 		};
 	}, [dialogOpen, profiles]);
 
 	const tagPager = useTextureTagPager({
-		loadPage: (params) =>
-			textureTagStore.getTextureTagPage(params, () =>
-				yggdrasilService.listTextureLibraryTagsPage(params),
+		loadPage: (params, signal) =>
+			textureTagStore.getTextureTagPage(
+				params,
+				(requestSignal) =>
+					yggdrasilService.listTextureLibraryTagsPage(params, requestSignal),
+				{ signal },
 			),
 		onError: (error) => toast.error(getApiErrorMessage(error)),
 		retainedTagIds: [...draftTagIds, ...editTagIds],

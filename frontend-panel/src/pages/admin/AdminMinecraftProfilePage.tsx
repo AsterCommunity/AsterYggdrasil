@@ -1,4 +1,10 @@
-import { type FormEvent, useCallback, useEffect, useReducer } from "react";
+import {
+	type FormEvent,
+	useCallback,
+	useEffect,
+	useReducer,
+	useRef,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -40,10 +46,9 @@ import {
 	useAdminReturnTo,
 } from "@/router/returnTo";
 import { adminPaths, adminUserPath } from "@/router/routePaths";
-import {
-	adminMinecraftProfileService,
-	adminUserService,
-} from "@/services/adminService";
+import { adminLookupResource } from "@/services/adminLookupResource";
+import { adminMinecraftProfileService } from "@/services/adminService";
+import { isRequestCanceled } from "@/services/http";
 import type { AdminUserInfo } from "@/types/api";
 
 function parseUuid(value: string | undefined) {
@@ -162,23 +167,34 @@ export default function AdminMinecraftProfilePage() {
 
 	usePageTitle(profile?.name ?? t("admin.minecraftProfilePage.title"));
 
+	const loadAbortRef = useRef<AbortController | null>(null);
 	const load = useCallback(async () => {
+		loadAbortRef.current?.abort();
 		if (!uuid) {
+			loadAbortRef.current = null;
 			dispatch({ type: "setLoading", value: false });
 			return;
 		}
+		const controller = new AbortController();
+		loadAbortRef.current = controller;
 		try {
 			dispatch({ type: "loadStart" });
 			const nextProfile = (await adminMinecraftProfileService.get(
 				uuid,
+				controller.signal,
 			)) as AdminMinecraftProfileInfo;
+			if (controller.signal.aborted) return;
 			const [nextTextures, nextOwnerUser] = await Promise.all([
-				adminMinecraftProfileService.listTextures(uuid),
-				adminUserService.get(nextProfile.user_id).catch((error) => {
-					logger.warn("Failed to load Minecraft profile owner user", error);
-					return null;
-				}),
+				adminMinecraftProfileService.listTextures(uuid, controller.signal),
+				adminLookupResource
+					.getUser(nextProfile.user_id, { signal: controller.signal })
+					.catch((error) => {
+						if (isRequestCanceled(error)) throw error;
+						logger.warn("Failed to load Minecraft profile owner user", error);
+						return null;
+					}),
 			]);
+			if (controller.signal.aborted) return;
 			dispatch({
 				type: "loadSuccess",
 				ownerUser: nextOwnerUser as AdminUserInfo | null,
@@ -186,13 +202,22 @@ export default function AdminMinecraftProfilePage() {
 				textures: nextTextures as MinecraftTextureMetadata[],
 			});
 		} catch (error) {
+			if (controller.signal.aborted || isRequestCanceled(error)) return;
 			handleApiError(error);
 			dispatch({ type: "loadError" });
+		} finally {
+			if (loadAbortRef.current === controller) {
+				loadAbortRef.current = null;
+			}
 		}
 	}, [uuid]);
 
 	useEffect(() => {
 		void load();
+		return () => {
+			loadAbortRef.current?.abort();
+			loadAbortRef.current = null;
+		};
 	}, [load]);
 
 	const skinTexture =

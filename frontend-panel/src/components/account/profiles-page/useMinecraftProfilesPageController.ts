@@ -16,6 +16,7 @@ import { usePendingId } from "@/hooks/usePendingId";
 import { logger } from "@/lib/logger";
 import { detectMinecraftTextureFromFile } from "@/lib/minecraftTextureDetection";
 import { validateMinecraftTextureFile } from "@/lib/minecraftTextureValidation";
+import { isRequestCanceled } from "@/services/http";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useAuthStore } from "@/stores/authStore";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
@@ -121,29 +122,45 @@ export function useMinecraftProfilesPageController() {
 	// a request is in flight must not let the stale response overwrite the
 	// newly selected profile's textures or loading flag.
 	const textureLoadGeneration = useRef(0);
+	const textureAbortRef = useRef<AbortController | null>(null);
+	const profileSkinUrlsAbortRef = useRef<AbortController | null>(null);
+	const wardrobeAbortRef = useRef<AbortController | null>(null);
 	const loadTextures = useCallback(
 		async (uuid: string, options: { force?: boolean } = {}) => {
 			const generation = ++textureLoadGeneration.current;
+			textureAbortRef.current?.abort();
 			if (!uuid) {
+				textureAbortRef.current = null;
 				dispatch({ type: "textures", value: [] });
 				dispatch({ type: "texturesLoading", value: false });
 				return;
 			}
+			const controller = new AbortController();
+			textureAbortRef.current = controller;
 			dispatch({ type: "texturesLoading", value: true });
 			try {
 				const nextTextures = await profileTextureStore.getProfileTextures(
 					uuid,
-					() => yggdrasilService.listProfileTextures(uuid),
-					options,
+					(requestSignal) =>
+						yggdrasilService.listProfileTextures(uuid, requestSignal),
+					{ ...options, signal: controller.signal },
 				);
 				if (generation !== textureLoadGeneration.current) return;
 				dispatch({ type: "textures", value: nextTextures });
 				dispatch({ type: "texturesLoading", value: false });
 			} catch (nextError) {
 				if (generation !== textureLoadGeneration.current) return;
+				if (isRequestCanceled(nextError)) {
+					dispatch({ type: "texturesLoading", value: false });
+					return;
+				}
 				toast.error(getApiErrorMessage(nextError));
 				dispatch({ type: "textures", value: [] });
 				dispatch({ type: "texturesLoading", value: false });
+			} finally {
+				if (textureAbortRef.current === controller) {
+					textureAbortRef.current = null;
+				}
 			}
 		},
 		[dispatch],
@@ -151,31 +168,51 @@ export function useMinecraftProfilesPageController() {
 
 	const loadProfileSkinUrls = useCallback(
 		async (nextProfiles = profiles, options: { force?: boolean } = {}) => {
+			profileSkinUrlsAbortRef.current?.abort();
 			if (nextProfiles.length === 0) {
+				profileSkinUrlsAbortRef.current = null;
 				dispatch({ type: "profileSkinUrls", value: {} });
 				return;
 			}
+			const controller = new AbortController();
+			profileSkinUrlsAbortRef.current = controller;
 			try {
 				const pairs = await Promise.all(
 					nextProfiles.map(async (profile) => [
 						profile.id,
 						await profileTextureStore.getProfileSkinTextureUrl(
 							profile.id,
-							() => yggdrasilService.listProfileTextures(profile.id),
-							options,
+							(requestSignal) =>
+								yggdrasilService.listProfileTextures(profile.id, requestSignal),
+							{ ...options, signal: controller.signal },
 						),
 					]),
 				);
+				if (controller.signal.aborted) return;
 				dispatch({
 					type: "profileSkinUrls",
 					value: Object.fromEntries(pairs),
 				});
 			} catch (nextError) {
+				if (isRequestCanceled(nextError)) return;
 				logger.warn("Failed to load Minecraft profile skin avatars", nextError);
 				dispatch({ type: "profileSkinUrls", value: {} });
+			} finally {
+				if (profileSkinUrlsAbortRef.current === controller) {
+					profileSkinUrlsAbortRef.current = null;
+				}
 			}
 		},
 		[dispatch, profiles],
+	);
+
+	useEffect(
+		() => () => {
+			textureAbortRef.current?.abort();
+			profileSkinUrlsAbortRef.current?.abort();
+			wardrobeAbortRef.current?.abort();
+		},
+		[],
 	);
 
 	useEffect(() => {
@@ -191,20 +228,34 @@ export function useMinecraftProfilesPageController() {
 	const loadWardrobeTextures = useCallback(
 		async (nextTextureType: MinecraftTextureType) => {
 			const generation = ++wardrobeLoadGeneration.current;
+			wardrobeAbortRef.current?.abort();
+			const controller = new AbortController();
+			wardrobeAbortRef.current = controller;
 			dispatch({ type: "wardrobeLoading", value: true });
 			try {
-				const page = await yggdrasilService.listWardrobeTextures({
-					limit: WARDROBE_PICKER_LIMIT,
-					texture_type: nextTextureType,
-				});
+				const page = await yggdrasilService.listWardrobeTextures(
+					{
+						limit: WARDROBE_PICKER_LIMIT,
+						texture_type: nextTextureType,
+					},
+					controller.signal,
+				);
 				if (generation !== wardrobeLoadGeneration.current) return;
 				dispatch({ type: "wardrobeTextures", value: page.items });
 				dispatch({ type: "wardrobeLoading", value: false });
 			} catch (nextError) {
 				if (generation !== wardrobeLoadGeneration.current) return;
+				if (isRequestCanceled(nextError)) {
+					dispatch({ type: "wardrobeLoading", value: false });
+					return;
+				}
 				toast.error(getApiErrorMessage(nextError));
 				dispatch({ type: "wardrobeTextures", value: [] });
 				dispatch({ type: "wardrobeLoading", value: false });
+			} finally {
+				if (wardrobeAbortRef.current === controller) {
+					wardrobeAbortRef.current = null;
+				}
 			}
 		},
 		[dispatch],

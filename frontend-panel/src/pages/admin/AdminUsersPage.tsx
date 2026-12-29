@@ -1,12 +1,5 @@
 import type { FormEvent } from "react";
-import {
-	useCallback,
-	useEffect,
-	useMemo,
-	useReducer,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useMemo, useReducer, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	Link,
@@ -40,7 +33,7 @@ import { handleApiError } from "@/hooks/useApiError";
 import { useClipboard } from "@/hooks/useClipboard";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { useCursorList } from "@/hooks/useCursorList";
-import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useDebouncedQueryDraft } from "@/hooks/useDebouncedQueryDraft";
 import {
 	managedEnumField,
 	managedPageSizeField,
@@ -53,6 +46,7 @@ import { usePendingId } from "@/hooks/usePendingId";
 import { inviteUserSchema } from "@/lib/validation";
 import { adminReturnToState } from "@/router/returnTo";
 import { adminPaths, adminUserPath } from "@/router/routePaths";
+import { adminLookupResource } from "@/services/adminLookupResource";
 import { adminUserService } from "@/services/adminService";
 import type {
 	AdminUserInfo,
@@ -99,10 +93,6 @@ const USER_EMAIL_STANDINGS = [
 ] as const satisfies readonly UserEmailStanding[];
 
 type UserCursor = { id: number; value: string };
-
-type KeywordState =
-	| { source: "url" }
-	| { source: "user"; draft: string; lastSubmitted: string | null };
 
 function createInviteForm(): CreateUserInvitationRequest {
 	return { email: "" };
@@ -177,64 +167,17 @@ function useAdminUsersPageController() {
 		setSearchParams,
 	});
 	const { keyword: committedKeyword, pageSize, role, status, standing } = query;
-	// The keyword filter models "where does the draft come from" as a
-	// discriminated union: the source tag and its value travel together, so
-	// the illegal combination "source says url but the draft holds user
-	// text" is unrepresentable. The url branch carries no payload — the URL
-	// itself is the store — so adopting an externally navigated keyword is
-	// just a tag flip and the old draft-sync effect is gone.
-	//
-	// Only user edits start the debounce pipeline: the URL stays the source
-	// of truth for external navigation (deep links, back/forward), otherwise
-	// a mount-time empty draft would overwrite a restored `?keyword=...`
-	// filter. `lastSubmitted` is the debounced keyword the page last pushed
-	// into the URL; while the user branch is live, a committedKeyword equal
-	// to it is our own commit landing, and anything else is external
-	// navigation that must retire the branch before the stale draft can
-	// push the old keyword back over the navigated one.
-	const [keywordState, setKeywordState] = useState<KeywordState>({
-		source: "url",
+	const {
+		draft: keywordDraft,
+		resetDraft: resetKeywordDraft,
+		setDraft: setKeywordDraft,
+	} = useDebouncedQueryDraft({
+		delayMs: 250,
+		initial: committedKeyword,
+		sourceKey: committedKeyword,
+		normalize: (value) => value.trim(),
+		onCommit: (value) => setQuery({ keyword: value }),
 	});
-	const keywordDraft =
-		keywordState.source === "user" ? keywordState.draft : committedKeyword;
-	const debouncedKeyword = useDebouncedValue(keywordDraft, 250);
-	// The URL serializes the keyword trimmed, so the commit bookkeeping
-	// (dedup against lastSubmitted, trim-equality guard) works in the same
-	// normalized space; the raw draft is only preserved for the input.
-	const debouncedCommitted = debouncedKeyword.trim();
-	useEffect(() => {
-		if (keywordState.source !== "user") return;
-		if (keywordState.lastSubmitted === debouncedCommitted) return;
-		// Only submit a value the debounce has settled onto the current
-		// draft: a navigation landing before the settle (or a leftover
-		// debounce value from a retired draft) must not reach the URL.
-		if (debouncedKeyword !== keywordState.draft) return;
-		if (debouncedCommitted === committedKeyword) return;
-		// A committedKeyword change that has not been reconciled yet owns
-		// the URL first (external navigation, or our previous commit
-		// landing); skip this commit and let reconciliation settle the
-		// source before any new push.
-		if (lastReconciledKeywordRef.current !== committedKeyword) return;
-		setKeywordState({ ...keywordState, lastSubmitted: debouncedCommitted });
-		setQuery({ keyword: debouncedCommitted });
-	}, [
-		committedKeyword,
-		debouncedCommitted,
-		debouncedKeyword,
-		keywordState,
-		setQuery,
-	]);
-	// Keystrokes only mutate the draft, so reconciliation is gated on the
-	// committed value actually changing.
-	const lastReconciledKeywordRef = useRef(committedKeyword);
-	useEffect(() => {
-		if (lastReconciledKeywordRef.current === committedKeyword) return;
-		lastReconciledKeywordRef.current = committedKeyword;
-		if (keywordState.source !== "user") return;
-		if (committedKeyword === keywordState.lastSubmitted) return;
-		// External navigation: adopt the URL keyword and drop the stale draft.
-		setKeywordState({ source: "url" });
-	}, [committedKeyword, keywordState]);
 
 	const { pending: submitting, runWithPending } = usePendingAction();
 	const { pendingId: deletingId, runWithPending: runDeletion } =
@@ -243,16 +186,25 @@ function useAdminUsersPageController() {
 		usePendingId<number>();
 
 	const loadUserPage = useCallback(
-		async ({ cursor }: { cursor: UserCursor | null }) => {
-			const page = await adminUserService.list({
-				keyword: committedKeyword,
-				limit: pageSize,
-				after_created_at: cursor?.value,
-				after_id: cursor?.id,
-				role: role === "__all__" ? undefined : role,
-				status: status === "__all__" ? undefined : status,
-				standing: standing === "__all__" ? undefined : standing,
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: UserCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await adminUserService.list(
+				{
+					keyword: committedKeyword,
+					limit: pageSize,
+					after_created_at: cursor?.value,
+					after_id: cursor?.id,
+					role: role === "__all__" ? undefined : role,
+					status: status === "__all__" ? undefined : status,
+					standing: standing === "__all__" ? undefined : standing,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,
@@ -272,6 +224,7 @@ function useAdminUsersPageController() {
 			try {
 				if (target.id !== 1) {
 					await adminUserService.delete(target.id);
+					adminLookupResource.invalidateUser(target.id);
 					toast.success(t("admin.users.deleted"));
 				}
 				await list.reload();
@@ -342,13 +295,7 @@ function useAdminUsersPageController() {
 				standingOptions={standingOptions}
 				status={status}
 				statusOptions={statusOptions}
-				onKeywordChange={(value) => {
-					setKeywordState((current) =>
-						current.source === "user"
-							? { ...current, draft: value }
-							: { source: "user", draft: value, lastSubmitted: null },
-					);
-				}}
+				onKeywordChange={setKeywordDraft}
 				onRoleChange={(value) => {
 					setQuery({
 						role: (value as UserFilterValue<UserRole> | null) ?? "__all__",
@@ -366,7 +313,7 @@ function useAdminUsersPageController() {
 					});
 				}}
 				onResetFilters={() => {
-					setKeywordState({ source: "url" });
+					resetKeywordDraft();
 					setQuery({
 						keyword: "",
 						role: "__all__",
@@ -379,8 +326,10 @@ function useAdminUsersPageController() {
 		[
 			activeFilterCount,
 			keywordDraft,
+			resetKeywordDraft,
 			role,
 			roleOptions,
+			setKeywordDraft,
 			setQuery,
 			standing,
 			standingOptions,

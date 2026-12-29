@@ -177,7 +177,10 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listWardrobeTextures,
-			).toHaveBeenLastCalledWith({ limit: 50, texture_type: "skin" });
+			).toHaveBeenLastCalledWith(
+				{ limit: 50, texture_type: "skin" },
+				expect.any(AbortSignal),
+			);
 		});
 	});
 
@@ -210,7 +213,10 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listWardrobeTextures,
-			).toHaveBeenLastCalledWith({ limit: 50, texture_type: "cape" });
+			).toHaveBeenLastCalledWith(
+				{ limit: 50, texture_type: "cape" },
+				expect.any(AbortSignal),
+			);
 		});
 	});
 
@@ -365,6 +371,7 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		await waitFor(() => {
 			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenCalledWith(
 				"profile-one",
+				expect.any(AbortSignal),
 			);
 		});
 	});
@@ -408,6 +415,7 @@ describe("MinecraftProfilesPage texture dialogs", () => {
 		await waitFor(() => {
 			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenCalledWith(
 				"profile-one",
+				expect.any(AbortSignal),
 			);
 		});
 	});

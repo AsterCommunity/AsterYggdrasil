@@ -48,9 +48,12 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 	);
 
 	const tagPager = useTextureTagPager({
-		loadPage: (params) =>
-			textureTagStore.getPublicTextureTagPage(params, () =>
-				yggdrasilService.listPublicTextureLibraryTags(params),
+		loadPage: (params, signal) =>
+			textureTagStore.getPublicTextureTagPage(
+				params,
+				(requestSignal) =>
+					yggdrasilService.listPublicTextureLibraryTags(params, requestSignal),
+				{ signal },
 			),
 		onError: (error) => toast.error(getApiErrorMessage(error)),
 		retainedTagIds: draftTagIds,
@@ -65,20 +68,29 @@ export function usePublicTextureLibraryController(defaultPageSize: number) {
 	} = tagPager;
 
 	const loadTexturePage = useCallback(
-		async ({ cursor }: { cursor: TextureListCursor | null }) => {
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: TextureListCursor | null;
+			signal: AbortSignal;
+		}) => {
 			// The search box is relevance-ranked text search (`q`); its cursor
 			// carries the rank of the last item.
-			const page = await yggdrasilService.listPublicTextureLibraryTextures({
-				limit: pageSize,
-				after_updated_at: cursor?.value,
-				after_id: cursor?.id,
-				after_rank: cursor?.rank ?? undefined,
-				q: debouncedQuery || undefined,
-				texture_type: textureType === "all" ? undefined : textureType,
-				tag_ids: selectedTagIds.length > 0 ? selectedTagIds : undefined,
-				tag_search_method:
-					selectedTagIds.length > 0 ? tagSearchMethod : undefined,
-			});
+			const page = await yggdrasilService.listPublicTextureLibraryTextures(
+				{
+					limit: pageSize,
+					after_updated_at: cursor?.value,
+					after_id: cursor?.id,
+					after_rank: cursor?.rank ?? undefined,
+					q: debouncedQuery || undefined,
+					texture_type: textureType === "all" ? undefined : textureType,
+					tag_ids: selectedTagIds.length > 0 ? selectedTagIds : undefined,
+					tag_search_method:
+						selectedTagIds.length > 0 ? tagSearchMethod : undefined,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,

@@ -80,12 +80,21 @@ export function SecurityPasskeysSection() {
 	const { withRecentSignIn, reverifyDialog } = useRecentSignIn();
 
 	const loadPasskeyPage = useCallback(
-		async ({ cursor }: { cursor: { id: number; value: string } | null }) => {
-			const page = await authService.listPasskeysPage({
-				limit: PASSKEY_PAGE_SIZE,
-				after_created_at: cursor?.value,
-				after_id: cursor?.id,
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: { id: number; value: string } | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await authService.listPasskeysPage(
+				{
+					limit: PASSKEY_PAGE_SIZE,
+					after_created_at: cursor?.value,
+					after_id: cursor?.id,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,
