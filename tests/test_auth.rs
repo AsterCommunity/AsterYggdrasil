@@ -294,9 +294,22 @@ where
     (softpasskey, passkey_body["data"].clone())
 }
 
-async fn passkey_login_start<S, B, E>(
+async fn passkey_login_start<S, B, E>(app: &S) -> (String, RequestChallengeResponse)
+where
+    S: actix_web::dev::Service<
+            actix_http::Request,
+            Response = actix_web::dev::ServiceResponse<B>,
+            Error = E,
+        >,
+    B: MessageBody,
+    E: std::fmt::Debug,
+{
+    passkey_login_start_with_body(app, serde_json::json!({})).await
+}
+
+async fn passkey_login_start_with_body<S, B, E>(
     app: &S,
-    identifier: Option<&str>,
+    payload: Value,
 ) -> (String, RequestChallengeResponse)
 where
     S: actix_web::dev::Service<
@@ -307,10 +320,6 @@ where
     B: MessageBody,
     E: std::fmt::Debug,
 {
-    let payload = match identifier {
-        Some(identifier) => serde_json::json!({ "identifier": identifier }),
-        None => serde_json::json!({}),
-    };
     let req = crate::common::request::post()
         .uri("/api/v1/auth/passkeys/login/start")
         .insert_header(("Host", "localhost:8080"))

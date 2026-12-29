@@ -1590,8 +1590,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Begins a passkey login, returning a WebAuthn assertion challenge scoped to
-         *     the optional identifier and conditional-mediation mode.
+         * Begins a passkey login, returning a WebAuthn assertion challenge; the passkey
+         *     the browser selects decides the account, and `conditional` selects the
+         *     conditional-mediation mode.
          */
         post: operations["start_passkey_login"];
         delete?: never;
@@ -6623,11 +6624,6 @@ export interface components {
              *     (autofill) instead of an explicit modal.
              */
             conditional?: boolean | null;
-            /**
-             * @description Optional username or email hint; discovery of the credential stays
-             *     resident-key based.
-             */
-            identifier?: string | null;
         };
         /** @description Start of a WebAuthn (discoverable credential) login ceremony. */
         PasskeyLoginStartResp: {

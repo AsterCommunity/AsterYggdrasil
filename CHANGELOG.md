@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Passkey sign-in treats the passkey as the source of truth** — The sign-in form's identifier no longer takes part in passkey login. `POST /api/v1/auth/passkeys/login/start` no longer accepts an `identifier` field in `PasskeyLoginStartReq` (breaking: removed from the OpenAPI schema and generated SDK), and the finish step no longer compares the account against one; the passkey's user handle and credential decide the account, matching AsterDrive and the passkey-first model of GitHub and Google. A form holding another username or email no longer turns a valid passkey into `401 auth.credentials_failed`, and the login page sends an empty payload for passkey sign-in. (#372)
 - **authlib-injector metadata identity** — `meta.implementationVersion` is now the fixed implementation identifier `1.0.0` instead of `CARGO_PKG_VERSION`, so unauthenticated callers can no longer fingerprint the running release. `meta.implementationName` comes from the new runtime setting `yggdrasil_implementation_name` (default `AsterYggdrasil`, in the `yggdrasil.metadata` category with admin form label and description); deployments that omit it see the same value as before. The zh/en developer docs and docs site now describe `implementationVersion` as fixed rather than the service version and document the new setting. (#363)
 
 ## [v0.1.0-beta.5] - 2026-12-29

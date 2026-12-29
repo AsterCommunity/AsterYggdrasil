@@ -277,15 +277,11 @@ describe("authService", () => {
 		apiMock.post.mockResolvedValueOnce({ expires_in: 3600 });
 		const { authService } = await import("./authService");
 
-		await authService.startPasskeyLogin({
-			conditional: false,
-			identifier: "steve",
-		});
+		await authService.startPasskeyLogin({ conditional: false });
 		await authService.finishPasskeyLogin("flow-2", { id: "credential-2" });
 
 		expect(apiMock.post).toHaveBeenCalledWith("/auth/passkeys/login/start", {
 			conditional: false,
-			identifier: "steve",
 		});
 		expect(apiMock.post).toHaveBeenCalledWith("/auth/passkeys/login/finish", {
 			credential: { id: "credential-2" },

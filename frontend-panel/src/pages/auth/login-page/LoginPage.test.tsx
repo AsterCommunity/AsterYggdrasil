@@ -27,6 +27,31 @@ const landingMock = vi.hoisted(() => ({
 
 vi.mock("@/lib/landing", () => landingMock);
 
+const webAuthnMock = vi.hoisted(() => {
+	class WebAuthnUnsupportedError extends Error {
+		constructor() {
+			super("WebAuthn is not supported by this browser");
+			this.name = "WebAuthnUnsupportedError";
+		}
+	}
+
+	class WebAuthnCancelledError extends Error {
+		constructor(message = "WebAuthn ceremony was cancelled") {
+			super(message);
+			this.name = "WebAuthnCancelledError";
+		}
+	}
+
+	return {
+		getPasskeyCredential: vi.fn(),
+		isWebAuthnSupported: vi.fn(),
+		WebAuthnCancelledError,
+		WebAuthnUnsupportedError,
+	};
+});
+
+vi.mock("@/lib/webauthn", () => webAuthnMock);
+
 const toastMock = vi.hoisted(() => ({
 	error: vi.fn(),
 	success: vi.fn(),
@@ -126,6 +151,31 @@ describe("LoginPage", () => {
 		externalAuthServiceMock.startAuthAlias.mockResolvedValue({
 			authorization_url: "https://example.com/oauth",
 		});
+		webAuthnMock.isWebAuthnSupported.mockReturnValue(false);
+		webAuthnMock.getPasskeyCredential.mockResolvedValue({ id: "credential-1" });
+		authServiceMock.startPasskeyLogin.mockResolvedValue({
+			flow_id: "flow-passkey",
+			public_key: { publicKey: { challenge: "challenge" } },
+		});
+	});
+
+	it("signs in with a passkey without sending the form identifier", async () => {
+		webAuthnMock.isWebAuthnSupported.mockReturnValue(true);
+		renderLoginPage();
+
+		fireEvent.change(await screen.findByLabelText("login.identifier"), {
+			target: { value: "someone-else@example.com" },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "login.tabPasskey" }));
+		fireEvent.click(screen.getByRole("button", { name: "login.passkeyLogin" }));
+
+		await waitFor(() =>
+			expect(authServiceMock.finishPasskeyLogin).toHaveBeenCalledWith(
+				"flow-passkey",
+				{ id: "credential-1" },
+			),
+		);
+		expect(authServiceMock.startPasskeyLogin).toHaveBeenCalledWith({});
 	});
 
 	it("shows a welcome toast after password login succeeds", async () => {

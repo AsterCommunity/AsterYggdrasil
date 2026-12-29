@@ -288,15 +288,15 @@ pub async fn delete_passkey(
         (status = 429, description = "Per-IP auth rate limit"),
     ),
 )]
-/// Begins a passkey login, returning a WebAuthn assertion challenge scoped to
-/// the optional identifier and conditional-mediation mode.
+/// Begins a passkey login, returning a WebAuthn assertion challenge; the passkey
+/// the browser selects decides the account, and `conditional` selects the
+/// conditional-mediation mode.
 pub async fn start_passkey_login(
     state: web::Data<AppState>,
     req: HttpRequest,
     body: web::Json<PasskeyLoginStartReq>,
 ) -> Result<HttpResponse> {
     tracing::debug!(
-        has_identifier = body.identifier.is_some(),
         conditional = body.conditional.unwrap_or(false),
         "auth passkey login start request received"
     );
@@ -307,12 +307,7 @@ pub async fn start_passkey_login(
         &req,
         RequestSourceMode::OptionalWhenPresent,
     )?;
-    let resp = passkey::start_login(
-        state.get_ref(),
-        body.identifier.as_deref(),
-        body.conditional.unwrap_or(false),
-    )
-    .await?;
+    let resp = passkey::start_login(state.get_ref(), body.conditional.unwrap_or(false)).await?;
     tracing::debug!(flow_id = %resp.flow_id, "auth passkey login start request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(resp)))
 }

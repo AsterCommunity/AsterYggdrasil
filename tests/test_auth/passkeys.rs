@@ -15,7 +15,7 @@ async fn auth_passkey_login_start_rejects_missing_public_site_url_with_config_er
         .uri("/api/v1/auth/passkeys/login/start")
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
-        .set_json(serde_json::json!({ "identifier": "admin" }))
+        .set_json(serde_json::json!({}))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
@@ -65,7 +65,7 @@ async fn auth_passkey_login_start_rejects_insecure_public_site_url_with_config_e
         .uri("/api/v1/auth/passkeys/login/start")
         .insert_header(("Host", "example.com"))
         .insert_header(("Origin", "http://example.com"))
-        .set_json(serde_json::json!({ "identifier": "admin" }))
+        .set_json(serde_json::json!({}))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
@@ -107,7 +107,7 @@ async fn auth_passkey_register_login_and_replay_protection() {
     assert_eq!(body["data"]["items"].as_array().unwrap().len(), 1);
     assert_eq!(body["data"]["items"][0]["name"], "Laptop");
 
-    let (flow_id, challenge) = passkey_login_start(&app, Some("admin")).await;
+    let (flow_id, challenge) = passkey_login_start(&app).await;
     assert!(challenge.public_key.allow_credentials.is_empty());
     let (challenge, user_handle) = allow_test_passkey_credential(challenge, &stored_passkey);
     let mut credential = softpasskey
@@ -161,7 +161,7 @@ async fn auth_passkey_login_audits_a_counter_regression_and_still_refuses() {
 
     // First login: the soft authenticator's counter moves 0 -> 1 and the stored credential
     // follows it, so the counter check below starts from a genuinely advanced state.
-    let (flow_id, challenge) = passkey_login_start(&app, Some("admin")).await;
+    let (flow_id, challenge) = passkey_login_start(&app).await;
     let (challenge, user_handle) = allow_test_passkey_credential(challenge, &stored_passkey);
     let mut credential = softpasskey
         .do_authentication(Url::parse(TEST_BROWSER_ORIGIN).unwrap(), challenge)
@@ -198,7 +198,7 @@ async fn auth_passkey_login_audits_a_counter_regression_and_still_refuses() {
     .await
     .expect("tampered passkey should update");
 
-    let (flow_id, challenge) = passkey_login_start(&app, Some("admin")).await;
+    let (flow_id, challenge) = passkey_login_start(&app).await;
     let (challenge, user_handle) = allow_test_passkey_credential(challenge, &after_first_login);
     let mut credential = softpasskey
         .do_authentication(Url::parse(TEST_BROWSER_ORIGIN).unwrap(), challenge)
@@ -271,11 +271,10 @@ async fn auth_passkey_conditional_login_preserves_mediation() {
     assert_eq!(body["code"], AsterErrorCode::Success.as_str());
 }
 
-/// The pinned email identifier is normalized the same way the stored address was at
-/// registration: a case-mistyped form of the account's address matches, while a foreign or
-/// unparsable address never does.
+/// The passkey is the source of truth: an identifier in the start body names no account,
+/// and the assertion signs in the account the passkey belongs to.
 #[actix_web::test]
-async fn auth_passkey_login_matches_a_case_mistyped_email_identifier() {
+async fn auth_passkey_login_signs_in_the_passkey_account_regardless_of_identifier() {
     let state = common::setup_with_memory_cache().await;
     configure_passkey_public_site_url(&state);
     let app = create_test_app!(state.clone());
@@ -290,7 +289,11 @@ async fn auth_passkey_login_matches_a_case_mistyped_email_identifier() {
         .expect("stored passkey lookup should succeed")
         .expect("stored passkey should exist");
 
-    let (flow_id, challenge) = passkey_login_start(&app, Some("Admin@Example.COM")).await;
+    let (flow_id, challenge) = passkey_login_start_with_body(
+        &app,
+        serde_json::json!({ "identifier": "other@example.com" }),
+    )
+    .await;
     let (challenge, user_handle) = allow_test_passkey_credential(challenge, &stored_passkey);
     let mut credential = softpasskey
         .do_authentication(Url::parse(TEST_BROWSER_ORIGIN).unwrap(), challenge)
@@ -300,13 +303,24 @@ async fn auth_passkey_login_matches_a_case_mistyped_email_identifier() {
 
     let resp = passkey_login_finish(&app, &flow_id, credential).await;
     assert_eq!(resp.status(), 200);
-    assert!(common::extract_cookie(&resp, "ygg-access").is_some());
+    let login_access = common::extract_cookie(&resp, "ygg-access").expect("access cookie missing");
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], AsterErrorCode::Success.as_str());
+
+    let req = crate::common::request::get()
+        .uri("/api/v1/auth/me")
+        .insert_header(("Cookie", common::access_cookie_header(&login_access)))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["username"], "admin");
+    assert_eq!(body["data"]["email"], "admin@example.com");
 }
 
+/// An assertion that does not verify against the flow's challenge is refused with 401.
 #[actix_web::test]
-async fn auth_passkey_login_rejects_a_foreign_or_unparsable_email_identifier() {
+async fn auth_passkey_login_rejects_an_invalid_assertion() {
     let state = common::setup_with_memory_cache().await;
     configure_passkey_public_site_url(&state);
     let app = create_test_app!(state.clone());
@@ -321,24 +335,21 @@ async fn auth_passkey_login_rejects_a_foreign_or_unparsable_email_identifier() {
         .expect("stored passkey lookup should succeed")
         .expect("stored passkey should exist");
 
-    for identifier in ["other@example.com", "not-an-email@"] {
-        let (flow_id, challenge) = passkey_login_start(&app, Some(identifier)).await;
-        let (challenge, user_handle) = allow_test_passkey_credential(challenge, &stored_passkey);
-        let mut credential = softpasskey
-            .do_authentication(Url::parse(TEST_BROWSER_ORIGIN).unwrap(), challenge)
-            .expect("soft passkey authentication should succeed");
-        credential.response.user_handle = Some(user_handle.as_bytes().to_vec());
-        let credential = serde_json::to_value(credential).expect("credential should serialize");
+    let (flow_id, _challenge) = passkey_login_start(&app).await;
+    let (_other_flow, other_challenge) = passkey_login_start(&app).await;
+    let (other_challenge, user_handle) =
+        allow_test_passkey_credential(other_challenge, &stored_passkey);
+    let mut credential = softpasskey
+        .do_authentication(Url::parse(TEST_BROWSER_ORIGIN).unwrap(), other_challenge)
+        .expect("soft passkey authentication should succeed");
+    credential.response.user_handle = Some(user_handle.as_bytes().to_vec());
+    let credential = serde_json::to_value(credential).expect("credential should serialize");
 
-        let resp = passkey_login_finish(&app, &flow_id, credential).await;
-        assert_eq!(resp.status(), 401, "{identifier}");
-        assert!(
-            common::extract_cookie(&resp, "ygg-access").is_none(),
-            "{identifier}"
-        );
-        let body: Value = test::read_body_json(resp).await;
-        assert_eq!(body["code"], AsterErrorCode::AuthCredentialsFailed.as_str());
-    }
+    let resp = passkey_login_finish(&app, &flow_id, credential).await;
+    assert_eq!(resp.status(), 401);
+    assert!(common::extract_cookie(&resp, "ygg-access").is_none());
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::AuthCredentialsFailed.as_str());
 }
 
 #[actix_web::test]
@@ -357,7 +368,7 @@ async fn auth_passkey_login_policy_disables_start_and_finish_without_deleting_cr
         .expect("stored passkey lookup should succeed")
         .expect("registered passkey should remain stored");
 
-    let (flow_id, challenge) = passkey_login_start(&app, Some("admin")).await;
+    let (flow_id, challenge) = passkey_login_start(&app).await;
     let (challenge, user_handle) = allow_test_passkey_credential(challenge, &stored_passkey);
     let mut credential = softpasskey
         .do_authentication(Url::parse(TEST_BROWSER_ORIGIN).unwrap(), challenge)
@@ -376,7 +387,7 @@ async fn auth_passkey_login_policy_disables_start_and_finish_without_deleting_cr
         .insert_header(("Host", "localhost:8080"))
         .insert_header(("Origin", TEST_BROWSER_ORIGIN))
         .peer_addr("127.0.0.1:12345".parse().unwrap())
-        .set_json(serde_json::json!({ "identifier": "admin" }))
+        .set_json(serde_json::json!({}))
         .to_request();
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 403);

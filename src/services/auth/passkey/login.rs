@@ -15,7 +15,6 @@ use aster_forge_auth::sign_in::{FirstFactor, PasskeyVerification};
 use aster_forge_cache::CacheExt;
 use aster_forge_db::clock::WaitBound;
 use aster_forge_utils::numbers::u32_to_i64;
-use aster_forge_validation::email::NormalizedEmail;
 use serde::Serialize;
 use webauthn_rs::prelude::{PublicKeyCredential, RequestChallengeResponse, WebauthnError};
 
@@ -60,7 +59,6 @@ pub(super) async fn store_login_challenge(
 ) {
     tracing::debug!(
         flow_id,
-        has_identifier = challenge.identifier.is_some(),
         ttl_secs = PASSKEY_CHALLENGE_TTL_SECS,
         "storing passkey login challenge"
     );
@@ -85,11 +83,7 @@ pub(super) async fn take_login_challenge(
             tracing::debug!(flow_id, "passkey login challenge expired or missing");
             AsterError::auth_token_invalid("passkey login challenge expired")
         })?;
-    tracing::debug!(
-        flow_id,
-        has_identifier = challenge.identifier.is_some(),
-        "took passkey login challenge"
-    );
+    tracing::debug!(flow_id, "took passkey login challenge");
     Ok(challenge)
 }
 
@@ -109,69 +103,27 @@ fn parse_login_credential(value: serde_json::Value) -> Result<PublicKeyCredentia
     )
 }
 
-fn normalize_login_identifier(identifier: Option<&str>) -> Option<String> {
-    identifier
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
-}
-
-/// Whether the passkey's account is the one the sign-in named. Usernames are canonical
-/// lowercase ASCII, so a name matches whatever its case. The stored email is normalized at
-/// registration and change, so an email identifier is parsed the same way before comparing:
-/// a case-mistyped address still matches, and one that cannot parse never does.
-fn ensure_login_identifier_matches(account: &Account, identifier: &str) -> Result<()> {
-    let matches = if identifier.contains('@') {
-        NormalizedEmail::parse(identifier)
-            .map(|email| email.into_string() == account.email())
-            .unwrap_or(false)
-    } else {
-        account.username().eq_ignore_ascii_case(identifier)
-    };
-    if matches {
-        Ok(())
-    } else {
-        Err(AsterError::auth_invalid_credentials(
-            "passkey does not match requested identifier",
-        ))
-    }
-}
-
-/// Begins a discoverable-credential login. The optional `identifier`
-/// (username or email) pins the finish step to that account; `conditional`
-/// keeps browser autofill mediation enabled. Requires passkey login to be
-/// enabled by policy.
+/// Begins a discoverable-credential login. The passkey the browser selects decides the
+/// account; `conditional` keeps browser autofill mediation enabled. Requires passkey login
+/// to be enabled by policy.
 pub async fn start_login(
     state: &impl SharedRuntimeState,
-    identifier: Option<&str>,
     conditional: bool,
 ) -> Result<PasskeyLoginStartResp> {
-    tracing::debug!(
-        has_identifier = identifier.is_some_and(|value| !value.trim().is_empty()),
-        conditional,
-        "starting passkey login"
-    );
+    tracing::debug!(conditional, "starting passkey login");
     ensure_passkey_login_enabled(state)?;
     let webauthn = build_webauthn(state)?;
     let (mut options, auth_state) = webauthn
         .start_discoverable_authentication()
         .map_err(webauthn_error)?;
-    let challenge = PasskeyAuthenticationChallenge {
-        identifier: normalize_login_identifier(identifier),
-        state: auth_state,
-    };
+    let challenge = PasskeyAuthenticationChallenge { state: auth_state };
     if !conditional {
         options.mediation = None;
     }
 
     let flow_id = new_flow_id();
     store_login_challenge(state, &flow_id, &challenge).await;
-    tracing::debug!(
-        flow_id,
-        conditional,
-        has_identifier = challenge.identifier.is_some(),
-        "started passkey login"
-    );
+    tracing::debug!(flow_id, conditional, "started passkey login");
     Ok(PasskeyLoginStartResp {
         flow_id,
         public_key: serialize_login_options(&options)?,
@@ -187,7 +139,7 @@ pub(super) struct AssertedPasskey {
 }
 
 /// Verifies the assertion `credential` for the login challenge `flow_id`: resolves the credential
-/// to a stored passkey, enforces the pinned identifier and user verification, and updates the
+/// to a stored passkey, verifies the assertion and user verification, and updates the
 /// credential's counter/backup state. An assertion whose signature counter fell back or stalled
 /// (a possible credential clone) is recorded in the audit log before the standing refusal.
 /// Requires passkey login to be enabled by policy.
@@ -238,9 +190,6 @@ pub(super) async fn verify_assertion(
         )
         .await?
         .ok_or_else(|| AsterError::auth_invalid_credentials("passkey not found"))?;
-    if let Some(identifier) = challenge.identifier.as_deref() {
-        ensure_login_identifier_matches(&account, identifier)?;
-    }
     let mut stored = passkey_from_json(&passkey.credential)?;
     let result =
         match webauthn.finish_discoverable_authentication_v2(&credential, challenge.state, &stored)
@@ -337,9 +286,8 @@ pub(super) async fn verify_assertion(
     })
 }
 
-/// Completes a passkey login: verifies the assertion (the pinned identifier, the account's
-/// status and activation, user verification, the credential's counter and backup state) and
-/// issues a fresh session.
+/// Completes a passkey login: verifies the assertion (the account's status and activation,
+/// user verification, the credential's counter and backup state) and issues a fresh session.
 pub async fn finish_login(
     state: &impl SharedRuntimeState,
     flow_id: &str,
