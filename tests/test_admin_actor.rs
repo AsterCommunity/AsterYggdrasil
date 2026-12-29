@@ -476,7 +476,10 @@ where
 {
     let (status, refused) = call(app, operator, method, uri, body).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{method} {uri}: {refused}");
-    assert_eq!(refused["code"], "forbidden", "{method} {uri}");
+    assert_eq!(
+        refused["code"], "user.management_forbidden",
+        "{method} {uri}"
+    );
 }
 
 async fn texture_exists(state: &AppState, id: i64) -> bool {

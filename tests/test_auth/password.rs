@@ -26,7 +26,7 @@ async fn auth_register_requires_username_at_least_four_characters() {
     assert_eq!(resp.status(), 400);
 
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
+    assert_eq!(body["code"], AsterErrorCode::AuthUsernameInvalid.as_str());
 }
 
 #[actix_web::test]
@@ -52,7 +52,7 @@ async fn auth_register_enforces_username_policy_boundaries() {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), 400, "{username} should be rejected");
         let body: Value = test::read_body_json(resp).await;
-        assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
+        assert_eq!(body["code"], AsterErrorCode::AuthUsernameInvalid.as_str());
     }
 
     let req = crate::common::request::post()
@@ -171,7 +171,7 @@ async fn admin_create_user_uses_auth_username_and_password_policy() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
+    assert_eq!(body["code"], AsterErrorCode::AuthUsernameInvalid.as_str());
 
     let req = crate::common::request::post()
         .uri("/api/v1/admin/users")
@@ -689,10 +689,35 @@ async fn auth_change_password_needs_the_current_password_only_when_the_account_h
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::ValidationFieldRequired.as_str()
+    );
 
     // Nothing was written: the original password still signs in.
     let (status, body, _access, _refresh, _csrf) =
         login_session_with_body!(app, "admin", "password1234");
     assert_eq!(status, 200, "{body}");
+}
+
+#[actix_web::test]
+async fn auth_register_rejects_invalid_email_with_its_code() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let _ = setup_admin!(app);
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/auth/register")
+        .peer_addr("127.0.0.1:12345".parse().unwrap())
+        .insert_header(("Origin", TEST_BROWSER_ORIGIN))
+        .set_json(serde_json::json!({
+            "username": "emailcheck",
+            "email": "not-an-email",
+            "password": "password1234"
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], AsterErrorCode::AuthEmailInvalid.as_str());
 }

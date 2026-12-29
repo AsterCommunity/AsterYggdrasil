@@ -1,5 +1,10 @@
 {
+	"passkey_challenge_expired": "The passkey challenge has expired. Try again.",
+	"passkey_challenge_invalid": "The passkey challenge is invalid. Try again.",
+	"passkey_credential_exists": "This passkey is already registered.",
+	"passkey_credential_invalid": "The passkey credential is invalid.",
 	"passkey_name_invalid": "Passkey name is invalid.",
 	"passkey_name_too_long": "Passkey name is too long.",
-	"passkey_not_discoverable": "The browser or security key did not create a discoverable credential. Use a passkey-capable device or browser."
+	"passkey_not_discoverable": "The browser or security key did not create a discoverable credential. Use a passkey-capable device or browser.",
+	"passkey_not_found": "Passkey was not found."
 }

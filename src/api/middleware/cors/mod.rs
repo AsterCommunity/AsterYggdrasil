@@ -13,8 +13,8 @@ use actix_web::{
     dev::{Service, ServiceRequest, ServiceResponse, Transform},
     web,
 };
-use aster_forge_middleware::cors::CorsMiddlewareError;
 use aster_forge_middleware::cors::actix::{RuntimeCors as ForgeRuntimeCors, RuntimeCorsConfig};
+use aster_forge_middleware::cors::{CorsMiddlewareError, CorsMiddlewareErrorKind};
 use futures::future::Ready;
 
 use self::constants::{ALLOWED_HEADERS, ALLOWED_METHODS, EXPOSE_HEADERS};
@@ -68,5 +68,14 @@ fn is_cors_exempt_path(path: &str) -> bool {
 }
 
 fn map_cors_error(error: CorsMiddlewareError) -> Error {
-    AsterError::validation_error(error.message()).into()
+    match error.kind() {
+        CorsMiddlewareErrorKind::InvalidRequest => AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::ValidationRequestOriginInvalid,
+            error.message(),
+        ),
+        CorsMiddlewareErrorKind::InvalidResponse | CorsMiddlewareErrorKind::InvalidPolicy => {
+            AsterError::internal_error(error.message())
+        }
+    }
+    .into()
 }

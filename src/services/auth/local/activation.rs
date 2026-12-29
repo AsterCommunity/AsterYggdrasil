@@ -102,9 +102,10 @@ where
 /// A request the flows refused before queueing it.
 pub(super) fn request_refused(refused: RequestRefused) -> AsterError {
     match refused {
-        RequestRefused::Malformed => {
-            AsterError::validation_error("the username or address is malformed")
-        }
+        RequestRefused::Malformed => AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::AuthIdentifierInvalid,
+            "the username or address is malformed",
+        ),
         RequestRefused::NoPublicOrigin => AsterError::public_site_url_required(),
         RequestRefused::WorkerStopped => {
             AsterError::runtime_unavailable_retryable("the mail worker is not running")

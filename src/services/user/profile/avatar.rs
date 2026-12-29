@@ -176,7 +176,12 @@ async fn current_profile<S: DatabaseRuntimeState>(
 ) -> Result<account_profile::Model> {
     account_profile_repo::find_by_id(state.writer_db(), user_id)
         .await?
-        .ok_or_else(|| AsterError::record_not_found(format!("profile of user #{user_id}")))
+        .ok_or_else(|| {
+            AsterError::record_not_found_code(
+                AsterErrorCode::UserProfileNotFound,
+                format!("profile of user #{user_id}"),
+            )
+        })
 }
 
 fn validate_avatar_size(size: u32) -> Result<u32> {

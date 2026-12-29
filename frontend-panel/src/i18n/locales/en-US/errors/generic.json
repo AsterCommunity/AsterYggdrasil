@@ -16,5 +16,8 @@
 	"runtime_unavailable": "Runtime service is temporarily unavailable.",
 	"storage_error": "Storage service is temporarily unavailable.",
 	"unexpected_error": "Something went wrong. Please try again later.",
-	"validation_failed": "The submitted value did not pass validation."
+	"validation_cursor_invalid": "Pagination parameters are invalid. Refresh the list and try again.",
+	"validation_field_required": "This field is required.",
+	"validation_query_too_long": "Search text is too long. Shorten it and try again.",
+	"validation_request_origin_invalid": "The request origin is invalid."
 }

@@ -40,10 +40,18 @@ pub struct AdminTextureLibraryTextureQuery {
     /// username and display name, matched as one case-insensitive substring.
     /// When set, results are ordered by relevance (display name, then tag,
     /// then uploader match), then newest first; blank means no search.
-    #[validate(length(max = 96, message = "q must not exceed 96 characters"))]
+    #[validate(length(
+        max = 96,
+        code = "validation.query_too_long",
+        message = "q must not exceed 96 characters"
+    ))]
     pub q: Option<String>,
     /// Free-text search keyword (max 96 characters).
-    #[validate(length(max = 96, message = "keyword must not exceed 96 characters"))]
+    #[validate(length(
+        max = 96,
+        code = "validation.query_too_long",
+        message = "keyword must not exceed 96 characters"
+    ))]
     pub keyword: Option<String>,
     /// Restrict results to one texture type (e.g. skin, cape).
     pub texture_type: Option<MinecraftTextureType>,
@@ -53,7 +61,11 @@ pub struct AdminTextureLibraryTextureQuery {
     pub published: Option<bool>,
     /// Comma-separated texture tag IDs (max 16) to filter by.
     #[serde(default, deserialize_with = "deserialize_tag_id_sequence")]
-    #[validate(length(max = 16, message = "tag_ids must not contain more than 16 items"))]
+    #[validate(length(
+        max = 16,
+        code = "texture_library.too_many_tags",
+        message = "tag_ids must not contain more than 16 items"
+    ))]
     pub tag_ids: Vec<i64>,
     /// How the tag filters combine (any or all).
     #[serde(default)]
@@ -79,7 +91,11 @@ pub struct AdminTextureReportQuery {
     /// Restrict results to one report reason.
     pub reason: Option<MinecraftTextureReportReason>,
     /// Restrict results to reports of a single texture.
-    #[validate(range(min = 1, message = "texture_id must be positive"))]
+    #[validate(range(
+        min = 1,
+        code = "texture_report.texture_id_invalid",
+        message = "texture_id must be positive"
+    ))]
     pub texture_id: Option<i64>,
     /// Datetime-id cursor: created timestamp of the previous page.
     pub after_created_at: Option<DateTime<Utc>>,

@@ -37,7 +37,7 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 
 | 字段 | 应该怎么用 |
 | --- | --- |
-| `code` | **稳定字符串错误码**。前端、脚本和第三方客户端都用它做业务判断；成功时是 `success`。新码可能增加，已有码的值不会变。 |
+| `code` | **稳定字符串错误码**。前端、脚本和第三方客户端都用它做业务判断；成功时是 `success`。新码会随版本增加；1.0 之前可能用更细的码替换粗粒度码，升级时以本表为准。 |
 | `msg` | 给人看的说明。不要用它做代码分支，也不要当翻译 key。 |
 | `error.retryable` | 是否建议稍后重试。`true` 不代表一定成功，只表示这个失败更像临时的。没有重试语义的失败会省略整个 `error` 字段。 |
 
@@ -57,7 +57,10 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | 错误码 | 含义 | 怎么处理 |
 | --- | --- | --- |
 | `bad_request` | 请求参数或请求体不合法 | 检查请求格式；脚本调用对照 API 文档 |
-| `validation.failed` | 字段级校验失败 | 看 `msg` 里指出的字段，改正后重试 |
+| `validation.field_required` | 必填字段为空 | 补全必填字段后重试 |
+| `validation.query_too_long` | 搜索或筛选关键词过长 | 缩短关键词后重试 |
+| `validation.cursor_invalid` | 分页游标参数不完整或不合法 | 去掉游标重新翻页，或按上一页返回的 `next_cursor` 原样提交 |
+| `validation.request_origin_invalid` | 请求来源（Origin）无效 | 从站点页面重新发起请求，检查反向代理和 CORS 配置 |
 | `request.malformed` | 请求体无法解析（如 JSON 格式错误） | 检查请求体编码和 Content-Type |
 | `request.payload_too_large` | 请求体超过大小限制 | 减小请求体；代理层同步调大 body 限制 |
 | `not_found` | 资源不存在 | 确认标识是否正确、是否已被删除 |
@@ -80,6 +83,8 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `auth.registration_disabled` | 站点关闭了自助注册 | 让管理员创建账号或发邀请 |
 | `auth.password_policy_failed` | 密码不满足策略要求 | 按提示换一个更强的密码 |
 | `auth.current_password_required` | 敏感操作需要先验证当前密码 | 输入当前密码后重试 |
+| `auth.username_invalid` | 用户名格式不合法 | 使用 4-16 位字母、数字、下划线或连字符 |
+| `auth.email_invalid` | 邮箱地址格式不合法 | 检查邮箱拼写后重试 |
 | `auth.username_exists` | 用户名已被占用 | 换一个用户名 |
 | `auth.email_exists` | 邮箱已被占用 | 换邮箱，或走密码重置找回账号 |
 | `auth.email_blocked` | 邮箱在站点的封禁名单里 | 联系管理员确认或换邮箱 |
@@ -119,6 +124,8 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `auth.csrf_missing` | 请求缺少 CSRF 凭据 | 刷新页面重新操作；脚本要带上 CSRF 头 |
 | `auth.csrf_invalid` | CSRF 校验不通过 | 刷新页面重新操作；别跨标签页复用旧表单 |
 | `auth.passkey_login_disabled` | 管理员关闭了 Passkey 登录 | 改用密码或外部登录 |
+| `auth.identifier_invalid` | 用户名或邮箱无法解析 | 检查输入的用户名或邮箱格式 |
+| `auth.request_source_untrusted` | 请求来源不受信任（HTTP 403） | 从站点页面重新操作；嵌入式客户端检查 Origin/Referer |
 
 ### 权限
 
@@ -135,6 +142,11 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `passkey.name_invalid` | Passkey 名称不合法 | 改名后重试 |
 | `passkey.name_too_long` | Passkey 名称太长 | 缩短名称 |
 | `passkey.not_discoverable` | 浏览器或安全密钥没有创建可发现凭据 | 换支持 Passkey 的设备或浏览器，重新添加 |
+| `passkey.not_found` | Passkey 不存在 | 确认 Passkey 是否已被删除 |
+| `passkey.credential_exists` | 该 Passkey 已经注册 | 直接使用已注册的 Passkey |
+| `passkey.credential_invalid` | 浏览器返回的 Passkey 凭据无效 | 重试；仍失败时换浏览器或设备 |
+| `passkey.challenge_invalid` | Passkey 挑战与当前用户不匹配或无效 | 重新发起 Passkey 流程 |
+| `passkey.challenge_expired` | Passkey 挑战已过期（HTTP 401） | 重新发起 Passkey 登录或注册 |
 
 ### 邮件
 
@@ -144,6 +156,8 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `mail.delivery_failed` | SMTP 投递失败（HTTP 503，可重试） | 管理员发测试邮件核对 SMTP 配置和日志 |
 | `mail.template_invalid` | 邮件模板内容不合法 | 管理员在后台修正模板 |
 | `mail.outbox_not_found` | 查询的 outbox 记录不存在 | 确认记录标识；可能已被保留期清理 |
+| `mail.address_invalid` | 邮箱地址无效 | 检查收件地址后重试 |
+| `mail.message_invalid` | 邮件内容无效 | 管理员检查邮件模板或消息内容 |
 
 ### 外部认证
 
@@ -158,6 +172,13 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `external_auth.callback_failed` | 提供方回调处理失败 | 重试一次；仍失败时管理员查日志 |
 | `external_auth.identity_conflict` | 该外部身份已绑定到其他账号 | 先解绑旧账号，再绑定当前账号 |
 | `external_auth.callback_redirect_uri_required` | 该流程要求提供回调跳转地址 | 按接入文档带上 redirect 参数 |
+| `external_auth.invalid_input` | 外部登录输入无效 | 检查请求参数后重新发起登录 |
+| `external_auth.issuer_url_not_configurable` | 该 provider 使用固定端点，不能配置 issuer URL | 管理员移除 issuer URL 配置 |
+| `external_auth.provider_options_invalid` | provider 选项与类型不匹配 | 管理员检查 provider 选项配置 |
+| `external_auth.display_name_invalid` | provider 显示名称无效 | 使用 1-128 字节的非空名称 |
+| `external_auth.client_id_invalid` | client ID 无效 | 填写非空且不超过 255 字节的 client ID |
+| `external_auth.return_path_invalid` | 登录后跳转路径过长 | 缩短 `return_path` 到 2048 字节以内 |
+| `external_auth.link_not_found` | 外部登录绑定不存在 | 刷新账号安全页确认绑定状态 |
 
 ### 运行时配置
 
@@ -170,6 +191,8 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `config.action_not_found` | config action 不存在 | 核对 action 名称（如 `rotate_yggdrasil_signature_key`） |
 | `config.action_invalid` | action 参数不合法 | 按 action 文档补全参数 |
 | `config.action_failed` | action 执行失败 | 看返回说明和服务日志 |
+| `config.value_type_invalid` | 配置值类型与该键不匹配 | 按该键的值类型提交（如字符串、布尔、列表） |
+| `config.signature_key_action_required` | Yggdrasil 签名密钥不能直接修改 | 使用 `rotate_yggdrasil_signature_key` action 轮换 |
 | `config.public_site_url_required` | 该功能需要先配置 `public_site_url`（HTTP 500） | 管理员在后台设置公开站点地址 |
 | `config.public_site_url_invalid` | 已配置的站点地址不合法（Passkey 等功能依赖合法来源） | 管理员把 `public_site_url` 改成客户端可达的 http/https 地址 |
 | `frontend_config.unavailable` | 前端 bootstrap 配置暂时取不到 | 刷新页面；持续出现时管理员查日志 |
@@ -184,7 +207,9 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `task.retry_not_allowed` | 该任务不能重试（如仍在运行或已成功） | 只对失败或已取消的任务重试 |
 | `task.cleanup_failed` | 历史任务清理失败 | 管理员查日志；缩小清理范围重试 |
 | `task.lease_conflict` | 任务租约冲突，别处已在处理 | 不要重复提交；去 `管理后台 -> 任务` 看最新状态 |
+| `task.cleanup_filter_invalid` | 任务清理条件包含不允许的状态 | 只按允许清理的终态过滤后重试 |
 | `permission.not_registered` | 引用了未注册的权限标识 | 核对 scope 拼写；只使用后台展示的内置权限 |
+| `permission.not_admin_area` | 该权限标识不是管理后台权限，不能授予 operator | 只授予管理后台展示的 admin-area scope |
 
 ### 玩家档案
 
@@ -202,6 +227,16 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | 错误码 | 含义 | 怎么处理 |
 | --- | --- | --- |
 | `user_ban.not_found` | 封禁记录不存在 | 核对记录；可能已过期或被撤销（见[能力封禁](/admin/user-bans/)） |
+| `user.not_found` | 用户或目标账号不存在 | 确认账号是否已被删除 |
+| `user.profile_not_found` | 用户资料记录不存在 | 联系管理员检查账号数据 |
+| `user.display_name_too_long` | 显示名称超过 64 个字符 | 缩短显示名称后保存 |
+| `user.management_forbidden` | 当前账号无权管理目标账号（HTTP 403） | 使用正确角色或管理员账号操作 |
+| `user.change_refused` | 账号变更被拒绝（HTTP 403） | 检查操作者权限与目标账号角色 |
+| `user.last_admin_protected` | 最后一个有效管理员不能被禁用、降级或删除（HTTP 403） | 先保留另一个有效管理员 |
+| `user.email_standing_conflict` | 邮箱证明状态不能与邮箱地址或激活状态在同一请求中修改 | 拆成两个请求分别修改 |
+| `user_invitation.not_found` | 邀请不存在 | 核对邀请 ID；可能已过期或被清理 |
+| `user_invitation.not_pending` | 邀请不在待接受状态 | 只撤销/处理待接受的邀请 |
+| `user_invitation.issue_refused` | 邀请签发被策略拒绝（HTTP 403） | 确认当前账号是否有邀请权限 |
 | `user_ban.already_active` | 已有覆盖相同 scope 的有效封禁 | 先更新或撤销原记录，不要新建 |
 | `user_ban.not_active` | 目标封禁不在生效状态 | 只更新或撤销当前有效的封禁 |
 | `user_ban.duration_invalid` | 过期时间不晚于开始时间 | 修正时间范围 |
@@ -210,6 +245,7 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `user_group.not_found` | 用户组不存在 | 核对组 ID |
 | `user_group.name_invalid` | 组名不合法 | 换一个组名 |
 | `user_group.name_taken` | 组名已被使用 | 换一个组名 |
+| `user_group.quota_invalid` | 配额上限超出可存储范围 | 使用非负且在允许范围内的整数 |
 | `user_group.default_protected` | 默认用户组受保护 | 默认组的关键属性不能改；新建组实现自定义上限 |
 | `user_group.not_empty` | 用户组还有成员，不能删除 | 先移出成员或转移，再删除 |
 
@@ -228,6 +264,7 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `minecraft_texture.storage_failed` | 材质写对象存储失败 | 管理员查对象存储后端和日志 |
 | `minecraft_texture.bind_conflict` | 绑定冲突 | 刷新后重试；确认槽位状态 |
 | `minecraft_texture.limit_exceeded` | 达到用户组的材质数量上限 | 清理不用的材质，或让管理员调整用户组上限 |
+| `minecraft_texture.upload_expired` | 上传预留已过期 | 重新上传材质 |
 
 ### 材质：衣柜
 
@@ -249,7 +286,10 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `texture_library.tag_name_invalid` | 标签名不合法 | 按规则换名 |
 | `texture_library.tag_color_invalid` | 标签颜色不合法 | 使用合法颜色值 |
 | `texture_library.tag_name_taken` | 标签名已被使用 | 换一个标签名 |
+| `texture_library.too_many_tags` | 标签数量超过 16 个 | 减少到 16 个标签以内 |
+| `texture_library.tag_filter_invalid` | 标签筛选条件无效（如非正整数 ID） | 只传正整数标签 ID |
 | `texture_library.texture_not_found` | 公共库中不存在该材质 | 确认材质 ID 和当前发布状态 |
+| `texture_library.round_not_found` | 公共库审核轮次不存在 | 刷新列表后重试 |
 | `texture_library.disabled` | 公共材质库功能已关闭 | 管理员可在后台开启（见[材质库与预览](/reference/config/runtime/texture-library/)） |
 | `texture_library.texture_not_pending` | 材质不在待审核状态 | 只对待审核提交做审核操作 |
 | `texture_library.texture_not_published` | 材质不在已发布状态 | 只对已发布材质做下架等操作 |
@@ -265,6 +305,23 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `texture_report.message_invalid` | 举报说明不合法 | 补全说明后提交 |
 | `texture_report.not_found` | 举报记录不存在 | 核对记录；可能已处理或被清理 |
 | `texture_report.not_pending` | 举报不在待处理状态 | 只对待处理举报做成立或驳回 |
+| `texture_report.texture_id_invalid` | 举报查询中的材质 ID 无效 | 传入正整数材质 ID |
+
+### Yggdrasil 会话转发
+
+| 错误码 | 含义 | 怎么处理 |
+| --- | --- | --- |
+| `session_forward.not_found` | 转发服务器不存在 | 核对服务器 ID；可能已被删除 |
+| `session_forward.display_name_invalid` | 转发服务器显示名称无效 | 使用 1-128 字节的非空名称 |
+| `session_forward.base_url_invalid` | 上游地址无效 | 填写合法的 http/https 上游地址，不带查询串或 fragment |
+| `session_forward.base_url_taken` | 上游地址已被其他转发服务器使用 | 换一个上游地址 |
+| `session_forward.base_url_immutable` | 内置转发服务器的上游地址不能修改 | 内置服务器地址固定，不需要改 |
+| `session_forward.endpoint_kind_immutable` | 内置转发服务器的端点类型不能修改 | 内置服务器类型固定 |
+| `session_forward.texture_forward_not_allowed` | 本地转发服务器不能启用材质转发 | 保持材质转发关闭，或使用远程服务器 |
+| `session_forward.builtin_delete_forbidden` | 内置转发服务器不能删除 | 只能删除远程转发服务器 |
+| `session_forward.priority_invalid` | 优先级超出允许范围 | 按表单范围填写优先级 |
+| `session_forward.weight_invalid` | 权重超出允许范围 | 按表单范围填写权重 |
+| `session_forward.timeout_invalid` | 超时时间超出允许范围 | 按表单范围填写超时毫秒数 |
 
 ### 头像
 

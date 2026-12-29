@@ -753,7 +753,10 @@ async fn auth_setup_rejects_invalid_public_site_url_before_creating_user() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::ConfigValidationFailed.as_str()
+    );
     assert!(
         common::accounts::account_by_identifier(&state, "admin")
             .await

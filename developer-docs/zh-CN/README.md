@@ -182,7 +182,7 @@ Audit entry 应包含结构化 details 和 presentation metadata。前端优先�
 { "code": "success", "msg": "", "data": {} }
 ```
 
-客户端可见失败暴露稳定的 `AsterErrorCode`。错误码已经覆盖 auth、external auth、mail、config、audit log、task、Minecraft profile、Minecraft texture、wardrobe、passkey、avatar 和 frontend config。
+客户端可见失败暴露稳定的 `AsterErrorCode`。错误码覆盖 auth、validation、external auth、mail、config、audit log、task、Minecraft profile、Minecraft texture、wardrobe、公共材质库与举报、passkey、用户、邀请、会话转发、avatar 和 frontend config。DTO 校验规则通过 `ValidationError.code` 携带同一套码（多字段混合校验失败回退 `bad_request`）；新的失败路径返回具体码，不再回落到通用码。
 
 Yggdrasil/authlib-injector 协议端点是例外：它们按协议返回状态码、字段和错误体，不包项目 envelope。协议错误映射留在 `crates/aster_yggdrasil_protocol/src/error.rs`，由 `src/api/routes/yggdrasil.rs` 周边的路由层落成响应，不要污染全局错误系统。
 

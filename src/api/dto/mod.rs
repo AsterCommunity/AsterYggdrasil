@@ -42,4 +42,4 @@ pub use textures::{
     CreateTextureReportReq, HandleTextureReportReq, ReplaceWardrobeTextureTagsReq,
     ReviewTextureLibraryTextureReq, UpdateMinecraftTextureTagReq, UpdateWardrobeTextureReq,
 };
-pub(crate) use validation::{validate_profile_name, validate_request};
+pub(crate) use validation::validate_request;

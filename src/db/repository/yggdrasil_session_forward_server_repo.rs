@@ -6,6 +6,7 @@ use sea_orm::{
     PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, sea_query::Expr,
 };
 
+use crate::api::error_code::AsterErrorCode;
 use crate::errors::{AsterError, Result};
 use aster_forge_api::{CursorPage, PageLimit};
 use aster_yggdrasil_model::entities::yggdrasil_session_forward_server::{
@@ -130,7 +131,7 @@ pub async fn find_cursor(
 
 /// Loads a forward server by id.
 ///
-/// Returns `Err(record_not_found)` when no server with that id exists.
+/// Returns `Err(SessionForwardNotFound)` when no server with that id exists.
 pub async fn find_by_id(
     db: &DatabaseConnection,
     id: i64,
@@ -140,7 +141,10 @@ pub async fn find_by_id(
         .await
         .map_err(AsterError::from)?
         .ok_or_else(|| {
-            AsterError::record_not_found(format!("Yggdrasil session forward server #{id}"))
+            AsterError::record_not_found_code(
+                AsterErrorCode::SessionForwardNotFound,
+                format!("Yggdrasil session forward server #{id}"),
+            )
         })
 }
 
@@ -193,16 +197,17 @@ pub async fn update(
 
 /// Deletes a forward server by id.
 ///
-/// Returns `Err(record_not_found)` when no server with that id exists.
+/// Returns `Err(SessionForwardNotFound)` when no server with that id exists.
 pub async fn delete(db: &DatabaseConnection, id: i64) -> Result<()> {
     let result = YggdrasilSessionForwardServer::delete_by_id(id)
         .exec(db)
         .await
         .map_err(AsterError::from)?;
     if result.rows_affected == 0 {
-        return Err(AsterError::record_not_found(format!(
-            "Yggdrasil session forward server #{id}"
-        )));
+        return Err(AsterError::record_not_found_code(
+            AsterErrorCode::SessionForwardNotFound,
+            format!("Yggdrasil session forward server #{id}"),
+        ));
     }
     Ok(())
 }

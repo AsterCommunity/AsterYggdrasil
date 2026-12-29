@@ -205,7 +205,10 @@ impl From<AsterError> for TextureError {
             };
         }
         // Staff writing a resource of an account it may not manage (`user::ResourceWriter`).
-        if matches!(value, AsterError::AuthForbidden(_)) {
+        if matches!(value, AsterError::AuthForbidden(_))
+            || value.api_error_code()
+                == crate::api::error_code::AsterErrorCode::UserManagementForbidden
+        {
             return Self {
                 kind: TextureErrorKind::ForbiddenProfile,
                 detail: None,
@@ -360,5 +363,15 @@ mod tests {
             error.into_internal_error(),
             AsterError::AuthForbidden(_)
         ));
+
+        let coded = TextureError::from(AsterError::auth_forbidden_code(
+            crate::api::error_code::AsterErrorCode::UserManagementForbidden,
+            "not this account",
+        ));
+        assert_eq!(coded.kind(), TextureErrorKind::ForbiddenProfile);
+        assert_eq!(
+            coded.into_internal_error().api_error_code(),
+            crate::api::error_code::AsterErrorCode::UserManagementForbidden
+        );
     }
 }

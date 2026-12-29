@@ -175,7 +175,7 @@ async fn a_deleted_account_is_not_found_for_a_ban() {
     delete(&state, target).await;
 
     let error = ban_refusal(&state, target).await;
-    assert_eq!(error.api_error_code(), AsterErrorCode::NotFound);
+    assert_eq!(error.api_error_code(), AsterErrorCode::UserNotFound);
 }
 
 /// A purged account is not found for a ban either.
@@ -186,5 +186,5 @@ async fn a_purged_account_is_not_found_for_a_ban() {
     crate::services::ops::task::test_support::run_due(&state).await;
 
     let error = ban_refusal(&state, target).await;
-    assert_eq!(error.api_error_code(), AsterErrorCode::NotFound);
+    assert_eq!(error.api_error_code(), AsterErrorCode::UserNotFound);
 }

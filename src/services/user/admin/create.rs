@@ -99,12 +99,17 @@ where
         .or(explicit_password)
         .ok_or_else(|| AsterError::internal_error("temporary password generation failed"))?;
     let username = USERNAME_POLICY.parse(username.trim()).map_err(|_| {
-        AsterError::validation_error(
+        AsterError::validation_error_code(
+            AsterErrorCode::AuthUsernameInvalid,
             "username must be 4-16 letters, numbers, underscores or hyphens",
         )
     })?;
-    let email = NormalizedEmail::parse(email.trim())
-        .map_err(|_| AsterError::validation_error("email address is invalid"))?;
+    let email = NormalizedEmail::parse(email.trim()).map_err(|_| {
+        AsterError::validation_error_code(
+            AsterErrorCode::AuthEmailInvalid,
+            "email address is invalid",
+        )
+    })?;
     let (role, operator_scopes) =
         role_and_scopes(state.permission_registry(), role, operator_scopes)?;
     let must_change_password =

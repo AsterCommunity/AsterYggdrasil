@@ -239,7 +239,7 @@ async fn yggdrasil_invalid_public_base_urls_are_refused_and_textures_use_the_pub
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "bad_request");
+    assert_eq!(body["code"], "config.validation_failed");
 
     let profile_id = create_profile!(&app, &access, "RelativeSkin");
     let login = ygg_login!(&app, "admin@example.com", "relative-texture-client");

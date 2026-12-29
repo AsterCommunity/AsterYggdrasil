@@ -16,5 +16,8 @@
 	"runtime_unavailable": "运行时服务暂时不可用",
 	"storage_error": "存储服务暂时不可用",
 	"unexpected_error": "暂时无法完成操作，请稍后再试",
-	"validation_failed": "提交内容未通过校验"
+	"validation_cursor_invalid": "分页参数无效，请刷新列表后重试",
+	"validation_field_required": "必填项不能为空",
+	"validation_query_too_long": "搜索关键词过长，请缩短后重试",
+	"validation_request_origin_invalid": "请求来源无效"
 }

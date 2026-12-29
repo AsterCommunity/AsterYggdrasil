@@ -124,7 +124,7 @@ async fn a_ban_after_a_committed_deletion_finds_no_account() {
         .expect("the ban should finish once the account is released")
         .expect("the ban task should not panic")
         .expect_err("a deleted account is not banned");
-    assert_eq!(error.api_error_code(), AsterErrorCode::NotFound);
+    assert_eq!(error.api_error_code(), AsterErrorCode::UserNotFound);
 }
 
 /// The ban holds the target's account when the deletion arrives: the deletion waits for the

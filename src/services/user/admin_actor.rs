@@ -17,6 +17,7 @@ use aster_forge_auth::sessions::Actor;
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::types::user::UserRole;
 
+use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::account_profile_repo;
 use crate::errors::{AsterError, Result};
 
@@ -189,7 +190,10 @@ impl ResourceWriter {
 
 /// The answer to an act the actor may not do.
 pub(crate) fn not_permitted() -> AsterError {
-    AsterError::auth_forbidden("this account is not yours to administer this way")
+    AsterError::auth_forbidden_code(
+        AsterErrorCode::UserManagementForbidden,
+        "this account is not yours to administer this way",
+    )
 }
 
 #[cfg(test)]

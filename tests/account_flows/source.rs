@@ -54,7 +54,12 @@ where
 
 fn assert_refused(refused: &Answer) {
     assert_eq!(refused.status, 403, "{}", refused.body);
-    assert_eq!(refused.code(), "forbidden", "{}", refused.body);
+    assert_eq!(
+        refused.code(),
+        "auth.request_source_untrusted",
+        "{}",
+        refused.body
+    );
     assert!(refused.access.is_none(), "no session");
 }
 

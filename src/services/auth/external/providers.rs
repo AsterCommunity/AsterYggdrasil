@@ -285,10 +285,13 @@ fn normalize_specialized_issuer_url_input(
     if value.as_deref().is_none_or(|value| value.trim().is_empty()) {
         return Ok(None);
     }
-    Err(AsterError::validation_error(format!(
-        "issuer_url is not configurable for {} providers. {message}.",
-        provider_kind.as_str()
-    )))
+    Err(AsterError::validation_error_code(
+        AsterErrorCode::ExternalAuthIssuerUrlNotConfigurable,
+        format!(
+            "issuer_url is not configurable for {} providers. {message}.",
+            provider_kind.as_str()
+        ),
+    ))
 }
 
 fn normalize_provider_options(
@@ -313,10 +316,13 @@ fn normalize_provider_options(
         | ExternalAuthProviderKind::Qq
             if options.microsoft.is_some() =>
         {
-            return Err(AsterError::validation_error(format!(
-                "microsoft provider options are not valid for {} providers",
-                provider_kind.as_str()
-            )));
+            return Err(AsterError::validation_error_code(
+                AsterErrorCode::ExternalAuthProviderOptionsInvalid,
+                format!(
+                    "microsoft provider options are not valid for {} providers",
+                    provider_kind.as_str()
+                ),
+            ));
         }
         ExternalAuthProviderKind::Oidc
         | ExternalAuthProviderKind::GenericOAuth2
@@ -581,13 +587,35 @@ async fn registered_provider(
     db: &impl ConnectionTrait,
     id: i64,
 ) -> Result<external_auth_provider::Model> {
-    let provider = external_auth_provider_repo::find_by_id(db, id).await?;
+    let provider = find_provider_row(db, id).await?;
     if !default_registry().contains(provider.provider_kind.into()) {
-        return Err(AsterError::record_not_found(format!(
-            "external auth provider #{id}"
-        )));
+        return Err(provider_not_found(id));
     }
     Ok(provider)
+}
+
+/// Loads the provider row by id, reporting a missing row with the
+/// domain-specific `external_auth.provider_not_found` code.
+pub(super) async fn find_provider_row(
+    db: &impl ConnectionTrait,
+    id: i64,
+) -> Result<external_auth_provider::Model> {
+    external_auth_provider_repo::find_by_id(db, id)
+        .await
+        .map_err(|error| {
+            if error.api_error_code() == AsterErrorCode::NotFound {
+                provider_not_found(id)
+            } else {
+                error
+            }
+        })
+}
+
+fn provider_not_found(id: i64) -> AsterError {
+    AsterError::record_not_found_code(
+        AsterErrorCode::ExternalAuthProviderNotFound,
+        format!("external auth provider #{id}"),
+    )
 }
 
 /// Creates a provider row from the admin input: generates a unique random
@@ -910,7 +938,12 @@ pub async fn delete_provider(
         },
     )
     .await?;
-    deleted.ok_or_else(|| AsterError::record_not_found(format!("external auth provider #{id}")))
+    deleted.ok_or_else(|| {
+        AsterError::record_not_found_code(
+            AsterErrorCode::ExternalAuthProviderNotFound,
+            format!("external auth provider #{id}"),
+        )
+    })
 }
 
 /// Runs the provider driver's connectivity test against the stored
@@ -920,7 +953,7 @@ pub async fn test_provider(
     state: &impl SharedRuntimeState,
     id: i64,
 ) -> Result<ExternalAuthProviderTestResult> {
-    let provider = external_auth_provider_repo::find_by_id(state.writer_db(), id).await?;
+    let provider = find_provider_row(state.writer_db(), id).await?;
     let result = default_registry()
         .get_driver(provider.provider_kind.into())
         .map_err(AsterError::from)?

@@ -340,10 +340,10 @@ where
                 AdminLock::Held(held) => held,
                 AdminLock::SignInAgain => return Err(sign_in_again()),
                 AdminLock::NotFound => {
-                    return Err(AsterError::record_not_found(format!(
-                        "user #{}",
-                        input.target_user_id
-                    )));
+                    return Err(AsterError::record_not_found_code(
+                        AsterErrorCode::UserNotFound,
+                        format!("user #{}", input.target_user_id),
+                    ));
                 }
             };
             let txn = &held.auth().transaction();

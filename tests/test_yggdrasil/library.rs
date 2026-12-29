@@ -168,7 +168,10 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let invalid_public_tags_body: Value = test::read_body_json(resp).await;
-    assert_eq!(invalid_public_tags_body["code"], "bad_request");
+    assert_eq!(
+        invalid_public_tags_body["code"],
+        "validation.query_too_long"
+    );
 
     let public_skin = png_texture_with_color(64, 64, image::Rgba([170, 44, 55, 255]));
     let (content_type, body) =
@@ -345,7 +348,10 @@ async fn public_texture_library_lists_public_textures_and_copies_to_user_wardrob
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let invalid_tag_ids_body: Value = test::read_body_json(resp).await;
-    assert_eq!(invalid_tag_ids_body["code"], "validation.failed");
+    assert_eq!(
+        invalid_tag_ids_body["code"],
+        "texture_library.tag_filter_invalid"
+    );
 
     let req = crate::common::request::get()
         .uri(&format!(

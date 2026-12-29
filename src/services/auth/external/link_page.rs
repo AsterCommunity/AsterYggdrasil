@@ -14,7 +14,6 @@ use super::sign_in::{
     domain_not_allowed, pending_answer, pending_link, provider_unavailable, start_again,
 };
 use crate::api::error_code::AsterErrorCode;
-use crate::db::repository::external_auth_provider_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::SharedRuntimeState;
 use crate::services::ops::audit::AuditRequestInfo;
@@ -96,8 +95,7 @@ pub async fn describe_link<S: SharedRuntimeState>(
         .await?
         .ok_or_else(start_again)?;
     let provider =
-        external_auth_provider_repo::find_by_id(state.writer_db(), description.provider.get())
-            .await?;
+        super::providers::find_provider_row(state.writer_db(), description.provider.get()).await?;
     Ok(ExternalLinkDescription {
         provider_kind: provider.provider_kind,
         provider_display_name: provider.display_name,

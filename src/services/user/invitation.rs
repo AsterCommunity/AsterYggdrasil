@@ -151,8 +151,12 @@ where
             "configure public_site_url before inviting: the invitation's link points at it",
         ));
     }
-    let email = NormalizedEmail::parse(email.trim())
-        .map_err(|_| AsterError::validation_error("email address is invalid"))?;
+    let email = NormalizedEmail::parse(email.trim()).map_err(|_| {
+        AsterError::validation_error_code(
+            AsterErrorCode::AuthEmailInvalid,
+            "email address is invalid",
+        )
+    })?;
     state
         .runtime_config()
         .local_email_policy()
@@ -182,7 +186,10 @@ where
         InvitationIssue::SignInAgain => Err(sign_in_again()),
         // Yggdrasil's hook lets any administrator invite (the route's guard decides who is one),
         // so this answers only a future rule.
-        InvitationIssue::Refused => Err(AsterError::auth_forbidden("the invitation was refused")),
+        InvitationIssue::Refused => Err(AsterError::auth_forbidden_code(
+            AsterErrorCode::UserInvitationIssueRefused,
+            "the invitation was refused",
+        )),
     }
 }
 
@@ -243,13 +250,17 @@ where
     .await?;
     match revoked {
         InvitationRevoke::Revoked(invitation) => Ok(AdminUserInvitationInfo::from(&invitation)),
-        InvitationRevoke::NotPending(invitation) => Err(AsterError::validation_error(format!(
-            "the invitation is not pending: it is {}",
-            invitation.state().as_str()
-        ))),
-        InvitationRevoke::NotFound => {
-            Err(AsterError::record_not_found(format!("invitation #{id}")))
-        }
+        InvitationRevoke::NotPending(invitation) => Err(AsterError::validation_error_code(
+            AsterErrorCode::UserInvitationNotPending,
+            format!(
+                "the invitation is not pending: it is {}",
+                invitation.state().as_str()
+            ),
+        )),
+        InvitationRevoke::NotFound => Err(AsterError::record_not_found_code(
+            AsterErrorCode::UserInvitationNotFound,
+            format!("invitation #{id}"),
+        )),
         InvitationRevoke::SignInAgain => Err(sign_in_again()),
     }
 }
@@ -301,7 +312,8 @@ where
     S: SharedRuntimeState,
 {
     let username = USERNAME_POLICY.parse(username.trim()).map_err(|_| {
-        AsterError::validation_error(
+        AsterError::validation_error_code(
+            AsterErrorCode::AuthUsernameInvalid,
             "username must be 4-16 letters, numbers, underscores or hyphens",
         )
     })?;

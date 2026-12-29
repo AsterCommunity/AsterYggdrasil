@@ -182,7 +182,7 @@ Project APIs use the common envelope in `src/api/response.rs`:
 { "code": "success", "msg": "", "data": {} }
 ```
 
-Client-facing failures expose stable `AsterErrorCode` values. Existing domains cover auth, external auth, mail, config, audit logs, tasks, Minecraft identities, Minecraft textures, wardrobe, passkeys, avatars, and frontend config.
+Client-facing failures expose stable `AsterErrorCode` values. Domains cover auth, validation, external auth, mail, config, audit logs, tasks, Minecraft identities, Minecraft textures, wardrobe, the texture library and reports, passkeys, users, invitations, session forwarding, avatars, and frontend config. DTO validators carry the same codes through `ValidationError.code` (a mixed multi-field validation failure falls back to `bad_request`); new failures answer a specific code rather than a generic one.
 
 Yggdrasil/authlib-injector protocol endpoints are the exception: they return protocol-compatible status codes, fields, and error bodies without the project envelope. Protocol error mapping lives in `crates/aster_yggdrasil_protocol/src/error.rs` and is rendered into responses by the route layer around `src/api/routes/yggdrasil.rs`; do not pollute the global error system with protocol-only shapes.
 

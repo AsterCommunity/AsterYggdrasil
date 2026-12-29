@@ -160,6 +160,21 @@ async fn admin_can_list_retry_cancel_and_clean_up_tasks() {
     assert_eq!(body["data"]["removed"], 1);
 
     let req = crate::common::request::post()
+        .uri("/api/v1/admin/tasks/cleanup")
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({
+            "finished_before": aster_yggdrasil::runtime::clock::system_clock()
+                .now_unlocked(aster_forge_db::clock::WaitBound::NoLock)
+                .expect("the system clock should read") + Duration::minutes(1),
+            "status": "pending"
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "task.cleanup_filter_invalid");
+
+    let req = crate::common::request::post()
         .uri(&format!("/api/v1/admin/tasks/{queued}/retry"))
         .insert_header(common::bearer_header(token))
         .to_request();

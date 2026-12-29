@@ -54,7 +54,10 @@ async fn auth_profile_defaults_and_display_name_boundaries() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], AsterErrorCode::BadRequest.as_str());
+    assert_eq!(
+        body["code"],
+        AsterErrorCode::UserDisplayNameTooLong.as_str()
+    );
 
     let req = crate::common::request::patch()
         .uri("/api/v1/auth/profile")

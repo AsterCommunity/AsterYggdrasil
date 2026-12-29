@@ -145,21 +145,21 @@ async fn retry_requeues_only_a_retryable_failure() {
     let (pending, succeeded, failed) = (ids[0], ids[1], ids[2]);
 
     let refused = retry_task_for_admin_with_audit(&state, failed, &audit).await;
-    assert!(
-        matches!(refused, Err(AsterError::ValidationError(_))),
-        "{refused:?}"
+    assert_eq!(
+        refused.unwrap_err().api_error_code(),
+        crate::api::error_code::AsterErrorCode::TaskRetryNotAllowed
     );
     for not_failed in [pending, succeeded] {
         let refused = retry_task_for_admin_with_audit(&state, not_failed, &audit).await;
-        assert!(
-            matches!(refused, Err(AsterError::ValidationError(_))),
-            "{refused:?}"
+        assert_eq!(
+            refused.unwrap_err().api_error_code(),
+            crate::api::error_code::AsterErrorCode::TaskInvalidState
         );
     }
     let missing = retry_task_for_admin_with_audit(&state, failed + 100, &audit).await;
-    assert!(
-        matches!(missing, Err(AsterError::RecordNotFound(_))),
-        "{missing:?}"
+    assert_eq!(
+        missing.unwrap_err().api_error_code(),
+        crate::api::error_code::AsterErrorCode::TaskNotFound
     );
 
     // An imported failure the old queue allowed a retry for.
@@ -195,7 +195,10 @@ async fn cleanup_deletes_finished_tasks_before_the_cutoff() {
         },
     )
     .await;
-    assert!(matches!(refused, Err(AsterError::ValidationError(_))));
+    assert_eq!(
+        refused.unwrap_err().api_error_code(),
+        crate::api::error_code::AsterErrorCode::TaskCleanupFilterInvalid
+    );
     let past = cleanup_tasks_for_admin(
         &state,
         AdminTaskCleanupFilters {
@@ -251,14 +254,14 @@ async fn cancel_requests_a_queued_task_and_refuses_a_finished_one() {
         .unwrap();
     assert_eq!(again.status, BackgroundTaskStatus::Canceling);
     let refused = cancel_task_for_admin_with_audit(&state, finished, &audit).await;
-    assert!(
-        matches!(refused, Err(AsterError::ValidationError(_))),
-        "{refused:?}"
+    assert_eq!(
+        refused.unwrap_err().api_error_code(),
+        crate::api::error_code::AsterErrorCode::TaskInvalidState
     );
     let missing = cancel_task_for_admin_with_audit(&state, queued + 100, &audit).await;
-    assert!(
-        matches!(missing, Err(AsterError::RecordNotFound(_))),
-        "{missing:?}"
+    assert_eq!(
+        missing.unwrap_err().api_error_code(),
+        crate::api::error_code::AsterErrorCode::TaskNotFound
     );
 
     assert_eq!(

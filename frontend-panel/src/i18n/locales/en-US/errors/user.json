@@ -1,4 +1,5 @@
 {
+	"permission_not_admin_area": "This permission cannot be granted as an admin-area scope.",
 	"permission_not_registered": "The referenced permission is not registered.",
 	"user_ban_already_active": "An active ban already covers one of these scopes.",
 	"user_ban_duration_invalid": "Ban expiration must be later than its start time.",
@@ -6,9 +7,20 @@
 	"user_ban_not_active": "This ban is not currently active.",
 	"user_ban_not_found": "Ban record was not found.",
 	"user_ban_reason_invalid": "Ban reason, notes, or scopes are invalid.",
+	"user_change_refused": "This account change was refused.",
+	"user_display_name_too_long": "Display name must be 64 characters or fewer.",
+	"user_email_standing_conflict": "Change the email standing separately from the address or activation.",
 	"user_group_default_protected": "The default user group cannot be deleted.",
 	"user_group_name_invalid": "User group name is invalid.",
 	"user_group_name_taken": "User group name is already taken.",
 	"user_group_not_empty": "This user group still has members; move every member out before deleting it.",
-	"user_group_not_found": "User group was not found."
+	"user_group_not_found": "User group was not found.",
+	"user_group_quota_invalid": "The quota limit is invalid.",
+	"user_invitation_issue_refused": "The invitation was refused.",
+	"user_invitation_not_found": "Invitation was not found.",
+	"user_invitation_not_pending": "This invitation is not pending.",
+	"user_last_admin_protected": "The last active administrator cannot be disabled, demoted, or deleted.",
+	"user_management_forbidden": "You are not allowed to manage this account.",
+	"user_not_found": "User was not found.",
+	"user_profile_not_found": "User profile was not found."
 }

@@ -14,7 +14,11 @@ use validator::Validate;
 pub struct CurrentMinecraftProfileListQuery {
     /// Optional search term matched case-insensitively against profile name;
     /// up to 64 characters.
-    #[validate(length(max = 64, message = "query must not exceed 64 characters"))]
+    #[validate(length(
+        max = 64,
+        code = "validation.query_too_long",
+        message = "query must not exceed 64 characters"
+    ))]
     pub query: Option<String>,
     /// Cursor: id of the last profile on the previous page.
     pub after_id: Option<i64>,

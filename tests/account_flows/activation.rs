@@ -316,3 +316,27 @@ async fn link_flows_without_a_public_site_url_answer_500_and_write_nothing() {
     assert_eq!(registered.status, 200, "{}", registered.body);
     assert_eq!(registered.body["data"]["requires_activation"], true);
 }
+
+#[actix_web::test]
+async fn activation_resend_rejects_malformed_identifier_with_its_code() {
+    let (state, _mailbox) = super::setup_site().await;
+    let app = create_test_app!(state);
+    let admin = setup_admin!(app);
+    set_config(
+        &app,
+        &admin,
+        "auth_register_activation_enabled",
+        json!("true"),
+    )
+    .await;
+
+    let refused = post(
+        &app,
+        "/api/v1/auth/register/resend",
+        None,
+        json!({ "identifier": "not an identifier!" }),
+    )
+    .await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(refused.code(), "auth.identifier_invalid");
+}

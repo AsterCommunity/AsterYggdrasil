@@ -142,8 +142,7 @@ pub async fn finish_login<S: SharedRuntimeState>(
         });
     };
     let provider =
-        external_auth_provider_repo::find_by_id(state.writer_db(), callback.provider().get())
-            .await?;
+        super::providers::find_provider_row(state.writer_db(), callback.provider().get()).await?;
     let driver = default_registry().get_driver(provider.provider_kind.into())?;
     let config = driver_config(state.config(), &provider)?;
     let profile = driver

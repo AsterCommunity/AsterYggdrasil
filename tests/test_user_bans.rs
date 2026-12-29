@@ -571,12 +571,7 @@ async fn user_ban_admin_api_rejects_invalid_edges_without_writing_events() {
         let resp = test::call_service(&app, req).await;
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
         let body: Value = test::read_body_json(resp).await;
-        assert!(
-            body["code"] == "bad_request"
-                || body["code"] == "validation.failed"
-                || body["code"] == "user_ban.reason_invalid",
-            "unexpected error body: {body}"
-        );
+        assert_eq!(body["code"], "user_ban.reason_invalid", "{body}");
     }
 
     let starts_at = (aster_yggdrasil::runtime::clock::system_clock()

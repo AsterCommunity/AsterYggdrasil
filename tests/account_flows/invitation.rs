@@ -140,6 +140,24 @@ async fn a_superseded_or_revoked_invitation_link_is_not_valid() {
     .await;
     assert_eq!(revoked.status, 200, "{}", revoked.body);
     assert_eq!(revoked.body["data"]["status"], "revoked");
+    let again = post(
+        &app,
+        &format!("{INVITE}/{id}/revoke"),
+        Some(&admin),
+        json!({}),
+    )
+    .await;
+    assert_eq!(again.status, 400, "{}", again.body);
+    assert_eq!(again.code(), "user_invitation.not_pending");
+    let missing = post(
+        &app,
+        &format!("{INVITE}/999999/revoke"),
+        Some(&admin),
+        json!({}),
+    )
+    .await;
+    assert_eq!(missing.status, 404, "{}", missing.body);
+    assert_eq!(missing.code(), "user_invitation.not_found");
     let dead = post(
         &app,
         &accept(&second),

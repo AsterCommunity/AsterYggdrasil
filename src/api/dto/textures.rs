@@ -18,7 +18,6 @@ use aster_yggdrasil_model::types::{
 pub struct BindMinecraftTextureReq {
     /// Id of the wardrobe texture to bind; must be a positive id owned by the
     /// current user.
-    #[validate(range(min = 1))]
     pub texture_id: i64,
 }
 
@@ -57,7 +56,11 @@ pub struct CopyPublicTextureReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct ReplaceWardrobeTextureTagsReq {
     /// Complete replacement tag id list; at most 16 tags.
-    #[validate(length(max = 16, message = "tag_ids must not contain more than 16 items"))]
+    #[validate(length(
+        max = 16,
+        code = "texture_library.too_many_tags",
+        message = "tag_ids must not contain more than 16 items"
+    ))]
     pub tag_ids: Vec<i64>,
 }
 
@@ -66,10 +69,8 @@ pub struct ReplaceWardrobeTextureTagsReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct CreateMinecraftTextureTagReq {
     /// Tag name; 1-64 characters.
-    #[validate(length(min = 1, max = 64, message = "tag name must be 1-64 characters"))]
     pub name: String,
     /// Tag color as a `#RRGGBB` hex value.
-    #[validate(length(min = 4, max = 16, message = "tag color must be 4-16 characters"))]
     pub color: String,
     /// Optional sort position; omit to append after existing tags.
     pub sort_order: Option<i32>,
@@ -81,10 +82,8 @@ pub struct CreateMinecraftTextureTagReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct UpdateMinecraftTextureTagReq {
     /// New tag name; 1-64 characters when provided.
-    #[validate(length(min = 1, max = 64, message = "tag name must be 1-64 characters"))]
     pub name: Option<String>,
     /// New tag color as a `#RRGGBB` hex value when provided.
-    #[validate(length(min = 4, max = 16, message = "tag color must be 4-16 characters"))]
     pub color: Option<String>,
     /// New sort position when provided.
     pub sort_order: Option<i32>,
@@ -97,10 +96,13 @@ pub struct UpdateMinecraftTextureTagReq {
 pub struct ReviewTextureLibraryTextureReq {
     /// Reviewer note; up to 512 characters. Optional on approval, required on
     /// rejection.
-    #[validate(length(max = 512, message = "review note must not exceed 512 characters"))]
     pub review_note: Option<String>,
     /// Replacement tag set applied on approval; at most 16 tags.
-    #[validate(length(max = 16, message = "tag_ids must not contain more than 16 items"))]
+    #[validate(length(
+        max = 16,
+        code = "texture_library.too_many_tags",
+        message = "tag_ids must not contain more than 16 items"
+    ))]
     pub tag_ids: Option<Vec<i64>>,
 }
 
@@ -114,7 +116,6 @@ pub struct CreateTextureReportReq {
     /// Report reason category (e.g. inappropriate, broken, copyright).
     pub reason: MinecraftTextureReportReason,
     /// Optional free-text detail; up to 1000 characters.
-    #[validate(length(max = 1000, message = "report message must not exceed 1000 characters"))]
     pub message: Option<String>,
 }
 
@@ -125,7 +126,6 @@ pub struct CreateTextureReportReq {
 pub struct HandleTextureReportReq {
     /// Optional moderator note recorded on the handled report; up to 512
     /// characters.
-    #[validate(length(max = 512, message = "admin note must not exceed 512 characters"))]
     pub admin_note: Option<String>,
 }
 

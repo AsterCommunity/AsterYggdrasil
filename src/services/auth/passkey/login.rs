@@ -3,6 +3,7 @@
 //! it issues. "Confirm it's you" with a passkey runs through the same verification
 //! (`super::reverify`).
 
+use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::passkey_repo;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::SharedRuntimeState;
@@ -81,7 +82,10 @@ pub(super) async fn take_login_challenge(
     let challenge: PasskeyAuthenticationChallenge =
         state.cache().take(&key).await.ok_or_else(|| {
             tracing::debug!(flow_id, "passkey login challenge expired or missing");
-            AsterError::auth_token_invalid("passkey login challenge expired")
+            AsterError::auth_unauthorized_code(
+                AsterErrorCode::PasskeyChallengeExpired,
+                "passkey login challenge expired",
+            )
         })?;
     tracing::debug!(flow_id, "took passkey login challenge");
     Ok(challenge)
@@ -97,10 +101,9 @@ pub(super) fn serialize_login_options(
 }
 
 fn parse_login_credential(value: serde_json::Value) -> Result<PublicKeyCredential> {
-    serde_json::from_value(value).map_aster_err_ctx(
-        "invalid passkey login credential",
-        AsterError::validation_error,
-    )
+    serde_json::from_value(value).map_aster_err_ctx("invalid passkey login credential", |message| {
+        AsterError::validation_error_code(AsterErrorCode::PasskeyCredentialInvalid, message)
+    })
 }
 
 /// Begins a discoverable-credential login. The passkey the browser selects decides the

@@ -221,7 +221,7 @@ async fn wardrobe_texture_list_filter_rejects_invalid_query_edges() {
     let resp = list_wardrobe_textures_req!(app, &access, &uri);
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "bad_request");
+    assert_eq!(body["code"], "validation.query_too_long");
 }
 
 #[actix_web::test]
@@ -367,7 +367,7 @@ async fn wardrobe_texture_names_and_admin_tags_support_user_binding_and_filters(
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let invalid_tags_body: Value = test::read_body_json(resp).await;
-    assert_eq!(invalid_tags_body["code"], "bad_request");
+    assert_eq!(invalid_tags_body["code"], "validation.query_too_long");
 
     let skin = png_texture_with_color(64, 64, image::Rgba([72, 80, 180, 255]));
     let (content_type, body) =
@@ -682,7 +682,7 @@ async fn wardrobe_texture_tag_boundaries_reject_invalid_duplicate_and_cross_user
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
     let too_many_body: Value = test::read_body_json(resp).await;
-    assert_eq!(too_many_body["code"], "bad_request");
+    assert_eq!(too_many_body["code"], "texture_library.too_many_tags");
 
     let req = crate::common::request::get()
         .uri("/api/v1/me/wardrobe/textures?tag_ids=-1")

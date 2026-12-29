@@ -1,5 +1,10 @@
 {
+	"passkey_challenge_expired": "Passkey 验证已过期，请重试",
+	"passkey_challenge_invalid": "Passkey 验证请求无效，请重试",
+	"passkey_credential_exists": "该 Passkey 已注册",
+	"passkey_credential_invalid": "Passkey 凭据无效",
 	"passkey_name_invalid": "Passkey 名称无效",
 	"passkey_name_too_long": "Passkey 名称过长",
-	"passkey_not_discoverable": "浏览器或安全密钥未创建可发现凭据，请换用支持 Passkey 的设备或浏览器"
+	"passkey_not_discoverable": "浏览器或安全密钥未创建可发现凭据，请换用支持 Passkey 的设备或浏览器",
+	"passkey_not_found": "Passkey 不存在"
 }

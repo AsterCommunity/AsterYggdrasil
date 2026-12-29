@@ -1,11 +1,18 @@
 {
 	"external_auth_callback_failed": "外部认证回调失败",
 	"external_auth_callback_redirect_uri_required": "此登录流程需要回调跳转地址",
+	"external_auth_client_id_invalid": "Client ID 无效",
+	"external_auth_display_name_invalid": "登录源显示名称无效",
 	"external_auth_error": "外部认证失败",
 	"external_auth_identity_conflict": "外部身份已绑定到其他账户",
+	"external_auth_invalid_input": "外部登录请求无效",
+	"external_auth_issuer_url_not_configurable": "该登录源使用固定端点，不能配置 Issuer URL",
+	"external_auth_link_not_found": "外部登录绑定不存在",
 	"external_auth_provider_disabled": "外部认证提供方未启用",
 	"external_auth_provider_misconfigured": "外部认证提供方配置不完整",
 	"external_auth_provider_not_found": "外部认证提供方不存在",
+	"external_auth_provider_options_invalid": "登录源选项无效",
+	"external_auth_return_path_invalid": "登录后跳转路径无效",
 	"external_auth_state_expired": "外部认证状态已过期，请重新发起登录",
 	"external_auth_state_invalid": "外部认证状态无效，请重新发起登录"
 }

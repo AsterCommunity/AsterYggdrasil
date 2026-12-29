@@ -249,14 +249,19 @@ where
 /// Validates the username policy: 4-16 characters from ASCII letters,
 /// digits, `_`, and `-`.
 pub fn validate_username(username: &str) -> Result<()> {
-    USERNAME_POLICY.parse(username.trim())?;
+    USERNAME_POLICY.parse(username.trim()).map_err(|error| {
+        AsterError::validation_error_code(AsterErrorCode::AuthUsernameInvalid, error.to_string())
+    })?;
     Ok(())
 }
 
 /// Validates the email syntax through the shared normalizer (which also
 /// lower-cases the domain); does not check availability.
 pub fn validate_email(email: &str) -> Result<()> {
-    Ok(aster_forge_validation::email::validate_email(email)?)
+    aster_forge_validation::email::validate_email(email).map_err(|error| {
+        AsterError::validation_error_code(AsterErrorCode::AuthEmailInvalid, error.to_string())
+    })?;
+    Ok(())
 }
 
 /// A new password the policy refused (AsterForge#756): Forge's floor, 8 to 128 printable ASCII

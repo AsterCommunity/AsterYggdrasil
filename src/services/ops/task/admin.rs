@@ -130,16 +130,23 @@ pub(crate) async fn retry_task_for_admin_with_audit(
     let task = match outcome {
         RetryOutcome::Requeued(task) => task,
         RetryOutcome::NotFailed(_) => {
-            return Err(AsterError::validation_error(
+            return Err(AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::TaskInvalidState,
                 "only failed tasks can be retried",
             ));
         }
         RetryOutcome::NotRetryable(_) => {
-            return Err(AsterError::validation_error(
+            return Err(AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::TaskRetryNotAllowed,
                 "this task failure cannot be retried",
             ));
         }
-        RetryOutcome::NotFound => return Err(AsterError::record_not_found("task")),
+        RetryOutcome::NotFound => {
+            return Err(AsterError::record_not_found_code(
+                crate::api::error_code::AsterErrorCode::TaskNotFound,
+                "task",
+            ));
+        }
     };
     queue.wake();
     let info = admin_task_info(state, &task).await?;
@@ -179,11 +186,17 @@ pub(crate) async fn cancel_task_for_admin_with_audit(
         // A repeated request changes nothing and is not audited again.
         CancelOutcome::AlreadyRequested(task) => return admin_task_info(state, &task).await,
         CancelOutcome::Finished(_) => {
-            return Err(AsterError::validation_error(
+            return Err(AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::TaskInvalidState,
                 "only queued or running tasks can be canceled",
             ));
         }
-        CancelOutcome::NotFound => return Err(AsterError::record_not_found("task")),
+        CancelOutcome::NotFound => {
+            return Err(AsterError::record_not_found_code(
+                crate::api::error_code::AsterErrorCode::TaskNotFound,
+                "task",
+            ));
+        }
     };
     queue.wake();
     let info = admin_task_info(state, &task).await?;

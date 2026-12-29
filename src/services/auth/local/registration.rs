@@ -92,12 +92,17 @@ struct Registrant {
 impl Registrant {
     fn parse(username: &str, email: &str) -> Result<Self> {
         let username = USERNAME_POLICY.parse(username.trim()).map_err(|_| {
-            AsterError::validation_error(
+            AsterError::validation_error_code(
+                AsterErrorCode::AuthUsernameInvalid,
                 "username must be 4-16 letters, numbers, underscores or hyphens",
             )
         })?;
-        let email = NormalizedEmail::parse(email.trim())
-            .map_err(|_| AsterError::validation_error("email address is invalid"))?;
+        let email = NormalizedEmail::parse(email.trim()).map_err(|_| {
+            AsterError::validation_error_code(
+                AsterErrorCode::AuthEmailInvalid,
+                "email address is invalid",
+            )
+        })?;
         Ok(Self { username, email })
     }
 }

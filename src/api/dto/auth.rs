@@ -49,7 +49,10 @@ pub struct RegisterReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct ResendRegisterActivationReq {
     /// Username or email address of the pending registration.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "validation.field_required"
+    ))]
     pub identifier: String,
     /// Captcha challenge id issued by the captcha endpoint; required when the
     /// resend flow enforces captcha.
@@ -82,7 +85,10 @@ pub struct PasswordResetRequestReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct PasswordResetConfirmReq {
     /// One-time reset token from the password reset email.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "validation.field_required"
+    ))]
     pub token: String,
     /// Replacement password; validated by the auth password policy.
     pub new_password: String,
@@ -95,7 +101,8 @@ pub struct ChangePasswordReq {
     /// Current password for confirmation. Omit it when the account has no password yet: setting
     /// a first password is proven by the recent sign-in instead.
     #[validate(custom(
-        function = "aster_yggdrasil_protocol::validation::validate_optional_non_blank"
+        function = "aster_yggdrasil_protocol::validation::validate_optional_non_blank",
+        code = "validation.field_required"
     ))]
     pub current_password: Option<String>,
     /// Replacement password; validated by the auth password policy.
@@ -108,7 +115,10 @@ pub struct ChangePasswordReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct ReverifyPasswordReq {
     /// The account's password.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "validation.field_required"
+    ))]
     pub password: String,
 }
 
@@ -136,10 +146,16 @@ pub struct AcceptUserInvitationReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct ActivateAccountReq {
     /// One-time activation token from the activation email.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "validation.field_required"
+    ))]
     pub token: String,
     /// The password the account registered with.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "validation.field_required"
+    ))]
     pub password: String,
 }
 
@@ -151,7 +167,10 @@ pub struct ActivateAccountReq {
 )]
 pub struct PasswordResetPreviewQuery {
     /// One-time reset token from the reset email.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "validation.field_required"
+    ))]
     pub token: String,
 }
 
@@ -160,7 +179,10 @@ pub struct PasswordResetPreviewQuery {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct ConfirmEmailChangeReq {
     /// One-time token from the confirmation email sent to the new address.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "validation.field_required"
+    ))]
     pub token: String,
 }
 
@@ -169,10 +191,16 @@ pub struct ConfirmEmailChangeReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct LoginReq {
     /// Username or email address of the account.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "validation.field_required"
+    ))]
     pub identifier: String,
     /// Account password.
-    #[validate(custom(function = "aster_yggdrasil_protocol::validation::validate_non_blank"))]
+    #[validate(custom(
+        function = "aster_yggdrasil_protocol::validation::validate_non_blank",
+        code = "validation.field_required"
+    ))]
     pub password: String,
     /// Captcha challenge id issued by the captcha endpoint; required when the
     /// login flow enforces captcha.

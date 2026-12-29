@@ -141,7 +141,12 @@ fn normalize_name(raw: &str) -> Result<String> {
 }
 
 fn limit_to_storage(value: u64) -> Result<i64> {
-    i64::try_from(value).map_err(|_| AsterError::validation_error("quota limit is too large"))
+    i64::try_from(value).map_err(|_| {
+        AsterError::validation_error_code(
+            AsterErrorCode::UserGroupQuotaInvalid,
+            "quota limit is too large",
+        )
+    })
 }
 
 fn limit_from_storage(value: i64, group_id: i64) -> Result<u64> {

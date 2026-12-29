@@ -780,7 +780,9 @@ async fn wardrobe_texture_api_rejects_invalid_upload_and_auth_edges() {
         .set_json(serde_json::json!({ "texture_id": 0 }))
         .to_request();
     let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 400);
+    assert_eq!(resp.status(), 404);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "minecraft_texture.not_found");
 
     let user_access = register_user!(
         app,

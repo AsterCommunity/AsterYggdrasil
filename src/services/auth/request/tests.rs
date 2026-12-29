@@ -9,8 +9,14 @@ fn refusals_keep_the_panels_codes() {
     for (refusal, code) in [
         (BrowserRefusal::CsrfMissing, AsterErrorCode::AuthCsrfMissing),
         (BrowserRefusal::CsrfInvalid, AsterErrorCode::AuthCsrfInvalid),
-        (BrowserRefusal::UntrustedSource, AsterErrorCode::Forbidden),
-        (BrowserRefusal::MalformedSource, AsterErrorCode::Forbidden),
+        (
+            BrowserRefusal::UntrustedSource,
+            AsterErrorCode::AuthRequestSourceUntrusted,
+        ),
+        (
+            BrowserRefusal::MalformedSource,
+            AsterErrorCode::AuthRequestSourceUntrusted,
+        ),
     ] {
         assert_eq!(refusal_error(refusal).api_error_code(), code, "{refusal:?}");
     }

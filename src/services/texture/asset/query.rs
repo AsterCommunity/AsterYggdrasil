@@ -207,9 +207,10 @@ where
                 .await?
                 .filter(|current| current.storage_key != texture.storage_key)
             else {
-                return Err(AsterError::record_not_found(format!(
-                    "texture blob object for hash {hash}"
-                )));
+                return Err(AsterError::record_not_found_code(
+                    crate::api::error_code::AsterErrorCode::MinecraftTextureNotFound,
+                    format!("texture blob object for hash {hash}"),
+                ));
             };
             let object = read_texture_object(state, &current.storage_key).await?;
             crate::services::texture::cache::lookup::set_texture_blob_lookup(

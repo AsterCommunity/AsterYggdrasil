@@ -661,7 +661,10 @@ async fn links_are_listed_and_removed_by_their_account() {
             .to_request()
     };
     assert_eq!(test::call_service(&app, unlink()).await.status(), 200);
-    assert_eq!(test::call_service(&app, unlink()).await.status(), 404);
+    let missing = test::call_service(&app, unlink()).await;
+    assert_eq!(missing.status(), 404);
+    let missing_body: Value = test::read_body_json(missing).await;
+    assert_eq!(missing_body["code"], "external_auth.link_not_found");
     assert!(flow::links(&app, &owner).await.is_empty());
 
     // The unlink is Forge's flow-level audit now (`identity_unlinked`): the owner as the user,

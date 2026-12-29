@@ -1,3 +1,4 @@
+use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{minecraft_profile_repo, yggdrasil_session_repo};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
@@ -403,7 +404,10 @@ where
             let locked = minecraft_profile_repo::lock_by_id(txn, profile.id)
                 .await?
                 .ok_or_else(|| {
-                    AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
+                    AsterError::record_not_found_code(
+                        AsterErrorCode::MinecraftProfileNotFound,
+                        format!("minecraft profile '{}'", profile.uuid),
+                    )
                 })?;
             let now = state.clock().now(&locked)?;
             let locked = locked.into_row();
@@ -431,7 +435,10 @@ where
             let updated = minecraft_profile_repo::update_name_by_id(txn, profile.id, new_name, now)
                 .await?
                 .ok_or_else(|| {
-                    AsterError::record_not_found(format!("minecraft profile '{}'", profile.uuid))
+                    AsterError::record_not_found_code(
+                        AsterErrorCode::MinecraftProfileNotFound,
+                        format!("minecraft profile '{}'", profile.uuid),
+                    )
                 })?;
             let temporarily_invalidated_token_count =
                 yggdrasil_session_repo::temporarily_invalidate_for_profile(txn, profile.id, now)

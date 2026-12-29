@@ -37,7 +37,7 @@ Failure response:
 
 | Field | How to use it |
 | --- | --- |
-| `code` | **Stable string error code.** Frontends, scripts, and third-party clients branch on it; success is `success`. New codes may be added; existing values never change. |
+| `code` | **Stable string error code.** Frontends, scripts, and third-party clients branch on it; success is `success`. New codes are added across versions; before 1.0 a finer code may replace a coarse one, so use this table as the reference after upgrading. |
 | `msg` | Human-readable explanation. Do not branch on it and do not use it as a translation key. |
 | `error.retryable` | Whether retrying later is sensible. `true` does not promise success — it only means the failure looks temporary. Failures without retry semantics omit the whole `error` field. |
 
@@ -57,7 +57,10 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | Code | Meaning | What to do |
 | --- | --- | --- |
 | `bad_request` | Request parameters or body are invalid | Check the request shape; script callers should compare against the API docs |
-| `validation.failed` | Field-level validation failed | Read the field named in `msg` and fix it |
+| `validation.field_required` | A required field is empty | Fill in the required field and retry |
+| `validation.query_too_long` | The search or filter text is too long | Shorten the text and retry |
+| `validation.cursor_invalid` | The pagination cursor is incomplete or invalid | Drop the cursor and page again, or send the previous page's `next_cursor` unchanged |
+| `validation.request_origin_invalid` | The request origin is invalid | Retry from a page of the site; check the reverse proxy and CORS configuration |
 | `request.malformed` | Request body could not be parsed (bad JSON, and similar) | Check body encoding and Content-Type |
 | `request.payload_too_large` | Request body exceeds the size limit | Send a smaller body; raise the proxy body limit to match |
 | `not_found` | The resource does not exist | Verify the identifier and whether it was deleted |
@@ -80,6 +83,8 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `auth.registration_disabled` | Self-service registration is off | Ask an admin to create the account or send an invitation |
 | `auth.password_policy_failed` | The password does not meet the policy | Choose a stronger password |
 | `auth.current_password_required` | The sensitive operation requires confirming the current password | Enter the current password and retry |
+| `auth.username_invalid` | The username format is invalid | Use 4-16 letters, numbers, underscores, or hyphens |
+| `auth.email_invalid` | The email address format is invalid | Check the address and retry |
 | `auth.username_exists` | The username is taken | Pick another username |
 | `auth.email_exists` | The email is taken | Use another email, or recover the account via password reset |
 | `auth.email_blocked` | The email is on the site's blocklist | Contact an admin, or use another email |
@@ -119,6 +124,8 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `auth.csrf_missing` | The request lacks CSRF credentials | Refresh the page and retry; scripts must send the CSRF header |
 | `auth.csrf_invalid` | The CSRF check failed | Refresh the page; do not reuse stale forms across tabs |
 | `auth.passkey_login_disabled` | An admin disabled Passkey login | Use password or external login instead |
+| `auth.identifier_invalid` | The username or email cannot be parsed | Check the entered username or email format |
+| `auth.request_source_untrusted` | The request did not come from a trusted source (HTTP 403) | Retry from a page of the site; embedded clients should check Origin/Referer |
 
 ### Permissions
 
@@ -135,6 +142,11 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `passkey.name_invalid` | The Passkey name is invalid | Rename and retry |
 | `passkey.name_too_long` | The Passkey name is too long | Shorten it |
 | `passkey.not_discoverable` | The browser or security key did not create a discoverable credential | Use a Passkey-capable device or browser and add it again |
+| `passkey.not_found` | The passkey does not exist | Check whether it was deleted |
+| `passkey.credential_exists` | This passkey is already registered | Use the existing passkey |
+| `passkey.credential_invalid` | The browser returned an invalid passkey credential | Retry; if it persists, switch browser or device |
+| `passkey.challenge_invalid` | The passkey challenge is invalid or belongs to another user | Start the passkey flow again |
+| `passkey.challenge_expired` | The passkey challenge expired (HTTP 401) | Start the passkey login or registration again |
 
 ### Mail
 
@@ -144,6 +156,8 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `mail.delivery_failed` | SMTP delivery failed (HTTP 503, retryable) | Admin: send a test mail and check the SMTP settings and logs |
 | `mail.template_invalid` | A mail template is invalid | Admin: fix the template in the panel |
 | `mail.outbox_not_found` | The queried outbox record does not exist | Check the identifier; the record may have been cleaned up |
+| `mail.address_invalid` | The email address is invalid | Check the recipient address and retry |
+| `mail.message_invalid` | The email message is invalid | Admin: check the mail template or message content |
 
 ### External authentication
 
@@ -158,6 +172,13 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `external_auth.callback_failed` | The provider callback failed | Retry once; if it persists, admin: check the logs |
 | `external_auth.identity_conflict` | The external identity is already linked to another account | Unlink it there first, then link this account |
 | `external_auth.callback_redirect_uri_required` | The flow requires a redirect URI parameter | Send the redirect parameter per the integration docs |
+| `external_auth.invalid_input` | External sign-in input is invalid | Check the request parameters and start over |
+| `external_auth.issuer_url_not_configurable` | This provider uses fixed endpoints; the issuer URL is not configurable | Admin: remove the issuer URL configuration |
+| `external_auth.provider_options_invalid` | The provider options do not match the provider kind | Admin: check the provider options configuration |
+| `external_auth.display_name_invalid` | The provider display name is invalid | Use a non-empty name up to 128 bytes |
+| `external_auth.client_id_invalid` | The client ID is invalid | Enter a non-empty client ID up to 255 bytes |
+| `external_auth.return_path_invalid` | The post-login return path is too long | Shorten `return_path` to 2048 bytes or less |
+| `external_auth.link_not_found` | The linked external account was not found | Refresh the account security page to check the link |
 
 ### Runtime configuration
 
@@ -170,6 +191,8 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `config.action_not_found` | The config action does not exist | Check the action name (such as `rotate_yggdrasil_signature_key`) |
 | `config.action_invalid` | The action parameters are invalid | Complete the parameters per the action docs |
 | `config.action_failed` | The action failed | Read the response and the server log |
+| `config.value_type_invalid` | The configuration value type does not match the key | Submit the key's value type (string, boolean, list, and so on) |
+| `config.signature_key_action_required` | The Yggdrasil signing key cannot be edited directly | Use the `rotate_yggdrasil_signature_key` action |
 | `config.public_site_url_required` | The feature needs `public_site_url` configured first (HTTP 500) | Admin: set the public site address in the panel |
 | `config.public_site_url_invalid` | The configured site address is invalid (Passkey and similar depend on a valid origin) | Admin: set `public_site_url` to a reachable http/https address |
 | `frontend_config.unavailable` | The frontend bootstrap config is temporarily unavailable | Refresh the page; if it persists, admin: check the logs |
@@ -184,7 +207,9 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `task.retry_not_allowed` | This task cannot be retried (still running or already succeeded) | Retry only failed or cancelled tasks |
 | `task.cleanup_failed` | History cleanup failed | Admin: check the logs and retry with a narrower filter |
 | `task.lease_conflict` | Task lease conflict; it is being handled elsewhere | Do not resubmit; check the latest state under `Admin -> Tasks` |
+| `task.cleanup_filter_invalid` | The task cleanup filter names a status that cannot be purged | Filter only by purgeable terminal states and retry |
 | `permission.not_registered` | Referenced a permission identifier that is not registered | Check the scope spelling; use only the built-in permissions shown in the panel |
+| `permission.not_admin_area` | The permission is not an admin-area scope and cannot be granted to an operator | Grant only admin-area scopes shown in the panel |
 
 ### Minecraft profiles
 
@@ -202,6 +227,16 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | Code | Meaning | What to do |
 | --- | --- | --- |
 | `user_ban.not_found` | The ban record does not exist | Check the record; it may be expired or revoked (see [Capability bans](/en/admin/user-bans/)) |
+| `user.not_found` | The user or target account does not exist | Check whether the account was deleted |
+| `user.profile_not_found` | The user profile record does not exist | Admin: check the account data |
+| `user.display_name_too_long` | The display name exceeds 64 characters | Shorten the display name and save |
+| `user.management_forbidden` | The current account may not manage the target account (HTTP 403) | Use the right role or an administrator account |
+| `user.change_refused` | The account change was refused (HTTP 403) | Check the actor's permission and the target's role |
+| `user.last_admin_protected` | The last active administrator cannot be disabled, demoted, or deleted (HTTP 403) | Keep another active administrator first |
+| `user.email_standing_conflict` | Email standing cannot change in the same request as the address or activation | Split the change into two requests |
+| `user_invitation.not_found` | The invitation does not exist | Check the invitation ID; it may have expired or been cleaned up |
+| `user_invitation.not_pending` | The invitation is not pending | Only revoke or handle pending invitations |
+| `user_invitation.issue_refused` | Issuing the invitation was refused by policy (HTTP 403) | Confirm the current account may issue invitations |
 | `user_ban.already_active` | An active ban already covers the same scope | Update or revoke the original record instead of creating a new one |
 | `user_ban.not_active` | The target ban is not in an active state | Only update or revoke currently active bans |
 | `user_ban.duration_invalid` | The expiry is not later than the start | Fix the time range |
@@ -210,6 +245,7 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `user_group.not_found` | The user group does not exist | Check the group ID |
 | `user_group.name_invalid` | The group name is invalid | Pick another name |
 | `user_group.name_taken` | The group name is in use | Pick another name |
+| `user_group.quota_invalid` | The quota limit is outside the storable range | Use a non-negative integer within range |
 | `user_group.default_protected` | The default group is protected | Key attributes of the default group cannot change; create a new group for custom limits |
 | `user_group.not_empty` | The group still has members | Move members out first, then delete |
 
@@ -228,6 +264,7 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `minecraft_texture.storage_failed` | Writing the texture to object storage failed | Admin: check the object storage backend and logs |
 | `minecraft_texture.bind_conflict` | Binding conflict | Refresh and retry; check the slot state |
 | `minecraft_texture.limit_exceeded` | The user group's texture limit is reached | Remove unused textures, or ask an admin to adjust the group |
+| `minecraft_texture.upload_expired` | The upload reservation expired | Upload the texture again |
 
 ### Textures: wardrobe
 
@@ -249,7 +286,10 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `texture_library.tag_name_invalid` | The tag name is invalid | Follow the naming rules |
 | `texture_library.tag_color_invalid` | The tag color is invalid | Use a valid color value |
 | `texture_library.tag_name_taken` | The tag name is in use | Pick another tag name |
+| `texture_library.too_many_tags` | More than 16 tags were selected | Select at most 16 tags |
+| `texture_library.tag_filter_invalid` | The tag filter is invalid (for example a non-positive ID) | Send positive tag IDs only |
 | `texture_library.texture_not_found` | No such texture in the public library | Check the texture ID and its publish state |
+| `texture_library.round_not_found` | The library review round does not exist | Refresh the list and retry |
 | `texture_library.disabled` | The public texture library is turned off | Admins can enable it (see [Library and preview](/en/reference/config/runtime/texture-library/)) |
 | `texture_library.texture_not_pending` | The texture is not pending review | Review operations apply to pending submissions only |
 | `texture_library.texture_not_published` | The texture is not published | Unpublish and similar apply to published textures only |
@@ -265,6 +305,23 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `texture_report.message_invalid` | The report message is invalid | Complete the message and submit |
 | `texture_report.not_found` | The report does not exist | Check the record; it may be handled or cleaned up |
 | `texture_report.not_pending` | The report is not pending | Only pending reports can be accepted or rejected |
+| `texture_report.texture_id_invalid` | The texture ID in the report query is invalid | Send a positive texture ID |
+
+### Yggdrasil session forwarding
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `session_forward.not_found` | The forwarding server does not exist | Check the server ID; it may have been deleted |
+| `session_forward.display_name_invalid` | The forwarding server display name is invalid | Use a non-empty name up to 128 bytes |
+| `session_forward.base_url_invalid` | The upstream base URL is invalid | Enter a valid http/https base URL without query or fragment |
+| `session_forward.base_url_taken` | The upstream base URL is already used by another forwarding server | Choose another upstream URL |
+| `session_forward.base_url_immutable` | The built-in forwarding server's base URL cannot change | Built-in servers keep their fixed URL |
+| `session_forward.endpoint_kind_immutable` | The built-in forwarding server's endpoint kind cannot change | Built-in servers keep their fixed kind |
+| `session_forward.texture_forward_not_allowed` | The local forwarding server cannot enable texture forwarding | Keep texture forwarding off, or use a remote server |
+| `session_forward.builtin_delete_forbidden` | The built-in forwarding server cannot be deleted | Only remote forwarding servers can be deleted |
+| `session_forward.priority_invalid` | The priority is out of range | Enter a priority within the form range |
+| `session_forward.weight_invalid` | The weight is out of range | Enter a weight within the form range |
+| `session_forward.timeout_invalid` | The timeout is out of range | Enter a timeout in milliseconds within the form range |
 
 ### Avatars
 

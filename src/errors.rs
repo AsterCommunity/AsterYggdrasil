@@ -155,11 +155,6 @@ impl AsterError {
         Self::public_error(StatusCode::BAD_REQUEST, code, message)
     }
 
-    /// Builds a public 400 error with the generic `ValidationFailed` code.
-    pub fn validation_failed(message: impl Into<String>) -> Self {
-        Self::validation_error_code(AsterErrorCode::ValidationFailed, message)
-    }
-
     /// Builds a public 404 error carrying a specific AsterErrorCode for
     /// missing resources.
     pub fn record_not_found_code(code: AsterErrorCode, message: impl Into<String>) -> Self {

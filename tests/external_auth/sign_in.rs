@@ -669,10 +669,29 @@ async fn the_page_steps_are_refused_from_elsewhere_or_without_a_source() {
             );
             assert_eq!(
                 flow::error_code(resp).await,
-                "forbidden",
+                "auth.request_source_untrusted",
                 "{uri} from {origin:?}"
             );
         }
     }
     server.stop(true).await;
+}
+
+#[actix_web::test]
+async fn a_too_long_return_path_is_refused_with_its_code() {
+    let state = common::setup().await;
+    configure_oidc_public_site_url(&state);
+    let app = create_test_app!(state);
+
+    let long = format!("/{}", "a".repeat(2048));
+    let req = crate::common::request::post()
+        .uri("/api/v1/auth/external-auth/oidc/missing/start")
+        .insert_header(("Host", "localhost:8080"))
+        .insert_header(("Origin", "http://localhost:8080"))
+        .set_json(serde_json::json!({ "return_path": long }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "external_auth.return_path_invalid");
 }

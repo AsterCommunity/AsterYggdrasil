@@ -80,9 +80,10 @@ fn requested(
     match answer {
         EmailChangeRequest::Sent => Ok(EmailChangeRequested::Sent),
         EmailChangeRequest::SameAddress => Ok(EmailChangeRequested::SameAddress),
-        EmailChangeRequest::InvalidAddress => {
-            Err(AsterError::validation_error("email address is invalid"))
-        }
+        EmailChangeRequest::InvalidAddress => Err(AsterError::validation_error_code(
+            AsterErrorCode::AuthEmailInvalid,
+            "email address is invalid",
+        )),
         EmailChangeRequest::Refused => Err(AsterError::validation_error_code(
             AsterErrorCode::AuthEmailBlocked,
             "this email address is not allowed",
