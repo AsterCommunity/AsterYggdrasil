@@ -88,7 +88,6 @@ struct PasskeyRegistrationChallenge {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct PasskeyAuthenticationChallenge {
-    pub(super) identifier: Option<String>,
     pub(super) state: DiscoverableAuthentication,
 }
 

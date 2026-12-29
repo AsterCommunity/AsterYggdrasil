@@ -272,9 +272,6 @@ pub struct PatchPasskeyReq {
 #[derive(Debug, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct PasskeyLoginStartReq {
-    /// Optional username or email hint; discovery of the credential stays
-    /// resident-key based.
-    pub identifier: Option<String>,
     /// When true the challenge is issued for browser conditional mediation
     /// (autofill) instead of an explicit modal.
     pub conditional: Option<bool>,

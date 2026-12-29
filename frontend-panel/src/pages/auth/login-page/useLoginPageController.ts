@@ -277,9 +277,7 @@ export function useLoginPageController() {
 		}
 		dispatch({ type: "passkeySubmitting", value: true });
 		try {
-			const start = await authService.startPasskeyLogin({
-				identifier: identifier.trim() || undefined,
-			});
+			const start = await authService.startPasskeyLogin({});
 			const credential = await getPasskeyCredential(start.public_key);
 			await loginWithPasskey(start.flow_id, credential);
 			toast.success(t("login.loginSuccess"));

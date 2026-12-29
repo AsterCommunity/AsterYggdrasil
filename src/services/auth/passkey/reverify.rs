@@ -35,10 +35,7 @@ pub async fn start_reverify(state: &impl SharedRuntimeState) -> Result<PasskeyLo
     store_login_challenge(
         state,
         &flow_id,
-        &PasskeyAuthenticationChallenge {
-            identifier: None,
-            state: auth_state,
-        },
+        &PasskeyAuthenticationChallenge { state: auth_state },
     )
     .await;
     Ok(PasskeyLoginStartResp {
