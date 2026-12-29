@@ -4,7 +4,7 @@
 
 机器守卫：
 
-- `scripts/check-frontend-design-tokens.py`（带 `--self-test`，进 CI `frontend.yml`）：禁止在组件里写任意字面量颜色和 `emerald-*` 原始色阶，只能走 `index.css` 的语义 token；存量用只收缩的 BASELINE 表管理。
+- `scripts/check-frontend-design-tokens.py`（带 `--self-test`，进 CI `frontend.yml`）：禁止在组件里写任意字面量颜色、Tailwind 原始色阶（`slate-*`、`emerald-*`、`sky-*` 等）和固定 `white` / `black` 工具类，只能走 `index.css` 的语义 token；存量用只收缩的 BASELINE 表管理。
 - `scripts/check-frontend-protocol-routes.py`：面板不得直接引用 Yggdrasil 协议路由。
 - `bunx react-doctor . --no-supply-chain`：本地 advisory 组件检查（配置在 `doctor.config.ts`，豁免必须带理由）；既有 error 清零前不进 CI 硬门禁。
 
@@ -237,7 +237,7 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 
 ### 5.1 双主题色彩 token
 
-全站颜色从 `src/index.css` 的主题 token 走，亮暗两套值，跟随 `.dark` 类切换。**禁止在组件里写 `bg-[#hex]`、`text-[#hex]`、`bg-[#hex]/xx`、`shadow-[...rgba(...)]` 等字面量颜色，也禁止用 `emerald-*` 等原始色阶表达品牌强调**——由 `scripts/check-frontend-design-tokens.py` 机械拦截。
+全站颜色从 `src/index.css` 的主题 token 走，亮暗两套值，跟随 `.dark` 类切换。**禁止在组件里写 `bg-[#hex]`、`text-[#hex]`、`bg-[#hex]/xx`、`shadow-[...rgba(...)]` 等字面量颜色，禁止用 `emerald-*`、`sky-*` 等原始色阶表达品牌/状态色，也禁止 `bg-white`、`border-white/10`、`shadow-black/25` 这类固定 `white` / `black` 工具类**——由 `scripts/check-frontend-design-tokens.py` 机械拦截。
 
 亮色主题 Light（默认）：天空、云层、清爽、柔和、温暖。
 

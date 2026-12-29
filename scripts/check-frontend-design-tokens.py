@@ -3,14 +3,17 @@
 
 The panel has one theme system: semantic tokens declared in
 `frontend-panel/src/index.css` (light + dark, following the
-`frontend-uiux-guidelines.md` palette). Two class shapes bypass it:
+`frontend-uiux-guidelines.md` palette). Three class shapes bypass it:
 
 1. arbitrary color values: `bg-[#102118]`, `text-[#fff]`,
    `shadow-[...rgba(...)]`, `[caret-color:#102118]`, ... — any Tailwind
    arbitrary bracket value that carries a literal hex/rgb/hsl/oklch color;
-2. raw `emerald-*` color utilities (`text-emerald-700`, `bg-emerald-500`, ...)
-   — the pre-redesign brand accent that now collides with the sky-blue brand
-   and the independent success semantic color.
+2. raw Tailwind palette utilities (`text-slate-700`, `bg-amber-500/10`,
+   `text-emerald-700`, ...) — the pre-redesign palette that collides with the
+   semantic brand/status tokens;
+3. raw `white` / `black` color utilities (`bg-white`, `border-white/10`,
+   `text-black`, `shadow-black/25`, ...) — fixed colors that do not follow the
+   light/dark theme tokens.
 
 The scan covers every tracked `.ts`/`.tsx` file under `frontend-panel/src/`
 (except the generated OpenAPI SDK, which carries no styles). Every file's
@@ -41,41 +44,87 @@ GENERATED_SDK = "frontend-panel/src/services/api.generated.ts"
 ARBITRARY_COLOR = re.compile(
     r"\[[^\]]*(?:#[0-9a-fA-F]{3,8}\b|rgba?\(\s*\d|hsla?\(\s*\d|\boklch\(\s*[\d.]|\boklab\(\s*[\d.])[^\]]*\]"
 )
-# Raw emerald palette utilities (old brand accent, not a semantic token).
-RAW_EMERALD = re.compile(
+# Raw Tailwind palette utilities (old palette colors, not semantic tokens).
+RAW_PALETTE = re.compile(
     r"\b(?:bg|text|border|ring|from|via|to|fill|stroke|caret|outline|decoration|"
-    r"shadow|accent|divide|placeholder|selection)-emerald-\d{2,3}(?:/\d+)?\b"
+    r"shadow|accent|divide|placeholder|selection)-"
+    r"(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|"
+    r"teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}(?:/\d+)?\b"
+)
+# Raw fixed white/black utilities bypass the theme's semantic surface/foreground.
+RAW_FIXED = re.compile(
+    r"(?<![\w-])(?:bg|text|border|ring|from|via|to|fill|stroke|caret|outline|decoration|"
+    r"shadow|accent|divide|placeholder|selection)-(?:white|black)(?:/\d+)?\b"
 )
 PATTERNS = (
     ("arbitrary literal color", ARBITRARY_COLOR),
-    ("raw emerald utility", RAW_EMERALD),
+    ("raw palette utility", RAW_PALETTE),
+    ("raw fixed color utility", RAW_FIXED),
 )
 
-# Shrink-only baseline: repo-relative file -> number of matches at guard
+# Shrink-only baseline: repo-relative file -> number of matches. Seeded at guard
 # introduction time (2026-12-29; 127 matches across 44 files after the shell and
-# account overview pass). These are legacy
-# debt from the green-era design and the admin/public/auth surfaces scheduled
-# for later passes; the account workspace and shell refactor removes its
-# entries. Never raise an entry.
+# account overview pass), then expanded the same day to cover every raw Tailwind
+# palette scale plus raw white/black utilities (176 matches across 57 files).
+# These are legacy debt from the green-era design and the admin/public/auth
+# surfaces scheduled for later passes; the account workspace and shell refactor
+# removes its entries. Never raise an entry after this expansion.
 BASELINE = {
-    "frontend-panel/src/components/admin/admin-overview-page/OverviewTrendChartContent.tsx": 2,
-    "frontend-panel/src/components/admin/admin-users-page/UserInvitationsTable.tsx": 1,
-    "frontend-panel/src/components/admin/admin-users-page/UsersTable.tsx": 2,
-    "frontend-panel/src/components/auth/InitEntryFooter.tsx": 1,
-    "frontend-panel/src/components/auth/InitHero.tsx": 1,
-    "frontend-panel/src/components/auth/PasswordStrengthMeter.test.tsx": 4,
-    "frontend-panel/src/components/auth/PasswordStrengthMeter.tsx": 2,
-    "frontend-panel/src/components/common/SessionPlatformIcon.tsx": 1,
-    "frontend-panel/src/components/common/StatusIndicator.tsx": 1,
-    "frontend-panel/src/lib/audit.ts": 1,
-    "frontend-panel/src/lib/tasks.ts": 1,
-    "frontend-panel/src/pages/InvitePage.tsx": 1,
-    "frontend-panel/src/pages/ResetPasswordPage.tsx": 1,
-    "frontend-panel/src/pages/admin/AdminOverviewPage.tsx": 5,
-    "frontend-panel/src/pages/admin/admin-external-auth-page/ExternalAuthProviderFormPanels.tsx": 1,
+    "frontend-panel/src/components/admin/admin-overview-page/OverviewTrendChartContent.tsx": 5,
+    "frontend-panel/src/components/admin/admin-tasks-page/AdminTaskTable.tsx": 6,
+    "frontend-panel/src/components/admin/admin-users-page/OperatorScopeSelector.tsx": 4,
+    "frontend-panel/src/components/admin/admin-users-page/UserDetailAccountSection.tsx": 1,
+    "frontend-panel/src/components/admin/admin-users-page/UserDetailBanSection.tsx": 9,
+    "frontend-panel/src/components/admin/admin-users-page/UserDetailFooterActions.tsx": 1,
+    "frontend-panel/src/components/admin/admin-users-page/UserDetailMinecraftSection.tsx": 2,
+    "frontend-panel/src/components/admin/admin-users-page/UserDetailPanel.tsx": 2,
+    "frontend-panel/src/components/admin/admin-users-page/UserDetailSecuritySection.tsx": 3,
+    "frontend-panel/src/components/admin/admin-users-page/UserDetailSidebar.tsx": 2,
+    "frontend-panel/src/components/admin/admin-users-page/UserDialog.tsx": 1,
+    "frontend-panel/src/components/admin/admin-users-page/UserInvitationsTable.tsx": 3,
+    "frontend-panel/src/components/admin/admin-users-page/UsersTable.tsx": 5,
+    "frontend-panel/src/components/auth/InitEntryFooter.tsx": 5,
+    "frontend-panel/src/components/auth/InitFormCard.tsx": 3,
+    "frontend-panel/src/components/auth/InitHero.tsx": 4,
+    "frontend-panel/src/components/auth/PasswordStrengthMeter.test.tsx": 13,
+    "frontend-panel/src/components/auth/PasswordStrengthMeter.tsx": 8,
+    "frontend-panel/src/components/common/AuthUserMenu.tsx": 1,
+    "frontend-panel/src/components/common/LanguageMenu.tsx": 1,
+    "frontend-panel/src/components/common/SessionPlatformIcon.tsx": 14,
+    "frontend-panel/src/components/common/StatusIndicator.tsx": 3,
+    "frontend-panel/src/components/layout/AdminPageHeader.tsx": 1,
+    "frontend-panel/src/components/layout/AdminSurface.tsx": 1,
+    "frontend-panel/src/components/layout/ThemeToggleButton.tsx": 1,
+    "frontend-panel/src/components/settings/LoginDevicesSection.tsx": 1,
+    "frontend-panel/src/components/shell/ShellSidebar.tsx": 2,
+    "frontend-panel/src/components/ui/dialog.tsx": 1,
+    "frontend-panel/src/components/ui/popover.tsx": 1,
+    "frontend-panel/src/components/ui/select.tsx": 1,
+    "frontend-panel/src/components/yggdrasil/TextureLibraryTextureAvatar.tsx": 1,
+    "frontend-panel/src/lib/audit.ts": 4,
+    "frontend-panel/src/lib/tasks.ts": 4,
+    "frontend-panel/src/pages/AccessReviewPage.tsx": 1,
+    "frontend-panel/src/pages/ExternalAuthLinkPage.tsx": 3,
+    "frontend-panel/src/pages/ForcePasswordChangePage.tsx": 1,
+    "frontend-panel/src/pages/InvitePage.tsx": 3,
+    "frontend-panel/src/pages/ResetPasswordPage.tsx": 3,
+    "frontend-panel/src/pages/account/minecraft-profiles-page/profileListSection.tsx": 2,
+    "frontend-panel/src/pages/account/texture-wardrobe-page/WardrobeTextureCard.tsx": 1,
+    "frontend-panel/src/pages/account/texture-wardrobe-page/WardrobeTextureSummary.tsx": 1,
+    "frontend-panel/src/pages/admin/AdminMinecraftProfilePage.tsx": 3,
+    "frontend-panel/src/pages/admin/AdminOverviewPage.tsx": 16,
+    "frontend-panel/src/pages/admin/AdminUserDetailPage.tsx": 2,
+    "frontend-panel/src/pages/admin/admin-external-auth-page/ExternalAuthProviderFormPanels.tsx": 2,
     "frontend-panel/src/pages/admin/admin-external-auth-page/ExternalAuthProvidersTable.tsx": 1,
-    "frontend-panel/src/pages/admin/admin-yggdrasil-forwarding-page/ForwardServerTable.tsx": 1,
-    "frontend-panel/src/pages/auth/register-page/RegisterPage.test.tsx": 1,
+    "frontend-panel/src/pages/admin/admin-settings-page/SettingControls.tsx": 5,
+    "frontend-panel/src/pages/admin/admin-settings-page/SettingsCategoryContent.tsx": 2,
+    "frontend-panel/src/pages/admin/admin-settings-page/SettingsCategoryNav.tsx": 2,
+    "frontend-panel/src/pages/admin/admin-settings-page/SettingsSaveBar.tsx": 1,
+    "frontend-panel/src/pages/admin/admin-texture-library-textures-page/AdminTextureDetailContent.tsx": 2,
+    "frontend-panel/src/pages/admin/admin-texture-library-textures-page/TextureReviewDialog.tsx": 1,
+    "frontend-panel/src/pages/admin/admin-texture-library-textures-page/libraryTextureView.tsx": 1,
+    "frontend-panel/src/pages/admin/admin-yggdrasil-forwarding-page/ForwardServerTable.tsx": 4,
+    "frontend-panel/src/pages/auth/register-page/RegisterPage.test.tsx": 3,
     "frontend-panel/src/router/Loading.tsx": 1,
 }
 

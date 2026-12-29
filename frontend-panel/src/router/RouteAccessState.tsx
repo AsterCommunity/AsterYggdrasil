@@ -38,8 +38,8 @@ export function RouteAccessState({
 	return (
 		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className="mx-auto flex w-full max-w-2xl flex-1 items-center px-4 py-12 sm:px-6">
-				<section className="grid w-full gap-5 rounded-2xl border border-border/70 bg-card/88 p-6 text-card-foreground shadow-2xl shadow-black/10 ring-1 ring-foreground/5 backdrop-blur-xl sm:p-8">
-					<div className="flex size-12 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+				<section className="grid w-full gap-5 rounded-[1.75rem] bg-card/90 p-6 text-card-foreground backdrop-blur-xl sm:p-8">
+					<div className="flex size-12 items-center justify-center rounded-xl bg-primary-soft text-primary">
 						<Icon name={icon} className="size-6" />
 					</div>
 					<div className="grid gap-2">
@@ -48,19 +48,26 @@ export function RouteAccessState({
 							{t(descriptionKey)}
 						</p>
 					</div>
-					<div className="flex flex-wrap items-center gap-2">
+					<div className="flex flex-wrap items-center gap-3">
 						{actionHref ? (
 							<Link
 								to={actionHref}
-								className={cn(buttonVariants({ size: "sm" }), "w-fit")}
+								className={cn(
+									buttonVariants({ size: "lg" }),
+									"h-11 rounded-full px-5",
+								)}
 							>
 								{t(actionLabelKey)}
+								<Icon name="ArrowRight" className="size-4" />
 							</Link>
 						) : (
 							<button
 								type="button"
 								onClick={actionOnClick}
-								className={cn(buttonVariants({ size: "sm" }), "w-fit")}
+								className={cn(
+									buttonVariants({ size: "lg" }),
+									"h-11 rounded-full px-5",
+								)}
 							>
 								{t(actionLabelKey)}
 							</button>
@@ -69,8 +76,8 @@ export function RouteAccessState({
 							<Link
 								to={secondaryActionHref}
 								className={cn(
-									buttonVariants({ size: "sm", variant: "outline" }),
-									"w-fit",
+									buttonVariants({ size: "lg", variant: "outline" }),
+									"h-11 rounded-full border-border/70 bg-card/70 px-5",
 								)}
 							>
 								{t(secondaryActionLabelKey)}
