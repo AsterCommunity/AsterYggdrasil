@@ -482,7 +482,8 @@
 		"tabPasskey": "Passkey",
 		"noExternalProviders": "当前没有配置可用的第三方登录方式",
 		"moreMethods": "更多方式",
-		"passkeyPaneDescription": "使用设备上的通行密钥直接登录"
+		"passkeyPaneDescription": "使用设备上的通行密钥直接登录",
+		"useExternalLoginAction": "使用第三方登录"
 	},
 	"invite": {
 		"pageTitle": "接受邀请",

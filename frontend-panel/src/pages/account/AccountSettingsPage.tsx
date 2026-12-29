@@ -1,4 +1,3 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SettingsPageIntro } from "@/components/common/SettingsScaffold";
 import { AppPageShell } from "@/components/layout/AppPageShell";
@@ -8,6 +7,10 @@ import { Icon, type IconName } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import {
+	slidingIndicatorStyle,
+	useSlidingIndicator,
+} from "@/hooks/useSlidingIndicator";
 import { cn } from "@/lib/utils";
 import { EmailChangeSection } from "@/pages/account/account-settings-page/EmailChangeSection";
 import { ExternalAuthLinksSection } from "@/pages/account/account-settings-page/ExternalAuthLinksSection";
@@ -47,68 +50,6 @@ const SETTINGS_TABS: ReadonlyArray<{
 	},
 ];
 
-type TabIndicatorRect = {
-	height: number;
-	left: number;
-	top: number;
-	width: number;
-};
-
-function useTabIndicator(
-	activeTab: AccountSettingsTab,
-	translationKey: string,
-) {
-	const listRef = useRef<HTMLDivElement | null>(null);
-	const [rect, setRect] = useState<TabIndicatorRect | null>(null);
-	const [transitionEnabled, setTransitionEnabled] = useState(false);
-
-	useEffect(() => {
-		if (!rect) {
-			setTransitionEnabled(false);
-			return;
-		}
-		if (transitionEnabled) return;
-		const frame = requestAnimationFrame(() => setTransitionEnabled(true));
-		return () => cancelAnimationFrame(frame);
-	}, [rect, transitionEnabled]);
-
-	// biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the active tab, labels or layout change
-	useLayoutEffect(() => {
-		const list = listRef.current;
-		if (!list) return;
-		const measure = () => {
-			const active = list.querySelector<HTMLElement>(
-				'[role="tab"][aria-selected="true"]',
-			);
-			if (!active) {
-				setRect(null);
-				return;
-			}
-			const listRect = list.getBoundingClientRect();
-			const activeRect = active.getBoundingClientRect();
-			setRect({
-				height: activeRect.height,
-				left: activeRect.left - listRect.left,
-				top: activeRect.top - listRect.top,
-				width: activeRect.width,
-			});
-		};
-		measure();
-		window.addEventListener("resize", measure);
-		const observer =
-			typeof ResizeObserver === "undefined"
-				? null
-				: new ResizeObserver(measure);
-		observer?.observe(list);
-		return () => {
-			window.removeEventListener("resize", measure);
-			observer?.disconnect();
-		};
-	}, [activeTab, translationKey]);
-
-	return { listRef, rect, transitionEnabled };
-}
-
 /**
  * Personal account & security settings, laid out like Drive: a completion
  * summary above a single pill tab bar, with each tab rendering one D9
@@ -117,7 +58,10 @@ function useTabIndicator(
 export default function AccountSettingsPage() {
 	const { t } = useTranslation();
 	const { activeTab, setActiveTab, user } = useAccountSettingsPageController();
-	const tabIndicator = useTabIndicator(activeTab, t("personalSettings.title"));
+	const tabIndicator = useSlidingIndicator(
+		activeTab,
+		'[role="tab"][aria-selected="true"]',
+	);
 
 	usePageTitle(t("personalSettings.title"));
 
@@ -168,7 +112,7 @@ export default function AccountSettingsPage() {
 			>
 				<div className="w-full overflow-x-auto py-0.5">
 					<TabsList
-						ref={tabIndicator.listRef}
+						ref={tabIndicator.containerRef}
 						style={{ height: "auto" }}
 						className="relative h-auto w-fit min-w-full flex-none flex-nowrap justify-start gap-1 rounded-xl bg-secondary/60 p-1 sm:min-w-0"
 					>
@@ -182,11 +126,7 @@ export default function AccountSettingsPage() {
 									: "transition-none",
 								tabIndicator.rect ? "opacity-100" : "opacity-0",
 							)}
-							style={{
-								height: tabIndicator.rect?.height ?? 0,
-								transform: `translate3d(${tabIndicator.rect?.left ?? 0}px, ${tabIndicator.rect?.top ?? 0}px, 0px)`,
-								width: tabIndicator.rect?.width ?? 0,
-							}}
+							style={slidingIndicatorStyle(tabIndicator.rect)}
 						/>
 						{SETTINGS_TABS.map((tab) => (
 							<TabsTrigger

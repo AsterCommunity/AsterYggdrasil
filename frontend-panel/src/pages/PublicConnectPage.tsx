@@ -114,6 +114,14 @@ export default function PublicConnectPage() {
 					>
 						{t("home.navCommunity")}
 					</a>
+					{textureLibraryEnabled ? (
+						<Link
+							to={publicPaths.textureLibrary}
+							className="transition-colors hover:text-foreground"
+						>
+							{t("nav.textureLibrary")}
+						</Link>
+					) : null}
 					<a
 						href={PLAYER_DOCS_URL}
 						target="_blank"
@@ -367,12 +375,12 @@ function HomeCommunityWall({
 						<Link
 							to={publicPaths.textureLibrary}
 							className={cn(
-								buttonVariants({ size: "sm" }),
-								"mt-5 rounded-full px-4",
+								buttonVariants({ size: "lg" }),
+								"mt-5 h-11 rounded-full px-5",
 							)}
 						>
 							{t("home.communityExploreAction")}
-							<Icon name="ArrowRight" className="size-3.5" />
+							<Icon name="ArrowRight" className="size-4" />
 						</Link>
 					) : null}
 				</div>

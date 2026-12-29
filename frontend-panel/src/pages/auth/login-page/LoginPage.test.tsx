@@ -276,6 +276,24 @@ describe("LoginPage", () => {
 		},
 	);
 
+	it("switches login tabs without losing the password form", async () => {
+		renderLoginPage();
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "login.tabExternal" }),
+		);
+		expect(
+			await screen.findByText("login.noExternalProviders"),
+		).toBeInTheDocument();
+		expect(screen.queryByLabelText("login.password")).not.toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "login.tabAccount" }));
+		expect(
+			await screen.findByLabelText("login.identifier"),
+		).toBeInTheDocument();
+		expect(screen.getByLabelText("login.password")).toBeInTheDocument();
+	});
+
 	it("disables password login until required fields are valid", async () => {
 		renderLoginPage();
 

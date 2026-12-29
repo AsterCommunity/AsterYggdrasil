@@ -124,7 +124,7 @@ export default function PublicTextureDetailPage() {
 					onLogout={() => void logout()}
 				/>
 			}
-			footer={<PublicFooter />}
+			footer={<PublicFooter showBanner={false} />}
 		>
 			<main className="relative z-10 min-w-0 flex-1">
 				<div className="mx-auto grid w-full max-w-[92rem] gap-5 px-4 pt-6 pb-10 sm:px-8 lg:px-12">

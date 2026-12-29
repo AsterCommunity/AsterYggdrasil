@@ -49,7 +49,7 @@ export function PublicEntryShell({
 						data-slot="public-auth-backdrop-image"
 						src={`${import.meta.env.BASE_URL}static/images/login-bg.webp`}
 						alt=""
-						className="size-full object-cover object-center dark:brightness-[.72] dark:saturate-[.9]"
+						className="size-full object-cover object-center dark:brightness-[.68] dark:saturate-[.9]"
 					/>
 					<div className="absolute inset-0 bg-gradient-to-r from-background/80 via-background/25 to-background/5 dark:from-background/92 dark:via-background/70 dark:to-background/35" />
 				</div>

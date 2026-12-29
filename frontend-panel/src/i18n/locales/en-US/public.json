@@ -482,7 +482,8 @@
 		"tabPasskey": "Passkey",
 		"noExternalProviders": "No third-party sign-in providers are configured yet.",
 		"moreMethods": "More methods",
-		"passkeyPaneDescription": "Sign in directly with a passkey on this device."
+		"passkeyPaneDescription": "Sign in directly with a passkey on this device.",
+		"useExternalLoginAction": "Use third-party sign-in"
 	},
 	"invite": {
 		"pageTitle": "Accept invitation",
