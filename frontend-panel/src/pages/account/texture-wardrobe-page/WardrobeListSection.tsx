@@ -156,7 +156,7 @@ export function WardrobeListSection({
 
 			<div className="max-h-[min(42rem,calc(100dvh-18rem))] min-h-[24rem] overflow-y-auto p-3">
 				{loading ? (
-					<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+					<div className="grid grid-cols-2 gap-3 xl:grid-cols-3 2xl:grid-cols-4">
 						{Array.from(
 							{ length: 6 },
 							(_, index) => `wardrobe-skeleton-${index}`,
@@ -183,7 +183,7 @@ export function WardrobeListSection({
 						}
 					/>
 				) : (
-					<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+					<div className="grid grid-cols-2 gap-3 xl:grid-cols-3 2xl:grid-cols-4">
 						{textures.map((texture) => (
 							<WardrobeTextureCard
 								key={texture.id}
