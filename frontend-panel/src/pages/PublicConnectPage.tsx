@@ -274,7 +274,7 @@ function HomeHero({
 					alt=""
 					className="size-full object-cover object-center dark:brightness-[.72] dark:saturate-[.9]"
 				/>
-				<div className="absolute inset-0 bg-gradient-to-r from-background via-background/80 to-transparent dark:via-background/75 dark:to-background/15" />
+				<div className="absolute inset-0 bg-gradient-to-r from-background from-10% via-background/65 via-42% to-transparent to-68% dark:via-background/70 dark:to-background/15" />
 				<div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent" />
 			</div>
 
