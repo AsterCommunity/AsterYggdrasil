@@ -1,7 +1,9 @@
 //! Administrator Minecraft profile routes.
 
 use crate::api::dto::RenameMinecraftProfileReq;
-use crate::api::dto::{AdminMinecraftProfileListQuery, validation::validate_request};
+use crate::api::dto::{
+    AdminMinecraftProfileListQuery, validate_profile_name, validation::validate_request,
+};
 use crate::api::response::ApiResponse;
 use crate::errors::{AsterError, Result};
 use crate::runtime::AppState;
@@ -207,6 +209,7 @@ pub async fn rename_minecraft_profile(
         new_profile_name_len = body.name.len(),
         "admin renaming minecraft profile"
     );
+    validate_profile_name(&body.name)?;
     validate_request(&*body)?;
     validate_profile_uuid(&uuid)?;
     let staff = current_admin_user_id(&req)?;

@@ -59,3 +59,4 @@ pub use textures::{
     encode_textures_property_value,
 };
 pub use validation::minecraft_profile_name_is_valid;
+pub use validation::MINECRAFT_PROFILE_NAME_INVALID_MESSAGE;

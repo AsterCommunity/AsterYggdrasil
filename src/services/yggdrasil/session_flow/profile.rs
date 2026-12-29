@@ -10,7 +10,9 @@ use aster_forge_db::clock::WaitBound;
 use aster_forge_db::transaction::{InTransaction, with_transaction_effects};
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
-use aster_yggdrasil_protocol::{YggdrasilProfile, minecraft_profile_name_is_valid};
+use aster_yggdrasil_protocol::{
+    MINECRAFT_PROFILE_NAME_INVALID_MESSAGE, YggdrasilProfile, minecraft_profile_name_is_valid,
+};
 use serde::Serialize;
 
 /// Outcome of deleting a Minecraft profile: the profile snapshot plus the
@@ -61,13 +63,6 @@ pub struct MinecraftProfileInfo {
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub updated_at: chrono::DateTime<chrono::Utc>,
 }
-
-/// Client-facing message for a rejected Minecraft profile name. The rule
-/// itself lives in the protocol crate (`minecraft_profile_name_is_valid`);
-/// this text mirrors the protocol validator's message so every layer answers
-/// with the same wording.
-const PROFILE_NAME_INVALID_MESSAGE: &str =
-    "profile name must be 3-16 ASCII letters, numbers, or underscores";
 
 fn profile_name_taken_error() -> AsterError {
     AsterError::validation_error_code(
@@ -139,7 +134,10 @@ where
     tracing::debug!(user_id, name_len = name.len(), "creating minecraft profile");
     user::ban::ensure_user_not_banned(state, user_id, capability::profile::MANAGE).await?;
     if !minecraft_profile_name_is_valid(name) {
-        return Err(AsterError::validation_error(PROFILE_NAME_INVALID_MESSAGE));
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::MinecraftProfileNameInvalid,
+            MINECRAFT_PROFILE_NAME_INVALID_MESSAGE,
+        ));
     }
     let policy = state.runtime_config().yggdrasil();
     // Name-uniqueness check and insert share one writer transaction: the
@@ -331,7 +329,10 @@ where
     );
     user::ban::ensure_user_not_banned(state, user_id, capability::profile::MANAGE).await?;
     if !minecraft_profile_name_is_valid(new_name) {
-        return Err(AsterError::validation_error(PROFILE_NAME_INVALID_MESSAGE));
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::MinecraftProfileNameInvalid,
+            MINECRAFT_PROFILE_NAME_INVALID_MESSAGE,
+        ));
     }
     let Some(profile) =
         minecraft_profile_repo::find_by_uuid_for_user(state.reader_db(), uuid, user_id).await?
@@ -363,7 +364,10 @@ where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
 {
     if !minecraft_profile_name_is_valid(new_name) {
-        return Err(AsterError::validation_error(PROFILE_NAME_INVALID_MESSAGE));
+        return Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::MinecraftProfileNameInvalid,
+            MINECRAFT_PROFILE_NAME_INVALID_MESSAGE,
+        ));
     }
     if profile.name == new_name {
         tracing::debug!(
