@@ -225,34 +225,12 @@ pub enum SessionForwardServerCursor {
     Id(IdCursor),
 }
 
-fn session_forward_not_found(id: i64) -> AsterError {
-    AsterError::record_not_found_code(
-        AsterErrorCode::SessionForwardNotFound,
-        format!("Yggdrasil session forward server #{id}"),
-    )
-}
-
-/// The repository answers a missing row with the generic `not_found`; the
-/// admin API reports it under the forwarding domain code instead.
-fn map_session_forward_not_found<T>(result: Result<T>, id: i64) -> Result<T> {
-    result.map_err(|error| {
-        if error.api_error_code() == AsterErrorCode::NotFound {
-            session_forward_not_found(id)
-        } else {
-            error
-        }
-    })
-}
-
 /// Loads a single forward server by id for the admin detail view.
 pub async fn get_server<S>(state: &S, id: i64) -> Result<AdminYggdrasilSessionForwardServerInfo>
 where
     S: DatabaseRuntimeState,
 {
-    let server = map_session_forward_not_found(
-        yggdrasil_session_forward_server_repo::find_by_id(state.reader_db(), id).await,
-        id,
-    )?;
+    let server = yggdrasil_session_forward_server_repo::find_by_id(state.reader_db(), id).await?;
     Ok(server_to_admin(server))
 }
 
@@ -314,10 +292,7 @@ pub async fn update_server<S>(
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
-    let existing = map_session_forward_not_found(
-        yggdrasil_session_forward_server_repo::find_by_id(state.writer_db(), id).await,
-        id,
-    )?;
+    let existing = yggdrasil_session_forward_server_repo::find_by_id(state.writer_db(), id).await?;
     let provider_kind = existing.provider_kind;
     let builtin = existing.builtin;
     let mut active = existing.into_active_model();
@@ -382,10 +357,7 @@ pub async fn delete_server<S>(state: &S, id: i64) -> Result<AdminYggdrasilSessio
 where
     S: CacheRuntimeState + DatabaseRuntimeState,
 {
-    let server = map_session_forward_not_found(
-        yggdrasil_session_forward_server_repo::find_by_id(state.writer_db(), id).await,
-        id,
-    )?;
+    let server = yggdrasil_session_forward_server_repo::find_by_id(state.writer_db(), id).await?;
     if server.builtin {
         return Err(AsterError::validation_error_code(
             AsterErrorCode::SessionForwardBuiltinDeleteForbidden,
@@ -393,10 +365,7 @@ where
         ));
     }
     let info = server_to_admin(server);
-    map_session_forward_not_found(
-        yggdrasil_session_forward_server_repo::delete(state.writer_db(), id).await,
-        id,
-    )?;
+    yggdrasil_session_forward_server_repo::delete(state.writer_db(), id).await?;
     crate::services::yggdrasil::session_flow::invalidate_session_forward_server_cache(state).await;
     Ok(info)
 }
