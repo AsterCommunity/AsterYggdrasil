@@ -108,7 +108,7 @@ export function RecentLooksCard({
 						to={accountPaths.wardrobe}
 						className="group block min-h-40 rounded-xl focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
 					>
-						<div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 rounded-xl bg-secondary/45 px-3 text-center text-xs font-semibold text-muted-foreground transition-[background-color,color,translate] duration-200 ease-out group-hover:-translate-y-0.5 group-hover:bg-primary-soft group-hover:text-primary motion-reduce:transition-none motion-reduce:group-hover:translate-y-0">
+						<div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 rounded-xl bg-secondary/45 px-3 text-center text-xs font-semibold text-muted-foreground will-change-transform transition-[background-color,color,translate] duration-200 ease-out group-hover:-translate-y-0.5 group-hover:bg-primary-soft group-hover:text-primary motion-reduce:transition-none motion-reduce:group-hover:translate-y-0">
 							<Icon name="Plus" className="size-6" />
 							{t("account.overview.recentAdd")}
 						</div>
