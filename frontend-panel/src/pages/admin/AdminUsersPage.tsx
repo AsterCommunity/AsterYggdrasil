@@ -8,7 +8,12 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+	Link,
+	useLocation,
+	useNavigate,
+	useSearchParams,
+} from "react-router-dom";
 import { toast } from "sonner";
 import { AdminUserFiltersToolbar } from "@/components/admin/admin-users-page/AdminUserFiltersToolbar";
 import { GeneratedPasswordDialog } from "@/components/admin/admin-users-page/GeneratedPasswordDialog";
@@ -46,6 +51,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingAction } from "@/hooks/usePendingAction";
 import { usePendingId } from "@/hooks/usePendingId";
 import { inviteUserSchema } from "@/lib/validation";
+import { adminReturnToState } from "@/router/returnTo";
 import { adminPaths, adminUserPath } from "@/router/routePaths";
 import { adminUserService } from "@/services/adminService";
 import type {
@@ -143,6 +149,7 @@ export default function AdminUsersPage() {
 function useAdminUsersPageController() {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
+	const location = useLocation();
 	const [searchParams, setSearchParams] = useSearchParams();
 	const [inviteState, dispatchInvite] = useReducer(
 		inviteReducer,
@@ -497,7 +504,10 @@ function useAdminUsersPageController() {
 			createInvitation,
 			createUser,
 			reload: () => list.reload(),
-			navigateToUser: (user: AdminUserInfo) => navigate(adminUserPath(user.id)),
+			navigateToUser: (user: AdminUserInfo) =>
+				navigate(adminUserPath(user.id), {
+					state: adminReturnToState(location),
+				}),
 			openInviteDialog: () => dispatchInvite({ type: "open" }),
 		},
 	};
@@ -556,6 +566,7 @@ function AdminUsersPageActions({
 	onRefresh: () => void;
 }) {
 	const { t } = useTranslation();
+	const location = useLocation();
 
 	return (
 		<>
@@ -567,7 +578,12 @@ function AdminUsersPageActions({
 				type="button"
 				variant="outline"
 				size="sm"
-				render={<Link to={adminPaths.userInvitations} />}
+				render={
+					<Link
+						to={adminPaths.userInvitations}
+						state={adminReturnToState(location)}
+					/>
+				}
 			>
 				<Icon name="ListBullets" className="mr-2 size-4" />
 				{t("admin.users.invitationRecords")}

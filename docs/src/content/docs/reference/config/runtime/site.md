@@ -27,7 +27,7 @@ description: "运行时配置的 site、branding 和 cors 组：公开站点地�
 | 键 | 默认值 | 作用 |
 | --- | --- | --- |
 | `cors_enabled` | `false` | 启用运行时 CORS 处理 |
-| `cors_allowed_origins` | 空 | 允许的 origin，逗号分隔 http(s) origin；`*` 单独一个表示全部来源；存储时小写、排序、去重 |
+| `cors_allowed_origins` | `[]` | 允许的 origin JSON 数组：http(s) origin，或 `chrome-extension`、`moz-extension`、`safari-web-extension` origin；单独一个 `"*"` 表示全部来源；存储时小写、排序、去重 |
 | `cors_allow_credentials` | `false` | 响应是否带 `Access-Control-Allow-Credentials` |
 | `cors_max_age_secs` | `3600` | preflight 缓存时长（秒） |
 

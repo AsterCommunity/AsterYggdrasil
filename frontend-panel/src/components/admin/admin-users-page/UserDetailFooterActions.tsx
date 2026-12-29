@@ -3,6 +3,11 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 
+/**
+ * Cancel / save controls shared by the detail header and the bottom bar,
+ * mirroring Drive's user editor: Save appears only while the draft differs
+ * from the loaded account.
+ */
 export function UserDetailFooterActions({
 	busy,
 	hasProfileChanges,
@@ -15,34 +20,33 @@ export function UserDetailFooterActions({
 	hasProfileChanges: boolean;
 	profileInvalid: boolean;
 	savingProfile: boolean;
-	onBack?: () => void;
+	onBack: () => void;
 	onSave: () => void;
 }) {
 	const { t } = useTranslation();
 	return (
-		<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border/70 px-5 py-4">
-			{onBack ? (
-				<Button
-					type="button"
-					variant="outline"
-					disabled={busy}
-					onClick={onBack}
-				>
-					<Icon name="ArrowLeft" className="mr-2 size-4" />
-					{t("admin.users.backToUsers")}
-				</Button>
-			) : null}
+		<>
 			<Button
 				type="button"
-				disabled={!hasProfileChanges || savingProfile || profileInvalid}
-				onClick={onSave}
+				variant="outline"
+				disabled={busy || savingProfile}
+				onClick={onBack}
 			>
-				<Icon
-					name={savingProfile ? "Spinner" : "FloppyDisk"}
-					className={cn("mr-2 size-4", savingProfile && "animate-spin")}
-				/>
-				{t("admin.users.saveChanges")}
+				{t("common.cancel")}
 			</Button>
-		</div>
+			{hasProfileChanges ? (
+				<Button
+					type="button"
+					disabled={savingProfile || profileInvalid}
+					onClick={onSave}
+				>
+					<Icon
+						name={savingProfile ? "Spinner" : "FloppyDisk"}
+						className={cn("mr-2 size-4", savingProfile && "animate-spin")}
+					/>
+					{t("admin.users.saveChanges")}
+				</Button>
+			) : null}
+		</>
 	);
 }

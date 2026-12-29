@@ -219,8 +219,8 @@ describe("PublicTextureLibraryPage", () => {
 		expect(
 			screen.queryByText("wardrobe.visibility.public"),
 		).not.toBeInTheDocument();
-		expect(screen.getByText("64x64")).toBeInTheDocument();
-		expect(screen.getByText("2.0 KiB")).toBeInTheDocument();
+		expect(screen.queryByText("64x64")).not.toBeInTheDocument();
+		expect(screen.queryByText("2.0 KiB")).not.toBeInTheDocument();
 		expect(
 			screen.queryByRole("button", { name: "library.copyAction" }),
 		).not.toBeInTheDocument();

@@ -1,24 +1,60 @@
-import type { ReactNode } from "react";
+import { isValidElement, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import {
+	textControlClasses,
+	textControlFocusClasses,
+} from "@/components/ui/textControlStyles";
 import { cn } from "@/lib/utils";
 
 export function Field({
-	label,
-	htmlFor,
 	children,
 	className,
+	description,
+	descriptionId,
+	error,
+	errorId,
+	htmlFor,
+	label,
+	required,
 }: {
-	label: string;
-	htmlFor?: string;
 	children: ReactNode;
 	className?: string;
+	description?: string;
+	descriptionId?: string;
+	error?: string;
+	errorId?: string;
+	htmlFor?: string;
+	label: string;
+	required?: boolean;
 }) {
+	const controlId =
+		htmlFor ??
+		(isValidElement<{ id?: unknown }>(children) &&
+		typeof children.props.id === "string"
+			? children.props.id
+			: undefined);
 	return (
-		<div className={cn("grid gap-1.5", className)}>
-			<Label htmlFor={htmlFor}>{label}</Label>
+		<div className={cn("grid gap-2", className)}>
+			<Label htmlFor={controlId}>
+				{label}
+				{required ? <span className="text-destructive"> *</span> : null}
+			</Label>
 			{children}
+			{description ? (
+				<p
+					id={descriptionId}
+					className="text-muted-foreground text-xs leading-5"
+				>
+					{description}
+				</p>
+			) : null}
+			{error ? (
+				<p id={errorId} className="text-destructive text-sm font-medium">
+					{error}
+				</p>
+			) : null}
 		</div>
 	);
 }
@@ -104,7 +140,11 @@ export function NativeSelectField({
 				id={id}
 				value={value}
 				onChange={(event) => onChange(event.currentTarget.value)}
-				className="h-8 w-full rounded-lg border border-input/80 bg-card/70 px-2.5 text-sm shadow-xs outline-none transition-[background-color,border-color,box-shadow] focus-visible:border-ring focus-visible:bg-background focus-visible:ring-3 focus-visible:ring-ring/30 dark:bg-input/25 dark:shadow-none"
+				className={cn(
+					"h-8 px-2.5 text-sm",
+					textControlClasses,
+					textControlFocusClasses,
+				)}
 			>
 				{options.map((option) => (
 					<option key={option.value} value={option.value}>

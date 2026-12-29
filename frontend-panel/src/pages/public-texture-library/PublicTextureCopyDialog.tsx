@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { Field } from "@/components/common/FormControls";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -12,7 +13,6 @@ import {
 } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { getApiErrorMessage } from "@/hooks/useApiError";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/http";
@@ -107,7 +107,7 @@ export function PublicTextureCopyDialog({
 				{texture ? (
 					<form
 						id="public-texture-copy-form"
-						className="min-h-0 space-y-3 overflow-y-auto pr-1"
+						className="focus-ring-space min-h-0 space-y-3 overflow-y-auto"
 						onSubmit={(event) => void copyTexture(event)}
 					>
 						{textureQuota && textureQuota.max_textures > 0 ? (
@@ -132,10 +132,14 @@ export function PublicTextureCopyDialog({
 										})}
 							</p>
 						) : null}
-						<div className="grid gap-2">
-							<Label htmlFor="public-texture-copy-name">
-								{t("library.copyNameLabel")}
-							</Label>
+						<Field
+							label={t("library.copyNameLabel")}
+							htmlFor="public-texture-copy-name"
+							description={t("library.copyNameHelp")}
+							descriptionId="public-texture-copy-name-help"
+							error={copyError ?? undefined}
+							errorId="public-texture-copy-name-error"
+						>
 							<Input
 								id="public-texture-copy-name"
 								value={copyName}
@@ -152,21 +156,7 @@ export function PublicTextureCopyDialog({
 									setCopyError(null);
 								}}
 							/>
-							<p
-								id="public-texture-copy-name-help"
-								className="text-xs leading-5 text-muted-foreground"
-							>
-								{t("library.copyNameHelp")}
-							</p>
-							{copyError ? (
-								<p
-									id="public-texture-copy-name-error"
-									className="text-sm font-medium text-destructive"
-								>
-									{copyError}
-								</p>
-							) : null}
-						</div>
+						</Field>
 					</form>
 				) : null}
 

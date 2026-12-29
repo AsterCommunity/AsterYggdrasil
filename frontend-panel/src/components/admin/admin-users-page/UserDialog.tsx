@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Field } from "@/components/common/FormControls";
 import { Button } from "@/components/ui/button";
 import {
-	Dialog,
-	DialogContent,
 	DialogDescription,
 	DialogFooter,
 	DialogHeader,
@@ -12,6 +11,7 @@ import {
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RetainedDialog } from "@/components/ui/retained-dialog";
 import {
 	Select,
 	SelectContent,
@@ -88,15 +88,20 @@ export function UserDialog({
 	submitting: boolean;
 }) {
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			{open ? (
+		<RetainedDialog
+			open={open}
+			target={{ onSubmit, submitting }}
+			onOpenChange={onOpenChange}
+			contentProps={{ className: "sm:max-w-2xl" }}
+		>
+			{(target, control) => (
 				<UserDialogForm
-					onOpenChange={onOpenChange}
-					onSubmit={onSubmit}
-					submitting={submitting}
+					onOpenChange={control.onOpenChange}
+					onSubmit={target.onSubmit}
+					submitting={target.submitting}
 				/>
-			) : null}
-		</Dialog>
+			)}
+		</RetainedDialog>
 	);
 }
 
@@ -177,7 +182,7 @@ function UserDialogForm({
 	}
 
 	return (
-		<DialogContent className="sm:max-w-2xl">
+		<>
 			<DialogHeader>
 				<DialogTitle>{t("admin.users.create")}</DialogTitle>
 				<DialogDescription>
@@ -358,36 +363,6 @@ function UserDialogForm({
 					</Button>
 				</DialogFooter>
 			</form>
-		</DialogContent>
-	);
-}
-
-function Field({
-	children,
-	description,
-	error,
-	htmlFor,
-	label,
-	required,
-}: {
-	children: React.ReactNode;
-	description?: string;
-	error?: string;
-	htmlFor?: string;
-	label: string;
-	required?: boolean;
-}) {
-	return (
-		<div className="space-y-2">
-			<Label htmlFor={htmlFor}>
-				{label}
-				{required ? <span className="text-destructive"> *</span> : null}
-			</Label>
-			{children}
-			{description ? (
-				<p className="text-xs leading-5 text-muted-foreground">{description}</p>
-			) : null}
-			{error ? <p className="text-destructive text-sm">{error}</p> : null}
-		</div>
+		</>
 	);
 }

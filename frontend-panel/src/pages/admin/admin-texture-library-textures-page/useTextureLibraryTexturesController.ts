@@ -7,7 +7,12 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+	useLocation,
+	useNavigate,
+	useParams,
+	useSearchParams,
+} from "react-router-dom";
 import { toast } from "sonner";
 import { handleApiError } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
@@ -19,6 +24,7 @@ import {
 	useManagedListQueryState,
 } from "@/hooks/useManagedListQueryState";
 import { usePendingId } from "@/hooks/usePendingId";
+import { adminReturnPathGuards, readAdminReturnTo } from "@/router/returnTo";
 import { adminPaths } from "@/router/routePaths";
 import { adminTextureLibraryService } from "@/services/adminService";
 import type {
@@ -46,6 +52,10 @@ import {
 export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
+	const location = useLocation();
+	const detailBackPath =
+		readAdminReturnTo(location.state, adminReturnPathGuards.textureDetail) ??
+		adminPaths.textureLibrary;
 	const [searchParams, setSearchParams] = useSearchParams();
 	const params = useParams();
 	const textureId = parseTextureId(params.textureId);
@@ -342,7 +352,7 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 				toast.success(t("admin.textureLibraryTexturesPage.deleteSuccess"));
 				setDeleteDialog(null);
 				if (detailMode) {
-					navigate(adminPaths.textureLibrary, { replace: true });
+					navigate(detailBackPath, { replace: true });
 				} else {
 					await reload();
 				}

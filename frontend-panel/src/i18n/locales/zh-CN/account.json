@@ -335,7 +335,7 @@
 	"library": {
 		"title": "公开材质库",
 		"eyebrow": "公开材质",
-		"description": "浏览其他玩家公开分享的皮肤和披风，复制到自己的材质衣柜后再绑定到玩家身份",
+		"description": "发现其他玩家分享的皮肤和披风，复制到自己的材质衣柜后即可绑定到玩家身份",
 		"heroAside": "{{count}} 个公开材质",
 		"searchPlaceholder": "搜索名称、标签或上传者",
 		"searchAction": "搜索",

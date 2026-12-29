@@ -4,12 +4,13 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { cva, type VariantProps } from "class-variance-authority";
 import type * as React from "react";
 import { Icon } from "@/components/ui/icon";
+import { textControlFocusClasses } from "@/components/ui/textControlStyles";
 import { cn } from "@/lib/utils";
 
 const Select = SelectPrimitive.Root;
 
 const selectTriggerVariants = cva(
-	"group/select-trigger flex min-w-0 items-center justify-between gap-2 rounded-lg border border-input/80 bg-card/70 pr-2 text-sm whitespace-nowrap shadow-xs transition-[color,background-color,border-color,box-shadow] outline-none select-none hover:border-border hover:bg-accent/45 focus-visible:border-ring focus-visible:bg-background focus-visible:ring-3 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground dark:bg-input/25 dark:shadow-none dark:hover:bg-input/45 dark:focus-visible:bg-input/35 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5",
+	`group/select-trigger flex min-w-0 items-center justify-between gap-2 rounded-lg border border-input/80 bg-card/70 pr-2 text-sm whitespace-nowrap shadow-xs transition-[color,background-color,border-color,box-shadow] outline-none select-none hover:border-border hover:bg-accent/45 focus-visible:bg-background disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-muted-foreground dark:bg-input/25 dark:shadow-none dark:hover:bg-input/45 dark:focus-visible:bg-input/35 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 ${textControlFocusClasses}`,
 	{
 		variants: {
 			size: {

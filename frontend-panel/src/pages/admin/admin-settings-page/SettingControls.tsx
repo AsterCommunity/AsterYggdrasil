@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AdminNumberUnitInput } from "@/components/admin/AdminNumberUnitInput";
 import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -337,6 +338,38 @@ function NumberControl({
 	);
 }
 
+function formatEnumGroupLabel(
+	t: ReturnType<typeof useTranslation>["t"],
+	group: string,
+) {
+	const fallback =
+		group
+			.split(/[._-]+/)
+			.filter(Boolean)
+			.map((part) => part[0]?.toUpperCase() + part.slice(1))
+			.join(" ") || group;
+	return translateOrFallback(t, `settings_enum_group_${group}`, fallback);
+}
+
+function formatEnumOptionLabel(
+	t: ReturnType<typeof useTranslation>["t"],
+	option: NonNullable<ConfigSchemaItem["options"]>[number],
+) {
+	const fallback =
+		option.value
+			.split("_")
+			.filter(Boolean)
+			.map((part) => part[0]?.toUpperCase() + part.slice(1))
+			.join(" ") || option.value;
+	return translateOrFallback(t, option.label_i18n_key, fallback);
+}
+
+function enumOptionGroup(
+	option: NonNullable<ConfigSchemaItem["options"]>[number],
+) {
+	return option.group || "other";
+}
+
 function EnumSetControl({
 	draft,
 	onChange,
@@ -353,63 +386,194 @@ function EnumSetControl({
 	const { t } = useTranslation();
 	const [filter, setFilter] = useState("");
 	const selected = new Set(draft.array);
-	const normalizedFilter = filter.trim().toLowerCase();
-	const visibleOptions = options.filter((option) =>
-		`${option.value} ${translateOrFallback(t, option.label_i18n_key, option.value)}`
-			.toLowerCase()
-			.includes(normalizedFilter),
+	const normalizedFilter = filter.trim().toLocaleLowerCase();
+	const optionLabels = options.map((option) => ({
+		option,
+		label: formatEnumOptionLabel(t, option),
+	}));
+	const filteredOptions = normalizedFilter
+		? optionLabels.filter(({ label, option }) => {
+				const group = enumOptionGroup(option);
+				return `${label} ${option.value} ${group} ${formatEnumGroupLabel(t, group)}`
+					.toLocaleLowerCase()
+					.includes(normalizedFilter);
+			})
+		: optionLabels;
+	const groupedOptions = filteredOptions.reduce(
+		(groups, item) => {
+			const group = enumOptionGroup(item.option);
+			groups[group] = groups[group] ?? [];
+			groups[group].push(item);
+			return groups;
+		},
+		{} as Record<
+			string,
+			Array<{
+				option: NonNullable<ConfigSchemaItem["options"]>[number];
+				label: string;
+			}>
+		>,
 	);
+	const visibleValues = filteredOptions.map(({ option }) => option.value);
+	const selectedVisibleCount = visibleValues.filter((value) =>
+		selected.has(value),
+	).length;
+	const selectedCount = draft.array.length;
+	const totalCount = options.length;
+
+	function setSelected(values: Iterable<string>) {
+		const next = new Set(values);
+		onChange({
+			...draft,
+			array: options
+				.filter((option) => next.has(option.value))
+				.map((option) => option.value)
+				.filter((value, index, values) => values.indexOf(value) === index),
+		});
+	}
+
+	function toggleValue(value: string) {
+		if (selected.has(value)) {
+			setSelected(draft.array.filter((item) => item !== value));
+			return;
+		}
+		setSelected(new Set([...selected, value]));
+	}
 
 	return (
-		<fieldset
-			id={controlId}
-			aria-labelledby={labelledById}
-			className="grid gap-2"
-		>
-			<div className="flex flex-wrap items-center gap-2">
-				<Input
-					value={filter}
-					onChange={(event) => setFilter(event.currentTarget.value)}
-					placeholder={t("settings_enum_set_search_placeholder")}
-					className="max-w-72"
-				/>
-				<span className="text-xs text-muted-foreground">
-					{t("settings_enum_set_selected_count", {
-						count: selected.size,
-						total: options.length,
-					})}
-				</span>
-			</div>
-			<div className="flex max-h-72 flex-wrap gap-2 overflow-auto rounded-lg bg-secondary/45 p-2">
-				{visibleOptions.map((option) => {
-					const active = selected.has(option.value);
-					return (
+		<fieldset id={controlId} aria-labelledby={labelledById} className="min-w-0">
+			<div className="w-full max-w-5xl space-y-3">
+				<div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+					<div className="relative min-w-0 flex-1">
+						<Icon
+							name="MagnifyingGlass"
+							className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+						/>
+						<Input
+							className="pl-9"
+							value={filter}
+							onChange={(event) => setFilter(event.currentTarget.value)}
+							placeholder={t("settings_enum_set_search_placeholder")}
+						/>
+					</div>
+					<div className="flex shrink-0 flex-wrap items-center gap-2">
 						<Button
-							key={option.value}
 							type="button"
-							variant={active ? "default" : "outline"}
-							size="xs"
-							aria-pressed={active}
-							onClick={() => {
-								const next = new Set(selected);
-								if (active) {
-									next.delete(option.value);
-								} else {
-									next.add(option.value);
-								}
-								onChange({ ...draft, array: Array.from(next).sort() });
-							}}
-							className={cn(
-								"max-w-full whitespace-normal",
-								active
-									? "dark:border-primary/40 dark:bg-primary-soft dark:text-foreground"
-									: "text-muted-foreground",
-							)}
+							variant="outline"
+							size="sm"
+							onClick={() =>
+								setSelected(new Set([...selected, ...visibleValues]))
+							}
 						>
-							{translateOrFallback(t, option.label_i18n_key, option.value)}
+							<Icon name="ListChecks" className="size-3.5" />
+							{t("settings_enum_set_select_visible")}
 						</Button>
-					);
-				})}
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => setSelected(options.map((option) => option.value))}
+						>
+							<Icon name="Check" className="size-3.5" />
+							{t("settings_enum_set_select_all")}
+						</Button>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							onClick={() => setSelected([])}
+						>
+							<Icon name="X" className="size-3.5" />
+							{t("settings_enum_set_clear")}
+						</Button>
+					</div>
+				</div>
+
+				<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+					<span>
+						{t("settings_enum_set_selected_count", {
+							count: selectedCount,
+							total: totalCount,
+						})}
+					</span>
+					{normalizedFilter ? (
+						<span>
+							{t("settings_enum_set_visible_count", {
+								count: filteredOptions.length,
+								selected: selectedVisibleCount,
+							})}
+						</span>
+					) : null}
+				</div>
+
+				{options.length === 0 ? (
+					<p className="text-sm text-muted-foreground">
+						{t("settings_enum_set_no_options")}
+					</p>
+				) : filteredOptions.length === 0 ? (
+					<p className="text-sm text-muted-foreground">
+						{t("settings_enum_set_no_matches")}
+					</p>
+				) : (
+					<div className="max-h-[34rem] overflow-y-auto rounded-md border">
+						{Object.entries(groupedOptions).map(([group, items]) => {
+							const selectedInGroup = items.filter(({ option }) =>
+								selected.has(option.value),
+							).length;
+							return (
+								<section key={group} className="border-b last:border-b-0">
+									<div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b bg-background/95 px-3 py-2 backdrop-blur">
+										<p className="text-xs font-semibold uppercase tracking-normal text-muted-foreground">
+											{formatEnumGroupLabel(t, group)}
+										</p>
+										<span className="text-xs text-muted-foreground">
+											{selectedInGroup}/{items.length}
+										</span>
+									</div>
+									<div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
+										{items.map(({ option, label }) => {
+											const checked = selected.has(option.value);
+											return (
+												<button
+													key={option.value}
+													type="button"
+													className={cn(
+														"flex min-h-11 items-center gap-2 border-b px-3 py-2 text-left text-sm transition-colors last:border-b-0 sm:border-r sm:[&:nth-child(2n)]:border-r-0 xl:[&:nth-child(2n)]:border-r xl:[&:nth-child(3n)]:border-r-0",
+														checked
+															? "bg-primary/5 text-foreground"
+															: "hover:bg-muted/50",
+													)}
+													aria-pressed={checked}
+													onClick={() => toggleValue(option.value)}
+												>
+													<span
+														className={cn(
+															"flex size-4 shrink-0 items-center justify-center rounded border",
+															checked
+																? "border-primary bg-primary text-primary-foreground"
+																: "border-border bg-background",
+														)}
+														aria-hidden="true"
+													>
+														{checked ? (
+															<Icon name="Check" className="size-3" />
+														) : null}
+													</span>
+													<span className="min-w-0">
+														<span className="block truncate">{label}</span>
+														<span className="block truncate font-mono text-xs text-muted-foreground">
+															{option.value}
+														</span>
+													</span>
+												</button>
+											);
+										})}
+									</div>
+								</section>
+							);
+						})}
+					</div>
+				)}
 			</div>
 		</fieldset>
 	);
@@ -516,7 +680,7 @@ function StringArrayControl({
 					/>
 					<Button
 						type="button"
-						variant="outline"
+						variant="ghost"
 						size="icon"
 						onClick={() =>
 							onChange({
@@ -532,8 +696,9 @@ function StringArrayControl({
 							})
 						}
 						aria-label={t("settings_string_array_remove_item")}
+						title={t("settings_string_array_remove_item")}
 					>
-						<span aria-hidden="true">x</span>
+						<Icon name="Trash" className="size-4" aria-hidden="true" />
 					</Button>
 				</div>
 			))}
@@ -551,6 +716,7 @@ function StringArrayControl({
 					});
 				}}
 			>
+				<Icon name="Plus" className="size-4" aria-hidden="true" />
 				{t("settings_string_array_add_item")}
 			</Button>
 		</fieldset>

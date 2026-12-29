@@ -272,6 +272,38 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		);
 	});
 
+	it("labels bound textures by type and localizes default placeholders", async () => {
+		adminMinecraftProfileServiceMock.listTextures.mockResolvedValueOnce([
+			texture({
+				display_name: null,
+				texture_type: "skin",
+				texture_model: "default",
+				source: "default",
+				name: "14b3cb1aec80127d",
+			}),
+			texture({
+				display_name: "",
+				texture_type: "cape",
+				texture_model: "slim",
+				source: "bound",
+				name: "737bc8b711806ea6",
+			}),
+		]);
+
+		renderPage();
+
+		await screen.findByTestId("minecraft-preview");
+		expect(screen.getByText("Skin")).toBeInTheDocument();
+		expect(screen.getByText("Cape")).toBeInTheDocument();
+		expect(screen.getByText("Default texture")).toBeInTheDocument();
+		expect(screen.getByText("Classic model")).toBeInTheDocument();
+		expect(screen.queryByText("default")).not.toBeInTheDocument();
+		expect(screen.queryByText("slim")).not.toBeInTheDocument();
+		expect(
+			screen.getByTestId("admin-profile-texture-avatar-skin-7"),
+		).toBeInTheDocument();
+	});
+
 	it("opens profile deletion from the preview detail panel", async () => {
 		renderPage();
 
@@ -319,12 +351,8 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		expect(
 			await screen.findByRole("heading", { level: 1, name: longName }),
 		).toHaveClass("break-words");
-		expect(
-			screen.getByRole("heading", { level: 2, name: longName }),
-		).toHaveClass("break-words");
-		for (const uuidText of screen.getAllByText(longUuid)) {
-			expect(uuidText).toHaveClass("break-all");
-		}
+		expect(screen.getByDisplayValue(longUuid)).toHaveClass("font-mono");
+		expect(screen.getAllByDisplayValue(longUuid)).toHaveLength(1);
 		expect(
 			screen.getByRole("button", {
 				name: "Rename identity",

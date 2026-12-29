@@ -59,7 +59,7 @@ export function AuthUserMenu({
 		user.role === "operator"
 			? firstAdminPathForScopes(user.operator_scopes ?? [])
 			: null;
-	const adminEntryPath = isAdmin ? adminPaths.settings : firstOperatorAdminPath;
+	const adminEntryPath = isAdmin ? adminPaths.overview : firstOperatorAdminPath;
 	const isAppScope = scope !== "public";
 
 	return (
@@ -158,6 +158,15 @@ export function AuthUserMenu({
 							<Icon name="Gear" className="size-4 text-muted-foreground" />
 							{t("nav.personalSettings")}
 						</DropdownMenuItem>
+						{scope === "account" && adminEntryPath ? (
+							<DropdownMenuItem
+								render={<Link to={adminEntryPath} />}
+								className="flex min-h-9 items-center gap-2 rounded-md px-3 py-2 text-sm text-popover-foreground transition-colors hover:bg-accent focus:bg-accent"
+							>
+								<Icon name="Shield" className="size-4 text-muted-foreground" />
+								{t("nav.admin")}
+							</DropdownMenuItem>
+						) : null}
 						<DropdownMenuItem
 							render={<Link reloadDocument to={publicPaths.home} />}
 							className="flex min-h-9 items-center gap-2 rounded-md px-3 py-2 text-sm text-popover-foreground transition-colors hover:bg-accent focus:bg-accent"

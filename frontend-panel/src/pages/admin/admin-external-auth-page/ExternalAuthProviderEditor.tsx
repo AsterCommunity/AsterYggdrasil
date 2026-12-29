@@ -7,17 +7,19 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useBlocker, useNavigate } from "react-router-dom";
+import { useBlocker, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { EmptyState } from "@/components/common/EmptyState";
 import { AdminDetailPageShell } from "@/components/layout/AdminDetailPageShell";
+import { AdminReveal } from "@/components/layout/AdminReveal";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
 import { useClipboard } from "@/hooks/useClipboard";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { adminReturnPathGuards, useAdminReturnTo } from "@/router/returnTo";
 import { adminPaths } from "@/router/routePaths";
 import { adminExternalAuthService } from "@/services/adminService";
 import type {
@@ -84,6 +86,11 @@ export function ExternalAuthProviderEditor({
 }) {
 	const { t } = useTranslation();
 	const navigate = useNavigate();
+	const location = useLocation();
+	const { backPath } = useAdminReturnTo({
+		allowPath: adminReturnPathGuards.externalAuthEditor,
+		fallback: adminPaths.externalAuth,
+	});
 	const { copy } = useClipboard();
 	const [providerKinds, setProviderKinds] = useState<
 		ExternalAuthProviderKindInfo[]
@@ -302,6 +309,7 @@ export function ExternalAuthProviderEditor({
 				toast.success(t("admin.externalAuth.created"));
 				await navigate(`/app/admin/external-auth/${created.id}`, {
 					replace: true,
+					state: location.state,
 				});
 				return;
 			}
@@ -340,7 +348,7 @@ export function ExternalAuthProviderEditor({
 						: "slide-in-from-left-6"
 				}`;
 
-	const backToProviders = () => void navigate(adminPaths.externalAuth);
+	const backToProviders = () => void navigate(backPath);
 
 	if (loading) {
 		return (
@@ -522,7 +530,7 @@ export function ExternalAuthProviderEditor({
 					onSubmit={handleFormSubmit}
 				>
 					{isCreate ? (
-						<div className="space-y-5">
+						<AdminReveal className="space-y-5">
 							<ExternalAuthCreateProgress
 								createStep={createStep}
 								createSteps={createSteps}
@@ -552,14 +560,16 @@ export function ExternalAuthProviderEditor({
 									)}
 								</div>
 							</div>
-						</div>
+						</AdminReveal>
 					) : (
-						<div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
-							<div className="min-w-0 space-y-5">
+						<div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+							<AdminReveal className="min-w-0 space-y-5" delay={75}>
 								{formFields}
 								<AccessPanel form={form} onFieldChange={setField} />
-							</div>
-							<div className="min-w-0">{summaryPanel}</div>
+							</AdminReveal>
+							<AdminReveal className="min-w-0 lg:sticky lg:top-6 lg:self-start">
+								{summaryPanel}
+							</AdminReveal>
 						</div>
 					)}
 				</form>

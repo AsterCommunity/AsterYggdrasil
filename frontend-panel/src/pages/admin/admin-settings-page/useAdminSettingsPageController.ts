@@ -21,6 +21,7 @@ import {
 } from "./settingsCategories";
 import {
 	buildSetConfigRequest,
+	configToDraft,
 	type DraftValue,
 	draftEqualsConfig,
 	draftsFromConfigs,
@@ -323,17 +324,52 @@ export function useAdminSettingsPageController() {
 			}),
 		[configs, drafts],
 	);
-	const validationIssues = useMemo(
-		() =>
-			changedConfigs
-				.map((config) =>
-					validateDraft(config, drafts[config.key], (messageKey) =>
-						t(messageKey),
-					),
-				)
-				.filter((issue): issue is ValidationIssue => Boolean(issue)),
-		[changedConfigs, drafts, t],
-	);
+	const validationIssues = useMemo(() => {
+		const issues: ValidationIssue[] = changedConfigs
+			.map((config) =>
+				validateDraft(config, drafts[config.key], (messageKey) =>
+					t(messageKey),
+				),
+			)
+			.filter((issue): issue is ValidationIssue => Boolean(issue));
+		const originsConfig = configs.find(
+			(config) => config.key === "cors_allowed_origins",
+		);
+		const credentialsConfig = configs.find(
+			(config) => config.key === "cors_allow_credentials",
+		);
+		if (!originsConfig || !credentialsConfig) return issues;
+
+		const originsDraft = drafts[originsConfig.key];
+		const credentialsDraft = drafts[credentialsConfig.key];
+		const originsValue = draftToValue(
+			originsConfig.value_type,
+			originsDraft ?? configToDraft(originsConfig),
+		);
+		const credentialsValue = draftToValue(
+			credentialsConfig.value_type,
+			credentialsDraft ?? configToDraft(credentialsConfig),
+		);
+		const origins = Array.isArray(originsValue)
+			? originsValue
+			: String(originsValue).split(/\r?\n/);
+		const wildcard = origins.some((origin) => origin.trim() === "*");
+		const credentialsEnabled = String(credentialsValue).trim() === "true";
+		if (wildcard && credentialsEnabled) {
+			const message = t("cors_wildcard_credentials_validation_error");
+			for (const config of [originsConfig, credentialsConfig]) {
+				const draft = drafts[config.key];
+				if (
+					draft &&
+					!draftEqualsConfig(config, draft) &&
+					!issues.some((issue) => issue.key === config.key)
+				) {
+					issues.push({ key: config.key, message });
+				}
+			}
+		}
+		return issues;
+	}, [changedConfigs, configs, drafts, t]);
 	const activeTemplateVariableGroup = useMemo(
 		() =>
 			activeTemplateVariableGroupCode

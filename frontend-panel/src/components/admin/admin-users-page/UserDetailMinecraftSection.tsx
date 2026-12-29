@@ -3,13 +3,12 @@ import { Link } from "react-router-dom";
 import { ListPagination } from "@/components/common/ListPagination";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
-import { MinecraftSkinAvatar } from "@/components/yggdrasil/MinecraftSkinAvatar";
+import { MinecraftProfileAvatar } from "@/components/yggdrasil/MinecraftProfileAvatar";
 import { adminMinecraftProfilePath, adminUserPath } from "@/router/routePaths";
 
 export type UserMinecraftProfileItem = {
 	id: string;
 	name: string;
-	skinUrl: string | null;
 };
 
 export function UserDetailMinecraftSection({
@@ -43,7 +42,7 @@ export function UserDetailMinecraftSection({
 }) {
 	const { t } = useTranslation();
 	return (
-		<section className="overflow-hidden rounded-lg bg-secondary/40">
+		<section className="overflow-hidden rounded-xl bg-muted/30">
 			<div className="p-4 pb-3">
 				<h3 className="font-medium text-foreground">
 					{t("admin.users.minecraftSection")}
@@ -63,9 +62,9 @@ export function UserDetailMinecraftSection({
 								className="flex min-w-0 flex-col items-stretch gap-3 rounded-lg bg-secondary/40 px-3 py-2 sm:flex-row sm:items-center sm:justify-between"
 							>
 								<div className="flex min-w-0 max-w-full items-center gap-2.5">
-									<MinecraftSkinAvatar
+									<MinecraftProfileAvatar
 										name={profile.name}
-										skinUrl={profile.skinUrl}
+										profileUuid={profile.id}
 										testId={`admin-user-profile-avatar-${profile.id}`}
 										imageTestId={`admin-user-profile-avatar-image-${profile.id}`}
 									/>

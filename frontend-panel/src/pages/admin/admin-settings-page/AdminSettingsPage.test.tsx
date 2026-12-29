@@ -24,6 +24,9 @@ const settingsTranslations = {
 	mail_template_variables_dialog_empty:
 		"This template has no variables to show.",
 	mail_test_email_recipient_label: "Recipient email",
+	cors_wildcard_credentials_validation_error:
+		'You cannot keep allowed origins as "*" while cross-origin credentials are enabled. Switch to an explicit origin list or turn credentials off before saving.',
+	settings_category_audit: "Audit",
 	settings_category_auth: "Account Auth",
 	settings_category_mail: "Mail",
 	settings_category_network: "Network",
@@ -33,9 +36,20 @@ const settingsTranslations = {
 	settings_category_user: "Users",
 	settings_empty_desc: "Adjust the group or search term and query again.",
 	settings_empty_title: "No settings found",
-	settings_enum_set_search_placeholder: "Filter options",
+	settings_enum_group_config: "Config",
+	settings_enum_group_other: "Other",
+	settings_enum_group_user: "User",
+	settings_enum_set_clear: "Clear",
+	settings_enum_set_no_matches: "No matching actions.",
+	settings_enum_set_no_options: "No fixed options were provided by the server.",
+	settings_enum_set_search_placeholder: "Search actions...",
+	settings_enum_set_select_all: "Select all",
+	settings_enum_set_select_visible: "Select visible",
+	settings_enum_set_selected_count: "{{count}} / {{total}} selected",
+	settings_enum_set_visible_count: "{{selected}} selected in {{count}} visible",
 	settings_sensitive_keep_placeholder: "Leave blank to keep the current value",
 	settings_string_array_add_item: "Add item",
+	settings_string_array_remove_item: "Remove item",
 	settings_time_unit_hours: "Hours",
 	settings_value_on: "Enabled",
 	yggdrasil_rotate_signature_key: "Rotate signing key",
@@ -157,29 +171,68 @@ const runtimeNumberConfig = {
 
 const enumSetConfig = {
 	...config,
-	category: "network.cors",
+	category: "audit.log",
 	id: 8,
-	key: "cors_allowed_origins",
-	namespace: "network",
+	key: "audit_log_recorded_actions",
+	namespace: "audit",
 	value: ["https://alpha.example"],
 	value_type: "string_enum_set",
 } satisfies SystemConfig;
 
 const enumSetSchema = {
-	category: "network.cors",
-	description: "Allowed origins",
+	category: "audit.log",
+	description: "Recorded audit actions",
 	description_i18n_key: "",
 	is_sensitive: false,
-	key: "cors_allowed_origins",
+	key: "audit_log_recorded_actions",
 	label_i18n_key: "",
 	options: [
-		{ label_i18n_key: "", value: "https://alpha.example" },
-		{ label_i18n_key: "", value: "https://beta.example" },
-		{ label_i18n_key: "", value: "https://gamma.example" },
+		{
+			group: "config",
+			label_i18n_key: "",
+			value: "https://alpha.example",
+		},
+		{
+			group: "user",
+			label_i18n_key: "",
+			value: "https://beta.example",
+		},
+		{
+			group: "user",
+			label_i18n_key: "",
+			value: "https://gamma.example",
+		},
 	],
 	requires_restart: false,
 	value_type: "string_enum_set",
 } satisfies ConfigSchemaItem;
+
+const corsOriginsConfig = {
+	...config,
+	category: "network.cors",
+	id: 15,
+	key: "cors_allowed_origins",
+	namespace: "network",
+	value: ["https://alpha.example"],
+	value_type: "string_array",
+} satisfies SystemConfig;
+
+const corsOriginsSchema = {
+	...schema,
+	category: "network.cors",
+	description: "Allowed CORS origins",
+	key: "cors_allowed_origins",
+} satisfies ConfigSchemaItem;
+
+const corsCredentialsConfig = {
+	...config,
+	category: "network.cors",
+	id: 16,
+	key: "cors_allow_credentials",
+	namespace: "network",
+	value: "true",
+	value_type: "boolean",
+} satisfies SystemConfig;
 
 const sensitiveStringConfig = {
 	...config,
@@ -799,6 +852,10 @@ describe("AdminSettingsPage", () => {
 				name: "Add item",
 			}),
 		);
+		expect(screen.getAllByRole("button", { name: "Remove item" })).toHaveLength(
+			2,
+		);
+		expect(screen.queryByRole("button", { name: "x" })).not.toBeInTheDocument();
 		const rows = screen.getAllByRole("textbox");
 		fireEvent.change(rows[rows.length - 1], {
 			target: { value: "   " },
@@ -827,24 +884,149 @@ describe("AdminSettingsPage", () => {
 
 		fireEvent.click(
 			await screen.findByRole("link", {
-				name: /Network/i,
+				name: /Audit/i,
 			}),
 		);
-		const filter = await screen.findByPlaceholderText("Filter options");
+		const filter = await screen.findByPlaceholderText("Search actions...");
 		fireEvent.change(filter, { target: { value: "beta" } });
 
 		expect(screen.queryByText("https://alpha.example")).not.toBeInTheDocument();
-		fireEvent.click(
-			screen.getByRole("button", { name: "https://beta.example" }),
-		);
+		expect(screen.getByText("0 selected in 1 visible")).toBeInTheDocument();
+		expect(screen.queryByText("Config")).not.toBeInTheDocument();
+		expect(screen.getByText("User")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: /beta\.example/ }));
+		expect(screen.getByText("1 selected in 1 visible")).toBeInTheDocument();
 		fireEvent.click(screen.getAllByRole("button", { name: /save/i })[0]);
 
 		expect(adminConfigService.set).toHaveBeenCalledWith(
-			"cors_allowed_origins",
+			"audit_log_recorded_actions",
 			{
 				value: ["https://alpha.example", "https://beta.example"],
 			},
 		);
+	});
+
+	it("selects all enum-set options in schema order", async () => {
+		const initial = {
+			...enumSetConfig,
+			value: ["https://beta.example"],
+		} satisfies SystemConfig;
+		mockSettingsLoad({
+			items: [initial],
+			nextSchema: [enumSetSchema],
+		});
+		vi.mocked(adminConfigService.set).mockResolvedValue({
+			config: {
+				...initial,
+				value: [
+					"https://alpha.example",
+					"https://beta.example",
+					"https://gamma.example",
+				],
+			},
+			warnings: [],
+		});
+
+		renderPage();
+
+		fireEvent.click(await screen.findByRole("link", { name: /Audit/i }));
+		fireEvent.click(await screen.findByRole("button", { name: "Select all" }));
+		for (const option of ["alpha.example", "beta.example", "gamma.example"]) {
+			expect(
+				screen.getByRole("button", { name: new RegExp(option) }),
+			).toHaveAttribute("aria-pressed", "true");
+		}
+		fireEvent.click(screen.getAllByRole("button", { name: /save/i })[0]);
+
+		expect(adminConfigService.set).toHaveBeenCalledWith(
+			"audit_log_recorded_actions",
+			{
+				value: [
+					"https://alpha.example",
+					"https://beta.example",
+					"https://gamma.example",
+				],
+			},
+		);
+	});
+
+	it("deselects all enum-set options", async () => {
+		const initial = {
+			...enumSetConfig,
+			value: ["https://alpha.example", "https://beta.example"],
+		} satisfies SystemConfig;
+		mockSettingsLoad({
+			items: [initial],
+			nextSchema: [enumSetSchema],
+		});
+		vi.mocked(adminConfigService.set).mockResolvedValue({
+			config: { ...initial, value: [] },
+			warnings: [],
+		});
+
+		renderPage();
+
+		fireEvent.click(await screen.findByRole("link", { name: /Audit/i }));
+		fireEvent.click(await screen.findByRole("button", { name: "Clear" }));
+		fireEvent.click(screen.getAllByRole("button", { name: /save/i })[0]);
+
+		expect(adminConfigService.set).toHaveBeenCalledWith(
+			"audit_log_recorded_actions",
+			{
+				value: [],
+			},
+		);
+	});
+
+	it("edits CORS origins as separate origins and saves them as a string array", async () => {
+		mockSettingsLoad({
+			items: [corsOriginsConfig],
+			nextSchema: [corsOriginsSchema],
+		});
+		vi.mocked(adminConfigService.set).mockResolvedValue({
+			config: {
+				...corsOriginsConfig,
+				value: ["https://panel.example.com"],
+			},
+			warnings: [],
+		});
+
+		renderPage();
+
+		fireEvent.click(await screen.findByRole("link", { name: /Network/i }));
+		const input = await screen.findByDisplayValue("https://alpha.example");
+		fireEvent.change(input, {
+			target: { value: "https://panel.example.com" },
+		});
+		fireEvent.click(screen.getAllByRole("button", { name: /save/i })[0]);
+
+		expect(adminConfigService.set).toHaveBeenCalledWith(
+			"cors_allowed_origins",
+			{ value: ["https://panel.example.com"] },
+		);
+	});
+
+	it("blocks saving wildcard CORS origins while credentials are enabled", async () => {
+		mockSettingsLoad({
+			items: [corsOriginsConfig, corsCredentialsConfig],
+			nextSchema: [corsOriginsSchema],
+		});
+
+		renderPage();
+
+		fireEvent.click(await screen.findByRole("link", { name: /Network/i }));
+		const input = await screen.findByDisplayValue("https://alpha.example");
+		fireEvent.change(input, { target: { value: "*" } });
+
+		expect(
+			await screen.findByText(
+				settingsTranslations.cors_wildcard_credentials_validation_error,
+			),
+		).toBeInTheDocument();
+		const saveButton = screen.getAllByRole("button", { name: /save/i })[0];
+		expect(saveButton).toBeDisabled();
+		fireEvent.click(saveButton);
+		expect(adminConfigService.set).not.toHaveBeenCalled();
 	});
 
 	it("keeps mail template groups collapsed until the group header is opened", async () => {

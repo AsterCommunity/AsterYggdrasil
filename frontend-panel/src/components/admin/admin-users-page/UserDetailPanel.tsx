@@ -1,10 +1,11 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
+import { AdminDetailPageShell } from "@/components/layout/AdminDetailPageShell";
+import { AdminReveal } from "@/components/layout/AdminReveal";
 import { handleApiError } from "@/hooks/useApiError";
 import { canAdminister, canAssignRights } from "@/lib/adminActor";
-import { logger } from "@/lib/logger";
+import { getUserDisplayName } from "@/lib/user";
 import { passwordSchema } from "@/lib/validation";
 import {
 	adminMinecraftProfileService,
@@ -14,7 +15,6 @@ import { useAuthStore } from "@/stores/authStore";
 import type {
 	AdminUserInfo,
 	IdCursor,
-	MinecraftTextureMetadata,
 	PermissionId,
 	UpdateAdminUserRequest,
 	UserGroupInfo,
@@ -80,7 +80,7 @@ type UserDetailDraftAction =
 	| { type: "set_username"; value: string };
 
 type UserDetailPanelProps = {
-	onBack?: () => void;
+	onBack: () => void;
 	onRevokeSessions: (id: number) => Promise<void>;
 	onUpdate: (id: number, data: UpdateAdminUserRequest) => Promise<void>;
 	user: AdminUserInfo;
@@ -193,33 +193,6 @@ function userDetailDraftKey(user: AdminUserInfo) {
 	].join(":");
 }
 
-async function attachMinecraftProfileSkinUrls(
-	profiles: Array<{ id: string; name: string }>,
-): Promise<UserMinecraftProfileItem[]> {
-	return Promise.all(
-		profiles.map(async (profile) => {
-			try {
-				const textures = await adminMinecraftProfileService.listTextures(
-					profile.id,
-				);
-				return {
-					...profile,
-					skinUrl: findBoundSkinTexture(textures)?.url ?? null,
-				};
-			} catch (error) {
-				logger.warn("Failed to load Minecraft profile skin avatar", error);
-				return { ...profile, skinUrl: null };
-			}
-		}),
-	);
-}
-
-function findBoundSkinTexture(textures: MinecraftTextureMetadata[]) {
-	return textures.find(
-		(texture) => texture.texture_type === "skin" && texture.source === "bound",
-	);
-}
-
 export function UserDetailPanel({
 	onBack,
 	onRevokeSessions,
@@ -312,11 +285,9 @@ export function UserDetailPanel({
 					setMinecraftProfileNextCursor(null);
 					return;
 				}
-				const nextProfiles = await attachMinecraftProfileSkinUrls(
+				setMinecraftProfiles(
 					page.items.map((item) => ({ id: item.id, name: item.name })),
 				);
-				if (cancelled) return;
-				setMinecraftProfiles(nextProfiles);
 				setMinecraftProfileTotal(page.total);
 				setMinecraftProfileNextCursor(page.next_cursor ?? null);
 			} catch (error) {
@@ -459,35 +430,38 @@ export function UserDetailPanel({
 		);
 	};
 
+	const actions = (
+		<UserDetailFooterActions
+			busy={busy}
+			hasProfileChanges={hasProfileChanges}
+			profileInvalid={profileInvalid}
+			savingProfile={savingProfile}
+			onBack={onBack}
+			onSave={() => void handleProfileSave()}
+		/>
+	);
+
 	return (
-		<div
-			key={userDetailDraftKey(user)}
-			className="overflow-hidden rounded-xl bg-card text-card-foreground dark:shadow-none"
+		<AdminDetailPageShell
+			actions={actions}
+			backLabel={t("admin.users.backToUsers")}
+			description={t("admin.users.detailPageDescription")}
+			onBack={onBack}
+			title={getUserDisplayName(user)}
 		>
-			<div className="grid min-h-[calc(100dvh-13rem)] lg:grid-cols-[20rem_minmax(0,1fr)]">
-				<UserDetailSidebar user={user} />
-				<div className="flex min-w-0 flex-col">
-					<div className="border-b border-border/70 px-5 py-4">
-						<div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-							<div>
-								<h2 className="text-lg font-semibold">
-									{t("admin.users.detailTitle")}
-								</h2>
-								<p className="mt-1 text-sm leading-6 text-muted-foreground">
-									{t("admin.users.detailDescription")}
-								</p>
-							</div>
-							{hasProfileChanges ? (
-								<Badge variant="outline" className="w-fit rounded-md">
-									{t("admin.users.unsavedChanges")}
-								</Badge>
-							) : null}
-						</div>
-					</div>
-					<div className="flex-1 px-5 py-5">
-						<div className="grid gap-5">
-							{/* An account the signed-in staff may not administer is shown read-only. */}
-							<fieldset disabled={!manageable} className="grid min-w-0 gap-5">
+			<div key={userDetailDraftKey(user)}>
+				<div className="grid gap-8 lg:grid-cols-[300px_minmax(0,1fr)]">
+					<UserDetailSidebar user={user} />
+					<div className="min-w-0 space-y-8">
+						{/* An account the signed-in staff may not administer is shown read-only. */}
+						<fieldset
+							disabled={!manageable}
+							className="m-0 grid min-w-0 gap-8 border-0 p-0"
+						>
+							<AdminReveal
+								className="rounded-xl bg-muted/30 p-5 max-sm:p-4"
+								delay={75}
+							>
 								<UserDetailAccountSection
 									rightsLocked={!canAssignRights(actor)}
 									currentGroupName={user.group_name}
@@ -518,6 +492,11 @@ export function UserDetailPanel({
 										dispatch({ type: "set_username", value })
 									}
 								/>
+							</AdminReveal>
+							<AdminReveal
+								className="rounded-xl bg-muted/30 p-5 max-sm:p-4"
+								delay={150}
+							>
 								<UserDetailSecuritySection
 									activating={activating}
 									awaitingActivation={
@@ -558,8 +537,12 @@ export function UserDetailPanel({
 										void handleStandingAction(action)
 									}
 								/>
+							</AdminReveal>
+							<AdminReveal delay={150}>
 								<UserDetailBanSection userId={user.id} />
-							</fieldset>
+							</AdminReveal>
+						</fieldset>
+						<AdminReveal delay={150}>
 							<UserDetailMinecraftSection
 								currentPage={minecraftProfileCursorStack.length + 1}
 								loading={profilesLoading}
@@ -593,18 +576,16 @@ export function UserDetailPanel({
 									)
 								}
 							/>
-						</div>
+						</AdminReveal>
 					</div>
-					<UserDetailFooterActions
-						busy={busy}
-						hasProfileChanges={hasProfileChanges}
-						profileInvalid={profileInvalid}
-						savingProfile={savingProfile}
-						onBack={onBack}
-						onSave={() => void handleProfileSave()}
-					/>
+				</div>
+				<div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-border/70 pt-5">
+					<p className="text-xs text-muted-foreground">
+						{t("admin.users.detailFooterHint")}
+					</p>
+					<div className="flex shrink-0 flex-wrap gap-2">{actions}</div>
 				</div>
 			</div>
-		</div>
+		</AdminDetailPageShell>
 	);
 }

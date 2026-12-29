@@ -55,10 +55,15 @@ describe("detectTextureTypeFromPixels", () => {
 		paintRect(wideCape, 22, 0, 13, 17);
 		expect(detectTextureTypeFromPixels(wideCape)).toBe("cape");
 
-		const paintedBelowCapeRows = blankPixels(64, 32);
-		paintRect(paintedBelowCapeRows, 0, 0, 22, 17);
-		paintRect(paintedBelowCapeRows, 0, 17, 1, 1);
-		expect(detectTextureTypeFromPixels(paintedBelowCapeRows)).toBe("skin");
+		const capeWithDecorationBelow = blankPixels(64, 32);
+		paintRect(capeWithDecorationBelow, 0, 0, 22, 17);
+		paintRect(capeWithDecorationBelow, 22, 17, 1, 5);
+		paintRect(capeWithDecorationBelow, 35, 0, 10, 22);
+		expect(detectTextureTypeFromPixels(capeWithDecorationBelow)).toBe("cape");
+
+		const legacySkinBody = blankPixels(64, 32);
+		paintRect(legacySkinBody, 16, 22, 8, 10);
+		expect(detectTextureTypeFromPixels(legacySkinBody)).toBe("skin");
 	});
 
 	it("samples scaled 64x32 canvases at their scale", () => {
@@ -68,8 +73,13 @@ describe("detectTextureTypeFromPixels", () => {
 
 		const skin = blankPixels(128, 64);
 		paintRect(skin, 0, 0, 44, 34);
-		paintRect(skin, 0, 34, 1, 1);
+		paintRect(skin, 32, 44, 16, 20);
 		expect(detectTextureTypeFromPixels(skin)).toBe("skin");
+
+		const scaledCapeWithDecoration = blankPixels(1024, 512);
+		paintRect(scaledCapeWithDecoration, 0, 0, 352, 272);
+		paintRect(scaledCapeWithDecoration, 560, 0, 176, 352);
+		expect(detectTextureTypeFromPixels(scaledCapeWithDecoration)).toBe("cape");
 	});
 
 	it("returns null for blank or unsupported canvases", () => {

@@ -69,7 +69,7 @@ function renderPanel(overrides: Partial<AdminUserInfo> = {}) {
 	const onRevokeSessions = vi.fn().mockResolvedValue(undefined);
 	const onUpdate = vi.fn().mockResolvedValue(undefined);
 
-	render(
+	const { container } = render(
 		<MemoryRouter>
 			<UserDetailPanel
 				user={{ ...user, ...overrides }}
@@ -81,6 +81,7 @@ function renderPanel(overrides: Partial<AdminUserInfo> = {}) {
 	);
 
 	return {
+		container,
 		onBack,
 		onRevokeSessions,
 		onUpdate,
@@ -111,14 +112,28 @@ describe("UserDetailPanel", () => {
 	it("renders page detail sections without internal session version", () => {
 		renderPanel();
 
-		expect(screen.getByText("用户详情")).toBeInTheDocument();
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Alex" }),
+		).toBeInTheDocument();
 		expect(screen.getByText("账户资料")).toBeInTheDocument();
 		expect(screen.getByText("安全操作")).toBeInTheDocument();
-		expect(screen.getByText("@alex · alex@example.com")).toBeInTheDocument();
+		expect(screen.getByText("@alex")).toBeInTheDocument();
+		expect(screen.getByText("alex@example.com")).toBeInTheDocument();
 		expect(screen.getByText("玩家身份")).toBeInTheDocument();
 		expect(screen.getByText("邮箱默认可信")).toBeInTheDocument();
 		expect(screen.queryByText("会话版本")).not.toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "保存更改" })).toBeDisabled();
+		expect(
+			screen.queryByRole("button", { name: "保存更改" }),
+		).not.toBeInTheDocument();
+	});
+
+	it("animates the sidebar and detail sections with the Drive stagger", () => {
+		const { container } = renderPanel();
+
+		const aside = container.querySelector("aside");
+		expect(aside).toHaveClass("animate-in", "fade-in", "slide-in-from-top-1");
+		const delayed = container.querySelectorAll(".delay-75, .delay-150");
+		expect(delayed.length).toBeGreaterThanOrEqual(3);
 	});
 
 	it("renders localized role and status select values plus the configured avatar", async () => {
@@ -141,7 +156,8 @@ describe("UserDetailPanel", () => {
 			"src",
 			expect.stringContaining("/api/v1/admin/avatars/users/7/512"),
 		);
-		expect(screen.getByText("@alex · alex@example.com")).toBeInTheDocument();
+		expect(screen.getByText("@alex")).toBeInTheDocument();
+		expect(screen.getByText("alex@example.com")).toBeInTheDocument();
 		expect(
 			within(screen.getByRole("combobox", { name: "角色" })).getByText(
 				"管理员",
@@ -348,7 +364,7 @@ describe("UserDetailPanel", () => {
 		const option = await screen.findByRole("option", { name: "VIP" });
 		fireEvent.pointerDown(option);
 		fireEvent.click(option);
-		fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+		fireEvent.click(screen.getAllByRole("button", { name: "保存更改" })[0]);
 
 		expect(onUpdate).toHaveBeenCalledWith(7, { user_group_id: 2 });
 	});
@@ -360,7 +376,7 @@ describe("UserDetailPanel", () => {
 			target: { value: "alex_next" },
 		});
 
-		const saveButton = screen.getByRole("button", { name: "保存更改" });
+		const saveButton = screen.getAllByRole("button", { name: "保存更改" })[0];
 		fireEvent.click(saveButton);
 
 		expect(onUpdate).toHaveBeenCalledWith(7, { username: "alex_next" });
@@ -373,7 +389,7 @@ describe("UserDetailPanel", () => {
 		});
 
 		fireEvent.click(await screen.findByRole("switch", { name: "材质库" }));
-		fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+		fireEvent.click(screen.getAllByRole("button", { name: "保存更改" })[0]);
 
 		expect(onUpdate).toHaveBeenCalledWith(7, {
 			operator_scopes: [
@@ -393,7 +409,7 @@ describe("UserDetailPanel", () => {
 		fireEvent.change(screen.getByDisplayValue("alex@example.com"), {
 			target: { value: "root@example.com" },
 		});
-		fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+		fireEvent.click(screen.getAllByRole("button", { name: "保存更改" })[0]);
 
 		expect(onUpdate).toHaveBeenCalledWith(1, { email: "root@example.com" });
 	});
@@ -405,7 +421,7 @@ describe("UserDetailPanel", () => {
 			target: { value: " " },
 		});
 
-		const saveButton = screen.getByRole("button", { name: "保存更改" });
+		const saveButton = screen.getAllByRole("button", { name: "保存更改" })[0];
 		expect(saveButton).toBeDisabled();
 		fireEvent.click(saveButton);
 

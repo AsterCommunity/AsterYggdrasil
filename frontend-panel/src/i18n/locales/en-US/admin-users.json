@@ -67,6 +67,7 @@
 			"detailPageTitle": "User {{username}}",
 			"detailDescription": "Manage account details, security actions, and Minecraft identities and textures owned by this account.",
 			"detailPageDescription": "Review and maintain one account's profile, access status, login security, and Minecraft assets.",
+			"detailFooterHint": "Save applies profile changes to the system immediately. Proceed carefully.",
 			"detailNotFoundTitle": "User not found",
 			"detailNotFoundDescription": "This user does not exist, or you do not have permission to view it.",
 			"backToUsers": "Back to users",

@@ -12,31 +12,50 @@ use crate::config::test_support::snapshot;
 
 #[test]
 fn origins_are_normalized_sorted_and_deduplicated() {
-    let origins: CorsOrigins =
-        " https://B.example.com , https://a.example.com,https://a.example.com "
-            .parse()
-            .unwrap();
+    let origins: CorsOrigins = r#"[
+        " https://B.example.com ",
+        "https://a.example.com",
+        "https://a.example.com"
+    ]"#
+    .parse()
+    .unwrap();
     assert_eq!(
         origins.to_string(),
-        "https://a.example.com,https://b.example.com"
+        r#"["https://a.example.com","https://b.example.com"]"#
     );
-    assert_eq!("".parse::<CorsOrigins>().unwrap(), CorsOrigins::default());
+    assert_eq!("[]".parse::<CorsOrigins>().unwrap(), CorsOrigins::default());
     assert_eq!(
-        " * ".parse::<CorsOrigins>().unwrap().allowed(),
+        r#"["*"]"#.parse::<CorsOrigins>().unwrap().allowed(),
         &CorsAllowedOrigins::Any
     );
 }
 
 #[test]
-fn wildcards_mixed_with_origins_and_non_http_origins_are_refused() {
-    assert!("*,https://a.example.com".parse::<CorsOrigins>().is_err());
-    assert!("ftp://a.example.com".parse::<CorsOrigins>().is_err());
-    assert!("https://a.example.com/path".parse::<CorsOrigins>().is_err());
+fn browser_extension_origins_are_accepted() {
+    let origins: CorsOrigins = r#"[
+        "chrome-extension://ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP",
+        "moz-extension://11111111-1111-1111-1111-111111111111",
+        "safari-web-extension://example-extension-id"
+    ]"#
+    .parse()
+    .unwrap();
+    assert_eq!(
+        origins.to_string(),
+        r#"["chrome-extension://abcdefghijklmnopabcdefghijklmnop","moz-extension://11111111-1111-1111-1111-111111111111","safari-web-extension://example-extension-id"]"#
+    );
+}
+
+#[test]
+fn wildcards_mixed_with_origins_and_unsupported_origins_are_refused() {
+    assert!(r#"["*","https://a.example.com"]"#.parse::<CorsOrigins>().is_err());
+    assert!(r#"["ftp://a.example.com"]"#.parse::<CorsOrigins>().is_err());
+    assert!(r#"["https://a.example.com/path"]"#.parse::<CorsOrigins>().is_err());
+    assert!("https://a.example.com".parse::<CorsOrigins>().is_err());
 }
 
 #[test]
 fn disabled_cors_admits_no_origin() {
-    let policy = build_cors_policy(&snapshot(&[(CORS_ALLOWED_ORIGINS.key(), "*")])).unwrap();
+    let policy = build_cors_policy(&snapshot(&[(CORS_ALLOWED_ORIGINS.key(), r#"["*"]"#)])).unwrap();
     assert_eq!(policy.grant, CorsGrant::Disabled);
 }
 
@@ -44,7 +63,7 @@ fn disabled_cors_admits_no_origin() {
 fn enabled_cors_reads_every_setting() {
     let policy = build_cors_policy(&snapshot(&[
         (CORS_ENABLED.key(), "true"),
-        (CORS_ALLOWED_ORIGINS.key(), "https://a.example.com"),
+        (CORS_ALLOWED_ORIGINS.key(), r#"["https://a.example.com"]"#),
         (CORS_ALLOW_CREDENTIALS.key(), "true"),
         (CORS_MAX_AGE_SECS.key(), "0"),
     ]))
@@ -65,7 +84,7 @@ fn enabled_cors_reads_every_setting() {
 fn a_stored_wildcard_with_credentials_refuses_the_configuration() {
     let error = build_cors_policy(&snapshot(&[
         (CORS_ENABLED.key(), "true"),
-        (CORS_ALLOWED_ORIGINS.key(), "*"),
+        (CORS_ALLOWED_ORIGINS.key(), r#"["*"]"#),
         (CORS_ALLOW_CREDENTIALS.key(), "true"),
     ]))
     .unwrap_err();
@@ -102,7 +121,7 @@ fn the_write_checks_refuse_credentials_with_a_wildcard() {
     )]));
     assert!(
         CONFIG_REGISTRY
-            .normalize_value(&credentials_on, CORS_ALLOWED_ORIGINS.key(), "*")
+            .normalize_value(&credentials_on, CORS_ALLOWED_ORIGINS.key(), r#"["*"]"#)
             .is_err()
     );
     assert!(
@@ -110,13 +129,22 @@ fn the_write_checks_refuse_credentials_with_a_wildcard() {
             .normalize_value(
                 &credentials_on,
                 CORS_ALLOWED_ORIGINS.key(),
-                "https://a.example.com"
+                r#"["https://a.example.com"]"#
             )
             .is_ok()
     );
+    assert!(
+        CONFIG_REGISTRY
+            .normalize_value(
+                &credentials_on,
+                CORS_ALLOWED_ORIGINS.key(),
+                r#"["https://a.example.com","*"]"#
+            )
+            .is_err()
+    );
     let wildcard = CONFIG_REGISTRY.lookup(HashMap::from([(
         CORS_ALLOWED_ORIGINS.key().to_owned(),
-        "*".to_owned(),
+        r#"["*"]"#.to_owned(),
     )]));
     assert!(
         CONFIG_REGISTRY

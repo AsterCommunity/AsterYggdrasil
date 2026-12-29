@@ -18,6 +18,7 @@ use aster_forge_middleware::cors::{CorsMiddlewareError, CorsMiddlewareErrorKind}
 use futures::future::Ready;
 
 use self::constants::{ALLOWED_HEADERS, ALLOWED_METHODS, EXPOSE_HEADERS};
+use crate::config::cors::BROWSER_EXTENSION_ORIGIN_SCHEMES;
 use crate::errors::AsterError;
 use crate::runtime::AppState;
 
@@ -56,6 +57,7 @@ fn runtime_cors_config() -> RuntimeCorsConfig {
         is_cors_exempt_path,
         map_cors_error,
     )
+    .additional_origin_schemes(BROWSER_EXTENSION_ORIGIN_SCHEMES.iter().copied())
     .allowed_methods(ALLOWED_METHODS.iter().copied())
     .allowed_headers(ALLOWED_HEADERS.iter().copied())
     .exposed_headers(EXPOSE_HEADERS.iter().copied())

@@ -3,9 +3,11 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { AdminPageHeader } from "./AdminPageHeader";
+import { AdminReveal } from "./AdminReveal";
 
 interface AdminDetailPageShellProps {
 	actions?: ReactNode;
+	animate?: boolean;
 	backLabel: string;
 	children: ReactNode;
 	className?: string;
@@ -22,6 +24,7 @@ interface AdminDetailPageShellProps {
  */
 export function AdminDetailPageShell({
 	actions,
+	animate = true,
 	backLabel,
 	children,
 	className,
@@ -34,23 +37,49 @@ export function AdminDetailPageShell({
 		<div
 			className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-5", className)}
 		>
-			<div className="animate-in fade-in slide-in-from-top-1 duration-200 fill-mode-backwards motion-reduce:animate-none">
-				<Button
-					type="button"
-					variant="ghost"
-					size="sm"
-					className="-ml-2 text-muted-foreground"
-					onClick={onBack}
-				>
-					<Icon name="ArrowLeft" className="mr-1 size-4" />
-					{backLabel}
-				</Button>
-			</div>
-			<AdminPageHeader
-				title={title}
-				description={description}
-				actions={actions}
-			/>
+			{animate ? (
+				<>
+					<AdminReveal>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							className="-ml-2 text-muted-foreground"
+							onClick={onBack}
+						>
+							<Icon name="ArrowLeft" className="mr-1 size-4" />
+							{backLabel}
+						</Button>
+					</AdminReveal>
+					<AdminReveal>
+						<AdminPageHeader
+							title={title}
+							description={description}
+							actions={actions}
+						/>
+					</AdminReveal>
+				</>
+			) : (
+				<>
+					<div>
+						<Button
+							type="button"
+							variant="ghost"
+							size="sm"
+							className="-ml-2 text-muted-foreground"
+							onClick={onBack}
+						>
+							<Icon name="ArrowLeft" className="mr-1 size-4" />
+							{backLabel}
+						</Button>
+					</div>
+					<AdminPageHeader
+						title={title}
+						description={description}
+						actions={actions}
+					/>
+				</>
+			)}
 			<div className={cn("min-h-0 min-w-0", contentClassName)}>{children}</div>
 		</div>
 	);

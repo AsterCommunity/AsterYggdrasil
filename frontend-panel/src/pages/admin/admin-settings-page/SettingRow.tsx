@@ -6,6 +6,7 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import type { ConfigSchemaItem, SystemConfig } from "@/types/api";
 import { SettingControl } from "./SettingControls";
 import { translateOrFallback } from "./settingsCategories";
@@ -48,9 +49,16 @@ export function SettingRow({
 	// grouped controls) instead of relying on layout proximity.
 	const labelId = `setting-label-${config.key}`;
 	const controlId = `setting-control-${config.key}`;
+	const wideControl = config.value_type === "string_enum_set";
 
 	return (
-		<div className="grid gap-3 px-4 py-4 lg:grid-cols-[minmax(16rem,0.72fr)_minmax(0,1fr)] lg:items-start">
+		<div
+			className={cn(
+				"grid gap-3 px-4 py-4",
+				!wideControl &&
+					"lg:grid-cols-[minmax(16rem,0.72fr)_minmax(0,1fr)] lg:items-start",
+			)}
+		>
 			<div className="min-w-0">
 				<div className="flex flex-wrap items-center gap-2">
 					<Label

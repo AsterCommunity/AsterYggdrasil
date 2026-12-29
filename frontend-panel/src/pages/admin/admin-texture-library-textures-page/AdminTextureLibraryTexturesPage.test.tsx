@@ -145,7 +145,14 @@ function texture(
 
 function LocationProbe() {
 	const location = useLocation();
-	return <div data-testid="current-path">{location.pathname}</div>;
+	return (
+		<div
+			data-testid="current-path"
+			data-location={`${location.pathname}${location.search}`}
+		>
+			{location.pathname}
+		</div>
+	);
 }
 
 function renderPage(mode: "all" | "reviews" = "reviews") {
@@ -174,13 +181,26 @@ function renderListRoute(mode: "all" | "reviews" = "reviews") {
 	);
 }
 
-function renderDetailRoute(textureId = "12") {
+function renderDetailRoute(
+	textureId = "12",
+	initialEntry:
+		| string
+		| {
+				pathname: string;
+				state?: Record<string, unknown>;
+		  } = `/app/admin/texture-library/${textureId}`,
+) {
 	render(
-		<MemoryRouter initialEntries={[`/app/admin/texture-library/${textureId}`]}>
+		<MemoryRouter initialEntries={[initialEntry]}>
+			<LocationProbe />
 			<Routes>
 				<Route
 					path="/app/admin/texture-library"
 					element={<AdminTextureLibraryTexturesPage mode="all" />}
+				/>
+				<Route
+					path="/app/admin/texture-library/reviews"
+					element={<div data-testid="reviews-route" />}
 				/>
 				<Route
 					path="/app/admin/texture-library/:textureId"
@@ -306,14 +326,11 @@ describe("AdminTextureLibraryTexturesPage", () => {
 			"title",
 			"Review Cape",
 		);
-		await screen.findByTestId("admin-texture-preview-image-13");
-		await waitFor(() => {
-			expect(
-				screen
-					.getByTestId("admin-texture-preview-image-13")
-					.getAttribute("src"),
-			).toMatch(/^blob:/);
-		});
+		const capeImage = await screen.findByTestId(
+			"admin-texture-preview-image-13",
+		);
+		expect(capeImage).toHaveAttribute("src", "/textures/cape.png");
+		expect(capeImage).toHaveClass("object-cover", "object-left-top");
 		expect(
 			document.querySelector(
 				'img[src="/api/v1/admin/avatars/users/1/512?v=2"]',
@@ -421,12 +438,8 @@ describe("AdminTextureLibraryTexturesPage", () => {
 		expect(adminTextureLibraryServiceMock.getTexture).toHaveBeenCalledWith(12);
 		expect(adminTextureLibraryServiceMock.listTextures).not.toHaveBeenCalled();
 		expect(screen.getByText("1.5 KiB")).toBeInTheDocument();
-		expect(
-			screen.getByTestId("admin-texture-detail-avatar-12"),
-		).toHaveAttribute("title", "Review Skin");
-		expect(
-			screen.getByTestId("admin-texture-detail-avatar-image-12"),
-		).toHaveAttribute("src", "/textures/hash-review.png");
+		expect(screen.getAllByText("Detail Skin")).toHaveLength(1);
+		expect(await screen.findByTestId("minecraft-preview")).toBeInTheDocument();
 		expect(
 			document.querySelector(
 				'img[src="/api/v1/admin/avatars/users/1/512?v=2"]',
@@ -435,6 +448,31 @@ describe("AdminTextureLibraryTexturesPage", () => {
 		expect(screen.getByText("Steve")).toBeInTheDocument();
 		expect(screen.getByText("@steve · #1")).toBeInTheDocument();
 		expect(screen.getByText("Featured")).toBeInTheDocument();
+	});
+
+	it("returns from texture detail to the previous list route and query", async () => {
+		adminTextureLibraryServiceMock.getTexture.mockResolvedValue(
+			texture({ display_name: "Detail Skin" }),
+		);
+		renderDetailRoute("12", {
+			pathname: "/app/admin/texture-library/12",
+			state: {
+				returnTo: "/app/admin/texture-library/reviews?keyword=Detail",
+			},
+		});
+
+		await screen.findByRole("heading", { level: 1, name: "Detail Skin" });
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: "admin.textureLibraryDetailPage.backToPrevious",
+			}),
+		);
+
+		expect(await screen.findByTestId("reviews-route")).toBeInTheDocument();
+		expect(screen.getByTestId("current-path")).toHaveAttribute(
+			"data-location",
+			"/app/admin/texture-library/reviews?keyword=Detail",
+		);
 	});
 
 	it("deletes a texture from the detail page and returns to the texture list", async () => {

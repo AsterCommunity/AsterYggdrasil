@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import {
@@ -30,12 +29,10 @@ import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions"
 import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
-import { formatBytes } from "@/lib/numberUnit";
 import { cn } from "@/lib/utils";
 import { PublicTextureCopyDialog } from "@/pages/public-texture-library/PublicTextureCopyDialog";
 import { PublicTextureDetail } from "@/pages/public-texture-library/PublicTextureDetail";
 import { TextureLibraryDisabledPanel } from "@/pages/public-texture-library/TextureLibraryDisabledPanel";
-import { formatTextureKind } from "@/pages/public-texture-library/textureKind";
 import { loginPathWithReturn, publicPaths } from "@/router/routePaths";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
@@ -173,50 +170,30 @@ export default function PublicTextureDetailPage() {
 						</section>
 					) : (
 						<>
-							<header className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-								<div className="min-w-0">
-									<Badge variant="secondary" className="rounded-md px-2.5 py-1">
-										<Icon name="FileImage" className="size-3.5" />
-										{formatTextureKind(texture, t)}
-									</Badge>
-									<h1 className="mt-4 max-w-4xl text-3xl font-semibold leading-tight tracking-normal text-foreground sm:text-4xl">
-										{texture.name}
-									</h1>
-									<div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-										<span>
-											{texture.uploader?.name ?? t("library.unknownUploader")}
-										</span>
-										<span>
-											{texture.width}x{texture.height}
-										</span>
-										<span>{formatBytes(texture.file_size)}</span>
-									</div>
-								</div>
-								<div className="flex flex-wrap items-center justify-start gap-2 lg:justify-end">
-									<Button
-										type="button"
-										variant="outline"
-										onClick={() => {
-											if (!isAuthenticated) {
-												navigate(
-													loginPathWithReturn(
-														`${location.pathname}${location.search}`,
-													),
-												);
-												return;
-											}
-											setReportDialogOpen(true);
-										}}
-									>
-										<Icon name="Flag" className="size-4" />
-										{t("library.reportAction")}
-									</Button>
-									<Button type="button" onClick={() => setCopyDialogOpen(true)}>
-										<Icon name="Copy" className="size-4" />
-										{t("library.copyAction")}
-									</Button>
-								</div>
-							</header>
+							<div className="flex flex-wrap items-center justify-end gap-2">
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => {
+										if (!isAuthenticated) {
+											navigate(
+												loginPathWithReturn(
+													`${location.pathname}${location.search}`,
+												),
+											);
+											return;
+										}
+										setReportDialogOpen(true);
+									}}
+								>
+									<Icon name="Flag" className="size-4" />
+									{t("library.reportAction")}
+								</Button>
+								<Button type="button" onClick={() => setCopyDialogOpen(true)}>
+									<Icon name="Copy" className="size-4" />
+									{t("library.copyAction")}
+								</Button>
+							</div>
 
 							<section>
 								<div className="rounded-2xl bg-card p-4">

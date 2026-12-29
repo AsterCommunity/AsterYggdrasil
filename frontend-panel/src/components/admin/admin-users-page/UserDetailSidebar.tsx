@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { UserAvatarImage } from "@/components/common/UserAvatarImage";
+import { AdminReveal } from "@/components/layout/AdminReveal";
 import { getNormalizedDisplayName, getUserDisplayName } from "@/lib/user";
 import { cn } from "@/lib/utils";
 import type { AdminUserInfo } from "@/types/api";
@@ -14,24 +15,30 @@ export function UserDetailSidebar({ user }: { user: AdminUserInfo }) {
 		getNormalizedDisplayName(user.profile.display_name) != null &&
 		displayName !== user.username;
 	return (
-		<aside className="border-b border-border/70 bg-muted/20 lg:border-r lg:border-b-0">
-			<div className="space-y-5 p-5">
-				<div className="flex items-start gap-3">
+		<AdminReveal
+			as="aside"
+			className="rounded-xl bg-muted/30 p-4 lg:sticky lg:top-6 lg:self-start"
+		>
+			<div className="space-y-5">
+				<div className="flex flex-col gap-y-3 max-lg:flex-row max-lg:items-start max-lg:gap-3">
 					<UserAvatarImage
 						name={displayName}
 						avatar={user.profile.avatar}
-						size="lg"
-						className="size-16 rounded-full text-xl"
+						size="xl"
+						className="size-40 rounded-full text-4xl max-lg:size-16 max-lg:text-xl"
 					/>
-					<div className="min-w-0 flex-1 space-y-3">
+					<div className="space-y-3 max-lg:min-w-0 max-lg:flex-1">
 						<div className="space-y-1">
 							<h3 className="break-words text-lg font-semibold text-foreground">
 								{displayName}
 							</h3>
+							{showUsernameSecondary ? (
+								<p className="text-sm text-muted-foreground">
+									@{user.username}
+								</p>
+							) : null}
 							<p className="break-all text-sm text-muted-foreground">
-								{showUsernameSecondary
-									? `@${user.username} · ${user.email}`
-									: user.email}
+								{user.email}
 							</p>
 						</div>
 						<div className="flex flex-wrap gap-2">
@@ -41,7 +48,7 @@ export function UserDetailSidebar({ user }: { user: AdminUserInfo }) {
 					</div>
 				</div>
 
-				<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+				<div className="grid gap-3 border-t pt-5 sm:grid-cols-2 lg:grid-cols-1">
 					<SidebarMetric label="ID" value={String(user.id)} mono />
 					<SidebarMetric
 						label={t("admin.users.groupLabel")}
@@ -71,7 +78,7 @@ export function UserDetailSidebar({ user }: { user: AdminUserInfo }) {
 					/>
 				</div>
 			</div>
-		</aside>
+		</AdminReveal>
 	);
 }
 

@@ -43,7 +43,7 @@ fn a_refused_stored_value_refuses_startup_by_key() {
 fn a_stored_combination_the_write_check_refuses_refuses_startup() {
     let error = RuntimeConfig::load_at_startup(vec![
         entry(CORS_ENABLED.key(), "true"),
-        entry(CORS_ALLOWED_ORIGINS.key(), "*"),
+        entry(CORS_ALLOWED_ORIGINS.key(), r#"["*"]"#),
         entry(CORS_ALLOW_CREDENTIALS.key(), "true"),
     ])
     .err()

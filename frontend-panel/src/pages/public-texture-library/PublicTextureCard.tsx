@@ -4,7 +4,6 @@ import { Badge } from "@/components/ui/badge";
 import { MinecraftTextureImagePreview } from "@/components/yggdrasil/MinecraftTextureImagePreview";
 import { TextureLibraryTextureAvatar } from "@/components/yggdrasil/TextureLibraryTextureAvatar";
 import { TextureTagChips } from "@/components/yggdrasil/TextureTagList";
-import { formatBytes } from "@/lib/numberUnit";
 import { publicTexturePath } from "@/router/routePaths";
 import type { PublicTextureLibraryTextureMetadata } from "@/types/api";
 
@@ -50,10 +49,6 @@ export function PublicTextureCard({
 						<span>
 							{texture.uploader?.name ?? t("library.unknownUploader")}
 						</span>
-						<span>
-							{texture.width}x{texture.height}
-						</span>
-						<span>{formatBytes(texture.file_size)}</span>
 					</div>
 					<TextureTagChips tags={texture.tags} />
 				</div>
@@ -70,7 +65,7 @@ function PublicTextureCardAvatar({
 	return (
 		<TextureLibraryTextureAvatar
 			texture={texture}
-			className="size-12 rounded-lg bg-background/70"
+			className="size-12 bg-background/70"
 			testId={`public-texture-card-avatar-${texture.id}`}
 			imageTestId={`public-texture-card-avatar-image-${texture.id}`}
 		/>

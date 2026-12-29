@@ -23,6 +23,7 @@ export function formatDurationSeconds(
 	value: number | null | undefined,
 	fallback: string,
 	locale?: string,
+	maxParts = 2,
 ) {
 	if (value == null || !Number.isFinite(value) || value < 0) return fallback;
 
@@ -43,7 +44,7 @@ export function formatDurationSeconds(
 			parts.push({ key: unit.key, value: amount });
 		}
 		remaining %= unit.seconds;
-		if (parts.length >= 2) break;
+		if (parts.length >= maxParts) break;
 	}
 
 	return parts

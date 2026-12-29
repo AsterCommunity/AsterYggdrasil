@@ -87,6 +87,14 @@ function renderAdminRoute(initialEntry = "/app/admin") {
 					<Route index element={<div>admin route</div>} />
 					<Route path="users" element={<div>admin users route</div>} />
 					<Route
+						path="user-groups"
+						element={<div>admin user groups route</div>}
+					/>
+					<Route
+						path="texture-library/:textureId"
+						element={<div>admin texture detail route</div>}
+					/>
+					<Route
 						path="minecraft-profiles/:uuid"
 						element={<div>admin profile route</div>}
 					/>
@@ -215,6 +223,36 @@ describe("route guards", () => {
 			await screen.findByText("Admin access required"),
 		).toBeInTheDocument();
 		expect(screen.queryByText("admin users route")).not.toBeInTheDocument();
+	});
+
+	it("allows operator user groups page with users scope", async () => {
+		authState.canAccessAdminShell = true;
+		authState.isAuthenticated = true;
+		authState.operatorScopes = [
+			"com.astercosm.yggdrasil.permission.admin.users",
+		];
+		authState.user = { must_change_password: false, role: "operator" };
+
+		renderAdminRoute("/app/admin/user-groups");
+
+		expect(
+			await screen.findByText("admin user groups route"),
+		).toBeInTheDocument();
+	});
+
+	it("allows operator texture detail routes with texture library scope", async () => {
+		authState.canAccessAdminShell = true;
+		authState.isAuthenticated = true;
+		authState.operatorScopes = [
+			"com.astercosm.yggdrasil.permission.admin.texture_library",
+		];
+		authState.user = { must_change_password: false, role: "operator" };
+
+		renderAdminRoute("/app/admin/texture-library/8");
+
+		expect(
+			await screen.findByText("admin texture detail route"),
+		).toBeInTheDocument();
 	});
 
 	it("allows operator minecraft profile detail routes with profiles scope", async () => {

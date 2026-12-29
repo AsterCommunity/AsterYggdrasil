@@ -5,17 +5,14 @@ import { Button } from "@/components/ui/button";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { adminSettingsCategoryPath } from "@/router/routePaths";
-import type { SystemConfig } from "@/types/api";
-import { categoryMeta, rootCategory } from "./settingsCategories";
+import { categoryMeta } from "./settingsCategories";
 
 export function SettingsCategoryNav({
 	active,
 	categories,
-	configs,
 }: {
 	active: string;
 	categories: readonly string[];
-	configs: SystemConfig[];
 }) {
 	const { t } = useTranslation();
 
@@ -36,11 +33,6 @@ export function SettingsCategoryNav({
 							key={category}
 							active={category === active}
 							category={category}
-							count={
-								configs.filter(
-									(config) => rootCategory(config.category) === category,
-								).length
-							}
 						/>
 					))}
 				</nav>
@@ -52,11 +44,9 @@ export function SettingsCategoryNav({
 function CategoryButton({
 	active,
 	category,
-	count,
 }: {
 	active: boolean;
 	category: string;
-	count: number;
 }) {
 	const { t } = useTranslation();
 	const meta = categoryMeta[category] ?? {
@@ -83,9 +73,6 @@ function CategoryButton({
 				<span className="mt-0.5 block text-xs opacity-75">
 					{t(meta.descriptionKey)}
 				</span>
-			</span>
-			<span className="rounded-full bg-background/80 px-1.5 py-0.5 text-[11px] font-semibold text-foreground">
-				{count}
 			</span>
 		</Button>
 	);

@@ -208,7 +208,7 @@ export function ProfileTextureDialogs({
 									})}
 								</div>
 							) : (
-								<div className="grid max-h-72 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+								<div className="focus-ring-space grid max-h-72 gap-2 overflow-y-auto sm:grid-cols-2">
 									{wardrobeTextures.map((texture) => {
 										const bound =
 											activeTexture?.source === "bound" &&

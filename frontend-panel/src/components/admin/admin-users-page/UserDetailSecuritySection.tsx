@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { Field } from "@/components/common/FormControls";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
@@ -8,7 +9,6 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import type { AdminUserInfo } from "@/types/api";
-import { UserDetailField } from "./UserDetailField";
 
 export function UserDetailSecuritySection({
 	activating,
@@ -57,7 +57,7 @@ export function UserDetailSecuritySection({
 	const proven = emailStanding === "proven";
 	const [confirmUnproveOpen, setConfirmUnproveOpen] = useState(false);
 	return (
-		<section className="rounded-lg bg-secondary/40 p-4">
+		<section>
 			<div className="mb-4">
 				<h3 className="font-medium text-foreground">
 					{t("admin.users.securitySection")}
@@ -149,7 +149,7 @@ export function UserDetailSecuritySection({
 				</div>
 			) : null}
 			<div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-start">
-				<UserDetailField
+				<Field
 					label={t("admin.users.newPassword")}
 					description={t("admin.users.passwordCreateHint")}
 					error={passwordError}
@@ -161,8 +161,8 @@ export function UserDetailSecuritySection({
 						disabled={savingPassword}
 						onChange={(event) => onPasswordChange(event.target.value)}
 					/>
-				</UserDetailField>
-				<UserDetailField
+				</Field>
+				<Field
 					label={t("admin.users.confirmPassword")}
 					error={confirmPasswordError}
 				>
@@ -173,7 +173,7 @@ export function UserDetailSecuritySection({
 						disabled={savingPassword}
 						onChange={(event) => onConfirmPasswordChange(event.target.value)}
 					/>
-				</UserDetailField>
+				</Field>
 				<div className="space-y-2 md:min-w-36">
 					<Label className="invisible max-md:hidden">
 						{t("admin.users.resetPassword")}

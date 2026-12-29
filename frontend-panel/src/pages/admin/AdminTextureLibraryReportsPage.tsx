@@ -18,8 +18,6 @@ import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-	Dialog,
-	DialogContent,
 	DialogDescription,
 	DialogFooter,
 	DialogHeader,
@@ -27,6 +25,7 @@ import {
 } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icon";
 import { Label } from "@/components/ui/label";
+import { RetainedDialog } from "@/components/ui/retained-dialog";
 import {
 	Select,
 	SelectContent,
@@ -439,15 +438,7 @@ function ReportStatusBadge({
 	);
 }
 
-function ReportActionDialog({
-	adminNote,
-	dialog,
-	onClose,
-	onNoteChange,
-	onSubmit,
-	open,
-	submitting,
-}: {
+type ReportActionDialogProps = {
 	adminNote: string;
 	dialog: ReportDialogState | null;
 	onClose: () => void;
@@ -455,90 +446,112 @@ function ReportActionDialog({
 	onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 	open: boolean;
 	submitting: boolean;
+};
+
+function ReportActionDialog(props: ReportActionDialogProps) {
+	return (
+		<RetainedDialog
+			open={props.open && props.dialog !== null}
+			target={props}
+			onOpenChange={(nextOpen) => {
+				if (!nextOpen) props.onClose();
+			}}
+			contentProps={{ className: "sm:max-w-lg" }}
+		>
+			{(target, control) => (
+				<ReportActionDialogContent target={target} control={control} />
+			)}
+		</RetainedDialog>
+	);
+}
+
+function ReportActionDialogContent({
+	target,
+	control,
+}: {
+	target: ReportActionDialogProps;
+	control: { onOpenChange: (open: boolean) => void };
 }) {
 	const { t } = useTranslation();
+	const { adminNote, dialog, onNoteChange, onSubmit, submitting } = target;
 	return (
-		<Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
-			<DialogContent keepMounted className="sm:max-w-lg">
-				<DialogHeader>
-					<DialogTitle>
-						{dialog
-							? t(`admin.textureLibraryReportsPage.${dialog.action}Title`)
-							: t("admin.textureLibraryReportsPage.reviewTitle")}
-					</DialogTitle>
-					<DialogDescription
-						className={
-							dialog?.action === "accept" ? "text-destructive" : undefined
-						}
-					>
-						{dialog?.action === "accept"
-							? t("admin.textureLibraryReportsPage.acceptDescription")
-							: t("admin.textureLibraryReportsPage.rejectDescription")}
-					</DialogDescription>
-				</DialogHeader>
+		<>
+			<DialogHeader>
+				<DialogTitle>
+					{dialog
+						? t(`admin.textureLibraryReportsPage.${dialog.action}Title`)
+						: t("admin.textureLibraryReportsPage.reviewTitle")}
+				</DialogTitle>
+				<DialogDescription
+					className={
+						dialog?.action === "accept" ? "text-destructive" : undefined
+					}
+				>
+					{dialog?.action === "accept"
+						? t("admin.textureLibraryReportsPage.acceptDescription")
+						: t("admin.textureLibraryReportsPage.rejectDescription")}
+				</DialogDescription>
+			</DialogHeader>
 
-				{dialog ? (
-					<form
-						id="texture-report-action-form"
-						className="space-y-3"
-						onSubmit={onSubmit}
-					>
-						<div className="rounded-lg bg-secondary/45 p-3">
-							<div className="text-sm font-medium">
-								{dialog.report.texture?.name ??
-									t("admin.textureLibraryReportsPage.missingTexture")}
-							</div>
-							<div className="mt-1 text-xs text-muted-foreground">
-								{t(
-									`admin.textureLibraryReportsPage.reason.${dialog.report.reason}`,
-								)}
-							</div>
-							{dialog.report.message ? (
-								<p className="mt-2 text-sm leading-6">
-									{dialog.report.message}
-								</p>
-							) : null}
+			{dialog ? (
+				<form
+					id="texture-report-action-form"
+					className="space-y-3"
+					onSubmit={onSubmit}
+				>
+					<div className="rounded-lg bg-secondary/45 p-3">
+						<div className="text-sm font-medium">
+							{dialog.report.texture?.name ??
+								t("admin.textureLibraryReportsPage.missingTexture")}
 						</div>
-						<div className="grid gap-2">
-							<Label htmlFor="texture-report-admin-note">
-								{t("admin.textureLibraryReportsPage.adminNote")}
-							</Label>
-							<Textarea
-								id="texture-report-admin-note"
-								value={adminNote}
-								maxLength={512}
-								disabled={submitting}
-								placeholder={t(
-									"admin.textureLibraryReportsPage.adminNotePlaceholder",
-								)}
-								onChange={(event) => onNoteChange(event.currentTarget.value)}
-							/>
+						<div className="mt-1 text-xs text-muted-foreground">
+							{t(
+								`admin.textureLibraryReportsPage.reason.${dialog.report.reason}`,
+							)}
 						</div>
-					</form>
-				) : null}
+						{dialog.report.message ? (
+							<p className="mt-2 text-sm leading-6">{dialog.report.message}</p>
+						) : null}
+					</div>
+					<div className="grid gap-2">
+						<Label htmlFor="texture-report-admin-note">
+							{t("admin.textureLibraryReportsPage.adminNote")}
+						</Label>
+						<Textarea
+							id="texture-report-admin-note"
+							value={adminNote}
+							maxLength={512}
+							disabled={submitting}
+							placeholder={t(
+								"admin.textureLibraryReportsPage.adminNotePlaceholder",
+							)}
+							onChange={(event) => onNoteChange(event.currentTarget.value)}
+						/>
+					</div>
+				</form>
+			) : null}
 
-				<DialogFooter>
-					<Button
-						type="button"
-						variant="outline"
-						disabled={submitting}
-						onClick={onClose}
-					>
-						{t("common.cancel")}
-					</Button>
-					<Button
-						type="submit"
-						form="texture-report-action-form"
-						variant={dialog?.action === "accept" ? "destructive" : "default"}
-						disabled={!dialog || submitting}
-					>
-						{dialog
-							? t(`admin.textureLibraryReportsPage.${dialog.action}Action`)
-							: t("common.save")}
-					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+			<DialogFooter>
+				<Button
+					type="button"
+					variant="outline"
+					disabled={submitting}
+					onClick={() => control.onOpenChange(false)}
+				>
+					{t("common.cancel")}
+				</Button>
+				<Button
+					type="submit"
+					form="texture-report-action-form"
+					variant={dialog?.action === "accept" ? "destructive" : "default"}
+					disabled={!dialog || submitting}
+				>
+					{dialog
+						? t(`admin.textureLibraryReportsPage.${dialog.action}Action`)
+						: t("common.save")}
+				</Button>
+			</DialogFooter>
+		</>
 	);
 }
 

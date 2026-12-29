@@ -214,11 +214,11 @@ describe("external auth provider shared helpers", () => {
 			scopes: "openid custom_profile custom_email",
 		});
 		expect(update).toMatchObject({
-			client_secret: undefined,
 			icon_url: undefined,
 			issuer_url: "https://id.example.com",
 			scopes: "openid custom_profile custom_email",
 		});
+		expect(update).not.toHaveProperty("client_secret");
 		expect(JSON.stringify(update)).not.toContain("client_secret");
 		expect(JSON.stringify(update)).not.toContain("icon_url");
 	});
@@ -300,7 +300,7 @@ describe("external auth provider shared helpers", () => {
 		expect(connectionRequirementsMissing(completeTenant, kind)).toBe(false);
 	});
 
-	it("maps provider info into form data including claims, policy flags, domains and configured secret", () => {
+	it("maps provider info into form data with a blank secret placeholder", () => {
 		const provider: AdminExternalAuthProviderInfo = {
 			account_creation: "immediate",
 			allowed_domains: ["example.com", "example.org"],
@@ -308,7 +308,7 @@ describe("external auth provider shared helpers", () => {
 			authorization_url: null,
 			avatar_url_claim: "picture",
 			client_id: "client",
-			client_secret: null,
+			client_secret: "***REDACTED***",
 			client_secret_configured: true,
 			created_at: "2026-01-01T00:00:00Z",
 			display_name: "Microsoft",
@@ -340,7 +340,7 @@ describe("external auth provider shared helpers", () => {
 			authoritativeDomains: "example.com",
 			avatarUrlClaim: "picture",
 			clientId: "client",
-			clientSecret: "***REDACTED***",
+			clientSecret: "",
 			displayName: "Microsoft",
 			displayNameClaim: "name",
 			emailClaim: "mail",
