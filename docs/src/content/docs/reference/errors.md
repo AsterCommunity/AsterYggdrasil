@@ -175,8 +175,8 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `external_auth.invalid_input` | 外部登录输入无效 | 检查请求参数后重新发起登录 |
 | `external_auth.issuer_url_not_configurable` | 该 provider 使用固定端点，不能配置 issuer URL | 管理员移除 issuer URL 配置 |
 | `external_auth.provider_options_invalid` | provider 选项与类型不匹配 | 管理员检查 provider 选项配置 |
-| `external_auth.display_name_invalid` | provider 显示名称无效 | 使用 1-128 字符的非空名称 |
-| `external_auth.client_id_invalid` | client ID 无效 | 填写非空且不超过 255 字符的 client ID |
+| `external_auth.display_name_invalid` | provider 显示名称无效 | 使用 1-128 字节的非空名称 |
+| `external_auth.client_id_invalid` | client ID 无效 | 填写非空且不超过 255 字节的 client ID |
 | `external_auth.return_path_invalid` | 登录后跳转路径过长 | 缩短 `return_path` 到 2048 字节以内 |
 | `external_auth.link_not_found` | 外部登录绑定不存在 | 刷新账号安全页确认绑定状态 |
 
