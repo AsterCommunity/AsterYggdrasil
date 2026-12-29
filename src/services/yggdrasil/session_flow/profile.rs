@@ -169,8 +169,9 @@ where
             {
                 tracing::debug!(
                     user_id,
-                    profile_name = name,
-                    "minecraft profile creation rejected because name is taken"
+                    name_len = name.len(),
+                    reason = "name_taken",
+                    "minecraft profile creation rejected"
                 );
                 return Err(profile_name_taken_error());
             }
@@ -427,8 +428,9 @@ where
                 tracing::debug!(
                     profile_id = profile.id,
                     profile_uuid = %profile.uuid,
-                    new_profile_name = new_name,
-                    "minecraft profile rename rejected because name is taken"
+                    new_name_len = new_name.len(),
+                    reason = "name_taken",
+                    "minecraft profile rename rejected"
                 );
                 return Err(profile_name_taken_error());
             }

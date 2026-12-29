@@ -77,9 +77,10 @@ where
         && (agent.name != "Minecraft" || agent.version != 1)
     {
         tracing::debug!(
-            agent_name = %agent.name,
+            agent_name_len = agent.name.len(),
             agent_version = agent.version,
-            "yggdrasil authenticate rejected unsupported agent"
+            reason = "unsupported_agent",
+            "yggdrasil authenticate rejected"
         );
         return Err(YggdrasilError::new(YggdrasilErrorKind::UnsupportedAgent));
     }
@@ -91,6 +92,11 @@ where
         LauncherSignIn::Backoff {
             retry_after_seconds,
         } => {
+            tracing::debug!(
+                retry_after_seconds,
+                reason = "backoff",
+                "yggdrasil authenticate rejected"
+            );
             return Ok(LauncherSignIn::Backoff {
                 retry_after_seconds,
             });
@@ -165,6 +171,12 @@ where
     )
     .await;
 
+    tracing::debug!(
+        user_id,
+        selected_profile_id = selected_profile.as_ref().map(|profile| profile.id),
+        available_profile_count = profiles.len(),
+        "yggdrasil authenticate completed"
+    );
     Ok(LauncherSignIn::Done(YggdrasilAuthenticateResp {
         access_token,
         client_token,
@@ -267,6 +279,7 @@ where
     )
     .await;
 
+    tracing::debug!(user_id, selected_profile_id, "yggdrasil refresh completed");
     Ok(YggdrasilRefreshResp {
         access_token,
         client_token,
@@ -288,14 +301,15 @@ pub async fn validate<S>(
 where
     S: SharedRuntimeState,
 {
-    token::live(
+    let session = token::live(
         state,
         &body.access_token,
         body.client_token.as_deref(),
         TokenUse::Act,
     )
-    .await
-    .map(|_| ())
+    .await?;
+    tracing::debug!(user_id = session.user_id(), "yggdrasil validate completed");
+    Ok(())
 }
 
 /// Yggdrasil `POST /authserver/invalidate`: revokes the access token's session if it is live;
@@ -317,8 +331,17 @@ where
         .await
         .map_err(YggdrasilError::from)?
     else {
+        tracing::debug!(
+            outcome = "already_invalid",
+            "yggdrasil invalidate completed"
+        );
         return Ok(());
     };
+    tracing::debug!(
+        user_id = session.user_id(),
+        outcome = "revoked",
+        "yggdrasil invalidate completed"
+    );
     let profile = token::selected_profile(state, Some(&session))
         .await
         .map_err(YggdrasilError::from)?;
@@ -363,6 +386,11 @@ where
         LauncherSignIn::Backoff {
             retry_after_seconds,
         } => {
+            tracing::debug!(
+                retry_after_seconds,
+                reason = "backoff",
+                "yggdrasil signout rejected"
+            );
             return Ok(LauncherSignIn::Backoff {
                 retry_after_seconds,
             });

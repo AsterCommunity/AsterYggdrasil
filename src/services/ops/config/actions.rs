@@ -128,7 +128,7 @@ pub(crate) async fn execute_action_with_audit(
     tracing::debug!(
         key = input.key,
         action = %input.action.as_str(),
-        target_email = action_result.target_email.as_deref().unwrap_or(""),
+        has_target_email = action_result.target_email.is_some(),
         "config action executed"
     );
     if input.action.should_audit() {
@@ -189,8 +189,7 @@ async fn execute_mail_action(
 
             tracing::debug!(
                 actor_user_id = input.actor_user_id,
-                actor_username = %actor.username(),
-                target_email = %normalized_target,
+                target_email_len = normalized_target.len(),
                 action = %input.action.as_str(),
                 "config: executing mail action"
             );
@@ -245,7 +244,6 @@ async fn execute_mail_action(
 
             tracing::debug!(
                 actor_user_id = input.actor_user_id,
-                target_email = %normalized_target,
                 "config mail test email completed"
             );
             Ok(ConfigActionResult {

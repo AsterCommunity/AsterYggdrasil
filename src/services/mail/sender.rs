@@ -38,9 +38,19 @@ pub async fn send_rendered(
     rendered: RenderedMail,
 ) -> Result<()> {
     let settings = state.runtime_config().mail_settings();
-    aster_forge_mail::send_rendered_with(state.mail_sender(), settings.sender(), to, rendered)
+    match aster_forge_mail::send_rendered_with(state.mail_sender(), settings.sender(), to, rendered)
         .await
-        .map_err(map_mail_delivery_error)
+    {
+        Ok(()) => {
+            tracing::debug!("rendered mail sent");
+            Ok(())
+        }
+        Err(error) => {
+            let error = map_mail_delivery_error(error);
+            tracing::debug!(error = %error, "rendered mail send failed");
+            Err(error)
+        }
+    }
 }
 
 /// Sends the SMTP connectivity test email reporting the trigger, UTC
@@ -54,12 +64,9 @@ pub async fn send_test_email(
     let timestamp = state.clock().now_unlocked(WaitBound::NoLock)?.to_rfc3339();
     let site_url = site_url::public_site_url(state.runtime_config())
         .unwrap_or_else(|| "(not configured)".to_string());
+    let has_triggered_by = triggered_by.is_some();
     let triggered_by = triggered_by.unwrap_or("admin");
-    tracing::debug!(
-        to = %email,
-        triggered_by = %triggered_by,
-        "mail: building test email"
-    );
+    tracing::debug!(has_triggered_by, "mail: sending test email");
 
     send_rendered(
         state,
@@ -77,7 +84,9 @@ pub async fn send_test_email(
             ),
         },
     )
-    .await
+    .await?;
+    tracing::debug!(has_triggered_by, "mail: test email sent");
+    Ok(())
 }
 
 /// Generates a fresh `cv_`-prefixed verification token; only its SHA-256

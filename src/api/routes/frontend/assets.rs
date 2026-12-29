@@ -77,10 +77,7 @@ fn hex_digest(digest: &[u8]) -> String {
 async fn load_from_directory(root: &Path, relative: &str) -> Option<LoadedFrontendFile> {
     let resolved = tokio::fs::canonicalize(root.join(relative)).await.ok()?;
     let Ok(inside) = resolved.strip_prefix(root) else {
-        tracing::warn!(
-            path = relative,
-            "frontend file resolves outside its configured root; refusing to serve"
-        );
+        tracing::warn!("frontend file resolves outside its configured root; refusing to serve");
         return None;
     };
     if inside

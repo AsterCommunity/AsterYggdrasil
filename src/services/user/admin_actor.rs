@@ -129,6 +129,7 @@ pub(crate) async fn ensure_in<T: InTransaction>(
     if may(standing_in(txn, admin_actor(actor)).await?, act) {
         Ok(())
     } else {
+        tracing::debug!(?act, "administrative actor rejected");
         Err(not_permitted())
     }
 }

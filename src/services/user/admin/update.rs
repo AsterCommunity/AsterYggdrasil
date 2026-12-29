@@ -388,8 +388,19 @@ where
     .await?;
     match answer {
         // A mailed change's dispatcher wake ran at the transaction boundary.
-        Answer::Written => get_user(state, id).await,
-        Answer::Refused(error) => Err(error),
+        Answer::Written => {
+            let user = get_user(state, id).await?;
+            tracing::debug!(user_id = id, "admin user updated");
+            Ok(user)
+        }
+        Answer::Refused(error) => {
+            tracing::debug!(
+                user_id = id,
+                reason = error.api_error_code().as_str(),
+                "admin user update rejected"
+            );
+            Err(error)
+        }
     }
 }
 
@@ -429,7 +440,20 @@ where
         },
     )
     .await?;
-    answer.map_or(Ok(()), Err)
+    match answer {
+        None => {
+            tracing::debug!(user_id = id, "admin user sessions revoked");
+            Ok(())
+        }
+        Some(error) => {
+            tracing::debug!(
+                user_id = id,
+                reason = error.api_error_code().as_str(),
+                "admin user session revoke rejected"
+            );
+            Err(error)
+        }
+    }
 }
 
 #[cfg(test)]

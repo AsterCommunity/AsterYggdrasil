@@ -104,9 +104,12 @@ where
     S: SharedRuntimeState,
 {
     let token = validate_minecraft_services_token(state, access_token).await?;
-    Ok(MinecraftServicesPrivilegesResp {
-        privileges: privileges_for_user(state, token.user_id()).await?,
-    })
+    let privileges = privileges_for_user(state, token.user_id()).await?;
+    tracing::debug!(
+        user_id = token.user_id(),
+        "minecraft services privileges completed"
+    );
+    Ok(MinecraftServicesPrivilegesResp { privileges })
 }
 
 /// Returns player attributes for the authenticated token, mapping the user's
@@ -123,8 +126,14 @@ where
         user::ban::is_user_banned(state, token.user_id(), capability::yggdrasil::JOIN)
             .await
             .map_err(YggdrasilError::from)?;
+    let privileges = privileges_for_user(state, token.user_id()).await?;
+    tracing::debug!(
+        user_id = token.user_id(),
+        multiplayer_banned = join_banned,
+        "minecraft services player attributes completed"
+    );
     Ok(MinecraftServicesPlayerAttributesResp {
-        privileges: privileges_for_user(state, token.user_id()).await?,
+        privileges,
         profanity_filter_preferences: MinecraftServicesProfanityFilterPreferences {
             profanity_filter_on: false,
         },
@@ -152,7 +161,11 @@ pub async fn minecraft_services_privacy_blocklist<S>(
 where
     S: SharedRuntimeState,
 {
-    validate_minecraft_services_token(state, access_token).await?;
+    let token = validate_minecraft_services_token(state, access_token).await?;
+    tracing::debug!(
+        user_id = token.user_id(),
+        "minecraft services privacy blocklist completed"
+    );
     Ok(MinecraftServicesPrivacyBlocklistResp {
         blocked_profiles: Vec::new(),
     })

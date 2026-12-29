@@ -99,12 +99,22 @@ where
         .or(explicit_password)
         .ok_or_else(|| AsterError::internal_error("temporary password generation failed"))?;
     let username = USERNAME_POLICY.parse(username.trim()).map_err(|_| {
+        tracing::debug!(
+            field = "username",
+            reason = "invalid",
+            "admin user create input rejected"
+        );
         AsterError::validation_error_code(
             AsterErrorCode::AuthUsernameInvalid,
             "username must be 4-16 letters, numbers, underscores or hyphens",
         )
     })?;
     let email = NormalizedEmail::parse(email.trim()).map_err(|_| {
+        tracing::debug!(
+            field = "email",
+            reason = "invalid",
+            "admin user create input rejected"
+        );
         AsterError::validation_error_code(
             AsterErrorCode::AuthEmailInvalid,
             "email address is invalid",
@@ -164,17 +174,29 @@ where
                     }
                     Ok(Some(id))
                 }
-                Created::UsernameTaken => Err(AsterError::validation_error_code(
-                    AsterErrorCode::AuthUsernameExists,
-                    "username already exists",
-                )),
-                Created::EmailTaken(_) => Err(AsterError::validation_error_code(
-                    AsterErrorCode::AuthEmailExists,
-                    "email already in use",
-                )),
-                Created::SignInAgain => Err(sign_in_again()),
+                Created::UsernameTaken => {
+                    tracing::debug!(reason = "username_taken", "admin user create rejected");
+                    Err(AsterError::validation_error_code(
+                        AsterErrorCode::AuthUsernameExists,
+                        "username already exists",
+                    ))
+                }
+                Created::EmailTaken(_) => {
+                    tracing::debug!(reason = "email_taken", "admin user create rejected");
+                    Err(AsterError::validation_error_code(
+                        AsterErrorCode::AuthEmailExists,
+                        "email already in use",
+                    ))
+                }
+                Created::SignInAgain => {
+                    tracing::debug!(reason = "sign_in_again", "admin user create rejected");
+                    Err(sign_in_again())
+                }
                 // Forge audited the refusal in this transaction: commit it, then answer.
-                Created::Refused => Ok(None),
+                Created::Refused => {
+                    tracing::debug!(reason = "not_permitted", "admin user create rejected");
+                    Ok(None)
+                }
             }
         },
     )

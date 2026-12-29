@@ -83,9 +83,12 @@ pub fn http_component(
 /// The product's app with its middleware stack: the one stack production and the integration
 /// tests serve through.
 ///
-/// Request observability follows AsterDrive: Prometheus metrics and request IDs, no per-request
-/// access log. actix's `Logger::default()` would emit an INFO line for every asset request, and
-/// the embedded frontend's service-worker prefetch makes that pure noise.
+/// Request observability follows AsterDrive: Prometheus metrics and request IDs. The product
+/// [`crate::api::middleware::request_log::RequestResultLog`] writes one DEBUG completion event per
+/// `/api/*` request inside the request-id span; health probes and static assets stay silent (the
+/// contract is in `developer-docs/*/architecture/logging.md`). actix's `Logger::default()` is
+/// not used: it would emit an INFO line for every asset request, and the embedded frontend's
+/// service-worker prefetch makes that pure noise.
 pub fn product_app(
     trusted_proxies: TrustedProxies,
 ) -> App<
@@ -104,8 +107,9 @@ pub fn product_app(
                 .error_handler(json_payload_error_handler),
         )
         .wrap(middleware::Compress::default())
-        .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
         .wrap(crate::api::middleware::cors::RuntimeCors)
+        .wrap(crate::api::middleware::request_log::RequestResultLog)
+        .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
         .wrap(aster_forge_middleware::security_headers::actix::default_headers())
         .wrap(aster_forge_middleware::metrics::actix::MetricsMiddleware)
         // Outermost: every inner layer (rate limits, handlers, audit) reads the one

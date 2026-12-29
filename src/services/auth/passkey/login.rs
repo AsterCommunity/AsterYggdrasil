@@ -282,6 +282,12 @@ pub(super) async fn verify_assertion(
             "touched passkey last-used timestamp"
         );
     }
+    tracing::debug!(
+        flow_id,
+        passkey_id = passkey.id,
+        user_id = passkey.user_id,
+        "passkey assertion verified"
+    );
     Ok(AssertedPasskey {
         account,
         passkey_id: passkey.id,
@@ -311,10 +317,18 @@ pub async fn finish_login(
         &RequestClient::of(req)?,
     )
     .await?
-    .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"))?;
+    .ok_or_else(|| {
+        tracing::debug!(
+            flow_id,
+            reason = "sign_in_unavailable",
+            "passkey login rejected"
+        );
+        AsterError::auth_invalid_credentials("invalid credentials")
+    })?;
     tracing::debug!(
         flow_id,
         passkey_id = asserted.passkey_id,
+        user_id = session.account().get(),
         "finished passkey login"
     );
     Ok(PasskeyLoginResult {

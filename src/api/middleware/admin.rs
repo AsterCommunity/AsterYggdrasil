@@ -112,6 +112,7 @@ where
             };
 
             if !allowed {
+                crate::api::middleware::request_log::record_refusal_route(&req);
                 return Err(AsterError::auth_admin_required("admin permission required").into());
             }
 
@@ -147,6 +148,7 @@ where
             };
 
             if !is_admin {
+                crate::api::middleware::request_log::record_refusal_route(&req);
                 return Err(AsterError::auth_admin_required("admin role required").into());
             }
 

@@ -48,10 +48,7 @@ pub async fn join(
         ));
     }
     match session_flow::join(state.get_ref(), body, &req).await {
-        Ok(()) => {
-            tracing::debug!("yggdrasil join request completed");
-            HttpResponse::NoContent().finish()
-        }
+        Ok(()) => HttpResponse::NoContent().finish(),
         Err(error) => yggdrasil_error_response(error),
     }
 }
@@ -175,14 +172,7 @@ pub async fn profile_by_uuid(
     match session_flow::profile_by_uuid(state.get_ref(), &uuid, query.unsigned.unwrap_or(true))
         .await
     {
-        Ok(Some(profile)) => {
-            tracing::debug!(
-                profile_uuid = %profile.id,
-                property_count = profile.properties.as_ref().map(Vec::len).unwrap_or(0),
-                "yggdrasil profile by uuid request completed"
-            );
-            HttpResponse::Ok().json(profile)
-        }
+        Ok(Some(profile)) => HttpResponse::Ok().json(profile),
         Ok(None) => {
             tracing::debug!(profile_uuid = %uuid, "yggdrasil profile by uuid request not found");
             // The protocol kind carries 204 No Content: the error mapping layer's NO_CONTENT

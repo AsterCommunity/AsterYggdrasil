@@ -84,8 +84,15 @@ pub(crate) async fn list_tasks_paginated_for_admin(
             TaskEntry::Undecodable(id) => AdminTaskEntry::Undecodable { id },
         })
         .collect();
+    let items =
+        hydrate_task_creators(state.reader_db(), state.accounts().accounts(), items).await?;
+    tracing::debug!(
+        returned = items.len(),
+        total = page.total,
+        "admin tasks listed"
+    );
     Ok(CursorPage::new(
-        hydrate_task_creators(state.reader_db(), state.accounts().accounts(), items).await?,
+        items,
         page.total,
         page.limit,
         page.next_cursor,
@@ -100,14 +107,16 @@ pub(crate) async fn cleanup_tasks_for_admin(
     filters: AdminTaskCleanupFilters,
 ) -> Result<u64> {
     let statuses: Vec<TaskStatus> = filters.status.into_iter().map(TaskStatus::from).collect();
-    Ok(state
+    let removed = state
         .task_queue()
         .purge_finished_before(
             &task_filter(filters.kind, &statuses),
             filters.finished_before,
             u64::MAX,
         )
-        .await?)
+        .await?;
+    tracing::debug!(removed, "admin finished tasks cleaned up");
+    Ok(removed)
 }
 
 /// Queues the failed task `task_id` again and records the retry in the audit log.
@@ -124,24 +133,50 @@ pub(crate) async fn retry_task_for_admin_with_audit(
         .map_or(0, |task| task.lifecycle().attempts);
     let outcome = aster_forge_db::transaction::with_transaction(
         state.writer_db(),
-        async |txn| -> Result<RetryOutcome> { Ok(queue.retry_in(txn, task_id).await?) },
+        async |txn| -> Result<RetryOutcome> {
+            let outcome = queue.retry_in(txn, task_id).await?;
+            if let RetryOutcome::Requeued(task) = &outcome {
+                tracing::debug!(
+                    task_id = task.id(),
+                    task_kind = task.kind(),
+                    phase = "record_inserted",
+                    "admin task retry recorded in transaction"
+                );
+            }
+            Ok(outcome)
+        },
     )
     .await?;
     let task = match outcome {
-        RetryOutcome::Requeued(task) => task,
+        RetryOutcome::Requeued(task) => {
+            tracing::debug!(
+                task_id = task.id(),
+                task_kind = task.kind(),
+                phase = "enqueue_committed",
+                "admin task retry committed"
+            );
+            task
+        }
         RetryOutcome::NotFailed(_) => {
+            tracing::debug!(task_id, reason = "not_failed", "admin task retry rejected");
             return Err(AsterError::validation_error_code(
                 crate::api::error_code::AsterErrorCode::TaskInvalidState,
                 "only failed tasks can be retried",
             ));
         }
         RetryOutcome::NotRetryable(_) => {
+            tracing::debug!(
+                task_id,
+                reason = "not_retryable",
+                "admin task retry rejected"
+            );
             return Err(AsterError::validation_error_code(
                 crate::api::error_code::AsterErrorCode::TaskRetryNotAllowed,
                 "this task failure cannot be retried",
             ));
         }
         RetryOutcome::NotFound => {
+            tracing::debug!(task_id, reason = "not_found", "admin task retry rejected");
             return Err(AsterError::record_not_found_code(
                 crate::api::error_code::AsterErrorCode::TaskNotFound,
                 "task",
@@ -149,6 +184,12 @@ pub(crate) async fn retry_task_for_admin_with_audit(
         }
     };
     queue.wake();
+    tracing::debug!(
+        task_id = task.id(),
+        task_kind = task.kind(),
+        phase = "wake_signaled",
+        "admin task retry wake signalled"
+    );
     let info = admin_task_info(state, &task).await?;
     audit::log_with_details(
         state,
@@ -178,20 +219,48 @@ pub(crate) async fn cancel_task_for_admin_with_audit(
     let queue = state.task_queue();
     let outcome = aster_forge_db::transaction::with_transaction(
         state.writer_db(),
-        async |txn| -> Result<CancelOutcome> { Ok(queue.cancel_in(txn, task_id).await?) },
+        async |txn| -> Result<CancelOutcome> {
+            let outcome = queue.cancel_in(txn, task_id).await?;
+            if let CancelOutcome::Requested(task) = &outcome {
+                tracing::debug!(
+                    task_id = task.id(),
+                    task_kind = task.kind(),
+                    phase = "record_inserted",
+                    "admin task cancellation recorded in transaction"
+                );
+            }
+            Ok(outcome)
+        },
     )
     .await?;
     let task = match outcome {
-        CancelOutcome::Requested(task) => task,
+        CancelOutcome::Requested(task) => {
+            tracing::debug!(
+                task_id = task.id(),
+                task_kind = task.kind(),
+                phase = "enqueue_committed",
+                "admin task cancellation committed"
+            );
+            task
+        }
         // A repeated request changes nothing and is not audited again.
-        CancelOutcome::AlreadyRequested(task) => return admin_task_info(state, &task).await,
+        CancelOutcome::AlreadyRequested(task) => {
+            tracing::debug!(
+                task_id = task.id(),
+                outcome = "already_requested",
+                "admin task cancel skipped"
+            );
+            return admin_task_info(state, &task).await;
+        }
         CancelOutcome::Finished(_) => {
+            tracing::debug!(task_id, reason = "finished", "admin task cancel rejected");
             return Err(AsterError::validation_error_code(
                 crate::api::error_code::AsterErrorCode::TaskInvalidState,
                 "only queued or running tasks can be canceled",
             ));
         }
         CancelOutcome::NotFound => {
+            tracing::debug!(task_id, reason = "not_found", "admin task cancel rejected");
             return Err(AsterError::record_not_found_code(
                 crate::api::error_code::AsterErrorCode::TaskNotFound,
                 "task",
@@ -199,6 +268,12 @@ pub(crate) async fn cancel_task_for_admin_with_audit(
         }
     };
     queue.wake();
+    tracing::debug!(
+        task_id = task.id(),
+        task_kind = task.kind(),
+        phase = "wake_signaled",
+        "admin task cancel wake signalled"
+    );
     let info = admin_task_info(state, &task).await?;
     audit::log(
         state,

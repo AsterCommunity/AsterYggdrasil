@@ -46,29 +46,60 @@ where
         .change_password(state.accounts().sessions(), request, lifetimes, &info)
         .await?
     {
-        PasswordChange::Changed(issued) => PanelSession::issue(state, checked, issued, lifetimes),
-        PasswordChange::WrongPassword => Err(AsterError::auth_invalid_credentials(
-            "current password is incorrect",
-        )),
-        PasswordChange::Backoff { retry_after } => Err(AsterError::rate_limited(format!(
-            "too many attempts; retry in {} seconds",
-            retry_after.as_secs().max(1)
-        ))),
-        PasswordChange::SamePassword => Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthPasswordPolicyFailed,
-            "the new password must differ from the current one",
-        )),
-        PasswordChange::PasswordRejected(rejected) => Err(super::password_rejected(&rejected)),
+        PasswordChange::Changed(issued) => {
+            let session = PanelSession::issue(state, checked, issued, lifetimes)?;
+            tracing::debug!(
+                user_id = session.account().get(),
+                "auth password change completed"
+            );
+            Ok(session)
+        }
+        PasswordChange::WrongPassword => {
+            tracing::debug!(reason = "wrong_password", "auth password change rejected");
+            Err(AsterError::auth_invalid_credentials(
+                "current password is incorrect",
+            ))
+        }
+        PasswordChange::Backoff { retry_after } => {
+            tracing::debug!(reason = "backoff", "auth password change rejected");
+            Err(AsterError::rate_limited(format!(
+                "too many attempts; retry in {} seconds",
+                retry_after.as_secs().max(1)
+            )))
+        }
+        PasswordChange::SamePassword => {
+            tracing::debug!(reason = "same_password", "auth password change rejected");
+            Err(AsterError::validation_error_code(
+                AsterErrorCode::AuthPasswordPolicyFailed,
+                "the new password must differ from the current one",
+            ))
+        }
+        PasswordChange::PasswordRejected(rejected) => {
+            tracing::debug!(
+                reason = "password_rejected",
+                "auth password change rejected"
+            );
+            Err(super::password_rejected(&rejected))
+        }
         // With a current password the change needs no recent sign-in (AsterForge#861): the
         // current password proves who asks. `SignInAgain` is a session that ended or changed
         // meanwhile, or (a first password) one that signed in too long ago.
-        PasswordChange::SignInAgain => Err(AsterError::auth_unauthorized_code(
-            AsterErrorCode::AuthSignInAgain,
-            "sign in again to change your password",
-        )),
-        PasswordChange::CurrentPasswordRequired => Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthCurrentPasswordRequired,
-            "current password is required",
-        )),
+        PasswordChange::SignInAgain => {
+            tracing::debug!(reason = "sign_in_again", "auth password change rejected");
+            Err(AsterError::auth_unauthorized_code(
+                AsterErrorCode::AuthSignInAgain,
+                "sign in again to change your password",
+            ))
+        }
+        PasswordChange::CurrentPasswordRequired => {
+            tracing::debug!(
+                reason = "current_password_required",
+                "auth password change rejected"
+            );
+            Err(AsterError::validation_error_code(
+                AsterErrorCode::AuthCurrentPasswordRequired,
+                "current password is required",
+            ))
+        }
     }
 }

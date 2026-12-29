@@ -74,7 +74,9 @@ pub async fn create_texture_library_tag<S: DatabaseRuntimeState>(
         now,
     )
     .await?;
-    Ok(texture_tag_info(tag))
+    let info = texture_tag_info(tag);
+    tracing::debug!(tag_id = info.id, "texture library tag created");
+    Ok(info)
 }
 
 /// Partially updates a texture-library tag; only the supplied fields change,
@@ -89,6 +91,11 @@ pub async fn update_texture_library_tag<S: DatabaseRuntimeState>(
     let tag = minecraft_texture_tag_repo::find_by_id(state.reader_db(), tag_id)
         .await?
         .ok_or_else(|| {
+            tracing::debug!(
+                tag_id,
+                reason = "not_found",
+                "texture library tag update rejected"
+            );
             AsterError::record_not_found_code(
                 crate::api::error_code::AsterErrorCode::TextureLibraryTagNotFound,
                 format!("texture library tag '{tag_id}'"),
@@ -130,7 +137,9 @@ pub async fn update_texture_library_tag<S: DatabaseRuntimeState>(
         now,
     )
     .await?;
-    Ok(texture_tag_info(tag))
+    let info = texture_tag_info(tag);
+    tracing::debug!(tag_id = info.id, "texture library tag updated");
+    Ok(info)
 }
 
 /// Deletes a texture-library tag by id; fails with not-found when the tag
@@ -140,10 +149,16 @@ pub async fn delete_texture_library_tag<S: DatabaseRuntimeState>(
     tag_id: i64,
 ) -> Result<()> {
     if !minecraft_texture_tag_repo::delete(state.writer_db(), tag_id).await? {
+        tracing::debug!(
+            tag_id,
+            reason = "not_found",
+            "texture library tag delete rejected"
+        );
         return Err(AsterError::record_not_found_code(
             crate::api::error_code::AsterErrorCode::TextureLibraryTagNotFound,
             format!("texture library tag '{tag_id}'"),
         ));
     }
+    tracing::debug!(tag_id, "texture library tag deleted");
     Ok(())
 }

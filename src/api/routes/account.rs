@@ -47,7 +47,6 @@ pub async fn overview(
     user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
     let user_id = user.id;
-    tracing::debug!(user_id, "account overview request received");
     let profile_count =
         crate::services::user::profile::count_profiles_for_users(state.get_ref(), &[user_id])
             .await?
@@ -70,11 +69,6 @@ pub async fn overview(
     )
     .await?
     .items;
-    tracing::debug!(
-        user_id,
-        activity_count = recent_activity.len(),
-        "account overview request completed"
-    );
     Ok(
         HttpResponse::Ok().json(ApiResponse::ok(AccountOverviewResp {
             profile_count,
@@ -106,7 +100,6 @@ pub async fn list_audit_logs(
     user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
     let user_id = user.id;
-    tracing::debug!(user_id, "account audit log list request received");
     let cursor = parse_datetime_id_cursor(
         cursor.after_created_at,
         cursor.after_id,
@@ -121,12 +114,6 @@ pub async fn list_audit_logs(
         cursor,
     )
     .await?;
-    tracing::debug!(
-        user_id,
-        count = page.items.len(),
-        total = page.total,
-        "account audit log list request completed"
-    );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(page)))
 }
 
@@ -152,7 +139,6 @@ pub async fn list_user_bans(
     user: web::ReqData<AuthUserInfo>,
 ) -> Result<HttpResponse> {
     let user_id = user.id;
-    tracing::debug!(user_id, "account user ban list request received");
     let query = query.into_inner();
     let cursor = parse_datetime_id_cursor(query.after_created_at, query.after_id, "account ban")?;
     let page = user::ban::list_user_bans(
@@ -173,12 +159,6 @@ pub async fn list_user_bans(
         .map(AccountUserBanInfo::from)
         .collect::<Vec<_>>();
     let page = aster_forge_api::CursorPage::new(items, page.total, page.limit, page.next_cursor);
-    tracing::debug!(
-        user_id,
-        count = page.items.len(),
-        total = page.total,
-        "account user ban list request completed"
-    );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(page)))
 }
 

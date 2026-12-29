@@ -46,6 +46,12 @@ where
         },
     )
     .await?;
+    tracing::debug!(
+        user_id,
+        texture_id = texture.id,
+        bytes = bytes.bytes.len(),
+        "wardrobe texture image read"
+    );
     Ok(TextureImage { texture, bytes })
 }
 
@@ -69,6 +75,11 @@ where
         },
     )
     .await?;
+    tracing::debug!(
+        texture_id = texture.id,
+        bytes = bytes.bytes.len(),
+        "admin texture image read"
+    );
     Ok(TextureImage { texture, bytes })
 }
 
@@ -105,7 +116,9 @@ where
         + TaskQueueRuntimeState,
 {
     let texture = wardrobe_owned_texture(state, user_id, texture_id).await?;
-    texture_preview_for_texture(state, &texture).await
+    let lookup = texture_preview_for_texture(state, &texture).await?;
+    tracing::debug!(user_id, texture_id, "wardrobe texture preview resolved");
+    Ok(lookup)
 }
 
 /// Resolves the admin review preview lookup for one texture, whatever its
@@ -126,7 +139,9 @@ where
     let texture = minecraft_texture_repo::find_by_id(state.reader_db(), texture_id)
         .await?
         .ok_or_else(|| admin_texture_not_found(texture_id))?;
-    texture_preview_for_texture(state, &texture).await
+    let lookup = texture_preview_for_texture(state, &texture).await?;
+    tracing::debug!(texture_id, "admin texture preview resolved");
+    Ok(lookup)
 }
 
 /// Loads one texture asset owned by `user_id`, with the wardrobe endpoint's

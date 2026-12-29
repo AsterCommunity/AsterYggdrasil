@@ -78,28 +78,61 @@ fn requested(
     on_sign_in_again: fn() -> AsterError,
 ) -> Result<EmailChangeRequested> {
     match answer {
-        EmailChangeRequest::Sent => Ok(EmailChangeRequested::Sent),
-        EmailChangeRequest::SameAddress => Ok(EmailChangeRequested::SameAddress),
-        EmailChangeRequest::InvalidAddress => Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthEmailInvalid,
-            "email address is invalid",
-        )),
-        EmailChangeRequest::Refused => Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthEmailBlocked,
-            "this email address is not allowed",
-        )),
-        EmailChangeRequest::Limited { retry_after } => Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthEmailChangeLimited,
-            format!(
-                "too many email changes; retry in {} seconds",
-                retry_after.as_secs().max(1)
-            ),
-        )),
-        EmailChangeRequest::NothingPending => Err(AsterError::record_not_found_code(
-            AsterErrorCode::AuthEmailChangeNotPending,
-            "no email change is pending",
-        )),
-        EmailChangeRequest::SignInAgain => Err(on_sign_in_again()),
+        EmailChangeRequest::Sent => {
+            tracing::debug!(outcome = "sent", "auth email change send completed");
+            Ok(EmailChangeRequested::Sent)
+        }
+        EmailChangeRequest::SameAddress => {
+            tracing::debug!(outcome = "same_address", "auth email change send completed");
+            Ok(EmailChangeRequested::SameAddress)
+        }
+        EmailChangeRequest::InvalidAddress => {
+            tracing::debug!(
+                reason = "invalid_address",
+                "auth email change request rejected"
+            );
+            Err(AsterError::validation_error_code(
+                AsterErrorCode::AuthEmailInvalid,
+                "email address is invalid",
+            ))
+        }
+        EmailChangeRequest::Refused => {
+            tracing::debug!(
+                reason = "address_refused",
+                "auth email change request rejected"
+            );
+            Err(AsterError::validation_error_code(
+                AsterErrorCode::AuthEmailBlocked,
+                "this email address is not allowed",
+            ))
+        }
+        EmailChangeRequest::Limited { retry_after } => {
+            tracing::debug!(reason = "limited", "auth email change request rejected");
+            Err(AsterError::validation_error_code(
+                AsterErrorCode::AuthEmailChangeLimited,
+                format!(
+                    "too many email changes; retry in {} seconds",
+                    retry_after.as_secs().max(1)
+                ),
+            ))
+        }
+        EmailChangeRequest::NothingPending => {
+            tracing::debug!(
+                reason = "nothing_pending",
+                "auth email change request rejected"
+            );
+            Err(AsterError::record_not_found_code(
+                AsterErrorCode::AuthEmailChangeNotPending,
+                "no email change is pending",
+            ))
+        }
+        EmailChangeRequest::SignInAgain => {
+            tracing::debug!(
+                reason = "sign_in_again",
+                "auth email change request rejected"
+            );
+            Err(on_sign_in_again())
+        }
     }
 }
 
@@ -161,9 +194,24 @@ where
         .cancel_email_change(proof, info)
         .await?
     {
-        EmailChangeCancel::Cancelled => Ok(EmailChangeCancelled { cancelled: true }),
-        EmailChangeCancel::NothingPending => Ok(EmailChangeCancelled { cancelled: false }),
-        EmailChangeCancel::SignInAgain => Err(sign_in_again()),
+        EmailChangeCancel::Cancelled => {
+            tracing::debug!(outcome = "cancelled", "auth email change cancel completed");
+            Ok(EmailChangeCancelled { cancelled: true })
+        }
+        EmailChangeCancel::NothingPending => {
+            tracing::debug!(
+                outcome = "nothing_pending",
+                "auth email change cancel completed"
+            );
+            Ok(EmailChangeCancelled { cancelled: false })
+        }
+        EmailChangeCancel::SignInAgain => {
+            tracing::debug!(
+                reason = "sign_in_again",
+                "auth email change cancel rejected"
+            );
+            Err(sign_in_again())
+        }
     }
 }
 
@@ -185,10 +233,34 @@ where
         .confirm_email_change(token.trim(), proof, info)
         .await?
     {
-        EmailChangeConfirmation::Changed => Ok(EmailChangeConfirmed::Changed),
-        EmailChangeConfirmation::Proven => Ok(EmailChangeConfirmed::Proven),
-        EmailChangeConfirmation::ChooseAnother => Ok(EmailChangeConfirmed::ChooseAnother),
-        EmailChangeConfirmation::LinkNotValid => Err(link_not_valid()),
-        EmailChangeConfirmation::SignInAgain => Err(sign_in_again()),
+        EmailChangeConfirmation::Changed => {
+            tracing::debug!(outcome = "changed", "auth email change confirm completed");
+            Ok(EmailChangeConfirmed::Changed)
+        }
+        EmailChangeConfirmation::Proven => {
+            tracing::debug!(outcome = "proven", "auth email change confirm completed");
+            Ok(EmailChangeConfirmed::Proven)
+        }
+        EmailChangeConfirmation::ChooseAnother => {
+            tracing::debug!(
+                outcome = "choose_another",
+                "auth email change confirm completed"
+            );
+            Ok(EmailChangeConfirmed::ChooseAnother)
+        }
+        EmailChangeConfirmation::LinkNotValid => {
+            tracing::debug!(
+                reason = "link_not_valid",
+                "auth email change confirm rejected"
+            );
+            Err(link_not_valid())
+        }
+        EmailChangeConfirmation::SignInAgain => {
+            tracing::debug!(
+                reason = "sign_in_again",
+                "auth email change confirm rejected"
+            );
+            Err(sign_in_again())
+        }
     }
 }

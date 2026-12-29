@@ -141,6 +141,10 @@ pub(crate) async fn admit_password<S: SharedRuntimeState>(
     Ok(match admission {
         Admission::Admitted(admitted) => PasswordAdmission::Admitted(admitted),
         Admission::Refused(Reason::AccessReviewInProgress) => {
+            tracing::debug!(
+                reason = "access_review_in_progress",
+                "password sign-in refused by the admission"
+            );
             PasswordAdmission::AccessReviewInProgress
         }
         Admission::Refused(reason) => {
@@ -227,6 +231,7 @@ pub(crate) async fn password_factor<S: SharedRuntimeState>(
         CredentialOutcome::Backoff {
             retry_after_seconds,
         } => {
+            tracing::debug!(retry_after_seconds, "password check backed off");
             return Ok(PasswordFactor::Backoff {
                 retry_after_seconds,
             });
@@ -263,6 +268,11 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
         PasswordFactor::Backoff {
             retry_after_seconds,
         } => {
+            tracing::debug!(
+                retry_after_seconds,
+                reason = "backoff",
+                "auth password sign-in rejected"
+            );
             return Ok(PasswordSignIn::Backoff {
                 retry_after_seconds,
             });
@@ -271,8 +281,16 @@ pub async fn sign_in_with_password<S: SharedRuntimeState>(
     let Some(session) =
         issue_panel_session(state, checked, &factor, FactorRecheck::Nothing, &client).await?
     else {
+        tracing::debug!(
+            reason = "sign_in_unavailable",
+            "auth password sign-in rejected"
+        );
         return Err(AsterError::auth_invalid_credentials("invalid credentials"));
     };
+    tracing::debug!(
+        user_id = session.account().get(),
+        "auth password sign-in completed"
+    );
     let audit_ctx = audit::AuditContext::from_request(req, session.account().get());
     audit::log(
         state,
@@ -340,9 +358,19 @@ pub(crate) async fn issue_panel_session<S: SharedRuntimeState>(
         },
     )
     .await?;
-    issued
-        .map(|issued| PanelSession::issue(state, checked, issued, lifetimes))
-        .transpose()
+    let Some(issued) = issued else {
+        tracing::debug!(
+            reason = "sign_in_unavailable",
+            "auth panel session not issued"
+        );
+        return Ok(None);
+    };
+    let session = PanelSession::issue(state, checked, issued, lifetimes)?;
+    tracing::debug!(
+        user_id = session.account().get(),
+        "auth panel session issued"
+    );
+    Ok(Some(session))
 }
 
 /// What a browser refresh did.
@@ -394,6 +422,7 @@ pub async fn refresh<S: SharedRuntimeState>(state: &S, req: &HttpRequest) -> Res
         },
         lifetimes,
     );
+    tracing::debug!(user_id = session.account().get(), "auth refresh completed");
     let audit_ctx = audit::AuditContext::from_request(req, session.account().get());
     audit::log(
         state,
@@ -443,10 +472,17 @@ pub async fn sign_out<S: SharedRuntimeState>(state: &S, req: &HttpRequest) -> Re
                 None,
             )
             .await;
+            tracing::debug!(user_id = account.get(), "auth sign-out completed");
             true
         }
-        SignOut::NothingLive => false,
-        SignOut::Rejected(refusal) => return Err(refusal_error(refusal)),
+        SignOut::NothingLive => {
+            tracing::debug!(outcome = "no_live_session", "auth sign-out completed");
+            false
+        }
+        SignOut::Rejected(refusal) => {
+            tracing::debug!("auth sign-out rejected");
+            return Err(refusal_error(refusal));
+        }
     };
     Ok(PanelSignOut {
         revoked,

@@ -45,18 +45,7 @@ pub async fn list_passkeys(
         cursor_query.after_id,
         "passkey",
     )?;
-    tracing::debug!(
-        user_id = user.id(),
-        limit = limit.get(),
-        "auth passkey list request received"
-    );
     let items = passkey::list_passkeys_cursor(state.get_ref(), user.id(), limit, cursor).await?;
-    tracing::debug!(
-        user_id = user.id(),
-        returned = items.items.len(),
-        total = items.total,
-        "auth passkey list request completed"
-    );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(items)))
 }
 
@@ -83,13 +72,7 @@ pub async fn start_passkey_registration(
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
-    tracing::debug!(
-        user_id = user.id(),
-        has_name = body.name.is_some(),
-        "auth passkey registration start request received"
-    );
     let resp = passkey::start_registration(state.get_ref(), &user, body.name.as_deref()).await?;
-    tracing::debug!(user_id = user.id(), flow_id = %resp.flow_id, "auth passkey registration start request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(resp)))
 }
 
@@ -117,7 +100,6 @@ pub async fn finish_passkey_registration(
 ) -> Result<HttpResponse> {
     let signed_in = local::current_user(state.get_ref(), &req).await?;
     let user_id = signed_in.user().id();
-    tracing::debug!(user_id = user_id, flow_id = %body.flow_id, has_name = body.name.is_some(), "auth passkey registration finish request received");
     let passkey = passkey::finish_registration(
         state.get_ref(),
         &signed_in,
@@ -138,11 +120,6 @@ pub async fn finish_passkey_registration(
         || details.clone(),
     )
     .await;
-    tracing::debug!(
-        user_id = user_id,
-        passkey_id = passkey.id,
-        "auth passkey registration finish request completed"
-    );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(passkey)))
 }
 
@@ -174,11 +151,6 @@ pub async fn rename_passkey(
         .await?
         .into_user();
     let id = path.into_inner();
-    tracing::debug!(
-        user_id = user.id(),
-        passkey_id = id,
-        "auth passkey rename request received"
-    );
     let previous = passkey::find_for_user(state.get_ref(), id, user.id()).await?;
     let passkey = passkey::rename_passkey(state.get_ref(), user.id(), id, &body.name).await?;
     let audit_ctx = audit::AuditContext::from_request(&req, user.id());
@@ -203,11 +175,6 @@ pub async fn rename_passkey(
         },
     )
     .await;
-    tracing::debug!(
-        user_id = user.id(),
-        passkey_id = passkey.id,
-        "auth passkey rename request completed"
-    );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(passkey)))
 }
 
@@ -236,11 +203,6 @@ pub async fn delete_passkey(
         .await?
         .into_user();
     let id = path.into_inner();
-    tracing::debug!(
-        user_id = user.id(),
-        passkey_id = id,
-        "auth passkey delete request received"
-    );
     let passkey = passkey::find_for_user(state.get_ref(), id, user.id()).await?;
     let passkey_name = passkey.name.clone();
     if !passkey::delete_passkey(state.get_ref(), user.id(), id).await? {
@@ -271,11 +233,6 @@ pub async fn delete_passkey(
         },
     )
     .await;
-    tracing::debug!(
-        user_id = user.id(),
-        passkey_id = id,
-        "auth passkey delete request completed"
-    );
     Ok(HttpResponse::Ok().json(ApiResponse::<()>::ok_empty()))
 }
 
@@ -299,10 +256,6 @@ pub async fn start_passkey_login(
     req: HttpRequest,
     body: web::Json<PasskeyLoginStartReq>,
 ) -> Result<HttpResponse> {
-    tracing::debug!(
-        conditional = body.conditional.unwrap_or(false),
-        "auth passkey login start request received"
-    );
     // Starting the ceremony sets no cookie: the check only refuses a start from another site, and
     // a request that names no source passes.
     let _source = ensure_trusted_source(
@@ -311,7 +264,6 @@ pub async fn start_passkey_login(
         RequestSourceMode::OptionalWhenPresent,
     )?;
     let resp = passkey::start_login(state.get_ref(), body.conditional.unwrap_or(false)).await?;
-    tracing::debug!(flow_id = %resp.flow_id, "auth passkey login start request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(resp)))
 }
 
@@ -334,7 +286,6 @@ pub async fn finish_passkey_login(
     req: HttpRequest,
     body: web::Json<PasskeyLoginFinishReq>,
 ) -> Result<HttpResponse> {
-    tracing::debug!(flow_id = %body.flow_id, "auth passkey login finish request received");
     let checked = ensure_trusted_source(
         state.get_ref(),
         &req,
@@ -372,11 +323,6 @@ pub async fn finish_passkey_login(
     )
     .await;
 
-    tracing::debug!(
-        user_id,
-        passkey_id = result.passkey_id,
-        "auth passkey login finish request completed"
-    );
     authenticated_response(state.get_ref(), &req, &result.session)
 }
 

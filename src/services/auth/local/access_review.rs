@@ -42,15 +42,29 @@ where
         .await?
     {
         AccessReviewFinish::Finished(issued) => {
-            PanelSession::issue(state, checked, issued, lifetimes)
+            let session = PanelSession::issue(state, checked, issued, lifetimes)?;
+            tracing::debug!(
+                user_id = session.account().get(),
+                "auth access review completed"
+            );
+            Ok(session)
         }
-        AccessReviewFinish::NothingToDo => Err(AsterError::conflict_code(
-            AsterErrorCode::AuthAccessReviewNotDue,
-            "no access review is due",
-        )),
-        AccessReviewFinish::SignInAgain => Err(AsterError::auth_unauthorized_code(
-            AsterErrorCode::AuthSignInAgain,
-            "sign in again to finish the review",
-        )),
+        AccessReviewFinish::NothingToDo => {
+            tracing::debug!(reason = "not_due", "auth access review finish rejected");
+            Err(AsterError::conflict_code(
+                AsterErrorCode::AuthAccessReviewNotDue,
+                "no access review is due",
+            ))
+        }
+        AccessReviewFinish::SignInAgain => {
+            tracing::debug!(
+                reason = "sign_in_again",
+                "auth access review finish rejected"
+            );
+            Err(AsterError::auth_unauthorized_code(
+                AsterErrorCode::AuthSignInAgain,
+                "sign in again to finish the review",
+            ))
+        }
     }
 }

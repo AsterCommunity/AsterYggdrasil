@@ -131,11 +131,6 @@ pub async fn login(
     req: HttpRequest,
     body: web::Json<LoginReq>,
 ) -> Result<HttpResponse> {
-    tracing::debug!(
-        identifier_len = body.identifier.len(),
-        identifier_has_at = body.identifier.contains('@'),
-        "auth login request received"
-    );
     validate_request(&*body)?;
     let checked = ensure_trusted_source(
         state.get_ref(),
@@ -178,10 +173,6 @@ pub async fn login(
             );
         }
     };
-    tracing::debug!(
-        user_id = session.account().get(),
-        "auth login request completed"
-    );
     authenticated_response(state.get_ref(), &req, &session)
 }
 
@@ -200,13 +191,8 @@ pub async fn login(
 /// Exchanges the refresh cookie for a fresh session and re-issues the session
 /// cookies; a refused refresh clears them.
 pub async fn refresh(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
-    tracing::debug!("auth refresh request received");
     match local::refresh(state.get_ref(), &req).await? {
         local::PanelRefresh::Rotated(session) => {
-            tracing::debug!(
-                user_id = session.account().get(),
-                "auth refresh request completed"
-            );
             authenticated_response(state.get_ref(), &req, &session)
         }
         local::PanelRefresh::Refused(cleared) => {
@@ -239,12 +225,7 @@ pub async fn refresh(state: web::Data<AppState>, req: HttpRequest) -> Result<Htt
 /// Signs out the session the session cookies name (by the refresh cookie once
 /// the access token expired), whatever its restriction, and clears the cookies.
 pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
-    tracing::debug!("auth logout request received");
     let signed_out = local::sign_out(state.get_ref(), &req).await?;
-    tracing::debug!(
-        revoked = signed_out.revoked,
-        "auth logout request completed"
-    );
     Ok(with_cookies(
         state.get_ref(),
         &req,
@@ -272,10 +253,8 @@ pub async fn logout(state: web::Data<AppState>, req: HttpRequest) -> Result<Http
 /// Returns the authenticated user's account info, resolving the caller from
 /// the access cookie or bearer token; a restricted session gets it too.
 pub async fn me(state: web::Data<AppState>, req: HttpRequest) -> Result<HttpResponse> {
-    tracing::debug!("auth me request received");
     let signed_in = local::current_session(state.get_ref(), &req).await?;
     let info = local::current_user_info(state.get_ref(), &signed_in).await?;
-    tracing::debug!(user_id = info.user.id, "auth me request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(info)))
 }
 
@@ -302,25 +281,13 @@ pub async fn sessions(
     cursor_query: web::Query<AuthSessionCursorQuery>,
 ) -> Result<HttpResponse> {
     let signed_in = local::current_user(state.get_ref(), &req).await?;
-    let user_id = signed_in.user().id();
     let limit = page.limit_or(50, 100);
     let cursor = parse_datetime_string_cursor(
         cursor_query.after_last_seen_at,
         cursor_query.after_id.clone(),
         "auth session",
     )?;
-    tracing::debug!(
-        user_id,
-        limit = limit.get(),
-        "auth sessions list request received"
-    );
     let sessions = local::list_sessions_cursor(state.get_ref(), &signed_in, limit, cursor).await?;
-    tracing::debug!(
-        user_id,
-        returned = sessions.items.len(),
-        total = sessions.total,
-        "auth sessions list request completed"
-    );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(sessions)))
 }
 
@@ -344,14 +311,7 @@ pub async fn delete_other_sessions(
     req: HttpRequest,
 ) -> Result<HttpResponse> {
     let signed_in = local::current_user(state.get_ref(), &req).await?;
-    let user_id = signed_in.user().id();
-    tracing::debug!(user_id, "auth revoke other sessions request received");
     let removed = local::revoke_other_sessions(state.get_ref(), &signed_in, &req).await?;
-    tracing::debug!(
-        user_id,
-        removed,
-        "auth revoke other sessions request completed"
-    );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(RemovedCountResponse { removed })))
 }
 
@@ -378,9 +338,7 @@ pub async fn delete_session(
     path: web::Path<String>,
 ) -> Result<HttpResponse> {
     let signed_in = local::current_user(state.get_ref(), &req).await?;
-    let user_id = signed_in.user().id();
     let session_id = path.into_inner();
-    tracing::debug!(user_id, session_id, "auth revoke session request received");
     let revoked_current =
         local::revoke_session(state.get_ref(), &signed_in, session_id.as_str(), &req).await?;
 
@@ -390,11 +348,5 @@ pub async fn delete_session(
         Vec::new()
     };
     let mut response = with_cookies(state.get_ref(), &req, HttpResponse::Ok(), &cleared)?;
-    tracing::debug!(
-        user_id,
-        session_id,
-        revoked_current,
-        "auth revoke session request completed"
-    );
     Ok(response.json(ApiResponse::<()>::ok_empty()))
 }

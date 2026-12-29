@@ -264,12 +264,15 @@ where
     .map_err(|error| {
         if error.database_error_kind() == Some(aster_forge_db::DatabaseErrorKind::UniqueConstraint)
         {
+            tracing::debug!(reason = "name_taken", "user group create rejected");
             group_name_taken()
         } else {
             error
         }
     })?;
-    group_info(state.reader_db(), &group).await
+    let info = group_info(state.reader_db(), &group).await?;
+    tracing::debug!(group_id = info.id, "user group created");
+    Ok(info)
 }
 
 /// Partially updates a group's name and quotas. The default group is editable like any other.
@@ -288,6 +291,11 @@ where
         state.writer_db(),
         async |txn| -> Result<user_group::Model> {
             let Some(existing) = user_group_repo::lock_by_id(txn, id).await? else {
+                tracing::debug!(
+                    group_id = id,
+                    reason = "not_found",
+                    "user group update rejected"
+                );
                 return Err(group_not_found(id));
             };
             let now = state.clock().now(&existing)?;
@@ -310,12 +318,19 @@ where
     .map_err(|error| {
         if error.database_error_kind() == Some(aster_forge_db::DatabaseErrorKind::UniqueConstraint)
         {
+            tracing::debug!(
+                group_id = id,
+                reason = "name_taken",
+                "user group update rejected"
+            );
             group_name_taken()
         } else {
             error
         }
     })?;
-    group_info(state.reader_db(), &updated).await
+    let info = group_info(state.reader_db(), &updated).await?;
+    tracing::debug!(group_id = id, "user group updated");
+    Ok(info)
 }
 
 /// Deletes a non-default group that has no members. A group with members is refused until
@@ -329,12 +344,27 @@ where
         state.writer_db(),
         async |txn| -> Result<UserGroupInfo> {
             let Some(group) = user_group_repo::lock_by_id(txn, id).await? else {
+                tracing::debug!(
+                    group_id = id,
+                    reason = "not_found",
+                    "user group delete rejected"
+                );
                 return Err(group_not_found(id));
             };
             if group.is_default {
+                tracing::debug!(
+                    group_id = id,
+                    reason = "default_group",
+                    "user group delete rejected"
+                );
                 return Err(default_group_protected());
             }
             if user_group_repo::count_members(txn, &group).await? > 0 {
+                tracing::debug!(
+                    group_id = id,
+                    reason = "not_empty",
+                    "user group delete rejected"
+                );
                 return Err(group_not_empty());
             }
             let info = group_info(txn, &group).await?;

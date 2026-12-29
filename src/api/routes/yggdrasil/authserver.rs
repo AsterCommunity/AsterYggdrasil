@@ -71,15 +71,7 @@ pub async fn authenticate(
                 retry_after_seconds,
             )
         }
-        Ok(session_flow::LauncherSignIn::Done(response)) => {
-            tracing::debug!(
-                available_profile_count = response.available_profiles.len(),
-                selected_profile = response.selected_profile.is_some(),
-                includes_user = response.user.is_some(),
-                "yggdrasil authenticate request completed"
-            );
-            HttpResponse::Ok().json(response)
-        }
+        Ok(session_flow::LauncherSignIn::Done(response)) => HttpResponse::Ok().json(response),
         Err(error) => yggdrasil_error_response(error),
     }
 }
@@ -124,14 +116,7 @@ pub async fn refresh(
         ));
     }
     match session_flow::refresh(state.get_ref(), body, &req).await {
-        Ok(response) => {
-            tracing::debug!(
-                selected_profile = response.selected_profile.is_some(),
-                includes_user = response.user.is_some(),
-                "yggdrasil refresh request completed"
-            );
-            HttpResponse::Ok().json(response)
-        }
+        Ok(response) => HttpResponse::Ok().json(response),
         Err(error) => yggdrasil_error_response(error),
     }
 }
@@ -173,10 +158,7 @@ pub async fn validate(
         ));
     }
     match session_flow::validate(state.get_ref(), body).await {
-        Ok(()) => {
-            tracing::debug!("yggdrasil validate request completed");
-            HttpResponse::NoContent().finish()
-        }
+        Ok(()) => HttpResponse::NoContent().finish(),
         Err(error) => yggdrasil_error_response(error),
     }
 }
@@ -219,10 +201,7 @@ pub async fn invalidate(
         ));
     }
     match session_flow::invalidate(state.get_ref(), body, &req).await {
-        Ok(()) => {
-            tracing::debug!("yggdrasil invalidate request completed");
-            HttpResponse::NoContent().finish()
-        }
+        Ok(()) => HttpResponse::NoContent().finish(),
         Err(error) => yggdrasil_error_response(error),
     }
 }
@@ -269,10 +248,7 @@ pub async fn signout(
         }) => crate::api::middleware::yggdrasil_rate_limit::too_many_requests_response(
             retry_after_seconds,
         ),
-        Ok(session_flow::LauncherSignIn::Done(())) => {
-            tracing::debug!("yggdrasil signout request completed");
-            HttpResponse::NoContent().finish()
-        }
+        Ok(session_flow::LauncherSignIn::Done(())) => HttpResponse::NoContent().finish(),
         Err(error) => yggdrasil_error_response(error),
     }
 }

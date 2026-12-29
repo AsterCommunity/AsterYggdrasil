@@ -34,10 +34,7 @@ pub async fn player_certificates(state: web::Data<AppState>, req: HttpRequest) -
     };
 
     match session_flow::profile_key_certificate(state.get_ref(), &access_token).await {
-        Ok(response) => {
-            tracing::debug!("minecraft services player certificates request completed");
-            HttpResponse::Ok().json(response)
-        }
+        Ok(response) => HttpResponse::Ok().json(response),
         Err(error) => minecraft_services_error_response(error, PATH),
     }
 }
@@ -145,10 +142,7 @@ pub async fn privacy_blocklist(state: web::Data<AppState>, req: HttpRequest) -> 
 pub async fn public_keys(state: web::Data<AppState>) -> HttpResponse {
     tracing::debug!("received minecraft services public keys request");
     match session_flow::minecraft_services_public_keys(state.get_ref()) {
-        Ok(response) => {
-            tracing::debug!("minecraft services public keys request completed");
-            HttpResponse::Ok().json(response)
-        }
+        Ok(response) => HttpResponse::Ok().json(response),
         Err(error) => minecraft_services_error_response(error, "/publickeys"),
     }
 }

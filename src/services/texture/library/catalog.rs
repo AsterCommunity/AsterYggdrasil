@@ -41,6 +41,11 @@ where
         let next_cursor = slice.next_cursor.map(TextureListCursor::from);
         let textures =
             public_texture_library_metadata_for_published(state, snapshot, &slice.items).await?;
+        tracing::debug!(
+            returned = textures.len(),
+            total = slice.total,
+            "public texture library listed"
+        );
         Ok(CursorPage::new(
             textures,
             slice.total,
@@ -85,7 +90,16 @@ where
         .await
     })
     .await?;
-    metadata.into_iter().next().ok_or_else(not_found)
+    let metadata = metadata.into_iter().next().ok_or_else(|| {
+        tracing::debug!(
+            texture_id,
+            reason = "not_found",
+            "public texture library lookup rejected"
+        );
+        not_found()
+    })?;
+    tracing::debug!(texture_id, "public texture library texture read");
+    Ok(metadata)
 }
 
 /// Copies a published library texture into the caller's wardrobe as a private
@@ -132,6 +146,13 @@ where
         // The reuse branch may have just backfilled the wardrobe entry on
         // the writer; the response derives from the writer so it reflects
         // that.
+        tracing::debug!(
+            user_id,
+            source_texture_id = texture_id,
+            copied_texture_id = existing.id,
+            outcome = "reused",
+            "copied public texture to current user wardrobe"
+        );
         return wardrobe_texture_metadata_with_tags_on(state.writer_db(), &existing, tags).await;
     }
 

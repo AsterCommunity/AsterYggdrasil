@@ -49,9 +49,47 @@ impl TaskHandler for TexturePreview {
         task: TaskRun<'_, Self::Payload>,
         ctx: &TaskContext,
     ) -> Result<Self::Output> {
-        ctx.ensure_active()?;
+        let task_id = task.task().id();
+        let task_kind = task.task().kind();
+        let attempt = task.task().attempt_count();
+        tracing::debug!(task_id, task_kind, attempt, "background task started");
+        let started = std::time::Instant::now();
+        if let Err(error) = ctx.ensure_active() {
+            tracing::debug!(
+                task_id,
+                task_kind,
+                attempt,
+                outcome = "interrupted",
+                "background task stopped"
+            );
+            return Err(error.into());
+        }
         let outcome =
-            crate::services::texture::generate_preview_object(&self.state, task.payload()).await?;
+            match crate::services::texture::generate_preview_object(&self.state, task.payload())
+                .await
+            {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    tracing::debug!(
+                        task_id,
+                        task_kind,
+                        attempt,
+                        error_code = error.code(),
+                        reason = retry_class(&error).as_str(),
+                        "background task attempt failed"
+                    );
+                    return Err(error);
+                }
+            };
+        tracing::debug!(
+            task_id,
+            task_kind,
+            attempt,
+            reused_existing = outcome.reused_existing,
+            duration_ms =
+                aster_forge_utils::numbers::duration_to_u64_millis_saturating(started.elapsed()),
+            "background task completed"
+        );
         Ok(TexturePreviewGenerateTaskResult {
             file_name: outcome.file_name,
             reused_existing: outcome.reused_existing,
@@ -59,7 +97,15 @@ impl TaskHandler for TexturePreview {
     }
 
     fn failure(&self, error: &AsterError) -> TaskFailure {
-        TaskFailure::new(retry_class(error), error.code(), error)
+        let class = retry_class(error);
+        tracing::debug!(
+            task_kind = Self::KIND.as_str(),
+            retry_class = retry_class(error).as_str(),
+            error_code = error.code(),
+            error = %error,
+            "background task failure classified"
+        );
+        TaskFailure::new(class, error.code(), error)
     }
 }
 
@@ -137,9 +183,17 @@ where
     )
     .target(format!("{}/{file_name}", payload.texture_hash));
     let ensured = state.task_queue().ensure(task).await?;
+    let phase = match &ensured {
+        EnsuredTask::Enqueued(_) => "enqueue_committed",
+        EnsuredTask::AlreadyActive(_)
+        | EnsuredTask::PreviouslyFailed(_)
+        | EnsuredTask::DedupeKeyHeld(_) => "existing_task",
+    };
     tracing::debug!(
         task_id = ensured.task().id(),
+        task_kind = TexturePreview::KIND.as_str(),
         outcome = ensured.as_str(),
+        phase,
         "texture preview task ensured"
     );
     Ok(TexturePreviewTaskState::of(&ensured))

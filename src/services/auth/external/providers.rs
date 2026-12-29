@@ -749,7 +749,9 @@ pub async fn create_provider(
         Ok(provider)
     })
     .await?;
-    provider_to_admin(provider, callback_url(state, origin))
+    let created = provider_to_admin(provider, callback_url(state, origin))?;
+    tracing::debug!(provider_id = created.id, "external auth provider created");
+    Ok(created)
 }
 
 /// `secret` sealed for the provider `provider_id`.
@@ -892,7 +894,9 @@ pub async fn update_provider(
         .now_unlocked(WaitBound::RowLocksOf("an external sign-in provider update"))?);
 
     let provider = external_auth_provider_repo::update(state.writer_db(), active).await?;
-    provider_to_admin(provider, callback_url(state, origin))
+    let updated = provider_to_admin(provider, callback_url(state, origin))?;
+    tracing::debug!(provider_id = updated.id, "external auth provider updated");
+    Ok(updated)
 }
 
 /// Deletes a provider and its linked identities under the acting administrator's live session.
@@ -938,12 +942,14 @@ pub async fn delete_provider(
         },
     )
     .await?;
-    deleted.ok_or_else(|| {
+    let deleted = deleted.ok_or_else(|| {
         AsterError::record_not_found_code(
             AsterErrorCode::ExternalAuthProviderNotFound,
             format!("external auth provider #{id}"),
         )
-    })
+    })?;
+    tracing::debug!(provider_id = deleted.id, "external auth provider deleted");
+    Ok(deleted)
 }
 
 /// Runs the provider driver's connectivity test against the stored
@@ -969,6 +975,7 @@ pub async fn test_provider(
             .now_unlocked(WaitBound::RowLocksOf("an external sign-in provider update"))?,
     )
     .await?;
+    tracing::debug!(provider_id = id, "external auth provider tested");
     Ok(map_driver_test_result(result))
 }
 
@@ -985,5 +992,6 @@ pub async fn test_provider_params(
         .test_provider(&provider)
         .await
         .map_err(AsterError::from)?;
+    tracing::debug!("external auth provider draft tested");
     Ok(map_driver_test_result(result))
 }

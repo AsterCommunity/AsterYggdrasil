@@ -96,6 +96,7 @@ pub async fn describe_link<S: SharedRuntimeState>(
         .ok_or_else(start_again)?;
     let provider =
         super::providers::find_provider_row(state.writer_db(), description.provider.get()).await?;
+    tracing::debug!(provider_id = provider.id, "external link described");
     Ok(ExternalLinkDescription {
         provider_kind: provider.provider_kind,
         provider_display_name: provider.display_name,
@@ -132,13 +133,25 @@ pub async fn complete_link<S: SharedRuntimeState>(
         .complete_link(by, &link, cookies, &info)
         .await?;
     let answer = match completed.answer {
-        LinkCompletion::Linked => Ok(ExternalLinkStatus::Linked),
-        LinkCompletion::AlreadyLinked => Ok(ExternalLinkStatus::AlreadyLinked),
-        LinkCompletion::SignInAgain => Err(AsterError::auth_forbidden_code(
-            AsterErrorCode::AuthRecentSignInRequired,
-            "confirm it's you to link this account",
-        )),
-        LinkCompletion::NotLinked(reason) => Err(not_linked(reason)),
+        LinkCompletion::Linked => {
+            tracing::debug!(outcome = "linked", "external link completed");
+            Ok(ExternalLinkStatus::Linked)
+        }
+        LinkCompletion::AlreadyLinked => {
+            tracing::debug!(outcome = "already_linked", "external link completed");
+            Ok(ExternalLinkStatus::AlreadyLinked)
+        }
+        LinkCompletion::SignInAgain => {
+            tracing::debug!(reason = "sign_in_again", "external link rejected");
+            Err(AsterError::auth_forbidden_code(
+                AsterErrorCode::AuthRecentSignInRequired,
+                "confirm it's you to link this account",
+            ))
+        }
+        LinkCompletion::NotLinked(reason) => {
+            tracing::debug!(reason = not_linked_class(&reason), "external link rejected");
+            Err(not_linked(reason))
+        }
     };
     Ok(Answered {
         answer,
@@ -170,10 +183,21 @@ pub async fn decline_link<S: SharedRuntimeState>(
         .external()
         .decline_link(&link, cookies)
         .await?;
+    tracing::debug!("external link declined");
     Ok(Answered {
         answer: Ok(()),
         cookies,
     })
+}
+
+fn not_linked_class(reason: &NotLinked) -> &'static str {
+    match reason {
+        NotLinked::IdentityTaken => "identity_taken",
+        NotLinked::ProviderSlotTaken => "provider_slot_taken",
+        NotLinked::ProviderUnavailable => "provider_unavailable",
+        NotLinked::DomainNotAllowed => "domain_not_allowed",
+        NotLinked::Expired => "expired",
+    }
 }
 
 fn not_linked(reason: NotLinked) -> AsterError {

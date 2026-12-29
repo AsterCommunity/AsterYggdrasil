@@ -192,9 +192,19 @@ where
     .await?;
     match task_state {
         crate::services::ops::task::texture_preview::TexturePreviewTaskState::Pending => {
+            tracing::debug!(
+                hash,
+                outcome = "accepted",
+                "texture preview lookup completed"
+            );
             Ok(TexturePreviewLookup::Accepted)
         }
         crate::services::ops::task::texture_preview::TexturePreviewTaskState::Failed => {
+            tracing::debug!(
+                hash,
+                reason = "task_failed",
+                "texture preview lookup rejected"
+            );
             Err(texture_preview_not_found("texture preview"))
         }
     }
@@ -229,6 +239,10 @@ pub async fn generate_preview_object(
     let expected_file_name = preview_file_name(&policy.spec, payload.texture_model);
     let storage_key = preview_storage_key(&payload.texture_hash, &expected_file_name);
     if state.texture_storage().exists(&storage_key).await? {
+        tracing::debug!(
+            hash = payload.texture_hash,
+            "texture preview generation reused an existing object"
+        );
         return Ok(GeneratedPreviewOutcome {
             file_name: expected_file_name,
             reused_existing: true,

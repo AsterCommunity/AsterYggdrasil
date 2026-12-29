@@ -339,6 +339,7 @@
         "scripts/check-layering.py",
         "scripts/check-route-doc-paths.py",
         "scripts/check-release-versions.py",
+        "scripts/check-log-events.py",
         ".github/workflows/rust.yml"
       ]
     },

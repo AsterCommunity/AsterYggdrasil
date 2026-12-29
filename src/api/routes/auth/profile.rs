@@ -149,17 +149,12 @@ pub async fn patch_profile(
     req: HttpRequest,
     body: web::Json<UpdateProfileReq>,
 ) -> Result<HttpResponse> {
-    tracing::debug!(
-        display_name_changed = body.display_name.is_some(),
-        "auth profile patch request received"
-    );
     validate_request(&*body)?;
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
     let profile =
         user::profile::update_profile(state.get_ref(), &user, body.display_name.clone()).await?;
-    tracing::debug!(user_id = user.id(), "auth profile patch request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(profile)))
 }
 
@@ -186,9 +181,7 @@ pub async fn upload_avatar(
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
-    tracing::debug!(user_id = user.id(), "auth avatar upload request received");
     let profile = user::profile::upload_avatar(state.get_ref(), &user, &mut payload).await?;
-    tracing::debug!(user_id = user.id(), "auth avatar upload request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(profile)))
 }
 
@@ -213,13 +206,11 @@ pub async fn put_avatar_source(
     req: HttpRequest,
     body: web::Json<UpdateAvatarSourceReq>,
 ) -> Result<HttpResponse> {
-    tracing::debug!(source = ?body.source, "auth avatar source request received");
     validate_request(&*body)?;
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
     let profile = user::profile::set_avatar_source(state.get_ref(), &user, body.source).await?;
-    tracing::debug!(user_id = user.id(), source = ?body.source, "auth avatar source request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(profile)))
 }
 
@@ -247,18 +238,7 @@ pub async fn get_self_avatar(
     let user = local::current_user(state.get_ref(), &req)
         .await?
         .into_user();
-    tracing::debug!(
-        user_id = user.id(),
-        size = *path,
-        "auth self avatar request received"
-    );
     let bytes = user::profile::get_avatar_bytes(state.get_ref(), user.id(), *path).await?;
-    tracing::debug!(
-        user_id = user.id(),
-        size = *path,
-        bytes = bytes.len(),
-        "auth self avatar request completed"
-    );
     let etag = weak_etag_for_bytes(&bytes);
     Ok(conditional_response(
         &req,
