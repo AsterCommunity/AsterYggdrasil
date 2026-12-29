@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
+import { resolveRootUrl } from "@/config/app";
 import { cn } from "@/lib/utils";
 
 type MinecraftSkinAvatarProps = {
@@ -18,7 +19,9 @@ export function MinecraftSkinAvatar({
 	testId,
 }: MinecraftSkinAvatarProps) {
 	const [failedUrl, setFailedUrl] = useState<string | null>(null);
-	const resolvedSkinUrl = skinUrl && skinUrl !== failedUrl ? skinUrl : null;
+	const resolvedSource = skinUrl ? resolveRootUrl(skinUrl) : null;
+	const resolvedSkinUrl =
+		resolvedSource && resolvedSource !== failedUrl ? resolvedSource : null;
 
 	return (
 		<span

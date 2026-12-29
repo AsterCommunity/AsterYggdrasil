@@ -26,4 +26,4 @@ landing_csp = ""
 `frontend.app_dir` 未设置时，旧的工作目录 `./frontend-override` 还会被读取一次（带弃用警告）。该兼容自 v0.1.0-beta.4 起移除，请改用 `frontend.app_dir`。
 :::
 
-更多自定义方式见[自定义前端](/admin/custom-frontend/)。
+更多自定义方式见[自定义前端](/admin/custom-frontend/)。运行时后端端点覆盖（`asteryggdrasil-api-base-url`、`asteryggdrasil-root-base-url`）写在 app 的 HTML 里而不是 `config.toml`，见[运行时后端端点](/admin/custom-frontend/#运行时后端端点)。

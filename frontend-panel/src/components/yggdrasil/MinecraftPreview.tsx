@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { resolveRootUrl } from "@/config/app";
 import { cn } from "@/lib/utils";
 
 export type MinecraftPreviewProps = {
@@ -35,7 +36,9 @@ export function MinecraftPreview({
 	showHeader = true,
 	skinUrl,
 }: MinecraftPreviewProps) {
-	const previewUrl = skinUrl || capeUrl || null;
+	const resolvedSkinUrl = skinUrl ? resolveRootUrl(skinUrl) : null;
+	const resolvedCapeUrl = capeUrl ? resolveRootUrl(capeUrl) : null;
+	const previewUrl = resolvedSkinUrl || resolvedCapeUrl || null;
 	const [failedUrl, setFailedUrl] = useState<string | null>(null);
 	const failed = previewUrl !== null && failedUrl === previewUrl;
 	const hasPreview = previewUrl !== null && !failed;

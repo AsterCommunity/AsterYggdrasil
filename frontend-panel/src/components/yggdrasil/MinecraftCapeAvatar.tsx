@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
+import { resolveRootUrl } from "@/config/app";
 import { cn } from "@/lib/utils";
 
 type MinecraftCapeAvatarProps = {
@@ -23,7 +24,9 @@ export function MinecraftCapeAvatar({
 	testId,
 }: MinecraftCapeAvatarProps) {
 	const [failedUrl, setFailedUrl] = useState<string | null>(null);
-	const resolvedCapeUrl = capeUrl && capeUrl !== failedUrl ? capeUrl : null;
+	const resolvedSource = capeUrl ? resolveRootUrl(capeUrl) : null;
+	const resolvedCapeUrl =
+		resolvedSource && resolvedSource !== failedUrl ? resolvedSource : null;
 
 	return (
 		<span

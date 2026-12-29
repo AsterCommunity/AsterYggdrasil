@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { config } from "@/config/app";
+import { resolveApiUrl } from "@/config/app";
 import { cn } from "@/lib/utils";
 import type { AvatarInfo } from "@/types/api";
 
@@ -27,10 +27,7 @@ function getInitials(name: string) {
 
 function resolveAvatarUrl(avatar?: AvatarInfo | null) {
 	const url = avatar?.url_512 ?? avatar?.url_1024;
-	if (!url) return null;
-	if (/^https?:\/\//i.test(url)) return url;
-	if (url.startsWith("/")) return `${config.apiBaseUrl}${url}`;
-	return url;
+	return url ? resolveApiUrl(url) : null;
 }
 
 export function UserAvatarImage({

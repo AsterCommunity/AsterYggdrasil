@@ -57,7 +57,13 @@ export class YggdrasilProtocolError extends Error {
 	}
 }
 
-function normalizeRootUrl(base = config.rootBaseUrl || "/") {
+function defaultYggdrasilApiRoot() {
+	return config.rootBaseUrl
+		? `${config.rootBaseUrl}/api/yggdrasil`
+		: "/api/yggdrasil";
+}
+
+function normalizeRootUrl(base = defaultYggdrasilApiRoot()) {
 	if (typeof window === "undefined") {
 		return base;
 	}
@@ -106,9 +112,10 @@ function listProfileTextures(
 
 export const yggdrasilService = {
 	async metadata(signal?: AbortSignal) {
-		const response = await api.rootClient.get<YggdrasilMetadata>("/", {
-			signal,
-		});
+		const response = await api.rootClient.get<YggdrasilMetadata>(
+			"/api/yggdrasil",
+			{ signal },
+		);
 		return response.data;
 	},
 	listProfiles: (params: YggdrasilProfileQuery = {}, signal?: AbortSignal) =>
@@ -300,9 +307,12 @@ export const yggdrasilService = {
 		signal?: AbortSignal,
 	) {
 		const response = await api.rootClient.get<YggdrasilProfileByUuidResponse>(
-			withQuery(`/sessionserver/session/minecraft/profile/${uuid}`, {
-				unsigned,
-			}),
+			withQuery(
+				`/api/yggdrasil/sessionserver/session/minecraft/profile/${uuid}`,
+				{
+					unsigned,
+				},
+			),
 			{ signal },
 		);
 		return response.data;
@@ -321,7 +331,7 @@ export const yggdrasilService = {
 		form.append("file", params.file);
 		await requestYggdrasilNoContent(
 			"put",
-			`/api/user/profile/${params.uuid}/${params.textureType}`,
+			`/api/yggdrasil/api/user/profile/${params.uuid}/${params.textureType}`,
 			params.accessToken,
 			form,
 		);
@@ -333,7 +343,7 @@ export const yggdrasilService = {
 	}) {
 		await requestYggdrasilNoContent(
 			"delete",
-			`/api/user/profile/${params.uuid}/${params.textureType}`,
+			`/api/yggdrasil/api/user/profile/${params.uuid}/${params.textureType}`,
 			params.accessToken,
 		);
 	},

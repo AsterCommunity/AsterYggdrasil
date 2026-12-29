@@ -62,6 +62,33 @@ In `redirect` mode `/` deliberately does not answer with a 3xx: launchers such a
 - Missing `/app/assets/**` files answer 404; every other `/app/**` path gets `index.html` and the app's router decides what to render (unknown routes go back to `/app`).
 - Its `static/` subdirectory is served at `/static/**`.
 
+## Runtime backend endpoints
+
+The built app resolves its backend endpoints at page load from `<meta>` tags in `index.html` (the embedded app, a standalone `frontend-panel/dist`, or an `app_dir` build). Editing the HTML points the same build at another backend origin without rebuilding.
+
+| Meta name | Build-time fallback | Default |
+| --- | --- | --- |
+| `asteryggdrasil-api-base-url` | `VITE_API_BASE_URL` | `/api/v1` |
+| `asteryggdrasil-root-base-url` | `VITE_ROOT_BASE_URL` | same origin (empty) |
+
+```html
+<meta name="asteryggdrasil-api-base-url" content="https://api.example.com/api/v1" />
+<meta name="asteryggdrasil-root-base-url" content="https://api.example.com" />
+```
+
+Precedence is meta > Vite env > default. A value must be an absolute `http(s)://` URL or a root-relative path starting with a single `/`; query/fragment suffixes, credentials, whitespace or control characters, and protocol-relative `//` URLs are invalid. Trailing slashes are removed. Missing, empty, still-unreplaced `%ASTERYGGDRASIL_*%` placeholders and invalid values are ignored and fall back to the next source. Only page meta is read — there is no query-string or local-storage override.
+
+For hosting the built frontend on a CDN or static host, see [Frontend on a CDN](/en/deploy/frontend-cdn/). The API base serves `/api/v1/...` requests and root-relative API resources such as user avatar URLs. The root base serves `/health`, Yggdrasil metadata and session calls, and root-relative backend media URLs such as texture image and texture preview URLs. Frontend bundles and static UI assets stay on the frontend origin. CSRF names are not endpoint meta: `X-CSRF-Token` is fixed and the cookie name comes from `GET /api/v1/pub/frontend-config` for the requesting origin and scheme (`csrf_cookie_name`).
+
+### Separate frontend and backend origins
+
+- Put both origins in `public_site_url` (the frontend origin is a trusted source for browser CSRF checks; the first entry is used for links and mail), for example `["https://panel.example.com", "https://api.example.com"]`.
+- Enable runtime CORS (`cors_enabled = true`), list the frontend origin in `cors_allowed_origins`, and set `cors_allow_credentials = true`; `*` cannot be combined with credentials. The backend already allows the `X-CSRF-Token` header.
+- The frontend sends cookies with `withCredentials: true`. Backend cookies use `Path=/` and `SameSite=Lax`, and over HTTPS `Secure` with the `__Host-` prefix; there is no cross-domain `Domain` option. Deploy the frontend and backend on the same site (for example subdomains of one registrable domain) or on one origin behind a reverse proxy. A truly cross-site frontend (different registrable domain) will not receive `SameSite=Lax` cookies on XHR and is also subject to browser third-party-cookie blocking.
+- The built-in app reads the CSRF token from `document.cookie`, which only exposes cookies on the frontend origin. On a different backend origin the page cannot read the backend's host-only CSRF cookie, so cookie-authenticated unsafe requests (session refresh, logout, profile/password changes, uploads) fail with `auth.csrf_missing` after sign-in. With only the two endpoint meta tags, cross-origin sign-in (the login request itself needs no existing session), GET reads and public Yggdrasil calls work; for full cross-origin writes and session refresh, route `/api` through the frontend origin or use the built-in app on the backend origin until the backend exposes a CSRF token handoff to the frontend origin.
+- The built-in app CSP already allows `http:`/`https:` connections and images; a custom host serving the app must allow the API origin in `connect-src` and image origins in `img-src`.
+- The PWA service worker is scoped to `/app/`; its navigation fallback matches only `/app/...` and runtime caching matches `/app/assets/...`, so cross-origin API requests are neither intercepted nor cached.
+
 ## Caching, security headers and ALI
 
 | Content | Cache-Control |
