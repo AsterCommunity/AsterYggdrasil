@@ -225,3 +225,40 @@ async fn a_middleware_refusal_keeps_the_route_and_authenticated_user_id() {
     assert!(event.field("user_id").is_some());
     assert_ne!(event.field("user_id"), Some("1"));
 }
+
+#[actix_web::test]
+async fn a_cors_preflight_on_an_api_path_emits_one_completion_event() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let admin_token = setup_admin!(&app);
+    for (key, value) in [
+        ("cors_enabled", "true"),
+        ("cors_allowed_origins", "https://panel.example.com"),
+    ] {
+        let req = common::request::put()
+            .uri(&format!("/api/v1/admin/config/{key}"))
+            .insert_header(common::bearer_header(&admin_token))
+            .set_json(serde_json::json!({ "value": value }))
+            .to_request();
+        let (status, body) = common::request::answer(&app, req).await;
+        assert_eq!(status, 200, "config {key}: {body}");
+    }
+
+    let logs = CapturedLogs::new();
+    let req = common::request::default()
+        .method(actix_web::http::Method::OPTIONS)
+        .uri("/api/v1/auth/check")
+        .insert_header(("Origin", "https://panel.example.com"))
+        .insert_header(("Access-Control-Request-Method", "GET"))
+        .to_request();
+    let status = call(&logs, &app, req).await;
+    assert_eq!(status, 204);
+
+    let events = finished(&logs);
+    assert_eq!(events.len(), 1, "{}", logs.text());
+    let event = &events[0];
+    assert_eq!(event.field("method"), Some("OPTIONS"));
+    assert_eq!(event.field("route"), Some("/api/v1/auth/check"));
+    assert_eq!(event.field("status"), Some("204"));
+    assert_eq!(event.field("error_code"), None);
+}

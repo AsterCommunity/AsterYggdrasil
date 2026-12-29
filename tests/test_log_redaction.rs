@@ -55,11 +55,19 @@ async fn the_config_mail_action_never_logs_the_actor_username_or_target_email() 
     let response = logs
         .capture_future(actix_web::test::try_call_service(&app, req))
         .await;
-    let _status = match response {
+    let status = match response {
         Ok(response) => response.status().as_u16(),
         Err(error) => error.error_response().status().as_u16(),
     };
+    assert!(
+        matches!(status, 200 | 503),
+        "the request must reach the mail action branch, got {status}"
+    );
     let text = logs.text();
+    assert!(
+        text.contains("config: executing mail action"),
+        "the mail action branch must have run: {text}"
+    );
     assert!(!text.contains("test@example.com"), "{text}");
     assert!(!text.contains("testuser"), "{text}");
 }

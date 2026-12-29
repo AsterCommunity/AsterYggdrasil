@@ -59,7 +59,7 @@
 - 站点限流拒绝：`rate_limited`；
 - 只有状态码、没有错误体的裸响应：通用状态分类 `bad_request`、`unauthorized`、`forbidden`、`not_found`、`method_not_allowed`、`conflict`、`payload_too_large`、`rate_limited`、`internal_server_error`、`bad_gateway`、`service_unavailable`，其余回退 `client_error` / `server_error`。
 
-不产生完成事件的路径：`/api/` 之外的一切——`/health`、`/health/ready`、`/health/metrics`、前端静态资源、内嵌前端路由以及（debug 构建的）`/api-docs`。失败请求仍会由 `AsterError::error_response`（或 Yggdrasil 错误映射）输出自己的 `warn` / `error` 行，因此一次失败会看到失败行加上唯一一条完成事件。
+`/api/` 下被放行的 CORS 预检与 CORS 拒绝请求同样产生该事件：`RequestResultLog` 位于 `RuntimeCors` 外层、`RequestIdMiddleware` 内层。不产生完成事件的路径：`/api/` 之外的一切——`/health`、`/health/ready`、`/health/metrics`、前端静态资源、内嵌前端路由以及（debug 构建的）`/api-docs`。失败请求仍会由 `AsterError::error_response`（或 Yggdrasil 错误映射）输出自己的 `warn` / `error` 行，因此一次失败会看到失败行加上唯一一条完成事件。
 
 handler 不再自己写请求进入或完成日志（禁止 `request received` / `request completed` 文案），只保留领域事件。`scripts/check-log-events.py` 在 CI 中检查没有残留文案，并检查 `product_app` 在 `RequestIdMiddleware` 内包裹了 `RequestResultLog`；脚本带 self-test。
 

@@ -39,12 +39,17 @@ MIDDLEWARE_PATH = "src/api/middleware/request_log.rs"
 APP_PATH = "src/api/http.rs"
 REQUIRED_MIDDLEWARE_SNIPPETS = (
     'LOGGED_PATH_PREFIX: &str = "/api/";',
+    "tracing::debug!(",
     '"request finished"',
     "request_id = self.request_id",
+    "method = self.method",
+    "route = self.route",
+    "status = self.status",
     "duration_ms = self.duration_ms",
     "user_id = self.user_id",
     "error_code = self.error_code",
 )
+CORS_WRAP = ".wrap(crate::api::middleware::cors::RuntimeCors)"
 REQUEST_LOG_WRAP = ".wrap(crate::api::middleware::request_log::RequestResultLog)"
 REQUEST_ID_WRAP = ".wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)"
 FORBIDDEN_WRAP = ".wrap(middleware::Logger"
@@ -74,6 +79,19 @@ def _string_literals(source):
                         break
                 else:
                     i += 1
+            continue
+        if ch == "'":
+            # Char literal vs lifetime: `'"'` or `'\''` is a literal and must not open a
+            # string at its inner quote; `'static` stays ordinary code.
+            if i + 1 < length and source[i + 1] == "\\":
+                end = source.find("'", i + 2)
+                if end != -1 and end - i <= 8:
+                    i = end + 1
+                    continue
+            elif i + 2 < length and source[i + 2] == "'":
+                i += 3
+                continue
+            i += 1
             continue
         if ch == '"':
             i += 1
@@ -180,8 +198,11 @@ def analyze_sources(sources):
         else:
             if FORBIDDEN_WRAP in body or FORBIDDEN_WRAP_TURBOFISH in body:
                 problems.append(f"{APP_PATH}: product_app must not wrap actix's Logger")
+            cors_at = body.find(CORS_WRAP)
             log_at = body.find(REQUEST_LOG_WRAP)
             id_at = body.find(REQUEST_ID_WRAP)
+            if cors_at == -1:
+                problems.append(f"{APP_PATH}: product_app does not wrap RuntimeCors")
             if log_at == -1:
                 problems.append(
                     f"{APP_PATH}: product_app does not wrap RequestResultLog; "
@@ -191,6 +212,12 @@ def analyze_sources(sources):
                 problems.append(
                     f"{APP_PATH}: product_app does not wrap Forge's RequestIdMiddleware"
                 )
+            if log_at != -1 and cors_at != -1:
+                if cors_at > log_at:
+                    problems.append(
+                        f"{APP_PATH}: RequestResultLog must be wrapped before (outside) "
+                        "RuntimeCors so preflight and CORS-refused /api/* requests are logged"
+                    )
             if log_at != -1 and id_at != -1 and log_at > id_at:
                 problems.append(
                     f"{APP_PATH}: RequestResultLog must be wrapped before (inside) "
@@ -215,6 +242,8 @@ impl Completion<'_> {
     fn emit(&self) {
         tracing::debug!(
             request_id = self.request_id,
+            method = self.method,
+            route = self.route,
             status = self.status,
             duration_ms = self.duration_ms,
             user_id = self.user_id,
@@ -228,6 +257,7 @@ impl Completion<'_> {
 CLEAN_APP = """
 pub fn product_app() -> App<()> {
     App::new()
+        .wrap(crate::api::middleware::cors::RuntimeCors)
         .wrap(crate::api::middleware::request_log::RequestResultLog)
         .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
 }
@@ -271,7 +301,9 @@ class LogEventGuard(unittest.TestCase):
         sources = clean_sources()
         sources[APP_PATH] = """
 pub fn product_app() -> App<()> {
-    App::new().wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
+    App::new()
+        .wrap(crate::api::middleware::cors::RuntimeCors)
+        .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
 }
 """
         problems = analyze_sources(sources)
@@ -282,6 +314,7 @@ pub fn product_app() -> App<()> {
         sources[APP_PATH] = """
 pub fn product_app() -> App<()> {
     App::new()
+        .wrap(crate::api::middleware::cors::RuntimeCors)
         .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
         .wrap(crate::api::middleware::request_log::RequestResultLog)
 }
@@ -289,12 +322,28 @@ pub fn product_app() -> App<()> {
         (problem,) = analyze_sources(sources)
         self.assertIn("must be wrapped before (inside) RequestIdMiddleware", problem)
 
+    def test_wrapper_inside_cors_fails(self):
+        sources = clean_sources()
+        sources[APP_PATH] = """
+pub fn product_app() -> App<()> {
+    App::new()
+        .wrap(crate::api::middleware::request_log::RequestResultLog)
+        .wrap(crate::api::middleware::cors::RuntimeCors)
+        .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
+}
+"""
+        problems = analyze_sources(sources)
+        self.assertTrue(
+            any("before (outside) RuntimeCors" in p for p in problems), problems
+        )
+
     def test_actix_logger_wrap_fails(self):
         sources = clean_sources()
         sources[APP_PATH] = """
 pub fn product_app() -> App<()> {
     App::new()
         .wrap(middleware::Logger::default())
+        .wrap(crate::api::middleware::cors::RuntimeCors)
         .wrap(crate::api::middleware::request_log::RequestResultLog)
         .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
 }
@@ -303,16 +352,39 @@ pub fn product_app() -> App<()> {
         self.assertTrue(any("must not wrap actix's Logger" in p for p in problems), problems)
 
     def test_drifted_event_fields_fail(self):
+        for field in (
+            "request_id = self.request_id",
+            "method = self.method",
+            "route = self.route",
+            "status = self.status",
+            "duration_ms = self.duration_ms",
+            "user_id = self.user_id",
+            "error_code = self.error_code",
+        ):
+            sources = clean_sources()
+            sources[MIDDLEWARE_PATH] = CLEAN_MIDDLEWARE.replace(field, "")
+            problems = analyze_sources(sources)
+            self.assertTrue(any(field in p for p in problems), (field, problems))
+
+    def test_wrong_event_level_fails(self):
         sources = clean_sources()
-        sources[MIDDLEWARE_PATH] = CLEAN_MIDDLEWARE.replace("duration_ms = self.duration_ms", "")
-        problems = analyze_sources(sources)
-        self.assertTrue(any("duration_ms = self.duration_ms" in p for p in problems), problems)
+        sources[MIDDLEWARE_PATH] = CLEAN_MIDDLEWARE.replace("tracing::debug!(", "tracing::info!(")
+        (problem,) = analyze_sources(sources)
+        self.assertIn("tracing::debug!(", problem)
 
     def test_wrong_logged_prefix_fails(self):
         sources = clean_sources()
         sources[MIDDLEWARE_PATH] = CLEAN_MIDDLEWARE.replace('"/api/"', '"/"')
         problems = analyze_sources(sources)
         self.assertTrue(any("LOGGED_PATH_PREFIX" in p for p in problems), problems)
+
+    def test_char_literal_quote_does_not_hide_a_forbidden_string(self):
+        sources = clean_sources()
+        sources["src/api/routes/demo.rs"] = (
+            "let _quote = '\"';\ntracing::debug!(\"request received\");"
+        )
+        (problem,) = analyze_sources(sources)
+        self.assertIn("request received", problem)
 
 
 def main():

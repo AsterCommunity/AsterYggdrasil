@@ -107,9 +107,9 @@ pub fn product_app(
                 .error_handler(json_payload_error_handler),
         )
         .wrap(middleware::Compress::default())
+        .wrap(crate::api::middleware::cors::RuntimeCors)
         .wrap(crate::api::middleware::request_log::RequestResultLog)
         .wrap(aster_forge_middleware::request_id::actix::RequestIdMiddleware)
-        .wrap(crate::api::middleware::cors::RuntimeCors)
         .wrap(aster_forge_middleware::security_headers::actix::default_headers())
         .wrap(aster_forge_middleware::metrics::actix::MetricsMiddleware)
         // Outermost: every inner layer (rate limits, handlers, audit) reads the one

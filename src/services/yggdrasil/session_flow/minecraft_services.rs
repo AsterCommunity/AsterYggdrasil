@@ -126,13 +126,14 @@ where
         user::ban::is_user_banned(state, token.user_id(), capability::yggdrasil::JOIN)
             .await
             .map_err(YggdrasilError::from)?;
+    let privileges = privileges_for_user(state, token.user_id()).await?;
     tracing::debug!(
         user_id = token.user_id(),
         multiplayer_banned = join_banned,
         "minecraft services player attributes completed"
     );
     Ok(MinecraftServicesPlayerAttributesResp {
-        privileges: privileges_for_user(state, token.user_id()).await?,
+        privileges,
         profanity_filter_preferences: MinecraftServicesProfanityFilterPreferences {
             profanity_filter_on: false,
         },
