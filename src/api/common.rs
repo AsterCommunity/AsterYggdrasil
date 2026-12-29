@@ -14,8 +14,13 @@ pub(super) fn project_query_config() -> web::QueryConfig {
 }
 
 pub(super) async fn api_not_found() -> HttpResponse {
-    HttpResponse::NotFound().json(ApiResponse::<()>::error(
+    let mut response = HttpResponse::NotFound().json(ApiResponse::<()>::error(
         AsterErrorCode::EndpointNotFound,
         "endpoint not found",
-    ))
+    ));
+    crate::api::middleware::request_log::mark_aster_error(
+        &mut response,
+        AsterErrorCode::EndpointNotFound,
+    );
+    response
 }

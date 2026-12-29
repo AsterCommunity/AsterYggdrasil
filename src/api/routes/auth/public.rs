@@ -30,9 +30,7 @@ use aster_forge_auth::browser::RequestSourceMode;
 /// Reports the auth bootstrap state: whether any user exists, so the frontend
 /// can choose between first-time setup and the normal login flow.
 pub async fn check(state: web::Data<AppState>) -> Result<HttpResponse> {
-    tracing::debug!("auth check request received");
     let initialized = crate::services::auth::local::has_any_user(state.get_ref()).await?;
-    tracing::debug!(initialized, "auth check request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(CheckResp { initialized })))
 }
 
@@ -99,11 +97,6 @@ pub async fn setup(
     req: HttpRequest,
     body: web::Json<SetupReq>,
 ) -> Result<HttpResponse> {
-    tracing::debug!(
-        username_len = body.username.len(),
-        has_public_site_url = body.public_site_url.is_some(),
-        "auth setup request received"
-    );
     validate_request(&*body)?;
     let checked = ensure_trusted_source(
         state.get_ref(),
@@ -146,10 +139,6 @@ pub async fn register(
     req: HttpRequest,
     body: web::Json<RegisterReq>,
 ) -> Result<HttpResponse> {
-    tracing::debug!(
-        username_len = body.username.len(),
-        "auth register request received"
-    );
     validate_request(&*body)?;
     // A registration signs in when it needs no activation, or when it creates the instance's
     // first account. One reading of the policy decides both the check and the registration; an

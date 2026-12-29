@@ -1,7 +1,7 @@
 //! Admin authorization middleware.
 
 use actix_web::{
-    Error, HttpMessage,
+    Error, HttpMessage, ResponseError as _,
     dev::{Service, ServiceRequest, ServiceResponse, Transform, forward_ready},
 };
 use futures::future::{LocalBoxFuture, Ready, ok};
@@ -33,12 +33,11 @@ impl RequireAdminOrScope {
     }
 }
 
-impl<S, B> Transform<S, ServiceRequest> for RequireAdmin
+impl<S> Transform<S, ServiceRequest> for RequireAdmin
 where
-    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error> + 'static,
-    B: 'static,
+    S: Service<ServiceRequest, Response = ServiceResponse, Error = Error> + 'static,
 {
-    type Response = ServiceResponse<B>;
+    type Response = ServiceResponse;
     type Error = Error;
     type InitError = ();
     type Transform = RequireAdminMiddleware<S>;
@@ -51,12 +50,11 @@ where
     }
 }
 
-impl<S, B> Transform<S, ServiceRequest> for RequireAdminOrScope
+impl<S> Transform<S, ServiceRequest> for RequireAdminOrScope
 where
-    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error> + 'static,
-    B: 'static,
+    S: Service<ServiceRequest, Response = ServiceResponse, Error = Error> + 'static,
 {
-    type Response = ServiceResponse<B>;
+    type Response = ServiceResponse;
     type Error = Error;
     type InitError = ();
     type Transform = RequireAdminOrScopeMiddleware<S>;
@@ -83,12 +81,11 @@ pub struct RequireAdminMiddleware<S> {
     service: Rc<S>,
 }
 
-impl<S, B> Service<ServiceRequest> for RequireAdminOrScopeMiddleware<S>
+impl<S> Service<ServiceRequest> for RequireAdminOrScopeMiddleware<S>
 where
-    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error> + 'static,
-    B: 'static,
+    S: Service<ServiceRequest, Response = ServiceResponse, Error = Error> + 'static,
 {
-    type Response = ServiceResponse<B>;
+    type Response = ServiceResponse;
     type Error = Error;
     type Future = LocalBoxFuture<'static, Result<Self::Response, Self::Error>>;
 
@@ -99,7 +96,7 @@ where
         let scope = self.scope.clone();
 
         Box::pin(async move {
-            let allowed = {
+            let error = {
                 let extensions = req.extensions();
                 let Some(user) = extensions.get::<AuthUserInfo>() else {
                     return Err(AsterError::internal_error(
@@ -107,12 +104,13 @@ where
                     )
                     .into());
                 };
-                user.role.is_admin()
-                    || (user.role == UserRole::Operator && user.operator_scopes.contains(&scope))
+                let allowed = user.role.is_admin()
+                    || (user.role == UserRole::Operator && user.operator_scopes.contains(&scope));
+                (!allowed).then(|| AsterError::auth_admin_required("admin permission required"))
             };
 
-            if !allowed {
-                return Err(AsterError::auth_admin_required("admin permission required").into());
+            if let Some(error) = error {
+                return Ok(req.into_response(error.error_response()));
             }
 
             svc.call(req).await
@@ -120,12 +118,11 @@ where
     }
 }
 
-impl<S, B> Service<ServiceRequest> for RequireAdminMiddleware<S>
+impl<S> Service<ServiceRequest> for RequireAdminMiddleware<S>
 where
-    S: Service<ServiceRequest, Response = ServiceResponse<B>, Error = Error> + 'static,
-    B: 'static,
+    S: Service<ServiceRequest, Response = ServiceResponse, Error = Error> + 'static,
 {
-    type Response = ServiceResponse<B>;
+    type Response = ServiceResponse;
     type Error = Error;
     type Future = LocalBoxFuture<'static, Result<Self::Response, Self::Error>>;
 
@@ -147,7 +144,8 @@ where
             };
 
             if !is_admin {
-                return Err(AsterError::auth_admin_required("admin role required").into());
+                let error = AsterError::auth_admin_required("admin role required");
+                return Ok(req.into_response(error.error_response()));
             }
 
             svc.call(req).await
@@ -225,21 +223,19 @@ mod tests {
 
     #[actix_web::test]
     async fn admin_or_scope_gate_rejects_operator_without_matching_scope_and_user() {
-        let operator_error = call_scope_gate(auth_user(
+        // The gate renders its refusal as a 403 response (like JwtAuth) so the request
+        // context survives to the completion log.
+        let operator_status = call_scope_gate(auth_user(
             UserRole::Operator,
             vec![permission::admin::USERS],
         ))
         .await
-        .unwrap_err();
-        assert!(
-            operator_error
-                .to_string()
-                .contains("admin permission required")
-        );
+        .unwrap();
+        assert_eq!(operator_status, 403);
 
-        let user_error = call_scope_gate(auth_user(UserRole::User, Vec::new()))
+        let user_status = call_scope_gate(auth_user(UserRole::User, Vec::new()))
             .await
-            .unwrap_err();
-        assert!(user_error.to_string().contains("admin permission required"));
+            .unwrap();
+        assert_eq!(user_status, 403);
     }
 }

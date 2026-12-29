@@ -64,6 +64,12 @@ pub async fn list_links_paginated(
             Some(link_to_info(identity, provider))
         })
         .collect::<Vec<_>>();
+    tracing::debug!(
+        user_id = account,
+        returned = items.len(),
+        total = page.total,
+        "external links listed"
+    );
     Ok(CursorPage::new(items, page.total, page.limit, next_cursor))
 }
 
@@ -105,7 +111,7 @@ pub async fn delete_link<S: SharedRuntimeState>(
     info: AuditRequestInfo,
 ) -> Result<Unlink> {
     let kernel = state.accounts();
-    with_transaction(
+    let outcome = with_transaction(
         &AuthConnection::new(state.writer_db()),
         async |auth| -> Result<Unlink> {
             let SessionLock::Held(held) = kernel
@@ -121,5 +127,16 @@ pub async fn delete_link<S: SharedRuntimeState>(
                 .await?)
         },
     )
-    .await
+    .await?;
+    let outcome_class = match outcome {
+        Unlink::Unlinked => "unlinked",
+        Unlink::NotLinked => "not_linked",
+    };
+    tracing::debug!(
+        user_id = by.account().get(),
+        link_id = id,
+        outcome = outcome_class,
+        "external link delete completed"
+    );
+    Ok(outcome)
 }

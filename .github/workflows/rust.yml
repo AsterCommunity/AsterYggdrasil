@@ -17,6 +17,7 @@ on:
       - 'scripts/check-layering.py'
       - 'scripts/check-route-doc-paths.py'
       - 'scripts/check-release-versions.py'
+      - 'scripts/check-log-events.py'
       - '.github/workflows/rust.yml'
     branches: [master]
   pull_request:
@@ -35,6 +36,7 @@ on:
       - 'scripts/check-layering.py'
       - 'scripts/check-route-doc-paths.py'
       - 'scripts/check-release-versions.py'
+      - 'scripts/check-log-events.py'
       - '.github/workflows/rust.yml'
     branches: [master, develop]
 
@@ -103,6 +105,11 @@ jobs:
         run: |
           python3 scripts/check-release-versions.py --self-test
           python3 scripts/check-release-versions.py
+
+      - name: Guard log events
+        run: |
+          python3 scripts/check-log-events.py --self-test
+          python3 scripts/check-log-events.py
 
   crates-alone:
     # `--workspace` unifies features across members, so a crate that forgets a feature it uses

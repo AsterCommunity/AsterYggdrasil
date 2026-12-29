@@ -39,11 +39,15 @@ pub fn request_activation<S>(
 where
     S: SharedRuntimeState,
 {
-    state
+    let result = state
         .accounts()
         .flows()
         .request_activation(identifier.trim(), origin, info)
-        .map_err(request_refused)
+        .map_err(request_refused);
+    if result.is_ok() {
+        tracing::debug!("auth activation mail requested");
+    }
+    result
 }
 
 /// Activates an account with its mailed link and its password, then signs it in, on a request
@@ -79,28 +83,67 @@ where
             )
             .await?;
             Ok(match session {
-                Some(session) => ActivationOutcome::SignedIn(session),
+                Some(session) => {
+                    tracing::debug!(
+                        user_id = session.account().get(),
+                        outcome = "signed_in",
+                        "auth activation completed"
+                    );
+                    ActivationOutcome::SignedIn(session)
+                }
                 // The account's sessions ended between the activation and the sign-in.
-                None => ActivationOutcome::LinkNotValid,
+                None => {
+                    tracing::debug!(
+                        outcome = "link_not_valid",
+                        "auth activation completed without sign-in"
+                    );
+                    ActivationOutcome::LinkNotValid
+                }
             })
         }
-        Activation::LinkNotValid => Ok(ActivationOutcome::LinkNotValid),
-        Activation::WrongPassword => Err(AsterError::auth_invalid_credentials(
-            "invalid username or password",
-        )),
-        Activation::Backoff { retry_after } => Err(AsterError::rate_limited(format!(
-            "too many attempts; retry in {} seconds",
-            retry_after.as_secs().max(1)
-        ))),
+        Activation::LinkNotValid => {
+            tracing::debug!(reason = "link_not_valid", "auth activation rejected");
+            Ok(ActivationOutcome::LinkNotValid)
+        }
+        Activation::WrongPassword => {
+            tracing::debug!(reason = "wrong_password", "auth activation rejected");
+            Err(AsterError::auth_invalid_credentials(
+                "invalid username or password",
+            ))
+        }
+        Activation::Backoff { retry_after } => {
+            tracing::debug!(reason = "backoff", "auth activation rejected");
+            Err(AsterError::rate_limited(format!(
+                "too many attempts; retry in {} seconds",
+                retry_after.as_secs().max(1)
+            )))
+        }
         // Yggdrasil never switches password sign-in off.
-        Activation::ActivatedSignInAnotherWay => Err(AsterError::internal_error(
-            "activation answered without password sign-in, which Yggdrasil keeps on",
-        )),
+        Activation::ActivatedSignInAnotherWay => {
+            tracing::debug!(reason = "sign_in_disabled", "auth activation rejected");
+            Err(AsterError::internal_error(
+                "activation answered without password sign-in, which Yggdrasil keeps on",
+            ))
+        }
     }
 }
 
 /// A request the flows refused before queueing it.
+fn request_refused_class(refused: &RequestRefused) -> &'static str {
+    match refused {
+        RequestRefused::Malformed => "malformed",
+        RequestRefused::NoPublicOrigin => "no_public_origin",
+        RequestRefused::WorkerStopped => "worker_stopped",
+        RequestRefused::Full => "queue_full",
+        RequestRefused::Disabled => "disabled",
+    }
+}
+
 pub(super) fn request_refused(refused: RequestRefused) -> AsterError {
+    tracing::debug!(
+        reason = request_refused_class(&refused),
+        "auth mailed-link request rejected"
+    );
     match refused {
         RequestRefused::Malformed => AsterError::validation_error_code(
             crate::api::error_code::AsterErrorCode::AuthIdentifierInvalid,

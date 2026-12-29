@@ -152,15 +152,27 @@ where
         ));
     }
     let email = NormalizedEmail::parse(email.trim()).map_err(|_| {
+        tracing::debug!(
+            field = "email",
+            reason = "invalid",
+            "user invitation issue input rejected"
+        );
         AsterError::validation_error_code(
             AsterErrorCode::AuthEmailInvalid,
             "email address is invalid",
         )
     })?;
-    state
+    if let Err(error) = state
         .runtime_config()
         .local_email_policy()
-        .check(email.as_str())?;
+        .check(email.as_str())
+    {
+        tracing::debug!(
+            reason = "email_policy_refused",
+            "user invitation issue rejected"
+        );
+        return Err(error);
+    }
     let flows = state.accounts().flows();
     // An address with an account keeps the allowance slot its issue took, and a refusal keeps
     // its audit: both commit before the answer. The transaction records no product effects: its
@@ -177,19 +189,38 @@ where
     )
     .await?;
     match issued {
-        InvitationIssue::Issued(invitation) => Ok(AdminUserInvitationInfo::from(&invitation)),
-        InvitationIssue::EmailTaken => Err(email_exists()),
-        InvitationIssue::AllowanceUsedUp { retry_after } => Err(AsterError::rate_limited(format!(
-            "this address received its invitation mails for now; retry in {} seconds",
-            retry_after.as_secs().max(1)
-        ))),
-        InvitationIssue::SignInAgain => Err(sign_in_again()),
+        InvitationIssue::Issued(invitation) => {
+            let info = AdminUserInvitationInfo::from(&invitation);
+            tracing::debug!(invitation_id = info.id, "user invitation issued");
+            Ok(info)
+        }
+        InvitationIssue::EmailTaken => {
+            tracing::debug!(reason = "email_taken", "user invitation issue rejected");
+            Err(email_exists())
+        }
+        InvitationIssue::AllowanceUsedUp { retry_after } => {
+            tracing::debug!(
+                reason = "allowance_used_up",
+                "user invitation issue rejected"
+            );
+            Err(AsterError::rate_limited(format!(
+                "this address received its invitation mails for now; retry in {} seconds",
+                retry_after.as_secs().max(1)
+            )))
+        }
+        InvitationIssue::SignInAgain => {
+            tracing::debug!(reason = "sign_in_again", "user invitation issue rejected");
+            Err(sign_in_again())
+        }
         // Yggdrasil's hook lets any administrator invite (the route's guard decides who is one),
         // so this answers only a future rule.
-        InvitationIssue::Refused => Err(AsterError::auth_forbidden_code(
-            AsterErrorCode::UserInvitationIssueRefused,
-            "the invitation was refused",
-        )),
+        InvitationIssue::Refused => {
+            tracing::debug!(reason = "refused", "user invitation issue rejected");
+            Err(AsterError::auth_forbidden_code(
+                AsterErrorCode::UserInvitationIssueRefused,
+                "the invitation was refused",
+            ))
+        }
     }
 }
 
@@ -249,19 +280,43 @@ where
     )
     .await?;
     match revoked {
-        InvitationRevoke::Revoked(invitation) => Ok(AdminUserInvitationInfo::from(&invitation)),
-        InvitationRevoke::NotPending(invitation) => Err(AsterError::validation_error_code(
-            AsterErrorCode::UserInvitationNotPending,
-            format!(
-                "the invitation is not pending: it is {}",
-                invitation.state().as_str()
-            ),
-        )),
-        InvitationRevoke::NotFound => Err(AsterError::record_not_found_code(
-            AsterErrorCode::UserInvitationNotFound,
-            format!("invitation #{id}"),
-        )),
-        InvitationRevoke::SignInAgain => Err(sign_in_again()),
+        InvitationRevoke::Revoked(invitation) => {
+            tracing::debug!(invitation_id = id, "user invitation revoked");
+            Ok(AdminUserInvitationInfo::from(&invitation))
+        }
+        InvitationRevoke::NotPending(invitation) => {
+            tracing::debug!(
+                invitation_id = id,
+                reason = "not_pending",
+                "user invitation revoke rejected"
+            );
+            Err(AsterError::validation_error_code(
+                AsterErrorCode::UserInvitationNotPending,
+                format!(
+                    "the invitation is not pending: it is {}",
+                    invitation.state().as_str()
+                ),
+            ))
+        }
+        InvitationRevoke::NotFound => {
+            tracing::debug!(
+                invitation_id = id,
+                reason = "not_found",
+                "user invitation revoke rejected"
+            );
+            Err(AsterError::record_not_found_code(
+                AsterErrorCode::UserInvitationNotFound,
+                format!("invitation #{id}"),
+            ))
+        }
+        InvitationRevoke::SignInAgain => {
+            tracing::debug!(
+                invitation_id = id,
+                reason = "sign_in_again",
+                "user invitation revoke rejected"
+            );
+            Err(sign_in_again())
+        }
     }
 }
 
@@ -281,11 +336,22 @@ where
         .flows()
         .find_invitation(token.trim())
         .await?
-        .ok_or_else(link_not_valid)?;
-    state
+        .ok_or_else(|| {
+            tracing::debug!(reason = "not_found", "public invitation rejected");
+            link_not_valid()
+        })?;
+    if let Err(error) = state
         .runtime_config()
         .local_email_policy()
-        .check(found.email())?;
+        .check(found.email())
+    {
+        tracing::debug!(
+            reason = "email_policy_refused",
+            "public invitation rejected"
+        );
+        return Err(error);
+    }
+    tracing::debug!("public invitation described");
     Ok(PublicUserInvitationInfo {
         email: found.email().to_owned(),
         expires_at: found.expires_at(),
@@ -312,6 +378,11 @@ where
     S: SharedRuntimeState,
 {
     let username = USERNAME_POLICY.parse(username.trim()).map_err(|_| {
+        tracing::debug!(
+            field = "username",
+            reason = "invalid",
+            "invitation accept input rejected"
+        );
         AsterError::validation_error_code(
             AsterErrorCode::AuthUsernameInvalid,
             "username must be 4-16 letters, numbers, underscores or hyphens",
@@ -325,15 +396,22 @@ where
         .await
         .map_err(local::new_password_error)?;
     let flows = state.accounts().flows();
-    let found = flows
-        .find_invitation(token.trim())
-        .await?
-        .ok_or_else(link_not_valid)?;
-    state
+    let found = flows.find_invitation(token.trim()).await?.ok_or_else(|| {
+        tracing::debug!(reason = "not_found", "invitation accept rejected");
+        link_not_valid()
+    })?;
+    if let Err(error) = state
         .runtime_config()
         .local_email_policy()
-        .check(found.email())?;
-    with_transaction(
+        .check(found.email())
+    {
+        tracing::debug!(
+            reason = "email_policy_refused",
+            "invitation accept rejected"
+        );
+        return Err(error);
+    }
+    let accepted = with_transaction(
         &AuthConnection::new(state.writer_db()),
         async |auth| -> Result<i64> {
             match flows
@@ -354,13 +432,21 @@ where
                     .await?;
                     Ok(id)
                 }
-                InvitationAcceptance::UsernameTaken => Err(AsterError::validation_error_code(
-                    AsterErrorCode::AuthUsernameExists,
-                    "username already exists",
-                )),
-                InvitationAcceptance::EmailTaken => Err(email_exists()),
+                InvitationAcceptance::UsernameTaken => {
+                    tracing::debug!(reason = "username_taken", "invitation accept rejected");
+                    Err(AsterError::validation_error_code(
+                        AsterErrorCode::AuthUsernameExists,
+                        "username already exists",
+                    ))
+                }
+                InvitationAcceptance::EmailTaken => {
+                    tracing::debug!(reason = "email_taken", "invitation accept rejected");
+                    Err(email_exists())
+                }
             }
         },
     )
-    .await
+    .await?;
+    tracing::debug!(user_id = accepted, "invitation accepted");
+    Ok(accepted)
 }

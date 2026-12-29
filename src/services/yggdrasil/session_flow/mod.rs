@@ -67,7 +67,7 @@ where
     for name in names {
         if let Some(profile) = cache::get_profile_name_summary(state, name).await {
             tracing::debug!(
-                profile_name = name,
+                name_len = name.len(),
                 "yggdrasil profile name summary cache hit"
             );
             summaries.push(profile);

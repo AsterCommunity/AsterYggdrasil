@@ -66,11 +66,15 @@ pub fn request_password_reset<S>(
 where
     S: SharedRuntimeState,
 {
-    state
+    let result = state
         .accounts()
         .flows()
         .request_password_reset(email.trim(), origin, info)
-        .map_err(request_refused)
+        .map_err(request_refused);
+    if result.is_ok() {
+        tracing::debug!("auth password reset request accepted");
+    }
+    result
 }
 
 /// What the reset link `token` would do, read without a lock.
@@ -78,18 +82,23 @@ pub async fn preview_password_reset<S>(state: &S, token: &str) -> Result<Passwor
 where
     S: SharedRuntimeState,
 {
-    Ok(
-        match state
-            .accounts()
-            .flows()
-            .preview_password_reset(token.trim())
-            .await?
-        {
-            ResetPreview::KeepsCredentials => PasswordResetPreview::KeepsCredentials,
-            ResetPreview::RemovesCredentials => PasswordResetPreview::RemovesCredentials,
-            ResetPreview::LinkNotValid => PasswordResetPreview::LinkNotValid,
-        },
-    )
+    let preview = match state
+        .accounts()
+        .flows()
+        .preview_password_reset(token.trim())
+        .await?
+    {
+        ResetPreview::KeepsCredentials => PasswordResetPreview::KeepsCredentials,
+        ResetPreview::RemovesCredentials => PasswordResetPreview::RemovesCredentials,
+        ResetPreview::LinkNotValid => PasswordResetPreview::LinkNotValid,
+    };
+    let outcome = match preview {
+        PasswordResetPreview::KeepsCredentials => "keeps_credentials",
+        PasswordResetPreview::RemovesCredentials => "removes_credentials",
+        PasswordResetPreview::LinkNotValid => "link_not_valid",
+    };
+    tracing::debug!(outcome, "auth password reset preview completed");
+    Ok(preview)
 }
 
 /// Sets the new password with the reset link `token` (the verifier's password policy checks it),
@@ -125,12 +134,28 @@ where
             )
             .await?;
             Ok(match session {
-                Some(session) => PasswordResetOutcome::SignedIn(session),
+                Some(session) => {
+                    tracing::debug!(
+                        user_id = session.account().get(),
+                        outcome = "signed_in",
+                        "auth password reset completed"
+                    );
+                    PasswordResetOutcome::SignedIn(session)
+                }
                 // The password is set; the account may not sign in now (disabled meanwhile).
-                None => PasswordResetOutcome::SignInLater,
+                None => {
+                    tracing::debug!(outcome = "sign_in_later", "auth password reset completed");
+                    PasswordResetOutcome::SignInLater
+                }
             })
         }
-        PasswordReset::LinkNotValid => Ok(PasswordResetOutcome::LinkNotValid),
-        PasswordReset::PasswordRejected(rejected) => Err(super::password_rejected(&rejected)),
+        PasswordReset::LinkNotValid => {
+            tracing::debug!(reason = "link_not_valid", "auth password reset rejected");
+            Ok(PasswordResetOutcome::LinkNotValid)
+        }
+        PasswordReset::PasswordRejected(rejected) => {
+            tracing::debug!(reason = "password_rejected", "auth password reset rejected");
+            Err(super::password_rejected(&rejected))
+        }
     }
 }

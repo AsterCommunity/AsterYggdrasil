@@ -139,9 +139,14 @@ fn yggdrasil_error_response(error: YggdrasilError) -> HttpResponse {
             "yggdrasil request failed"
         );
     }
-    HttpResponse::build(code).json(YggdrasilErrorBody {
+    let mut response = HttpResponse::build(code).json(YggdrasilErrorBody {
         error: error.protocol_error_name(),
         error_message: error.protocol_message(),
         cause: None,
-    })
+    });
+    crate::api::middleware::request_log::mark_error_code(
+        &mut response,
+        error.protocol_error_name(),
+    );
+    response
 }

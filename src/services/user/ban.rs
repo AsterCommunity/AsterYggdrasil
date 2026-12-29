@@ -410,11 +410,18 @@ where
     )
     .await?;
 
-    Ok(ban_info_at(
+    let info = ban_info_at(
         &ban,
         // No lock: the reading only dates the response.
         state.clock().now_unlocked(WaitBound::NoLock)?,
-    ))
+    );
+    tracing::debug!(
+        ban_id = info.id,
+        user_id = info.user_id,
+        actor_user_id,
+        "user ban created"
+    );
+    Ok(info)
 }
 
 /// Patches an existing ban while it is still effective, replacing scopes
@@ -562,11 +569,18 @@ where
         },
     )
     .await?;
-    Ok(ban_info_at(
+    let info = ban_info_at(
         &updated,
         // No lock: the reading only dates the response.
         state.clock().now_unlocked(WaitBound::NoLock)?,
-    ))
+    );
+    tracing::debug!(
+        ban_id = info.id,
+        user_id = info.user_id,
+        actor_user_id,
+        "user ban updated"
+    );
+    Ok(info)
 }
 
 /// Lifts a still-effective ban early, stamping the revocation time, actor
@@ -648,11 +662,18 @@ where
         },
     )
     .await?;
-    Ok(ban_info_at(
+    let info = ban_info_at(
         &updated,
         // No lock: the reading only dates the response.
         state.clock().now_unlocked(WaitBound::NoLock)?,
-    ))
+    );
+    tracing::debug!(
+        ban_id = info.id,
+        user_id = info.user_id,
+        actor_user_id,
+        "user ban revoked"
+    );
+    Ok(info)
 }
 
 /// Lists the audit trail of lifecycle events recorded for a ban, ordered by
@@ -663,6 +684,7 @@ where
 {
     user_ban(state.reader_db(), ban_id).await?;
     let events = user_ban_repo::list_events(state.reader_db(), ban_id).await?;
+    tracing::debug!(ban_id, returned = events.len(), "user ban events listed");
     Ok(events.iter().map(event_info).collect())
 }
 

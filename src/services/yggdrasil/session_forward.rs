@@ -157,6 +157,15 @@ pub async fn ensure_builtin_servers(
         Ok(inserted)
     })
     .await
+    .map(|inserted| {
+        if inserted > 0 {
+            tracing::debug!(
+                inserted,
+                "seeded built-in yggdrasil session forward servers"
+            );
+        }
+        inserted
+    })
 }
 
 /// Admin cursor listing of forward servers, ordered either by call order
@@ -206,12 +215,17 @@ where
             SessionForwardServerCursor::Id(IdCursor { id })
         }
     });
-    Ok(CursorPage::new(
-        page.items.into_iter().map(server_to_admin).collect(),
-        page.total,
-        page.limit,
-        next_cursor,
-    ))
+    let items = page
+        .items
+        .into_iter()
+        .map(server_to_admin)
+        .collect::<Vec<_>>();
+    tracing::debug!(
+        returned = items.len(),
+        total = page.total,
+        "yggdrasil session forward servers listed"
+    );
+    Ok(CursorPage::new(items, page.total, page.limit, next_cursor))
 }
 
 /// Opaque pagination cursor matching the sort order of a server listing.
@@ -231,7 +245,9 @@ where
     S: DatabaseRuntimeState,
 {
     let server = yggdrasil_session_forward_server_repo::find_by_id(state.reader_db(), id).await?;
-    Ok(server_to_admin(server))
+    let info = server_to_admin(server);
+    tracing::debug!(server_id = info.id, "yggdrasil session forward server read");
+    Ok(info)
 }
 
 /// Registers a new remote forward server: normalizes name/URL/bounds,
@@ -278,7 +294,13 @@ where
 
     let server = yggdrasil_session_forward_server_repo::create(state.writer_db(), server).await?;
     crate::services::yggdrasil::session_flow::invalidate_session_forward_server_cache(state).await;
-    Ok(server_to_admin(server))
+    let info = server_to_admin(server);
+    tracing::debug!(
+        server_id = info.id,
+        provider_kind = info.provider_kind.as_str(),
+        "yggdrasil session forward server created"
+    );
+    Ok(info)
 }
 
 /// Applies a partial update to a forward server, enforcing built-in
@@ -348,7 +370,12 @@ where
 
     let server = yggdrasil_session_forward_server_repo::update(state.writer_db(), active).await?;
     crate::services::yggdrasil::session_flow::invalidate_session_forward_server_cache(state).await;
-    Ok(server_to_admin(server))
+    let info = server_to_admin(server);
+    tracing::debug!(
+        server_id = info.id,
+        "yggdrasil session forward server updated"
+    );
+    Ok(info)
 }
 
 /// Deletes a forward server; built-in servers are protected and the runtime
@@ -359,6 +386,11 @@ where
 {
     let server = yggdrasil_session_forward_server_repo::find_by_id(state.writer_db(), id).await?;
     if server.builtin {
+        tracing::debug!(
+            server_id = id,
+            reason = "builtin",
+            "yggdrasil session forward server delete rejected"
+        );
         return Err(AsterError::validation_error_code(
             AsterErrorCode::SessionForwardBuiltinDeleteForbidden,
             "built-in Yggdrasil forwarding server cannot be deleted",
@@ -367,6 +399,7 @@ where
     let info = server_to_admin(server);
     yggdrasil_session_forward_server_repo::delete(state.writer_db(), id).await?;
     crate::services::yggdrasil::session_flow::invalidate_session_forward_server_cache(state).await;
+    tracing::debug!(server_id = id, "yggdrasil session forward server deleted");
     Ok(info)
 }
 

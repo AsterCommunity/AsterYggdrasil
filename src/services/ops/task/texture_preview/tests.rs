@@ -201,3 +201,49 @@ fn an_imported_payload_decodes() {
     let decoded: TexturePreviewGenerateTaskPayload = serde_json::from_str(&stored).unwrap();
     assert_eq!(decoded, payload(MinecraftTextureModel::Slim));
 }
+
+/// Enqueue and execution emit the product's task lifecycle events with phase and identifiers.
+#[tokio::test]
+async fn task_enqueue_and_run_emit_lifecycle_events() {
+    use aster_forge_logging::test_support::CapturedLogs;
+
+    let state = state().await;
+    let logs = CapturedLogs::new();
+    logs.capture_future(ensure_texture_preview_task(
+        &state,
+        &payload(MinecraftTextureModel::Default),
+        FILE_NAME,
+    ))
+    .await
+    .unwrap();
+    let events = logs.events();
+    let ensured = events
+        .iter()
+        .find(|event| event.message == "texture preview task ensured")
+        .unwrap_or_else(|| panic!("missing ensure event: {}", logs.text()));
+    assert_eq!(ensured.field("phase"), Some("enqueue_committed"));
+    assert_eq!(ensured.field("task_kind"), Some("texture_preview_generate"));
+    assert!(ensured.field("task_id").is_some());
+
+    let run_logs = CapturedLogs::new();
+    let claimed = run_logs.capture_future(run_due(&state)).await;
+    assert_eq!(claimed, 1);
+    let events = run_logs.events();
+    let started = events
+        .iter()
+        .find(|event| event.message == "background task started")
+        .unwrap_or_else(|| panic!("missing start event: {}", run_logs.text()));
+    assert_eq!(started.field("task_kind"), Some("texture_preview_generate"));
+    assert_eq!(started.field("attempt"), Some("0"));
+    assert!(started.field("task_id").is_some());
+    let completed = events
+        .iter()
+        .find(|event| event.message == "background task completed")
+        .unwrap_or_else(|| panic!("missing completion event: {}", run_logs.text()));
+    assert_eq!(
+        completed.field("task_kind"),
+        Some("texture_preview_generate")
+    );
+    assert!(completed.field("duration_ms").is_some());
+    assert_eq!(completed.field("reused_existing"), Some("false"));
+}

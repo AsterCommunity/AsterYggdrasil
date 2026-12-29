@@ -71,17 +71,38 @@ pub async fn request_mail_step<S: SharedRuntimeState>(
         .request_email_verification(&link, cookies, email.trim(), &request_origin(req)?, &info)
         .await?;
     let answer = match requested.answer {
-        MailStepRequest::Sent => Ok(()),
-        MailStepRequest::Limited { retry_after } => Err(AsterError::rate_limited(format!(
-            "too many mails for this sign-in; retry in {} seconds",
-            retry_after.as_secs().max(1)
-        ))),
-        MailStepRequest::StartAgain => Err(start_again()),
-        MailStepRequest::InvalidAddress => Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::AuthEmailInvalid,
-            "the address is not a valid email address",
-        )),
-        MailStepRequest::Refused(rejection) => Err(rejected(rejection)),
+        MailStepRequest::Sent => {
+            tracing::debug!(outcome = "sent", "external auth mail step requested");
+            Ok(())
+        }
+        MailStepRequest::Limited { retry_after } => {
+            tracing::debug!(reason = "limited", "external auth mail step rejected");
+            Err(AsterError::rate_limited(format!(
+                "too many mails for this sign-in; retry in {} seconds",
+                retry_after.as_secs().max(1)
+            )))
+        }
+        MailStepRequest::StartAgain => {
+            tracing::debug!(reason = "start_again", "external auth mail step rejected");
+            Err(start_again())
+        }
+        MailStepRequest::InvalidAddress => {
+            tracing::debug!(
+                reason = "invalid_address",
+                "external auth mail step rejected"
+            );
+            Err(AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::AuthEmailInvalid,
+                "the address is not a valid email address",
+            ))
+        }
+        MailStepRequest::Refused(rejection) => {
+            tracing::debug!(
+                reason = "provider_refusal",
+                "external auth mail step rejected"
+            );
+            Err(rejected(rejection))
+        }
     };
     Ok(Answered {
         answer,
@@ -119,22 +140,53 @@ pub async fn confirm_mail_step<S: SharedRuntimeState>(
         MailStepConfirmation::SignedIn {
             first_factor,
             return_path,
-        } => issue_panel_session(
-            state,
-            checked,
-            &first_factor,
-            FactorRecheck::Nothing,
-            &RequestClient::of(req)?,
-        )
-        .await?
-        .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"))
-        .map(|session| MailStepOutcome::SignedIn {
-            session,
-            return_path,
-        }),
-        MailStepConfirmation::SignInToLink { .. } => Ok(MailStepOutcome::SignInToLink),
-        MailStepConfirmation::PasteInStartingWindow => Ok(MailStepOutcome::PasteInStartingWindow),
-        MailStepConfirmation::Rejected(rejection) => Err(rejected(rejection)),
+        } => {
+            let session = issue_panel_session(
+                state,
+                checked,
+                &first_factor,
+                FactorRecheck::Nothing,
+                &RequestClient::of(req)?,
+            )
+            .await?
+            .ok_or_else(|| {
+                tracing::debug!(
+                    reason = "sign_in_unavailable",
+                    "external auth mail step confirm rejected"
+                );
+                AsterError::auth_invalid_credentials("invalid credentials")
+            })?;
+            tracing::debug!(
+                user_id = session.account().get(),
+                outcome = "signed_in",
+                "external auth mail step confirmed"
+            );
+            Ok(MailStepOutcome::SignedIn {
+                session,
+                return_path,
+            })
+        }
+        MailStepConfirmation::SignInToLink { .. } => {
+            tracing::debug!(
+                outcome = "sign_in_to_link",
+                "external auth mail step confirmed"
+            );
+            Ok(MailStepOutcome::SignInToLink)
+        }
+        MailStepConfirmation::PasteInStartingWindow => {
+            tracing::debug!(
+                outcome = "paste_in_starting_window",
+                "external auth mail step confirmed"
+            );
+            Ok(MailStepOutcome::PasteInStartingWindow)
+        }
+        MailStepConfirmation::Rejected(rejection) => {
+            tracing::debug!(
+                reason = "provider_refusal",
+                "external auth mail step confirm rejected"
+            );
+            Err(rejected(rejection))
+        }
     };
     Ok(Answered {
         answer,

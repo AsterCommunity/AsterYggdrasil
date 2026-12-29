@@ -648,11 +648,13 @@ impl ResponseError for AsterError {
                 "request failed"
             ),
         }
-        HttpResponse::build(status).json(ApiResponse::<()>::error_body(
+        let mut response = HttpResponse::build(status).json(ApiResponse::<()>::error_body(
             self.api_error_code(),
             self.client_message(),
             self.retryable(),
-        ))
+        ));
+        crate::api::middleware::request_log::mark_aster_error(&mut response, self.api_error_code());
+        response
     }
 }
 

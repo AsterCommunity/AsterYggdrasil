@@ -79,6 +79,11 @@ pub async fn reverify_with_password<S: SharedRuntimeState>(
         PasswordFactor::Backoff {
             retry_after_seconds,
         } => {
+            tracing::debug!(
+                retry_after_seconds,
+                reason = "backoff",
+                "auth reverify rejected"
+            );
             return Ok(PasswordReverification::Backoff {
                 retry_after_seconds,
             });
@@ -93,6 +98,10 @@ pub async fn reverify_with_password<S: SharedRuntimeState>(
         req,
     )
     .await?;
+    tracing::debug!(
+        user_id = user.user().id(),
+        "auth password reverify completed"
+    );
     Ok(PasswordReverification::Confirmed)
 }
 

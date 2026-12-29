@@ -102,7 +102,14 @@ where
         },
     )
     .await?;
-    texture_report_info(state, &report, TextureImageUrlAudience::PublicLibrary).await
+    let info = texture_report_info(state, &report, TextureImageUrlAudience::PublicLibrary).await?;
+    tracing::debug!(
+        report_id = info.id,
+        texture_id = info.texture_id,
+        user_id = reporter_user_id,
+        "texture library report filed"
+    );
+    Ok(info)
 }
 
 /// Admin cursor listing over texture reports, filtered by the given filter
@@ -120,6 +127,11 @@ where
         .await?;
     let items =
         texture_report_infos_by_reports(state, &page.items, TextureImageUrlAudience::Admin).await?;
+    tracing::debug!(
+        returned = items.len(),
+        total = page.total,
+        "admin texture reports listed"
+    );
     Ok(CursorPage::new(
         items,
         page.total,
@@ -160,6 +172,7 @@ where
 {
     ensure_texture_library_enabled(state)?;
     let report = pending_admin_texture_report(state, report_id).await?;
+    let report_texture_id = report.texture_id;
     let note = normalize_admin_report_note(admin_note)?;
     // The takedown and the report disposition commit together. The asset
     // row is locked first (shared lock order with the submission path), then
@@ -268,7 +281,15 @@ where
             },
         )
         .await?;
-    texture_report_info(state, &report, TextureImageUrlAudience::Admin).await
+    let info = texture_report_info(state, &report, TextureImageUrlAudience::Admin).await?;
+    tracing::debug!(
+        report_id = info.id,
+        texture_id = report_texture_id,
+        handler_user_id,
+        outcome = "accepted",
+        "texture library report handled"
+    );
+    Ok(info)
 }
 
 /// Marks a pending public-library texture report as rejected on behalf of the
@@ -307,5 +328,13 @@ where
             "texture report was resolved concurrently",
         )
     })?;
-    texture_report_info(state, &report, TextureImageUrlAudience::Admin).await
+    let info = texture_report_info(state, &report, TextureImageUrlAudience::Admin).await?;
+    tracing::debug!(
+        report_id = info.id,
+        texture_id = info.texture_id,
+        handler_user_id,
+        outcome = "rejected",
+        "texture library report handled"
+    );
+    Ok(info)
 }

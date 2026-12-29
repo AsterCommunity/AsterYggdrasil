@@ -82,10 +82,24 @@ where
     )
     .await?;
     if let Some(error) = refused {
+        tracing::debug!(
+            user_id = id,
+            reason = error.api_error_code().as_str(),
+            "admin user delete rejected"
+        );
         return Err(error);
     }
     // The purge was queued with the deletion: wake the consumers instead of waiting for a poll.
+    tracing::debug!(
+        user_id = id,
+        phase = "enqueue_committed",
+        "admin user deletion committed; purge queued"
+    );
     state.task_queue().wake();
-    tracing::debug!(user_id = id, "admin user deleted; purge queued");
+    tracing::debug!(
+        user_id = id,
+        phase = "wake_signaled",
+        "admin user deletion purge wake signalled"
+    );
     Ok(DeleteAdminUserOutput { user })
 }

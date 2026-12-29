@@ -208,12 +208,17 @@ pub async fn list_sessions_cursor<S: SharedRuntimeState>(
         })
         .take(overfetch)
         .collect();
-    Ok(CursorPage::from_overfetch(page, total, limit, |item| {
-        DateTimeStringCursor {
-            value: item.last_seen_at,
-            id: item.id.clone(),
-        }
-    }))
+    let page = CursorPage::from_overfetch(page, total, limit, |item| DateTimeStringCursor {
+        value: item.last_seen_at,
+        id: item.id.clone(),
+    });
+    tracing::debug!(
+        user_id = signed_in.user().id(),
+        returned = page.items.len(),
+        total = page.total,
+        "auth sessions listed"
+    );
+    Ok(page)
 }
 
 /// Revokes one of the user's sessions by id, under the account's lock taken for the request's

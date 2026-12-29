@@ -630,6 +630,12 @@ pub async fn find_for_user(
     passkey_repo::find_by_id_for_user(state.writer_db(), passkey_id, user_id)
         .await?
         .ok_or_else(|| {
+            tracing::debug!(
+                user_id,
+                passkey_id,
+                reason = "not_found",
+                "passkey lookup rejected"
+            );
             AsterError::record_not_found_code(
                 AsterErrorCode::PasskeyNotFound,
                 format!("passkey #{passkey_id}"),

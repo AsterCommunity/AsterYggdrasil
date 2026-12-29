@@ -97,7 +97,24 @@ pub(crate) async fn verdict_in<T: InTransaction>(
     action: GuardedAction,
 ) -> Result<GuardVerdict> {
     let standing = standing_in(txn, accounts, target).await?;
-    Ok(judge(standing, action))
+    let verdict = judge(standing, action);
+    if verdict == GuardVerdict::LastAdministrator {
+        tracing::debug!(
+            user_id = target.get(),
+            action = action_name(action),
+            reason = "last_administrator",
+            "administrative guard rejected action"
+        );
+    }
+    Ok(verdict)
+}
+
+const fn action_name(action: GuardedAction) -> &'static str {
+    match action {
+        GuardedAction::Disable => "disable",
+        GuardedAction::Demote => "demote",
+        GuardedAction::Delete => "delete",
+    }
 }
 
 /// Reads `target`'s standing in `txn`, after Forge's lock of the target (and the actor): locks

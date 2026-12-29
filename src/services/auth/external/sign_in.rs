@@ -92,7 +92,11 @@ pub async fn start_login<S: SharedRuntimeState>(
         .external()
         .start_login(&config, driver.as_ref(), &redirect_uri, &return_path)
         .await?;
-    tracing::debug!(provider_id = provider.id, "external sign-in started");
+    tracing::debug!(
+        provider_id = provider.id,
+        provider_kind = provider.provider_kind.as_str(),
+        "external sign-in started"
+    );
     Ok(started)
 }
 
@@ -118,13 +122,21 @@ pub async fn finish_login<S: SharedRuntimeState>(
         cookies: Vec::new(),
     };
     if let Some(error) = query.error.as_deref() {
-        tracing::debug!(error, "the provider answered the callback with an error");
+        tracing::debug!(
+            reason = "provider_error",
+            error_len = error.len(),
+            "external sign-in callback rejected"
+        );
         return Ok(refused(AsterError::auth_forbidden_code(
             AsterErrorCode::ExternalAuthCallbackFailed,
             "the provider did not sign you in",
         )));
     }
     let (Some(code), Some(flow_state)) = (query.code.as_deref(), query.state.as_deref()) else {
+        tracing::debug!(
+            reason = "missing_code_or_state",
+            "external sign-in callback rejected"
+        );
         return Ok(refused(AsterError::validation_error_code(
             AsterErrorCode::ExternalAuthStateInvalid,
             "the callback carries no code or state",
@@ -136,6 +148,10 @@ pub async fn finish_login<S: SharedRuntimeState>(
         cookies: mut cleared,
     } = external.begin_callback(flow_state, cookies).await?;
     let Some(callback) = callback else {
+        tracing::debug!(
+            reason = "flow_expired_or_other_browser",
+            "external sign-in callback rejected"
+        );
         return Ok(Answered {
             answer: Err(start_again()),
             cookies: cleared,
@@ -169,9 +185,13 @@ pub async fn finish_login<S: SharedRuntimeState>(
                 &RequestClient::of(req)?,
             )
             .await?
-            .ok_or_else(|| AsterError::auth_invalid_credentials("invalid credentials"));
+            .ok_or_else(|| {
+                tracing::debug!(reason = "sign_in_unavailable", "external sign-in rejected");
+                AsterError::auth_invalid_credentials("invalid credentials")
+            });
             match session {
                 Ok(session) => {
+                    let created = how == SignedInHow::Created;
                     audit::log(
                         state,
                         &audit::AuditContext::from_request(req, session.account().get()),
@@ -181,10 +201,16 @@ pub async fn finish_login<S: SharedRuntimeState>(
                         Some(session.username()),
                         audit::details(ExternalLoginAuditDetails {
                             provider_key: &provider.key,
-                            created: how == SignedInHow::Created,
+                            created,
                         }),
                     )
                     .await;
+                    tracing::debug!(
+                        provider_id = provider.id,
+                        user_id = session.account().get(),
+                        created,
+                        "external sign-in completed"
+                    );
                     Ok(ExternalCallbackOutcome::SignedIn {
                         session,
                         return_path,
@@ -194,15 +220,32 @@ pub async fn finish_login<S: SharedRuntimeState>(
             }
         }
         ExternalSignIn::SignInToLink { link, .. } => {
+            tracing::debug!(
+                provider_id = provider.id,
+                outcome = "sign_in_to_link",
+                "external sign-in completed"
+            );
             Ok(ExternalCallbackOutcome::SignInToLink { pending: link })
         }
         // The provider does not vouch for the address, so only the mail step could confirm it;
         // Forge's flows refuse such an answer as `MailUnavailable` while mail delivery is not
         // configured, before a pending sign-in is stored, so this arm only runs with mail.
         ExternalSignIn::VerificationRequired { link, .. } => {
+            tracing::debug!(
+                provider_id = provider.id,
+                outcome = "verification_required",
+                "external sign-in completed"
+            );
             Ok(ExternalCallbackOutcome::VerificationRequired { pending: link })
         }
-        ExternalSignIn::Rejected(rejection) => Err(rejected(rejection)),
+        ExternalSignIn::Rejected(rejection) => {
+            tracing::debug!(
+                provider_id = provider.id,
+                reason = external_rejection_class(&rejection),
+                "external sign-in rejected"
+            );
+            Err(rejected(rejection))
+        }
     };
     Ok(Answered {
         answer,
@@ -289,6 +332,20 @@ pub(super) fn try_again() -> AsterError {
         AsterErrorCode::ExternalAuthCallbackFailed,
         "no free username was found; try again",
     )
+}
+
+fn external_rejection_class(rejection: &ExternalRejection) -> &'static str {
+    match rejection {
+        ExternalRejection::ProviderUnavailable => "provider_unavailable",
+        ExternalRejection::DomainNotAllowed => "domain_not_allowed",
+        ExternalRejection::LinkedThroughAnotherProvider => "identity_conflict",
+        ExternalRejection::AccountUnavailable => "account_unavailable",
+        ExternalRejection::RegistrationClosed => "registration_closed",
+        ExternalRejection::MailUnavailable => "mail_unavailable",
+        ExternalRejection::TryAgain => "try_again",
+        ExternalRejection::ProviderChanged => "provider_changed",
+        ExternalRejection::LoginExpired => "login_expired",
+    }
 }
 
 fn rejected(rejection: ExternalRejection) -> AsterError {

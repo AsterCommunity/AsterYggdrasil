@@ -38,6 +38,7 @@ pub async fn start_reverify(state: &impl SharedRuntimeState) -> Result<PasskeyLo
         &PasskeyAuthenticationChallenge { state: auth_state },
     )
     .await;
+    tracing::debug!(flow_id, "started passkey reverify");
     Ok(PasskeyLoginStartResp {
         flow_id,
         public_key: serialize_login_options(&options)?,
@@ -74,5 +75,11 @@ pub async fn finish_reverify(
         },
         req,
     )
-    .await
+    .await?;
+    tracing::debug!(
+        user_id = user.user().id(),
+        passkey_id = asserted.passkey_id,
+        "auth passkey reverify completed"
+    );
+    Ok(())
 }

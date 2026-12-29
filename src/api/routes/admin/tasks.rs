@@ -89,15 +89,8 @@ pub async fn retry_task(
     path: web::Path<i64>,
 ) -> Result<HttpResponse> {
     let task_id = *path;
-    tracing::debug!(task_id, "admin retry task request received");
     let ctx = audit::AuditContext::from_request(&req, current_admin_user_id(&req)?);
     let task = task::retry_task_for_admin_with_audit(state.get_ref(), task_id, &ctx).await?;
-    tracing::debug!(
-        task_id = task.id,
-        kind = ?task.kind,
-        status = ?task.status,
-        "admin retry task request completed"
-    );
     Ok(HttpResponse::Ok().json(ApiResponse::ok(task)))
 }
 
@@ -150,12 +143,6 @@ pub async fn cleanup_tasks(
     body: web::Json<AdminTaskCleanupReq>,
 ) -> Result<HttpResponse> {
     validate_request(&*body)?;
-    tracing::debug!(
-        finished_before = %body.finished_before,
-        kind = ?body.kind,
-        status = ?body.status,
-        "admin cleanup tasks request received"
-    );
     let removed = task::cleanup_tasks_for_admin(
         state.get_ref(),
         task::AdminTaskCleanupFilters {
@@ -183,6 +170,5 @@ pub async fn cleanup_tasks(
         },
     )
     .await;
-    tracing::debug!(removed, "admin cleanup tasks request completed");
     Ok(HttpResponse::Ok().json(ApiResponse::ok(RemovedCountResponse { removed })))
 }

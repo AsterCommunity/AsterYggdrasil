@@ -37,13 +37,7 @@ pub async fn profiles_by_names(
         return yggdrasil_error_response(YggdrasilError::new(YggdrasilErrorKind::BadRequest));
     }
     match session_flow::profiles_by_names(state.get_ref(), &body).await {
-        Ok(response) => {
-            tracing::debug!(
-                returned_count = response.len(),
-                "yggdrasil profiles by names request completed"
-            );
-            HttpResponse::Ok().json(response)
-        }
+        Ok(response) => HttpResponse::Ok().json(response),
         Err(error) => yggdrasil_error_response(error),
     }
 }
@@ -79,13 +73,7 @@ pub async fn profile_by_name(state: web::Data<AppState>, path: web::Path<String>
     }
     match session_flow::profiles_by_names(state.get_ref(), &[name]).await {
         Ok(summaries) => match summaries.into_iter().next() {
-            Some(profile) => {
-                tracing::debug!(
-                    profile_uuid = %profile.id,
-                    "yggdrasil profile by name request completed"
-                );
-                HttpResponse::Ok().json(profile)
-            }
+            Some(profile) => HttpResponse::Ok().json(profile),
             None => {
                 tracing::debug!("yggdrasil profile by name request did not match a profile");
                 HttpResponse::NotFound().finish()

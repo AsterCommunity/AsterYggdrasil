@@ -164,8 +164,17 @@ where
             Ok((texture, entry, Some(wardrobe), tags))
         })
         .await?;
-    wardrobe_texture_metadata_from_rows(&texture, wardrobe.as_ref(), Some(&entry), submit_tags)
-        .await
+    let metadata =
+        wardrobe_texture_metadata_from_rows(&texture, wardrobe.as_ref(), Some(&entry), submit_tags)
+            .await?;
+    tracing::debug!(
+        user_id,
+        texture_id = texture.id,
+        round_id = entry.id,
+        status = entry.status.as_str(),
+        "texture library submission completed"
+    );
+    Ok(metadata)
 }
 
 /// Pulls a submitted texture back out of the public library, resetting its
@@ -245,13 +254,20 @@ where
                 .map(|tags| (texture, withdrawn_round, wardrobe, tags))
         })
         .await?;
-    wardrobe_texture_metadata_from_rows(
+    let metadata = wardrobe_texture_metadata_from_rows(
         &texture,
         Some(&wardrobe),
         Some(&withdrawn_round),
         withdraw_tags,
     )
-    .await
+    .await?;
+    tracing::debug!(
+        user_id,
+        texture_id = texture.id,
+        round_id = withdrawn_round.id,
+        "texture library submission withdrawn"
+    );
+    Ok(metadata)
 }
 
 /// Lists collected textures with library review metadata using a keyset cursor.
@@ -384,7 +400,7 @@ where
                 })
         })
         .await?;
-    admin_texture_library_metadata_from_rows(
+    let metadata = admin_texture_library_metadata_from_rows(
         state,
         &texture,
         review_wardrobe.as_ref(),
@@ -392,7 +408,15 @@ where
         review_tags,
         &review_uploader,
     )
-    .await
+    .await?;
+    tracing::debug!(
+        reviewer_user_id,
+        round_id,
+        texture_id = texture.id,
+        outcome = "approved",
+        "texture library review completed"
+    );
+    Ok(metadata)
 }
 
 /// Rejects a pending library review round with a required review note; the
@@ -474,7 +498,7 @@ where
                 })
         })
         .await?;
-    admin_texture_library_metadata_from_rows(
+    let metadata = admin_texture_library_metadata_from_rows(
         state,
         &texture,
         review_wardrobe.as_ref(),
@@ -482,7 +506,15 @@ where
         review_tags,
         &review_uploader,
     )
-    .await
+    .await?;
+    tracing::debug!(
+        reviewer_user_id,
+        round_id,
+        texture_id = texture.id,
+        outcome = "rejected",
+        "texture library review completed"
+    );
+    Ok(metadata)
 }
 
 /// Takes a published library entry down: resets it to private, records the
@@ -616,11 +648,19 @@ where
         &review_uploader,
     )
     .await?;
+    let released_profile_binding_count = aster_forge_utils::numbers::usize_to_u64(
+        released_bindings.len(),
+        "released profile texture binding count",
+    )?;
+    tracing::debug!(
+        reviewer_user_id,
+        round_id,
+        texture_id = texture.id,
+        released_profile_binding_count,
+        "texture library entry unpublished"
+    );
     Ok(UnpublishedTextureLibraryTexture {
-        released_profile_binding_count: aster_forge_utils::numbers::usize_to_u64(
-            released_bindings.len(),
-            "released profile texture binding count",
-        )?,
+        released_profile_binding_count,
         texture,
     })
 }

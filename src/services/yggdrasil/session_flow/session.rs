@@ -209,14 +209,14 @@ where
 {
     let server_id_hash = sha256_hex(server_id.as_bytes());
     tracing::debug!(
-        username,
+        username_len = username.len(),
         server_id_hash = %server_id_hash,
         has_ip = ip.is_some(),
         "checking yggdrasil hasJoined"
     );
     let Some(session) = super::cache::get_join_session(state, server_id).await else {
         tracing::debug!(
-            username,
+            username_len = username.len(),
             server_id_hash = %server_id_hash,
             "yggdrasil hasJoined cache miss"
         );
@@ -224,8 +224,8 @@ where
     };
     if session.server_id != server_id || session.profile_name != username {
         tracing::debug!(
-            username,
-            cached_profile_name = %session.profile_name,
+            username_len = username.len(),
+            cached_profile_name_len = session.profile_name.len(),
             server_id_hash = %server_id_hash,
             "yggdrasil hasJoined cache record did not match request"
         );
@@ -235,7 +235,7 @@ where
         && session.ip_address.as_deref() != Some(ip)
     {
         tracing::debug!(
-            username,
+            username_len = username.len(),
             server_id_hash = %server_id_hash,
             has_cached_ip = session.ip_address.is_some(),
             "yggdrasil hasJoined rejected because client ip did not match"
@@ -325,7 +325,7 @@ where
             provider_kind = %upstream.provider_kind.as_str(),
             endpoint_kind = %upstream.endpoint_kind.as_str(),
             server_id_hash = %server_id_hash,
-            username,
+            username_len = username.len(),
             has_ip = ip.is_some(),
             "checking yggdrasil hasJoined upstream"
         );
@@ -630,10 +630,6 @@ where
             texture_hash = %texture_hash,
             forwarded_host = forwarded_host.as_deref().unwrap_or("invalid"),
             forwarded_host_allowed,
-            forwarded_texture_path = %reqwest::Url::parse(&forwarded_url)
-                .ok()
-                .map(|url| url.path().to_string())
-                .unwrap_or_else(|| "/sessionserver/session/minecraft/forwardedTextures/<invalid>".to_string()),
             "rewrote forwarded yggdrasil texture URL"
         );
         *url_value = Value::String(forwarded_url);
@@ -717,7 +713,7 @@ async fn query_forward_server(
         endpoint_kind = %upstream.endpoint_kind.as_str(),
         upstream_origin = %url.origin().ascii_serialization(),
         upstream_has_joined_path = %url.path(),
-        username,
+        username_len = username.len(),
         server_id_hash = %sha256_hex(server_id.as_bytes()),
         has_ip = ip.is_some(),
         "querying yggdrasil hasJoined upstream"

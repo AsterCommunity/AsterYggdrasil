@@ -92,12 +92,22 @@ struct Registrant {
 impl Registrant {
     fn parse(username: &str, email: &str) -> Result<Self> {
         let username = USERNAME_POLICY.parse(username.trim()).map_err(|_| {
+            tracing::debug!(
+                field = "username",
+                reason = "invalid",
+                "auth registration input rejected"
+            );
             AsterError::validation_error_code(
                 AsterErrorCode::AuthUsernameInvalid,
                 "username must be 4-16 letters, numbers, underscores or hyphens",
             )
         })?;
         let email = NormalizedEmail::parse(email.trim()).map_err(|_| {
+            tracing::debug!(
+                field = "email",
+                reason = "invalid",
+                "auth registration input rejected"
+            );
             AsterError::validation_error_code(
                 AsterErrorCode::AuthEmailInvalid,
                 "email address is invalid",
@@ -274,10 +284,12 @@ where
     )
     .await?
     else {
+        tracing::debug!(reason = "already_initialized", "auth setup rejected");
         return Err(setup_already_completed());
     };
     let (account_id, factor) = setup_account(registered)?;
     let session = sign_in_registered(state, checked, &factor, &client).await?;
+    tracing::debug!(user_id = account_id, "auth setup first admin completed");
     audit::log(
         state,
         &audit::AuditContext::from_request(req, account_id),
@@ -346,6 +358,7 @@ where
     S: SharedRuntimeState,
 {
     if !policy.allow_user_registration {
+        tracing::debug!(reason = "registration_disabled", "auth register rejected");
         return Err(AsterError::auth_forbidden_code(
             AsterErrorCode::AuthRegistrationDisabled,
             "registration is disabled",
@@ -403,6 +416,11 @@ where
                 .await;
             }
             audit_registration(state, &info, account_id, registrant.username.as_str()).await;
+            tracing::debug!(
+                user_id = account_id,
+                outcome = "awaiting_activation",
+                "auth register completed"
+            );
             Ok(RegisterOutcome::CheckYourMail)
         }
         Registered::Created {
@@ -417,6 +435,11 @@ where
                 AsterError::internal_error("a registration signed in without a source check")
             })?;
             let session = sign_in_registered(state, checked, &factor, &client).await?;
+            tracing::debug!(
+                user_id = session.account().get(),
+                outcome = "signed_in",
+                "auth register completed"
+            );
             Ok(RegisterOutcome::SignedIn(session))
         }
         Registered::AddressTakenHidden(mail) => {
@@ -429,16 +452,23 @@ where
                     "the taken-address notice was not queued; the registration answer is unchanged"
                 );
             }
+            tracing::debug!(outcome = "check_your_mail", "auth register completed");
             Ok(RegisterOutcome::CheckYourMail)
         }
-        Registered::UsernameTaken => Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthUsernameExists,
-            "username already exists",
-        )),
-        Registered::EmailTaken => Err(AsterError::validation_error_code(
-            AsterErrorCode::AuthEmailExists,
-            "email already in use",
-        )),
+        Registered::UsernameTaken => {
+            tracing::debug!(reason = "username_taken", "auth register rejected");
+            Err(AsterError::validation_error_code(
+                AsterErrorCode::AuthUsernameExists,
+                "username already exists",
+            ))
+        }
+        Registered::EmailTaken => {
+            tracing::debug!(reason = "email_taken", "auth register rejected");
+            Err(AsterError::validation_error_code(
+                AsterErrorCode::AuthEmailExists,
+                "email already in use",
+            ))
+        }
     }
 }
 

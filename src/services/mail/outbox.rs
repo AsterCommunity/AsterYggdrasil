@@ -193,16 +193,36 @@ impl MailOutboxHandler for OutboxMailHandler {
             ))
         })?;
         let rendered = template::render(&self.runtime_config, template, &row.payload_json)?;
+        let outbox_id = row.id;
+        let template_code = row.template_code.clone();
         tracing::debug!(
-            mail_outbox_id = row.id,
-            template_code = %row.template_code,
+            mail_outbox_id = outbox_id,
+            template_code = %template_code,
             "delivering one mail outbox row"
         );
         let settings = self.runtime_config.mail_settings();
-        delivery
-            .send(settings.sender(), rendered)
-            .await
-            .map_err(sender::map_mail_delivery_error)
+        match delivery.send(settings.sender(), rendered).await {
+            Ok(()) => {
+                tracing::debug!(
+                    mail_outbox_id = outbox_id,
+                    template_code = %template_code,
+                    outcome = "sent",
+                    "mail outbox delivery completed"
+                );
+                Ok(())
+            }
+            Err(error) => {
+                let error = sender::map_mail_delivery_error(error);
+                tracing::debug!(
+                    mail_outbox_id = outbox_id,
+                    template_code = %template_code,
+                    outcome = "failed",
+                    error = %error,
+                    "mail outbox delivery failed"
+                );
+                Err(error)
+            }
+        }
     }
 
     /// Paused while the SMTP settings cannot deliver, so queued mail waits for them instead of

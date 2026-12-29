@@ -116,11 +116,16 @@ impl IpRateLimits {
         // middleware), not a protocol error: the site envelope's 500 for every
         // tier, whatever surface it guards.
         let missing_address_response = |mut response: actix_web::HttpResponseBuilder| {
-            response.json(ApiResponse::<()>::error_body(
+            let mut response = response.json(ApiResponse::<()>::error_body(
                 AsterErrorCode::InternalServerError,
                 "Internal Server Error",
                 None,
-            ))
+            ));
+            crate::api::middleware::request_log::mark_aster_error(
+                &mut response,
+                AsterErrorCode::InternalServerError,
+            );
+            response
         };
         let mut limits = RateLimits::new(limiter);
         let duplicate =
@@ -252,16 +257,26 @@ fn rate_limit_response(
     mut response: actix_web::HttpResponseBuilder,
 ) -> HttpResponse {
     // Forge already set Retry-After; keep the envelope fields product-owned.
-    response.json(rate_limited_body(rejection.retry_after_seconds()))
+    let mut response = response.json(rate_limited_body(rejection.retry_after_seconds()));
+    crate::api::middleware::request_log::mark_aster_error(
+        &mut response,
+        AsterErrorCode::RateLimited,
+    );
+    response
 }
 
 /// A `429` in the same shape as the IP limiter's rejection, for admission
 /// checks enforced inside handlers (the per-account login backoff), so a
 /// client cannot tell which limit it hit.
 pub fn too_many_requests_response(wait_time: u64) -> HttpResponse {
-    HttpResponse::TooManyRequests()
+    let mut response = HttpResponse::TooManyRequests()
         .insert_header(("Retry-After", wait_time.to_string()))
-        .json(rate_limited_body(wait_time))
+        .json(rate_limited_body(wait_time));
+    crate::api::middleware::request_log::mark_aster_error(
+        &mut response,
+        AsterErrorCode::RateLimited,
+    );
+    response
 }
 
 fn rate_limited_body(wait_time: u64) -> ApiResponse<()> {

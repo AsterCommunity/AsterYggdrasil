@@ -307,6 +307,7 @@ where
         | AccountSortValue::Status(_) => None,
     });
     let items = hydrate_users(state, page.items).await?;
+    tracing::debug!(returned = items.len(), total, "admin users listed");
     Ok(CursorPage::new(items, total, limit.get(), next_cursor))
 }
 

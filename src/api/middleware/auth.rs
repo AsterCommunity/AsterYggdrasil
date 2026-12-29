@@ -74,7 +74,9 @@ where
             };
             match user {
                 Ok(user) => {
-                    tracing::Span::current().record("user_id", user.id);
+                    // Forge's request span declares `account_id = _` for the authenticated
+                    // account; the completion event carries the same id as `user_id`.
+                    tracing::Span::current().record("account_id", user.id);
                     req.extensions_mut().insert(user);
                     svc.call(req).await
                 }

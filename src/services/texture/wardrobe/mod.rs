@@ -156,7 +156,14 @@ where
         )
     })?;
     let tags = minecraft_texture_tag_repo::list_for_texture(state.reader_db(), updated.id).await?;
-    wardrobe_texture_metadata_with_tags_on(state.writer_db(), &updated, tags).await
+    let metadata =
+        wardrobe_texture_metadata_with_tags_on(state.writer_db(), &updated, tags).await?;
+    tracing::debug!(
+        user_id,
+        texture_id = updated.id,
+        "wardrobe texture metadata updated"
+    );
+    Ok(metadata)
 }
 
 /// Replaces the full set of library tags on a wardrobe texture with the given
@@ -213,7 +220,15 @@ where
     )
     .await?;
     // Post-write response: derived rows come from the writer.
-    wardrobe_texture_metadata_with_tags_on(state.writer_db(), &texture, tags).await
+    let metadata =
+        wardrobe_texture_metadata_with_tags_on(state.writer_db(), &texture, tags).await?;
+    tracing::debug!(
+        user_id,
+        texture_id = texture.id,
+        tag_count = unique_tag_ids.len(),
+        "wardrobe texture tags replaced"
+    );
+    Ok(metadata)
 }
 
 /// Cursor page over one user's wardrobe textures with tags included.
@@ -237,6 +252,12 @@ where
     .await?;
     let next_cursor = slice.next_cursor.map(TextureListCursor::from);
     let textures = wardrobe_texture_metadata_by_texture_ids(state, &slice.items).await?;
+    tracing::debug!(
+        user_id,
+        returned = textures.len(),
+        total = slice.total,
+        "wardrobe textures listed"
+    );
     Ok(CursorPage::new(
         textures,
         slice.total,

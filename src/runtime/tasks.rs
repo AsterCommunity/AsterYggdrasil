@@ -284,9 +284,57 @@ fn spawn_config_reload_subscription(
     }
 }
 
+fn scheduled_task_started(task: &ScheduledTaskName) -> std::time::Instant {
+    tracing::debug!(task = task.as_str(), "scheduled task started");
+    std::time::Instant::now()
+}
+
+fn scheduled_task_finished(
+    task: &ScheduledTaskName,
+    started: std::time::Instant,
+    outcome: ScheduledRunOutcome,
+) -> ScheduledRunOutcome {
+    let duration_ms =
+        aster_forge_utils::numbers::duration_to_u64_millis_saturating(started.elapsed());
+    match &outcome {
+        ScheduledRunOutcome::Failed { code, .. } => tracing::warn!(
+            task = task.as_str(),
+            outcome = "failed",
+            code,
+            duration_ms,
+            "scheduled task failed"
+        ),
+        ScheduledRunOutcome::Degraded { code, .. } => tracing::warn!(
+            task = task.as_str(),
+            outcome = "degraded",
+            code,
+            duration_ms,
+            "scheduled task degraded"
+        ),
+        ScheduledRunOutcome::Worked { .. } => tracing::debug!(
+            task = task.as_str(),
+            outcome = "worked",
+            duration_ms,
+            "scheduled task completed"
+        ),
+        ScheduledRunOutcome::Idle => tracing::debug!(
+            task = task.as_str(),
+            outcome = "idle",
+            duration_ms,
+            "scheduled task completed"
+        ),
+    }
+    outcome
+}
+
 async fn run_system_health_check(state: web::Data<AppState>) -> ScheduledRunOutcome {
+    let started = scheduled_task_started(&SYSTEM_HEALTH_CHECK);
     let report = crate::services::ops::health::run_system_health_checks(state.get_ref()).await;
-    system_health_outcome(&report)
+    scheduled_task_finished(
+        &SYSTEM_HEALTH_CHECK,
+        started,
+        system_health_outcome(&report),
+    )
 }
 
 /// The system health check's run: idle when healthy, a degraded run when degraded, a failed one
@@ -309,30 +357,33 @@ fn system_health_outcome(report: &SystemHealthReport) -> ScheduledRunOutcome {
 async fn run_yggdrasil_storage_consistency_check(
     state: web::Data<AppState>,
 ) -> ScheduledRunOutcome {
-    match crate::services::texture::check_texture_storage_consistency(state.get_ref()).await {
-        Ok(report) if report.missing > 0 || report.hash_mismatched > 0 => {
-            let summary = yggdrasil_storage_consistency_failure_summary(&report);
-            tracing::warn!(
-                checked = report.checked,
-                missing = report.missing,
-                hash_mismatched = report.hash_mismatched,
-                issues = %summary,
-                "Yggdrasil object storage consistency issues found"
-            );
-            ScheduledRunOutcome::Failed {
-                code: "storage_consistency_check",
-                text: summary,
+    let started = scheduled_task_started(&YGGDRASIL_STORAGE_CONSISTENCY_CHECK);
+    let outcome =
+        match crate::services::texture::check_texture_storage_consistency(state.get_ref()).await {
+            Ok(report) if report.missing > 0 || report.hash_mismatched > 0 => {
+                let summary = yggdrasil_storage_consistency_failure_summary(&report);
+                tracing::warn!(
+                    checked = report.checked,
+                    missing = report.missing,
+                    hash_mismatched = report.hash_mismatched,
+                    issues = %summary,
+                    "Yggdrasil object storage consistency issues found"
+                );
+                ScheduledRunOutcome::Failed {
+                    code: "storage_consistency_check",
+                    text: summary,
+                }
             }
-        }
-        Ok(report) if report.checked > 0 => ScheduledRunOutcome::Worked {
-            summary: format!("checked {} object storage records", report.checked),
-        },
-        Ok(_) => ScheduledRunOutcome::Idle,
-        Err(error) => ScheduledRunOutcome::Failed {
-            code: "storage_consistency_check",
-            text: error.to_string(),
-        },
-    }
+            Ok(report) if report.checked > 0 => ScheduledRunOutcome::Worked {
+                summary: format!("checked {} object storage records", report.checked),
+            },
+            Ok(_) => ScheduledRunOutcome::Idle,
+            Err(error) => ScheduledRunOutcome::Failed {
+                code: "storage_consistency_check",
+                text: error.to_string(),
+            },
+        };
+    scheduled_task_finished(&YGGDRASIL_STORAGE_CONSISTENCY_CHECK, started, outcome)
 }
 
 fn yggdrasil_storage_consistency_failure_summary(
@@ -382,6 +433,7 @@ fn yggdrasil_storage_consistency_failure_summary(
 }
 
 async fn run_yggdrasil_texture_cleanup(state: web::Data<AppState>) -> ScheduledRunOutcome {
+    let started = scheduled_task_started(&YGGDRASIL_TEXTURE_CLEANUP);
     let registration = match crate::services::texture::register_bound_textures_in_wardrobe(
         state.get_ref(),
     )
@@ -389,14 +441,17 @@ async fn run_yggdrasil_texture_cleanup(state: web::Data<AppState>) -> ScheduledR
     {
         Ok(result) => result,
         Err(error) => {
-            return ScheduledRunOutcome::Failed {
+            let outcome = ScheduledRunOutcome::Failed {
                 code: "texture_cleanup",
                 text: error.protocol_message(),
             };
+            return scheduled_task_finished(&YGGDRASIL_TEXTURE_CLEANUP, started, outcome);
         }
     };
 
-    match crate::services::texture::cleanup_orphan_texture_blobs(state.get_ref()).await {
+    let outcome = match crate::services::texture::cleanup_orphan_texture_blobs(state.get_ref())
+        .await
+    {
         Ok(result) if result.failed > 0 => {
             // The sweep finished every other object; the failed ones stay
             // claimed or untracked and are retried by the next run.
@@ -459,7 +514,8 @@ async fn run_yggdrasil_texture_cleanup(state: web::Data<AppState>) -> ScheduledR
             code: "texture_cleanup",
             text: error.to_string(),
         },
-    }
+    };
+    scheduled_task_finished(&YGGDRASIL_TEXTURE_CLEANUP, started, outcome)
 }
 
 fn build_background_tasks_base(
@@ -665,6 +721,53 @@ mod tests {
 
         stop.cancel();
         run.await.expect("the group should stop");
+    }
+
+    /// The scheduled-task wrapper emits start and classified finish events.
+    #[test]
+    fn scheduled_task_events_classify_completion_and_failure() {
+        use aster_forge_logging::Level;
+        use aster_forge_logging::test_support::CapturedLogs;
+
+        let task = ScheduledTaskName::new("probe-task");
+        let logs = CapturedLogs::new();
+        logs.capture(|| {
+            let started = scheduled_task_started(&task);
+            scheduled_task_finished(&task, started, ScheduledRunOutcome::Idle);
+        });
+        let events = logs.events();
+        assert_eq!(events[0].message, "scheduled task started");
+        assert_eq!(events[0].level, Level::Debug);
+        assert_eq!(events[0].field("task"), Some("probe-task"));
+        let completed = events
+            .iter()
+            .find(|event| event.message == "scheduled task completed")
+            .expect("the run logs its completion");
+        assert_eq!(completed.level, Level::Debug);
+        assert_eq!(completed.field("outcome"), Some("idle"));
+        assert!(completed.field("duration_ms").is_some());
+
+        let failing = CapturedLogs::new();
+        failing.capture(|| {
+            let started = scheduled_task_started(&task);
+            scheduled_task_finished(
+                &task,
+                started,
+                ScheduledRunOutcome::Failed {
+                    code: "probe_failed",
+                    text: "operator text".to_string(),
+                },
+            );
+        });
+        let failed = failing
+            .events()
+            .into_iter()
+            .find(|event| event.message == "scheduled task failed")
+            .expect("a failed run logs a warning");
+        assert_eq!(failed.level, Level::Warn);
+        assert_eq!(failed.field("outcome"), Some("failed"));
+        assert_eq!(failed.field("code"), Some("probe_failed"));
+        assert!(failed.field("duration_ms").is_some());
     }
 
     #[tokio::test]

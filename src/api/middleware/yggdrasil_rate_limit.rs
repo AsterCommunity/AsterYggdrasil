@@ -23,9 +23,11 @@ use aster_yggdrasil_protocol::YggdrasilErrorBody;
 /// for wire stability: launchers already see it from this endpoint, and
 /// changing a stable error name would break them for no conformance gain.
 pub fn too_many_requests_response(retry_after_seconds: u64) -> actix_web::HttpResponse {
-    actix_web::HttpResponse::TooManyRequests()
+    let mut response = actix_web::HttpResponse::TooManyRequests()
         .insert_header(("Retry-After", retry_after_seconds.to_string()))
-        .json(too_many_requests_body(retry_after_seconds))
+        .json(too_many_requests_body(retry_after_seconds));
+    crate::api::middleware::request_log::mark_error_code(&mut response, "TooManyRequestsException");
+    response
 }
 
 /// Rejection factory for the per-IP limiter on Yggdrasil endpoints; Forge has
@@ -34,7 +36,9 @@ pub fn ip_rate_limit_response(
     rejection: RateLimitRejection,
     mut response: actix_web::HttpResponseBuilder,
 ) -> actix_web::HttpResponse {
-    response.json(too_many_requests_body(rejection.retry_after_seconds()))
+    let mut response = response.json(too_many_requests_body(rejection.retry_after_seconds()));
+    crate::api::middleware::request_log::mark_error_code(&mut response, "TooManyRequestsException");
+    response
 }
 
 fn too_many_requests_body(retry_after_seconds: u64) -> YggdrasilErrorBody {
