@@ -27,6 +27,7 @@ import { usePendingId } from "@/hooks/usePendingId";
 import { adminReturnPathGuards, readAdminReturnTo } from "@/router/returnTo";
 import { adminPaths } from "@/router/routePaths";
 import { adminTextureLibraryService } from "@/services/adminService";
+import { isRequestCanceled } from "@/services/http";
 import type {
 	MinecraftTextureLibraryStatus,
 	MinecraftTextureType,
@@ -139,12 +140,21 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 	);
 
 	const loadTexturePage = useCallback(
-		async ({ cursor }: { cursor: TextureCursor | null }) => {
-			const page = await adminTextureLibraryService.listTextures({
-				...listQuery,
-				after_updated_at: cursor?.value,
-				after_id: cursor?.id,
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: TextureCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await adminTextureLibraryService.listTextures(
+				{
+					...listQuery,
+					after_updated_at: cursor?.value,
+					after_id: cursor?.id,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,
@@ -165,30 +175,50 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 	// A's response lands after B's, A must not overwrite the displayed detail
 	// or its loading flag. Only the latest issued request may commit state.
 	const detailRequestGeneration = useRef(0);
+	const detailAbortRef = useRef<AbortController | null>(null);
 	const loadDetailTexture = useCallback(async () => {
 		const generation = ++detailRequestGeneration.current;
+		detailAbortRef.current?.abort();
 		if (!detailMode) return;
 		if (!textureId) {
+			detailAbortRef.current = null;
 			setDetailTexture(null);
 			setDetailLoading(false);
 			return;
 		}
+		const controller = new AbortController();
+		detailAbortRef.current = controller;
 		setDetailLoading(true);
 		try {
-			const texture = await adminTextureLibraryService.getTexture(textureId);
+			const texture = await adminTextureLibraryService.getTexture(
+				textureId,
+				controller.signal,
+			);
 			if (generation !== detailRequestGeneration.current) return;
 			setDetailTexture(texture);
 			setDetailLoading(false);
 		} catch (error) {
 			if (generation !== detailRequestGeneration.current) return;
+			if (isRequestCanceled(error)) {
+				setDetailLoading(false);
+				return;
+			}
 			setDetailTexture(null);
 			setDetailLoading(false);
 			handleApiError(error);
+		} finally {
+			if (detailAbortRef.current === controller) {
+				detailAbortRef.current = null;
+			}
 		}
 	}, [detailMode, textureId]);
 
 	useEffect(() => {
 		void loadDetailTexture();
+		return () => {
+			detailAbortRef.current?.abort();
+			detailAbortRef.current = null;
+		};
 	}, [loadDetailTexture]);
 
 	const currentPage = list.currentPage;

@@ -654,14 +654,22 @@ describe("AdminSettingsPage", () => {
 		});
 		fireEvent.click(textureCategory);
 
-		expect(adminConfigService.list).toHaveBeenNthCalledWith(1, {
-			after_id: undefined,
-			limit: 100,
-		});
-		expect(adminConfigService.list).toHaveBeenNthCalledWith(2, {
-			after_id: config.id,
-			limit: 100,
-		});
+		expect(adminConfigService.list).toHaveBeenNthCalledWith(
+			1,
+			{
+				after_id: undefined,
+				limit: 100,
+			},
+			expect.any(AbortSignal),
+		);
+		expect(adminConfigService.list).toHaveBeenNthCalledWith(
+			2,
+			{
+				after_id: config.id,
+				limit: 100,
+			},
+			expect.any(AbortSignal),
+		);
 		// The nav link above only renders once both pages are in, so this
 		// wait is on the paginated rows themselves. Querying by text is
 		// cheaper than the heading role lookup, whose whole-tree name

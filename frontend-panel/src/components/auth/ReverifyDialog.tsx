@@ -88,17 +88,15 @@ function ReverifyForm({
 
 	useEffect(() => {
 		if (!passkeySupported) return;
-		let active = true;
+		const controller = new AbortController();
 		authService
-			.listPasskeys()
+			.listPasskeys({ signal: controller.signal })
 			.then((passkeys) => {
-				if (active) setHasPasskey(passkeys.length > 0);
+				if (!controller.signal.aborted) setHasPasskey(passkeys.length > 0);
 			})
 			// Without the list the password still works; the passkey button stays hidden.
 			.catch(() => undefined);
-		return () => {
-			active = false;
-		};
+		return () => controller.abort();
 	}, [passkeySupported]);
 
 	/**

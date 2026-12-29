@@ -193,13 +193,21 @@ describe("UserDetailPanel", () => {
 		expect(await screen.findByText("角色 1")).toBeInTheDocument();
 		expect(
 			adminMinecraftProfileServiceMock.listByUserPage,
-		).toHaveBeenCalledWith(7, { after_id: undefined, limit: 5 });
+		).toHaveBeenCalledWith(
+			7,
+			{ after_id: undefined, limit: 5 },
+			expect.any(AbortSignal),
+		);
 		fireEvent.click(screen.getByRole("button", { name: "下一页" }));
 
 		expect(await screen.findByText("角色 6")).toBeInTheDocument();
 		expect(
 			adminMinecraftProfileServiceMock.listByUserPage,
-		).toHaveBeenLastCalledWith(7, { after_id: 5, limit: 5 });
+		).toHaveBeenLastCalledWith(
+			7,
+			{ after_id: 5, limit: 5 },
+			expect.any(AbortSignal),
+		);
 		expect(screen.getByText("共 6 条 · 第 2 / 2 页")).toBeInTheDocument();
 	});
 
@@ -252,9 +260,11 @@ describe("UserDetailPanel", () => {
 		).not.toBeInTheDocument();
 		expect(adminMinecraftProfileServiceMock.listTextures).toHaveBeenCalledWith(
 			"profile-one",
+			expect.any(AbortSignal),
 		);
 		expect(adminMinecraftProfileServiceMock.listTextures).toHaveBeenCalledWith(
 			"profile-two",
+			expect.any(AbortSignal),
 		);
 	});
 
@@ -349,7 +359,11 @@ describe("UserDetailPanel", () => {
 		expect(await screen.findByText("角色 5")).toBeInTheDocument();
 		expect(
 			adminMinecraftProfileServiceMock.listByUserPage,
-		).toHaveBeenLastCalledWith(7, { after_id: undefined, limit: 5 });
+		).toHaveBeenLastCalledWith(
+			7,
+			{ after_id: undefined, limit: 5 },
+			expect.any(AbortSignal),
+		);
 		expect(screen.getByText("共 5 条 · 第 1 / 1 页")).toBeInTheDocument();
 	});
 

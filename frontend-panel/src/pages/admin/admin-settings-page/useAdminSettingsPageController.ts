@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { adminSettingsCategoryPath } from "@/router/routePaths";
 import { adminConfigService } from "@/services/adminService";
+import { isRequestCanceled } from "@/services/http";
 import type {
 	ConfigSchemaItem,
 	SystemConfig,
@@ -97,16 +98,19 @@ const initialAdminSettingsState: AdminSettingsState = {
 	testEmailTarget: "",
 };
 
-async function loadAllConfigs() {
+async function loadAllConfigs(signal?: AbortSignal) {
 	const items: SystemConfig[] = [];
 	let cursor: SystemConfigPage["next_cursor"] | undefined;
 	let latestPage: SystemConfigPage | null = null;
 
 	do {
-		latestPage = await adminConfigService.list({
-			limit: CONFIG_PAGE_SIZE,
-			after_id: cursor?.id,
-		});
+		latestPage = await adminConfigService.list(
+			{
+				limit: CONFIG_PAGE_SIZE,
+				after_id: cursor?.id,
+			},
+			signal,
+		);
 		items.push(...latestPage.items);
 		cursor = latestPage.next_cursor;
 	} while (cursor);
@@ -241,10 +245,11 @@ export function useAdminSettingsPageController() {
 
 	useEffect(() => {
 		let cancelled = false;
+		const controller = new AbortController();
 		Promise.all([
-			loadAllConfigs(),
-			adminConfigService.schema(),
-			adminConfigService.templateVariables(),
+			loadAllConfigs(controller.signal),
+			adminConfigService.schema(controller.signal),
+			adminConfigService.templateVariables(controller.signal),
 		])
 			.then(([configs, nextSchema, nextTemplateVariableGroups]) => {
 				if (cancelled) return;
@@ -256,7 +261,7 @@ export function useAdminSettingsPageController() {
 				});
 			})
 			.catch((nextError: unknown) => {
-				if (cancelled) return;
+				if (cancelled || isRequestCanceled(nextError)) return;
 				toast.error(formatError(nextError));
 			})
 			.finally(() => {
@@ -264,6 +269,7 @@ export function useAdminSettingsPageController() {
 			});
 		return () => {
 			cancelled = true;
+			controller.abort();
 		};
 	}, []);
 

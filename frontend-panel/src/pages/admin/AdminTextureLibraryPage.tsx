@@ -100,13 +100,22 @@ export default function AdminTextureLibraryPage() {
 	usePageTitle(t("admin.textureLibraryPage.title"));
 
 	const loadTagPage = useCallback(
-		async ({ cursor }: { cursor: TagCursor | null }) => {
-			const page = await adminTextureLibraryService.listTags({
-				limit: pageSize,
-				after_sort_order: cursor?.sort_order,
-				after_name: cursor?.name,
-				after_id: cursor?.id,
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: TagCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await adminTextureLibraryService.listTags(
+				{
+					limit: pageSize,
+					after_sort_order: cursor?.sort_order,
+					after_name: cursor?.name,
+					after_id: cursor?.id,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,

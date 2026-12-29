@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PublicTextureLibraryPage from "@/pages/public-texture-library/PublicTextureLibraryPage";
 import { useAuthStore } from "@/stores/authStore";
+import { textureTagStore } from "@/stores/textureTagStore";
 import type {
 	MinecraftWardrobeTextureMetadata,
 	PublicTextureLibraryPage as PublicTextureLibraryPageData,
@@ -173,6 +174,7 @@ async function renderPage() {
 describe("PublicTextureLibraryPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		textureTagStore.clearPublicTextureTagPages();
 		useAuthStore.getState().clear();
 		authServiceMock.me.mockRejectedValue(new Error("unauthenticated"));
 		yggdrasilServiceMock.listPublicTextureLibraryTextures.mockResolvedValue(
@@ -202,16 +204,19 @@ describe("PublicTextureLibraryPage", () => {
 
 		expect(
 			yggdrasilServiceMock.listPublicTextureLibraryTextures,
-		).toHaveBeenCalledWith({
-			after_id: undefined,
-			after_updated_at: undefined,
-			limit: 12,
-			after_rank: undefined,
-			q: undefined,
-			tag_ids: undefined,
-			tag_search_method: undefined,
-			texture_type: undefined,
-		});
+		).toHaveBeenCalledWith(
+			{
+				after_id: undefined,
+				after_updated_at: undefined,
+				limit: 12,
+				after_rank: undefined,
+				q: undefined,
+				tag_ids: undefined,
+				tag_search_method: undefined,
+				texture_type: undefined,
+			},
+			expect.any(AbortSignal),
+		);
 		expect(
 			yggdrasilServiceMock.listPublicTextureLibraryTags,
 		).not.toHaveBeenCalled();
@@ -253,16 +258,19 @@ describe("PublicTextureLibraryPage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listPublicTextureLibraryTextures,
-			).toHaveBeenLastCalledWith({
-				after_id: undefined,
-				after_updated_at: undefined,
-				limit: 12,
-				after_rank: undefined,
-				q: "nj",
-				tag_ids: undefined,
-				tag_search_method: undefined,
-				texture_type: undefined,
-			});
+			).toHaveBeenLastCalledWith(
+				{
+					after_id: undefined,
+					after_updated_at: undefined,
+					limit: 12,
+					after_rank: undefined,
+					q: "nj",
+					tag_ids: undefined,
+					tag_search_method: undefined,
+					texture_type: undefined,
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		expect(
 			yggdrasilServiceMock.listPublicTextureLibraryTags,
@@ -286,6 +294,7 @@ describe("PublicTextureLibraryPage", () => {
 				yggdrasilServiceMock.listPublicTextureLibraryTextures,
 			).toHaveBeenLastCalledWith(
 				expect.objectContaining({ after_rank: undefined, q: "slim" }),
+				expect.any(AbortSignal),
 			);
 		});
 
@@ -302,6 +311,7 @@ describe("PublicTextureLibraryPage", () => {
 					after_updated_at: "2026-06-15T00:00:00Z",
 					q: "slim",
 				}),
+				expect.any(AbortSignal),
 			);
 		});
 	});
@@ -316,29 +326,35 @@ describe("PublicTextureLibraryPage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listPublicTextureLibraryTags,
-			).toHaveBeenCalledWith({
-				after_id: undefined,
-				after_name: undefined,
-				after_sort_order: undefined,
-				limit: 30,
-				keyword: undefined,
-			});
+			).toHaveBeenCalledWith(
+				{
+					after_id: undefined,
+					after_name: undefined,
+					after_sort_order: undefined,
+					limit: 30,
+					keyword: undefined,
+				},
+				expect.any(AbortSignal),
+			);
 		});
 		fireEvent.click(screen.getByRole("checkbox", { name: /Featured/ }));
 
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listPublicTextureLibraryTextures,
-			).toHaveBeenLastCalledWith({
-				after_id: undefined,
-				after_updated_at: undefined,
-				limit: 12,
-				after_rank: undefined,
-				q: undefined,
-				tag_ids: [3],
-				tag_search_method: "all",
-				texture_type: undefined,
-			});
+			).toHaveBeenLastCalledWith(
+				{
+					after_id: undefined,
+					after_updated_at: undefined,
+					limit: 12,
+					after_rank: undefined,
+					q: undefined,
+					tag_ids: [3],
+					tag_search_method: "all",
+					texture_type: undefined,
+				},
+				expect.any(AbortSignal),
+			);
 		});
 
 		fireEvent.click(
@@ -347,16 +363,19 @@ describe("PublicTextureLibraryPage", () => {
 		await waitFor(() => {
 			expect(
 				yggdrasilServiceMock.listPublicTextureLibraryTextures,
-			).toHaveBeenLastCalledWith({
-				after_id: undefined,
-				after_updated_at: undefined,
-				limit: 12,
-				after_rank: undefined,
-				q: undefined,
-				tag_ids: [3],
-				tag_search_method: "any",
-				texture_type: undefined,
-			});
+			).toHaveBeenLastCalledWith(
+				{
+					after_id: undefined,
+					after_updated_at: undefined,
+					limit: 12,
+					after_rank: undefined,
+					q: undefined,
+					tag_ids: [3],
+					tag_search_method: "any",
+					texture_type: undefined,
+				},
+				expect.any(AbortSignal),
+			);
 		});
 	});
 
@@ -376,6 +395,7 @@ describe("PublicTextureLibraryPage", () => {
 				yggdrasilServiceMock.listPublicTextureLibraryTextures,
 			).toHaveBeenLastCalledWith(
 				expect.objectContaining({ texture_type: "cape" }),
+				expect.any(AbortSignal),
 			);
 		});
 	});

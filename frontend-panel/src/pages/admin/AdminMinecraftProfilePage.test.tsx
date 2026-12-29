@@ -8,6 +8,7 @@ import {
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminMinecraftProfilePage from "@/pages/admin/AdminMinecraftProfilePage";
+import { adminLookupResource } from "@/services/adminLookupResource";
 
 const toastMock = vi.hoisted(() => ({
 	error: vi.fn(),
@@ -158,6 +159,7 @@ function renderPage(
 describe("AdminMinecraftProfilePage rename workflow", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		adminLookupResource.invalidateAll();
 		adminMinecraftProfileServiceMock.get.mockResolvedValue(baseProfile);
 		adminMinecraftProfileServiceMock.listTextures.mockResolvedValue([]);
 		adminUserServiceMock.get.mockResolvedValue(ownerUser);
@@ -232,7 +234,10 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		renderPage();
 
 		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
-		expect(adminUserServiceMock.get).toHaveBeenCalledWith(1);
+		expect(adminUserServiceMock.get).toHaveBeenCalledWith(
+			1,
+			expect.any(AbortSignal),
+		);
 		expect(
 			document.querySelector('img[src*="/api/v1/admin/avatars/users/1/512"]'),
 		).toBeInTheDocument();

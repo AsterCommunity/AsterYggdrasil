@@ -66,13 +66,16 @@ type AuditEntityTypeFilter = "__all__" | AuditEntityType;
 type AuditCursor = { id: number; value: string };
 
 type AuditLogPageProps = {
-	list: (query: {
-		action?: string;
-		after_created_at?: string;
-		after_id?: number;
-		entity_type?: AuditEntityType;
-		limit: number;
-	}) => Promise<AuditLogPageData>;
+	list: (
+		query: {
+			action?: string;
+			after_created_at?: string;
+			after_id?: number;
+			entity_type?: AuditEntityType;
+			limit: number;
+		},
+		signal: AbortSignal,
+	) => Promise<AuditLogPageData>;
 	/** Downloads the entries the filters match as a CSV file; no button without it. */
 	exportCsv?: (filters: {
 		action?: string;
@@ -120,15 +123,24 @@ export function AuditLogPage({
 	} = query;
 
 	const loadAuditPage = useCallback(
-		async ({ cursor }: { cursor: AuditCursor | null }) => {
-			const page = await list({
-				action: actionFilter || undefined,
-				after_created_at: cursor?.value,
-				after_id: cursor?.id,
-				entity_type:
-					entityTypeFilter === "__all__" ? undefined : entityTypeFilter,
-				limit: pageSize,
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: AuditCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await list(
+				{
+					action: actionFilter || undefined,
+					after_created_at: cursor?.value,
+					after_id: cursor?.id,
+					entity_type:
+						entityTypeFilter === "__all__" ? undefined : entityTypeFilter,
+					limit: pageSize,
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,

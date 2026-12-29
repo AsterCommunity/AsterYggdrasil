@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isRequestCanceled } from "@/services/http";
 import { TEXTURE_TAG_PAGE_SIZE } from "@/services/yggdrasilService";
 import type { MinecraftTextureTagInfo } from "@/types/api";
 
@@ -14,13 +15,16 @@ type TextureTagCursor = {
 	sort_order: number;
 };
 
-type TextureTagPageLoader = (params: {
-	after_id?: number;
-	after_name?: string;
-	after_sort_order?: number;
-	keyword?: string;
-	limit: number;
-}) => Promise<TextureTagPage>;
+type TextureTagPageLoader = (
+	params: {
+		after_id?: number;
+		after_name?: string;
+		after_sort_order?: number;
+		keyword?: string;
+		limit: number;
+	},
+	signal: AbortSignal,
+) => Promise<TextureTagPage>;
 
 export function useTextureTagPager({
 	loadPage,
@@ -39,6 +43,8 @@ export function useTextureTagPager({
 	const onErrorRef = useRef(onError);
 	const retainedTagIdsRef = useRef(retainedTagIds);
 	const ensuredKeywordRef = useRef<string | null>(null);
+	const generationRef = useRef(0);
+	const abortControllerRef = useRef<AbortController | null>(null);
 	const hasMore = nextCursor !== null;
 
 	useEffect(() => {
@@ -53,6 +59,15 @@ export function useTextureTagPager({
 		retainedTagIdsRef.current = retainedTagIds;
 	}, [retainedTagIds]);
 
+	useEffect(
+		() => () => {
+			generationRef.current += 1;
+			abortControllerRef.current?.abort();
+			abortControllerRef.current = null;
+		},
+		[],
+	);
+
 	const load = useCallback(
 		async (
 			params: {
@@ -66,15 +81,23 @@ export function useTextureTagPager({
 			if (!params.append && cursor === null) {
 				ensuredKeywordRef.current = nextKeyword;
 			}
+			const generation = ++generationRef.current;
+			abortControllerRef.current?.abort();
+			const controller = new AbortController();
+			abortControllerRef.current = controller;
 			setLoading(true);
 			try {
-				const page = await loadPageRef.current({
-					limit: TEXTURE_TAG_PAGE_SIZE,
-					keyword: nextKeyword || undefined,
-					after_sort_order: cursor?.sort_order,
-					after_name: cursor?.name,
-					after_id: cursor?.id,
-				});
+				const page = await loadPageRef.current(
+					{
+						limit: TEXTURE_TAG_PAGE_SIZE,
+						keyword: nextKeyword || undefined,
+						after_sort_order: cursor?.sort_order,
+						after_name: cursor?.name,
+						after_id: cursor?.id,
+					},
+					controller.signal,
+				);
+				if (generation !== generationRef.current) return;
 				setTags((current) => {
 					if (params.append) {
 						return mergeTextureTags(current, page.items);
@@ -87,9 +110,17 @@ export function useTextureTagPager({
 				});
 				setNextCursor(page.next_cursor ?? null);
 			} catch (error) {
+				if (generation !== generationRef.current || isRequestCanceled(error)) {
+					return;
+				}
 				onErrorRef.current(error);
 			} finally {
-				setLoading(false);
+				if (generation === generationRef.current) {
+					if (abortControllerRef.current === controller) {
+						abortControllerRef.current = null;
+					}
+					setLoading(false);
+				}
 			}
 		},
 		[keyword],

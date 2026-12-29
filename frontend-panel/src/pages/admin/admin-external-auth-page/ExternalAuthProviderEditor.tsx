@@ -22,6 +22,7 @@ import { usePageTitle } from "@/hooks/usePageTitle";
 import { adminReturnPathGuards, useAdminReturnTo } from "@/router/returnTo";
 import { adminPaths } from "@/router/routePaths";
 import { adminExternalAuthService } from "@/services/adminService";
+import { isRequestCanceled } from "@/services/http";
 import type {
 	AdminExternalAuthProviderInfo,
 	ExternalAuthKind,
@@ -121,6 +122,7 @@ export function ExternalAuthProviderEditor({
 
 	useEffect(() => {
 		let cancelled = false;
+		const controller = new AbortController();
 		setLoading(true);
 		setNotFound(false);
 		setTestResult(null);
@@ -132,8 +134,8 @@ export function ExternalAuthProviderEditor({
 			try {
 				if (mode === "edit" && providerId != null) {
 					const [kinds, item] = await Promise.all([
-						adminExternalAuthService.kinds(),
-						adminExternalAuthService.get(providerId),
+						adminExternalAuthService.kinds(controller.signal),
+						adminExternalAuthService.get(providerId, controller.signal),
 					]);
 					if (cancelled) return;
 					setProviderKinds(sortExternalAuthProviderKinds(kinds));
@@ -143,7 +145,7 @@ export function ExternalAuthProviderEditor({
 					setInitialFormJson(JSON.stringify(nextForm));
 				} else {
 					const kinds = sortExternalAuthProviderKinds(
-						await adminExternalAuthService.kinds(),
+						await adminExternalAuthService.kinds(controller.signal),
 					);
 					if (cancelled) return;
 					setProviderKinds(kinds);
@@ -153,7 +155,7 @@ export function ExternalAuthProviderEditor({
 					setInitialFormJson(JSON.stringify(nextForm));
 				}
 			} catch (error) {
-				if (cancelled) return;
+				if (cancelled || isRequestCanceled(error)) return;
 				handleApiError(error);
 				setNotFound(true);
 			} finally {
@@ -163,6 +165,7 @@ export function ExternalAuthProviderEditor({
 		void load();
 		return () => {
 			cancelled = true;
+			controller.abort();
 		};
 	}, [mode, providerId]);
 

@@ -1,5 +1,6 @@
 import { withQuery } from "@/lib/query";
 import { forgetRecentSignIn, recordRecentSignIn } from "@/lib/recentSignIn";
+import { ResourceCache } from "@/lib/resourceCache";
 import type {
 	ActivateAccountRequest,
 	AuthSessionInfo,
@@ -47,21 +48,31 @@ type RevokeAuthSessionPath = OperationPath<"revoke_auth_session">;
 
 type CachedRequestOptions = {
 	force?: boolean;
+	signal?: AbortSignal;
 };
 
 export type { PasskeyInfo };
 
-let cachedMe: AuthUserInfo | null = null;
-let pendingMeRequest: Promise<AuthUserInfo> | null = null;
-let meCacheSerial = 0;
+// Session-scoped caches: never persisted; invalidated explicitly when the
+// session or a profile/passkey mutation changes what they describe.
+const authCaches = {
+	me: new ResourceCache<AuthUserInfo>({
+		maxEntries: 8,
+		ttlMs: Number.POSITIVE_INFINITY,
+	}),
+	passkeys: new ResourceCache<PasskeyInfo[]>({
+		maxEntries: 8,
+		ttlMs: Number.POSITIVE_INFINITY,
+	}),
+	sessions: new ResourceCache<AuthSessionInfo[]>({
+		maxEntries: 8,
+		ttlMs: Number.POSITIVE_INFINITY,
+	}),
+};
 
-let cachedSessions: AuthSessionInfo[] | null = null;
-let pendingSessionsRequest: Promise<AuthSessionInfo[]> | null = null;
-let sessionsCacheSerial = 0;
-
-let cachedPasskeys: PasskeyInfo[] | null = null;
-let pendingPasskeysRequest: Promise<PasskeyInfo[]> | null = null;
-let passkeysCacheSerial = 0;
+function abortError() {
+	return new DOMException("Aborted", "AbortError");
+}
 
 function cloneProfile(profile: UserProfileInfo): UserProfileInfo {
 	return {
@@ -85,34 +96,16 @@ function clonePasskeys(passkeys: PasskeyInfo[]) {
 	return passkeys.map((passkey) => ({ ...passkey }));
 }
 
-function primeMeCache(user: AuthUserInfo) {
-	cachedMe = cloneUser(user);
-}
-
-function primeSessionsCache(sessions: AuthSessionInfo[]) {
-	cachedSessions = cloneSessions(sessions);
-}
-
-function primePasskeysCache(passkeys: PasskeyInfo[]) {
-	cachedPasskeys = clonePasskeys(passkeys);
-}
-
 export function invalidateMeCache() {
-	cachedMe = null;
-	pendingMeRequest = null;
-	meCacheSerial += 1;
+	authCaches.me.invalidate("me");
 }
 
 export function invalidateSessionsCache() {
-	cachedSessions = null;
-	pendingSessionsRequest = null;
-	sessionsCacheSerial += 1;
+	authCaches.sessions.invalidate("sessions");
 }
 
 export function invalidatePasskeysCache() {
-	cachedPasskeys = null;
-	pendingPasskeysRequest = null;
-	passkeysCacheSerial += 1;
+	authCaches.passkeys.invalidate("passkeys");
 }
 
 export function invalidateAuthServiceCaches() {
@@ -124,136 +117,107 @@ export function invalidateAuthServiceCaches() {
 	invalidatePasskeysCache();
 }
 
-function me(options?: CachedRequestOptions) {
-	const force = options?.force ?? false;
-	if (!force && cachedMe !== null) {
-		return Promise.resolve(cloneUser(cachedMe));
-	}
-	if (!force && pendingMeRequest !== null) {
-		return pendingMeRequest.then(cloneUser);
-	}
-
-	const requestSerial = ++meCacheSerial;
-	const request = api
-		.get<CurrentUserInfo>("/auth/me")
-		.then((answer) => {
-			// The recent window is the session's, measured as it arrives; only the account is cached.
-			const { now, recent_until, ...user } = answer;
-			if (requestSerial === meCacheSerial) {
+function me(options: CachedRequestOptions = {}) {
+	const { force = false, signal } = options;
+	return authCaches.me
+		.load(
+			"me",
+			async (requestSignal) => {
+				const answer = await api.get<CurrentUserInfo>("/auth/me", {
+					signal: requestSignal,
+				});
+				if (requestSignal.aborted) throw abortError();
+				// The recent window is the session's, measured as it arrives; only the account is cached.
+				const { now, recent_until, ...user } = answer;
 				recordRecentSignIn({ now, recent_until });
-				primeMeCache(user);
-			}
-			return cloneUser(user);
-		})
-		.finally(() => {
-			if (pendingMeRequest === request) {
-				pendingMeRequest = null;
-			}
-		});
-	pendingMeRequest = request;
-	return request.then(cloneUser);
+				return cloneUser(user);
+			},
+			{ force, signal },
+		)
+		.then(cloneUser);
 }
 
-function sessions(options?: CachedRequestOptions) {
-	const force = options?.force ?? false;
-	if (!force && cachedSessions !== null) {
-		return Promise.resolve(cloneSessions(cachedSessions));
-	}
-	if (!force && pendingSessionsRequest !== null) {
-		return pendingSessionsRequest.then(cloneSessions);
-	}
-
-	const requestSerial = ++sessionsCacheSerial;
-	const request = api
-		.get<AuthSessionPage>(withQuery("/auth/sessions", { limit: 50 }))
-		.then((page) => {
-			const nextSessions = page.items;
-			if (requestSerial === sessionsCacheSerial) {
-				primeSessionsCache(nextSessions);
-			}
-			return cloneSessions(nextSessions);
-		})
-		.finally(() => {
-			if (pendingSessionsRequest === request) {
-				pendingSessionsRequest = null;
-			}
-		});
-	pendingSessionsRequest = request;
-	return request.then(cloneSessions);
+function sessions(options: CachedRequestOptions = {}) {
+	const { force = false, signal } = options;
+	return authCaches.sessions
+		.load(
+			"sessions",
+			async (requestSignal) => {
+				const page = await api.get<AuthSessionPage>(
+					withQuery("/auth/sessions", { limit: 50 }),
+					{ signal: requestSignal },
+				);
+				if (requestSignal.aborted) throw abortError();
+				return cloneSessions(page.items);
+			},
+			{ force, signal },
+		)
+		.then(cloneSessions);
 }
 
-function sessionsPage(params: AuthSessionQuery = {}) {
-	return api.get<AuthSessionPage>(
-		withQuery("/auth/sessions", {
-			limit: params.limit,
-			after_last_seen_at: params.after_last_seen_at,
-			after_id: params.after_id,
-		}),
-	);
+function sessionsPage(params: AuthSessionQuery = {}, signal?: AbortSignal) {
+	const url = withQuery("/auth/sessions", {
+		limit: params.limit,
+		after_last_seen_at: params.after_last_seen_at,
+		after_id: params.after_id,
+	});
+	return signal
+		? api.get<AuthSessionPage>(url, { signal })
+		: api.get<AuthSessionPage>(url);
 }
 
-function listPasskeys(options?: CachedRequestOptions) {
-	const force = options?.force ?? false;
-	if (!force && cachedPasskeys !== null) {
-		return Promise.resolve(clonePasskeys(cachedPasskeys));
-	}
-	if (!force && pendingPasskeysRequest !== null) {
-		return pendingPasskeysRequest.then(clonePasskeys);
-	}
-
-	const requestSerial = ++passkeysCacheSerial;
-	const request = api
-		.get<PasskeyPage>(withQuery("/auth/passkeys", { limit: 20 }))
-		.then((page) => {
-			const passkeys = page.items;
-			if (requestSerial === passkeysCacheSerial) {
-				primePasskeysCache(passkeys);
-			}
-			return clonePasskeys(passkeys);
-		})
-		.finally(() => {
-			if (pendingPasskeysRequest === request) {
-				pendingPasskeysRequest = null;
-			}
-		});
-	pendingPasskeysRequest = request;
-	return request.then(clonePasskeys);
+function listPasskeys(options: CachedRequestOptions = {}) {
+	const { force = false, signal } = options;
+	return authCaches.passkeys
+		.load(
+			"passkeys",
+			async (requestSignal) => {
+				const page = await api.get<PasskeyPage>(
+					withQuery("/auth/passkeys", { limit: 20 }),
+					{ signal: requestSignal },
+				);
+				if (requestSignal.aborted) throw abortError();
+				return clonePasskeys(page.items);
+			},
+			{ force, signal },
+		)
+		.then(clonePasskeys);
 }
 
-function listPasskeysPage(params: PasskeyQuery = {}) {
-	return api.get<PasskeyPage>(
-		withQuery("/auth/passkeys", {
-			limit: params.limit,
-			after_created_at: params.after_created_at,
-			after_id: params.after_id,
-		}),
-	);
+function listPasskeysPage(params: PasskeyQuery = {}, signal?: AbortSignal) {
+	const url = withQuery("/auth/passkeys", {
+		limit: params.limit,
+		after_created_at: params.after_created_at,
+		after_id: params.after_id,
+	});
+	return signal
+		? api.get<PasskeyPage>(url, { signal })
+		: api.get<PasskeyPage>(url);
+}
+
+function updateCachedPasskeys(
+	updater: (current: PasskeyInfo[]) => PasskeyInfo[],
+) {
+	if (!authCaches.passkeys.update("passkeys", updater)) {
+		invalidatePasskeysCache();
+	}
 }
 
 function upsertCachedPasskey(passkey: PasskeyInfo) {
-	pendingPasskeysRequest = null;
-	passkeysCacheSerial += 1;
-	if (cachedPasskeys === null) return;
-	cachedPasskeys = [
+	updateCachedPasskeys((current) => [
 		{ ...passkey },
-		...cachedPasskeys.filter((item) => item.id !== passkey.id),
-	];
+		...current.filter((item) => item.id !== passkey.id),
+	]);
 }
 
 function replaceCachedPasskey(passkey: PasskeyInfo) {
-	pendingPasskeysRequest = null;
-	passkeysCacheSerial += 1;
-	if (cachedPasskeys === null) return;
-	cachedPasskeys = cachedPasskeys.map((item) =>
-		item.id === passkey.id ? { ...passkey } : item,
+	updateCachedPasskeys((current) =>
+		current.map((item) => (item.id === passkey.id ? { ...passkey } : item)),
 	);
 }
 
 function removeCachedPasskey(id: number) {
-	pendingPasskeysRequest = null;
-	passkeysCacheSerial += 1;
-	if (cachedPasskeys === null) return;
-	cachedPasskeys = cachedPasskeys.filter((item) => item.id !== id);
+	updateCachedPasskeys((current) => current.filter((item) => item.id !== id));
 }
 
 export const authService = {

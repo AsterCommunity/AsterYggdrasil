@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { handleApiError } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { adminUserGroupService } from "@/services/adminService";
 import type { UserGroupInfo } from "@/types/api";
 
@@ -61,8 +62,6 @@ function formFromGroup(group: UserGroupInfo): GroupForm {
 
 export default function AdminUserGroupsPage() {
 	const { t } = useTranslation();
-	const [groups, setGroups] = useState<UserGroupInfo[]>([]);
-	const [loading, setLoading] = useState(true);
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [editing, setEditing] = useState<UserGroupInfo | null>(null);
 	const [form, setForm] = useState<GroupForm>(EMPTY_FORM);
@@ -71,20 +70,18 @@ export default function AdminUserGroupsPage() {
 	const [deletingBusy, setDeletingBusy] = useState(false);
 	usePageTitle(t("admin.users.groups.title"));
 
-	const loadGroups = useCallback(async () => {
-		try {
-			setLoading(true);
-			setGroups(await adminUserGroupService.list());
-		} catch (error) {
-			handleApiError(error);
-		} finally {
-			setLoading(false);
-		}
-	}, []);
-
-	useEffect(() => {
-		void loadGroups();
-	}, [loadGroups]);
+	const {
+		data: groupsData,
+		loading,
+		reload: loadGroups,
+		setData: setGroups,
+	} = useResourceQuery<UserGroupInfo[]>({
+		clearOnError: true,
+		deps: [],
+		load: ({ signal }) => adminUserGroupService.list(signal),
+		onError: handleApiError,
+	});
+	const groups = groupsData ?? [];
 
 	function openCreate() {
 		setEditing(null);
@@ -120,7 +117,11 @@ export default function AdminUserGroupsPage() {
 					max_textures: maxTextures,
 				});
 				setGroups((current) =>
-					current.map((group) => (group.id === updated.id ? updated : group)),
+					current
+						? current.map((group) =>
+								group.id === updated.id ? updated : group,
+							)
+						: current,
 				);
 				toast.success(t("admin.users.groups.updated"));
 			} else {

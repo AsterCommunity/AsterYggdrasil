@@ -185,6 +185,7 @@ describe("MinecraftProfilesPage", () => {
 		await waitFor(() => {
 			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenCalledWith(
 				"profile-one",
+				expect.any(AbortSignal),
 			);
 		});
 		// The avatar strip resolves the remaining page rows through the same
@@ -192,6 +193,7 @@ describe("MinecraftProfilesPage", () => {
 		await waitFor(() => {
 			expect(yggdrasilServiceMock.listProfileTextures).toHaveBeenCalledWith(
 				"profile-two",
+				expect.any(AbortSignal),
 			);
 		});
 		expect(screen.getByTestId("minecraft-preview")).toHaveTextContent(

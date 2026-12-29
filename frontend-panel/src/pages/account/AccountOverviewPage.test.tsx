@@ -283,10 +283,13 @@ describe("AccountOverviewPage", () => {
 		expect(
 			screen.queryByText("Internal fallback reason"),
 		).not.toBeInTheDocument();
-		expect(accountServiceMock.listBans).toHaveBeenCalledWith({
-			effective_only: true,
-			limit: 8,
-		});
+		expect(accountServiceMock.listBans).toHaveBeenCalledWith(
+			{
+				effective_only: true,
+				limit: 8,
+			},
+			expect.any(AbortSignal),
+		);
 	});
 
 	it("hides the capability alert when no bans are active", async () => {

@@ -1,4 +1,5 @@
 import { withQuery } from "@/lib/query";
+import { ResourceCache } from "@/lib/resourceCache";
 import type {
 	ExternalAuthLinkDescription,
 	ExternalAuthLinkInfo,
@@ -32,15 +33,22 @@ type CachedRequestOptions = {
 	signal?: AbortSignal;
 };
 
-let cachedPublicProviders: ExternalAuthPublicProvider[] | null = null;
-let pendingPublicProvidersRequest: Promise<
-	ExternalAuthPublicProvider[]
-> | null = null;
-let publicProvidersCacheSerial = 0;
+// Session-scoped caches: never persisted; invalidated explicitly when the
+// linked providers or links change.
+const externalAuthCaches = {
+	links: new ResourceCache<ExternalAuthLinkInfo[]>({
+		maxEntries: 8,
+		ttlMs: Number.POSITIVE_INFINITY,
+	}),
+	publicProviders: new ResourceCache<ExternalAuthPublicProvider[]>({
+		maxEntries: 8,
+		ttlMs: Number.POSITIVE_INFINITY,
+	}),
+};
 
-let cachedLinks: ExternalAuthLinkInfo[] | null = null;
-let pendingLinksRequest: Promise<ExternalAuthLinkInfo[]> | null = null;
-let linksCacheSerial = 0;
+function abortError() {
+	return new DOMException("Aborted", "AbortError");
+}
 
 function clonePublicProviders(providers: ExternalAuthPublicProvider[]) {
 	return providers.map((provider) => ({ ...provider }));
@@ -64,64 +72,40 @@ function normalizeOptions(
 	return options;
 }
 
-function primePublicProvidersCache(providers: ExternalAuthPublicProvider[]) {
-	cachedPublicProviders = clonePublicProviders(providers);
-}
-
-function primeLinksCache(links: ExternalAuthLinkInfo[]) {
-	cachedLinks = cloneLinks(links);
-}
-
 export function invalidateExternalAuthProvidersCache() {
-	cachedPublicProviders = null;
-	pendingPublicProvidersRequest = null;
-	publicProvidersCacheSerial += 1;
+	externalAuthCaches.publicProviders.invalidate("providers");
 }
 
 export function invalidateExternalAuthLinksCache() {
-	cachedLinks = null;
-	pendingLinksRequest = null;
-	linksCacheSerial += 1;
+	externalAuthCaches.links.invalidate("links");
 }
 
 function removeCachedLink(id: number) {
-	pendingLinksRequest = null;
-	linksCacheSerial += 1;
-	if (cachedLinks === null) return;
-	cachedLinks = cachedLinks.filter((link) => link.id !== id);
+	if (
+		!externalAuthCaches.links.update("links", (current) =>
+			current.filter((link) => link.id !== id),
+		)
+	) {
+		invalidateExternalAuthLinksCache();
+	}
 }
 
 function listPublic(options?: AbortSignal | CachedRequestOptions) {
 	const { force = false, signal } = normalizeOptions(options);
-	if (!force && !signal && cachedPublicProviders !== null) {
-		return Promise.resolve(clonePublicProviders(cachedPublicProviders));
-	}
-	if (!force && !signal && pendingPublicProvidersRequest !== null) {
-		return pendingPublicProvidersRequest.then(clonePublicProviders);
-	}
-
-	const requestSerial = ++publicProvidersCacheSerial;
-	const request = api
-		.get<ExternalAuthPublicProviderPage>(
-			withQuery("/auth/external-auth/providers", { limit: 20 }),
-			{ signal },
+	return externalAuthCaches.publicProviders
+		.load(
+			"providers",
+			async (requestSignal) => {
+				const page = await api.get<ExternalAuthPublicProviderPage>(
+					withQuery("/auth/external-auth/providers", { limit: 20 }),
+					{ signal: requestSignal },
+				);
+				if (requestSignal.aborted) throw abortError();
+				return clonePublicProviders(page.items);
+			},
+			{ force, signal },
 		)
-		.then((page) => {
-			const providers = page.items;
-			if (!signal && requestSerial === publicProvidersCacheSerial) {
-				primePublicProvidersCache(providers);
-			}
-			return clonePublicProviders(providers);
-		})
-		.finally(() => {
-			if (pendingPublicProvidersRequest === request) {
-				pendingPublicProvidersRequest = null;
-			}
-		});
-	if (!signal) {
-		pendingPublicProvidersRequest = request;
-	}
-	return request.then(clonePublicProviders);
+		.then(clonePublicProviders);
 }
 
 function listPublicPage(
@@ -152,35 +136,20 @@ function listPublicByKindPage(
 
 function listLinks(options?: AbortSignal | CachedRequestOptions) {
 	const { force = false, signal } = normalizeOptions(options);
-	if (!force && !signal && cachedLinks !== null) {
-		return Promise.resolve(cloneLinks(cachedLinks));
-	}
-	if (!force && !signal && pendingLinksRequest !== null) {
-		return pendingLinksRequest.then(cloneLinks);
-	}
-
-	const requestSerial = ++linksCacheSerial;
-	const request = api
-		.get<ExternalAuthLinkPage>(
-			withQuery("/auth/external-auth/links", { limit: 20 }),
-			{ signal },
+	return externalAuthCaches.links
+		.load(
+			"links",
+			async (requestSignal) => {
+				const page = await api.get<ExternalAuthLinkPage>(
+					withQuery("/auth/external-auth/links", { limit: 20 }),
+					{ signal: requestSignal },
+				);
+				if (requestSignal.aborted) throw abortError();
+				return cloneLinks(page.items);
+			},
+			{ force, signal },
 		)
-		.then((page) => {
-			const links = page.items;
-			if (!signal && requestSerial === linksCacheSerial) {
-				primeLinksCache(links);
-			}
-			return cloneLinks(links);
-		})
-		.finally(() => {
-			if (pendingLinksRequest === request) {
-				pendingLinksRequest = null;
-			}
-		});
-	if (!signal) {
-		pendingLinksRequest = request;
-	}
-	return request.then(cloneLinks);
+		.then(cloneLinks);
 }
 
 function listLinksPage(

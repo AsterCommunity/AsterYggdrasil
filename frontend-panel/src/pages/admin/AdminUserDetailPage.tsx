@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 import { UserDetailPanel } from "@/components/admin/admin-users-page/UserDetailPanel";
@@ -8,9 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { getUserDisplayName } from "@/lib/user";
 import { adminReturnPathGuards, useAdminReturnTo } from "@/router/returnTo";
 import { adminPaths } from "@/router/routePaths";
+import { adminLookupResource } from "@/services/adminLookupResource";
 import { adminUserService } from "@/services/adminService";
 import { useAuthStore } from "@/stores/authStore";
 import type { AdminUserInfo, UpdateAdminUserRequest } from "@/types/api";
@@ -30,8 +32,18 @@ export default function AdminUserDetailPage() {
 	const syncCurrentUserFromAdminUser = useAuthStore(
 		(state) => state.syncCurrentUserFromAdminUser,
 	);
-	const [user, setUser] = useState<AdminUserInfo | null>(null);
-	const [loading, setLoading] = useState(true);
+	const {
+		data: user,
+		loading,
+		reload: reloadUser,
+		setData: setUser,
+	} = useResourceQuery<AdminUserInfo>({
+		clearOnError: true,
+		deps: [userId],
+		enabled: userId != null,
+		load: ({ signal }) => adminUserService.get(userId as number, signal),
+		onError: handleApiError,
+	});
 	const detailPageTitle = user
 		? getUserDisplayName(user)
 		: t("admin.users.detailTitle");
@@ -46,36 +58,16 @@ export default function AdminUserDetailPage() {
 		void navigate(backPath);
 	}, [backPath, navigate]);
 
-	const loadUser = useCallback(async () => {
-		if (userId == null) {
-			setUser(null);
-			setLoading(false);
-			return;
-		}
-		try {
-			setLoading(true);
-			setUser(await adminUserService.get(userId));
-		} catch (error) {
-			handleApiError(error);
-			setUser(null);
-		} finally {
-			setLoading(false);
-		}
-	}, [userId]);
-
-	useEffect(() => {
-		void loadUser();
-	}, [loadUser]);
-
 	async function updateUser(id: number, data: UpdateAdminUserRequest) {
 		const updated = await adminUserService.update(id, data);
 		setUser(updated);
+		adminLookupResource.invalidateUser(id);
 		syncCurrentUserFromAdminUser(updated);
 	}
 
 	async function revokeUserSessions(id: number) {
 		await adminUserService.revokeSessions(id);
-		await loadUser();
+		await reloadUser();
 	}
 
 	return (

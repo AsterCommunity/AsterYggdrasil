@@ -144,4 +144,15 @@ describe("useApiError", () => {
 
 		expect(toastError).toHaveBeenCalledWith("该邮箱已被使用");
 	});
+
+	it("does not toast canceled requests", async () => {
+		const { handleApiError } = await import("@/hooks/useApiError");
+
+		handleApiError(
+			Object.assign(new Error("canceled"), { code: "ERR_CANCELED" }),
+		);
+		handleApiError(new DOMException("Aborted", "AbortError"));
+
+		expect(toastError).not.toHaveBeenCalled();
+	});
 });

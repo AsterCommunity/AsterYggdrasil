@@ -1,11 +1,13 @@
-import { TtlPromiseCache } from "@/lib/ttlPromiseCache";
+import { ResourceCache } from "@/lib/resourceCache";
 import type { MinecraftTextureMetadata } from "@/types/api";
 
 export const PROFILE_TEXTURE_CACHE_TTL_MS = 10_000;
+const PROFILE_TEXTURE_CACHE_MAX_ENTRIES = 100;
 
-const profileTextureCache = new TtlPromiseCache<MinecraftTextureMetadata[]>(
-	PROFILE_TEXTURE_CACHE_TTL_MS,
-);
+const profileTextureCache = new ResourceCache<MinecraftTextureMetadata[]>({
+	maxEntries: PROFILE_TEXTURE_CACHE_MAX_ENTRIES,
+	ttlMs: PROFILE_TEXTURE_CACHE_TTL_MS,
+});
 
 /**
  * Cache owner for per-profile texture lookups. The profiles page resolves
@@ -13,16 +15,16 @@ const profileTextureCache = new TtlPromiseCache<MinecraftTextureMetadata[]>(
  * avatar strip repeats every UUID across page switches, so raw service calls
  * fan out into duplicate identical requests. The yggdrasil service stays a
  * pure adapter; this module is the single explicit home for profile texture
- * caching: in-flight deduplication, a short TTL, and explicit invalidation
- * plus force refresh after bind/unbind/upload mutations.
+ * caching: in-flight deduplication, a short TTL, consumer cancellation,
+ * explicit invalidation plus force refresh after bind/unbind/upload mutations.
  */
 export const profileTextureStore = {
 	getProfileTextures(
 		uuid: string,
-		loader: () => Promise<MinecraftTextureMetadata[]>,
-		options: { force?: boolean } = {},
+		loader: (signal: AbortSignal) => Promise<MinecraftTextureMetadata[]>,
+		options: { force?: boolean; signal?: AbortSignal } = {},
 	) {
-		return profileTextureCache.run(uuid, loader, Boolean(options.force));
+		return profileTextureCache.load(uuid, loader, options);
 	},
 
 	/**
@@ -31,8 +33,8 @@ export const profileTextureStore = {
 	 */
 	async getProfileSkinTextureUrl(
 		uuid: string,
-		loader: () => Promise<MinecraftTextureMetadata[]>,
-		options: { force?: boolean } = {},
+		loader: (signal: AbortSignal) => Promise<MinecraftTextureMetadata[]>,
+		options: { force?: boolean; signal?: AbortSignal } = {},
 	) {
 		const textures = await this.getProfileTextures(uuid, loader, options);
 		const skin =

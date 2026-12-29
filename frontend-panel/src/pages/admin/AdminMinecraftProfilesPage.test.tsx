@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminMinecraftProfilesPage from "@/pages/admin/AdminMinecraftProfilesPage";
+import { adminLookupResource } from "@/services/adminLookupResource";
 
 const adminMinecraftProfileServiceMock = vi.hoisted(() => ({
 	list: vi.fn(),
@@ -96,6 +97,7 @@ function renderPage() {
 describe("AdminMinecraftProfilesPage", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		adminLookupResource.invalidateAll();
 		adminMinecraftProfileServiceMock.list.mockResolvedValue({
 			items: [profile],
 			limit: 20,
@@ -118,11 +120,14 @@ describe("AdminMinecraftProfilesPage", () => {
 		).toBeInTheDocument();
 		expect(document.title).toContain("admin.minecraftProfilesPage.pageTitle");
 		expect(screen.getByText("profile-uuid")).toBeInTheDocument();
-		expect(adminMinecraftProfileServiceMock.list).toHaveBeenCalledWith({
-			limit: 20,
-			after_id: undefined,
-			query: undefined,
-		});
+		expect(adminMinecraftProfileServiceMock.list).toHaveBeenCalledWith(
+			{
+				limit: 20,
+				after_id: undefined,
+				query: undefined,
+			},
+			expect.any(AbortSignal),
+		);
 		const ownerLink = await screen.findByRole("link", {
 			name: /Owner Display/,
 		});
@@ -152,6 +157,7 @@ describe("AdminMinecraftProfilesPage", () => {
 		});
 		expect(adminMinecraftProfileServiceMock.listTextures).toHaveBeenCalledWith(
 			"profile-uuid",
+			expect.any(AbortSignal),
 		);
 	});
 
@@ -186,11 +192,14 @@ describe("AdminMinecraftProfilesPage", () => {
 		});
 
 		await waitFor(() => {
-			expect(adminMinecraftProfileServiceMock.list).toHaveBeenLastCalledWith({
-				limit: 20,
-				after_id: undefined,
-				query: "AdminOld",
-			});
+			expect(adminMinecraftProfileServiceMock.list).toHaveBeenLastCalledWith(
+				{
+					limit: 20,
+					after_id: undefined,
+					query: "AdminOld",
+				},
+				expect.any(AbortSignal),
+			);
 		});
 	});
 });

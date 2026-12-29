@@ -133,6 +133,7 @@ describe("AdminUsersPage", () => {
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ keyword: "deep-link" }),
+				expect.any(AbortSignal),
 			);
 		});
 	});
@@ -146,6 +147,7 @@ describe("AdminUsersPage", () => {
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ standing: "proven" }),
+				expect.any(AbortSignal),
 			);
 		});
 	});
@@ -168,6 +170,7 @@ describe("AdminUsersPage", () => {
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ standing: "proven" }),
+				expect.any(AbortSignal),
 			);
 		});
 
@@ -176,6 +179,7 @@ describe("AdminUsersPage", () => {
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ standing: "awaiting_activation" }),
+				expect.any(AbortSignal),
 			);
 		});
 	});
@@ -194,6 +198,7 @@ describe("AdminUsersPage", () => {
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ keyword: "typed" }),
+				expect.any(AbortSignal),
 			);
 		});
 		expect(input).toHaveValue("typed");
@@ -209,6 +214,7 @@ describe("AdminUsersPage", () => {
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ keyword: "stale" }),
+				expect.any(AbortSignal),
 			);
 		});
 
@@ -217,6 +223,7 @@ describe("AdminUsersPage", () => {
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ keyword: "external" }),
+				expect.any(AbortSignal),
 			);
 		});
 		expect(input).toHaveValue("external");
@@ -236,6 +243,7 @@ describe("AdminUsersPage", () => {
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ keyword: "external" }),
+				expect.any(AbortSignal),
 			);
 		});
 		// Let the debounce window fully elapse before judging: a regression
@@ -266,6 +274,7 @@ describe("AdminUsersPage", () => {
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ keyword: "alice" }),
+				expect.any(AbortSignal),
 			);
 		});
 		// The URL keyword serializes trimmed, but the commit must not be
@@ -305,6 +314,7 @@ describe("AdminUsersPage", () => {
 		await waitFor(() => {
 			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
 				expect.objectContaining({ keyword: "external" }),
+				expect.any(AbortSignal),
 			);
 		});
 		expect(input).toHaveValue("external");

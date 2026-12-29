@@ -13,6 +13,7 @@ import {
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { TextureTagPickerList } from "@/components/yggdrasil/TextureTagList";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import type {
 	MinecraftTextureTagInfo,
 	MinecraftWardrobeTextureMetadata,
@@ -174,11 +175,12 @@ function WardrobeEditTagSelector({
 }) {
 	const { t } = useTranslation();
 	const hasQuery = query.trim().length > 0;
+	const debouncedQuery = useDebouncedValue(query.trim(), 180);
 	// The dialog stays mounted while closed (keepMounted), so this effect
 	// keeps running after close. Reading the parent handler through a ref
-	// keeps the debounce keyed only to this dialog's own query: otherwise
-	// every list-level search (new handler identity) would re-arm the timer
-	// and write this dialog's empty query back into the list's keyword.
+	// keeps the debounce keyed only to this dialog's own query; otherwise
+	// every list-level search (a new handler identity) would write this
+	// dialog's empty query back into the list's keyword.
 	const onSearchQueryChangeRef = useRef(onSearchQueryChange);
 	useEffect(() => {
 		onSearchQueryChangeRef.current = onSearchQueryChange;
@@ -187,11 +189,8 @@ function WardrobeEditTagSelector({
 	// Debounces only the dialog's own query changes; the latest handler is
 	// invoked through the ref instead of appearing in the dependency array.
 	useEffect(() => {
-		const timer = window.setTimeout(() => {
-			onSearchQueryChangeRef.current(query.trim());
-		}, 180);
-		return () => window.clearTimeout(timer);
-	}, [query]);
+		onSearchQueryChangeRef.current(debouncedQuery);
+	}, [debouncedQuery]);
 
 	return (
 		<div className="grid gap-1.5">

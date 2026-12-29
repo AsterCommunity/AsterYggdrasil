@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon, type IconName } from "@/components/ui/icon";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services/authService";
+import { isRequestCanceled } from "@/services/http";
 import type { AuthUserInfo } from "@/types/api";
 import type { AccountSettingsTab } from "./useAccountSettingsPageController";
 
@@ -14,24 +15,28 @@ export function SecuritySummaryCard({
 	user: AuthUserInfo;
 }) {
 	const { t } = useTranslation();
-	const [counts, setCounts] = useState({ passkeys: 0, sessions: 0 });
-
-	useEffect(() => {
-		let cancelled = false;
-		void Promise.all([
-			authService.listPasskeysPage({ limit: 1 }).catch(() => ({ total: 0 })),
-			authService.sessionsPage({ limit: 1 }).catch(() => ({ total: 0 })),
-		]).then(([passkeyPage, sessionPage]) => {
-			if (cancelled) return;
-			setCounts({
-				passkeys: passkeyPage.total,
-				sessions: sessionPage.total,
-			});
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, []);
+	const { data: countsData } = useResourceQuery<{
+		passkeys: number;
+		sessions: number;
+	}>({
+		deps: [],
+		load: async ({ signal }) => {
+			const totalOf = async (request: Promise<{ total: number }>) => {
+				try {
+					return (await request).total;
+				} catch (error) {
+					if (isRequestCanceled(error)) throw error;
+					return 0;
+				}
+			};
+			const [passkeys, sessions] = await Promise.all([
+				totalOf(authService.listPasskeysPage({ limit: 1 }, signal)),
+				totalOf(authService.sessionsPage({ limit: 1 }, signal)),
+			]);
+			return { passkeys, sessions };
+		},
+	});
+	const counts = countsData ?? { passkeys: 0, sessions: 0 };
 
 	const hasPassword = user.has_password ?? true;
 	const emailProven = user.email_standing === "proven";

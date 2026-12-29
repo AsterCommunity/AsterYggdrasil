@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ActivityTrendChart } from "@/components/admin/admin-overview-page/OverviewTrendChartContent";
@@ -10,8 +10,8 @@ import { AdminSurface } from "@/components/layout/AdminSurface";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { Icon, type IconName } from "@/components/ui/icon";
-import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import {
 	formatAuditDetail,
 	formatAuditSummary,
@@ -31,28 +31,17 @@ import type {
 
 export default function AdminOverviewPage() {
 	const { t } = useTranslation();
-	const [overview, setOverview] = useState<AdminOverview | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState<string | null>(null);
+	const {
+		data: overview,
+		error,
+		loading,
+		reload,
+	} = useResourceQuery<AdminOverview>({
+		deps: [],
+		load: ({ signal }) => adminOverviewService.get(signal),
+	});
 
 	usePageTitle(t("admin.overview.title"));
-
-	const load = useCallback(async () => {
-		setLoading(true);
-		setError(null);
-		try {
-			const nextOverview = await adminOverviewService.get();
-			setOverview(nextOverview);
-		} catch (nextError) {
-			setError(getApiErrorMessage(nextError));
-		} finally {
-			setLoading(false);
-		}
-	}, []);
-
-	useEffect(() => {
-		void load();
-	}, [load]);
 
 	return (
 		<AppPageShell className="gap-5">
@@ -60,14 +49,14 @@ export default function AdminOverviewPage() {
 				title={t("admin.overview.title")}
 				description={t("admin.overview.description")}
 				actions={
-					<RefreshButton loading={loading} onClick={() => void load()} />
+					<RefreshButton loading={loading} onClick={() => void reload()} />
 				}
 			/>
 			<SystemHealthBanner
 				error={error}
 				health={overview?.system_health}
 				loading={loading}
-				onRetry={() => void load()}
+				onRetry={() => void reload()}
 			/>
 			<SummaryGrid summary={overview?.summary} loading={loading} />
 			<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">

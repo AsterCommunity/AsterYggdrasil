@@ -273,15 +273,18 @@ describe("AdminTextureLibraryTexturesPage", () => {
 
 		await screen.findByText("Review Skin");
 
-		expect(adminTextureLibraryServiceMock.listTextures).toHaveBeenCalledWith({
-			after_id: undefined,
-			after_updated_at: undefined,
-			keyword: undefined,
-			library_status: "pending_review",
-			limit: 20,
-			published: false,
-			texture_type: undefined,
-		});
+		expect(adminTextureLibraryServiceMock.listTextures).toHaveBeenCalledWith(
+			{
+				after_id: undefined,
+				after_updated_at: undefined,
+				keyword: undefined,
+				library_status: "pending_review",
+				limit: 20,
+				published: false,
+				texture_type: undefined,
+			},
+			expect.any(AbortSignal),
+		);
 		expect(
 			screen.getByText(
 				"admin.textureLibraryTexturesPage.libraryStatus.pending_review",
@@ -435,7 +438,10 @@ describe("AdminTextureLibraryTexturesPage", () => {
 		renderDetailRoute("12");
 
 		await screen.findByRole("heading", { level: 1, name: "Detail Skin" });
-		expect(adminTextureLibraryServiceMock.getTexture).toHaveBeenCalledWith(12);
+		expect(adminTextureLibraryServiceMock.getTexture).toHaveBeenCalledWith(
+			12,
+			expect.any(AbortSignal),
+		);
 		expect(adminTextureLibraryServiceMock.listTextures).not.toHaveBeenCalled();
 		expect(screen.getByText("1.5 KiB")).toBeInTheDocument();
 		expect(screen.getAllByText("Detail Skin")).toHaveLength(1);

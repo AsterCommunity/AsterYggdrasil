@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isRequestCanceled } from "@/services/http";
 
 /**
  * Resolved source for a texture preview slot.
@@ -144,7 +145,7 @@ export function usePollingTexturePreview(
 				setState({ kind: "source", src: textureUrl });
 			} catch (error) {
 				// Our own abort: nothing to recover.
-				if (cancelled || controller.signal.aborted) return;
+				if (cancelled || isRequestCanceled(error)) return;
 				// Transient network failure: retry within the shared budget so
 				// a flaky connection does not hide a preview that already
 				// rendered (issue #40 limited retry).

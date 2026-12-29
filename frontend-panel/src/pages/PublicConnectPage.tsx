@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
@@ -8,6 +7,7 @@ import { Icon, type IconName } from "@/components/ui/icon";
 import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { cn } from "@/lib/utils";
 import {
 	accountPaths,
@@ -60,41 +60,26 @@ export default function PublicConnectPage() {
 		(state) => state.textureLibrary.enabled,
 	);
 	const { isAuthenticated, logout, user } = usePublicSession();
-	const [textures, setTextures] = useState<
-		PublicTextureLibraryTextureMetadata[]
-	>([]);
-	const [showcaseLoading, setShowcaseLoading] = useState(textureLibraryEnabled);
 	const serverName = branding.title || t("home.titleFallback");
 	const heroCopy = branding.description || t("home.heroCopy");
 
 	usePageTitle(serverName);
 
-	useEffect(() => {
-		if (!textureLibraryEnabled) {
-			setTextures([]);
-			setShowcaseLoading(false);
-			return;
-		}
-		let cancelled = false;
-		setShowcaseLoading(true);
-		yggdrasilService
-			.listPublicTextureLibraryTextures({ limit: 9 })
-			.then((page) => {
-				if (cancelled) return;
-				setTextures(page.items);
-			})
-			.catch(() => {
-				if (!cancelled) setTextures([]);
-			})
-			.finally(() => {
-				if (!cancelled) setShowcaseLoading(false);
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [textureLibraryEnabled]);
-
-	const communityTextures = textures.slice(0, 6);
+	const { data: texturesData, loading: showcaseLoading } = useResourceQuery<
+		PublicTextureLibraryTextureMetadata[]
+	>({
+		clearOnError: true,
+		deps: [textureLibraryEnabled],
+		enabled: textureLibraryEnabled,
+		load: async ({ signal }) =>
+			(
+				await yggdrasilService.listPublicTextureLibraryTextures(
+					{ limit: 9 },
+					signal,
+				)
+			).items,
+	});
+	const communityTextures = (texturesData ?? []).slice(0, 6);
 
 	return (
 		<PublicEntryShell

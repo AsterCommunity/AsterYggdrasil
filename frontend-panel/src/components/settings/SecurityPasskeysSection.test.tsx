@@ -151,11 +151,14 @@ describe("SecurityPasskeysSection", () => {
 		expect(screen.getByText("Never used")).toBeInTheDocument();
 		expect(screen.getByTitle("2026-06-01T00:00:00Z")).toBeInTheDocument();
 		expect(screen.getByTitle("2026-06-02T00:00:00Z")).toBeInTheDocument();
-		expect(authServiceMock.listPasskeysPage).toHaveBeenCalledWith({
-			after_created_at: undefined,
-			after_id: undefined,
-			limit: 20,
-		});
+		expect(authServiceMock.listPasskeysPage).toHaveBeenCalledWith(
+			{
+				after_created_at: undefined,
+				after_id: undefined,
+				limit: 20,
+			},
+			expect.any(AbortSignal),
+		);
 	});
 
 	it("shows loading state until the passkey list request settles", async () => {
@@ -184,11 +187,14 @@ describe("SecurityPasskeysSection", () => {
 
 		await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("boom"));
 		expect(screen.getByRole("button", { name: "Add passkey" })).toBeEnabled();
-		expect(authServiceMock.listPasskeysPage).toHaveBeenLastCalledWith({
-			after_created_at: undefined,
-			after_id: undefined,
-			limit: 20,
-		});
+		expect(authServiceMock.listPasskeysPage).toHaveBeenLastCalledWith(
+			{
+				after_created_at: undefined,
+				after_id: undefined,
+				limit: 20,
+			},
+			expect.any(AbortSignal),
+		);
 	});
 
 	it("creates a passkey, trims the optional name, resets to the first page, and reloads", async () => {
@@ -215,11 +221,14 @@ describe("SecurityPasskeysSection", () => {
 		);
 		expect(toastMock.success).toHaveBeenCalledWith("Passkey added");
 		await waitFor(() =>
-			expect(authServiceMock.listPasskeysPage).toHaveBeenLastCalledWith({
-				after_created_at: undefined,
-				after_id: undefined,
-				limit: 20,
-			}),
+			expect(authServiceMock.listPasskeysPage).toHaveBeenLastCalledWith(
+				{
+					after_created_at: undefined,
+					after_id: undefined,
+					limit: 20,
+				},
+				expect.any(AbortSignal),
+			),
 		);
 		expect(screen.getByPlaceholderText("Device name")).toHaveValue("");
 	});

@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -29,6 +29,7 @@ import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions"
 import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { cn } from "@/lib/utils";
 import { PublicTextureCopyDialog } from "@/pages/public-texture-library/PublicTextureCopyDialog";
 import { PublicTextureDetail } from "@/pages/public-texture-library/PublicTextureDetail";
@@ -61,10 +62,6 @@ export default function PublicTextureDetailPage() {
 		(state) => state.textureLibrary.enabled,
 	);
 	const { isAuthenticated, logout, user } = usePublicSession();
-	const [texture, setTexture] =
-		useState<PublicTextureLibraryTextureMetadata | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [error, setError] = useState<string | null>(null);
 	const [copyDialogOpen, setCopyDialogOpen] = useState(false);
 	const [reportDialogOpen, setReportDialogOpen] = useState(false);
 	const parsedTextureId = Number(textureId);
@@ -73,39 +70,28 @@ export default function PublicTextureDetailPage() {
 			? parsedTextureId
 			: null;
 	const serverName = branding.title || t("home.titleFallback");
+	const {
+		data: texture,
+		error: loadError,
+		loading,
+		reload: reloadTexture,
+	} = useResourceQuery<PublicTextureLibraryTextureMetadata>({
+		clearOnError: true,
+		deps: [textureLibraryEnabled, validTextureId],
+		enabled: textureLibraryEnabled && validTextureId !== null,
+		load: ({ signal }) =>
+			yggdrasilService.getPublicTextureLibraryTexture(
+				validTextureId as number,
+				signal,
+			),
+	});
+	const error = !textureLibraryEnabled
+		? t("library.disabledDescription")
+		: validTextureId === null
+			? t("library.detailNotFound")
+			: loadError;
 
 	usePageTitle(texture?.name ?? t("library.detailTitle"));
-
-	const loadTexture = useCallback(async () => {
-		if (!textureLibraryEnabled) {
-			setTexture(null);
-			setError(t("library.disabledDescription"));
-			setLoading(false);
-			return;
-		}
-		if (!validTextureId) {
-			setTexture(null);
-			setError(t("library.detailNotFound"));
-			setLoading(false);
-			return;
-		}
-		setLoading(true);
-		setError(null);
-		try {
-			setTexture(
-				await yggdrasilService.getPublicTextureLibraryTexture(validTextureId),
-			);
-		} catch (nextError) {
-			setTexture(null);
-			setError(getApiErrorMessage(nextError));
-		} finally {
-			setLoading(false);
-		}
-	}, [t, textureLibraryEnabled, validTextureId]);
-
-	useEffect(() => {
-		void loadTexture();
-	}, [loadTexture]);
 
 	return (
 		<PublicEntryShell
@@ -157,7 +143,7 @@ export default function PublicTextureDetailPage() {
 									<RefreshButton
 										variant="default"
 										size="default"
-										onClick={() => void loadTexture()}
+										onClick={() => void reloadTexture()}
 									/>
 									<Link
 										to={publicPaths.textureLibrary}

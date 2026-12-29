@@ -202,12 +202,21 @@ export default function AdminTasksPage() {
 	} = uiState;
 
 	const loadTaskPage = useCallback(
-		async ({ cursor }: { cursor: TaskCursor | null }) => {
-			const page = await adminTaskService.list({
-				limit: pageSize,
-				after_id: cursor?.id,
-				...(statusFilter !== "__all__" ? { status: statusFilter } : {}),
-			});
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: TaskCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await adminTaskService.list(
+				{
+					limit: pageSize,
+					after_id: cursor?.id,
+					...(statusFilter !== "__all__" ? { status: statusFilter } : {}),
+				},
+				signal,
+			);
 			return {
 				items: page.items,
 				nextCursor: page.next_cursor ?? null,
