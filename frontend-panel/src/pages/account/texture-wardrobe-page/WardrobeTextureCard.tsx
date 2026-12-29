@@ -57,9 +57,7 @@ export function WardrobeTextureCard({
 								<span className="rounded-md bg-background/80 px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground">
 									{t(`wardrobe.type.${texture.texture_type}`)}
 								</span>
-								{texture.library_status !== "private" ? (
-									<LibraryStatusBadge status={texture.library_status} compact />
-								) : null}
+								<LibraryStatusBadge status={texture.library_status} compact />
 							</div>
 						</div>
 						<div className="flex items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground">

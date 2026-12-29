@@ -13,6 +13,7 @@ export function LibraryStatusBadge({
 	status: MinecraftWardrobeTextureMetadata["library_status"];
 }) {
 	const { t } = useTranslation();
+	if (status === "private") return null;
 	return (
 		<Badge
 			variant={status === "published" ? "default" : "outline"}

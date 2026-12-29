@@ -114,6 +114,7 @@ export function WardrobePreviewPanel({
 						disabled={!texture}
 						onClick={onDelete}
 					>
+						<Icon name="Trash" className="size-4" />
 						{t("wardrobe.deleteAction")}
 					</Button>
 				</div>

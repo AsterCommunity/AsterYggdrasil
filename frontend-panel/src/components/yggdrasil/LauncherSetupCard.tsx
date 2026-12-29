@@ -58,11 +58,7 @@ export function LauncherSetupCard({
 		>
 			<div className="border-b border-border/60 p-6">
 				<div className="min-w-0">
-					<div className="flex items-center gap-2 text-xs font-semibold text-primary">
-						<Icon name="Monitor" className="size-5 shrink-0" />
-						{t("launcher.protocolBadge")}
-					</div>
-					<h2 className="mt-3 text-xl font-semibold tracking-normal">
+					<h2 className="text-xl font-semibold tracking-normal">
 						{profileName ? t("launcher.profileTitle") : t("launcher.userTitle")}
 					</h2>
 					<p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
