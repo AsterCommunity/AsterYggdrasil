@@ -347,6 +347,7 @@
       "paths": [
         "frontend-panel/**",
         "scripts/check-frontend-protocol-routes.py",
+        "scripts/check-frontend-design-tokens.py",
         "scripts/coverage-summary.mjs",
         "scripts/rewrite-frontend-lcov-paths.mjs",
         ".github/workflows/frontend.yml"
