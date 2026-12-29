@@ -32,7 +32,7 @@ bun run test:e2e
 /app                      → /app/account
 /app/login | register | reset-password | invite/:token | init | force-password-change
 /app/textures[/:id]       公开材质库
-/app/tos | privacy        法务页
+/tos | privacy            法务页（landing 侧）
 /app/account/**           用户工作区（总览 / 玩家身份 / 材质衣柜 / 活动记录 / 账户与安全 / 帮助与指南）
 /app/settings/security    账户与安全分区（后端联系方式验证跳转用）
 /app/admin/**             管理后台

@@ -107,7 +107,7 @@ function devLandingRoutes(): Plugin {
 					return;
 				}
 				const url = new URL(req.url, "http://127.0.0.1");
-				if (/^\/(?:textures?(?:\/.*)?)?$/.test(url.pathname)) {
+				if (/^\/(?:textures?(?:\/.*)?|tos|privacy)?$/.test(url.pathname)) {
 					req.url = `/app/index.html${url.search}`;
 				}
 				next();
