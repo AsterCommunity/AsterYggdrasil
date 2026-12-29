@@ -20,8 +20,18 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+pub use aster_forge_metrics::RoleReadiness;
 use aster_forge_metrics::SharedMetricsRecorder as SharedForgeMetricsRecorder;
 use tokio_util::sync::CancellationToken;
+
+/// Health of a scheduled maintenance task's latest run, as published by the catalog sampler.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScheduledTaskHealth {
+    /// The last run succeeded, ran idly or was degraded without being classified as failed.
+    Healthy,
+    /// The last run failed.
+    Failing,
+}
 
 /// Audit writer counters sampled from `AuditWriter::snapshot`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -97,7 +107,10 @@ pub trait MetricsRecorder: Send + Sync {
     }
 
     /// Publishes role readiness from the ready endpoint result.
-    fn role_readiness(&self, ready: bool) {}
+    fn role_readiness(&self, readiness: RoleReadiness) {}
+
+    /// Records one failed periodic operational-sampling stage (`mail_outbox` or `scheduled_tasks`).
+    fn record_sampler_failure(&self, stage: &'static str) {}
 
     /// Records an operation against an external system.
     fn record_external_operation(
@@ -155,7 +168,13 @@ pub trait MetricsRecorder: Send + Sync {
     fn record_audit_writer(&self, sample: AuditWriterSample) {}
 
     /// Publishes one scheduled task's catalog status.
-    fn record_scheduled_task_status(&self, task: &str, failing: bool, last_run_timestamp: f64) {}
+    fn record_scheduled_task_status(
+        &self,
+        task: &str,
+        health: ScheduledTaskHealth,
+        last_run_timestamp: f64,
+    ) {
+    }
 
     /// Builds the optional Forge system-metrics updater task.
     fn system_metrics_updater_task(
@@ -266,6 +285,10 @@ mod product {
                 "Whether the scheduled task's last run failed: 1 failing, 0 healthy.",
                 &["task"],
             ).with_unit("{state}"),
+            sampler_failures: counter("aster.yggdrasil.sampler", "failures",
+                "Periodic operational metric sampler failures by stage.",
+                &["stage"],
+            ).with_unit("{failure}"),
         }
     }
 }
@@ -342,12 +365,12 @@ impl MetricsRecorder for YggdrasilMetricsRecorder {
             .record_config_mutation(source, operation, status, changed_keys);
     }
 
-    fn role_readiness(&self, ready: bool) {
-        self.forge.role_readiness(if ready {
-            aster_forge_metrics::RoleReadiness::Ready
-        } else {
-            aster_forge_metrics::RoleReadiness::NotReady
-        });
+    fn role_readiness(&self, readiness: RoleReadiness) {
+        self.forge.role_readiness(readiness);
+    }
+
+    fn record_sampler_failure(&self, stage: &'static str) {
+        self.product.sampler_failures.bind(&[stage]).inc(1);
     }
 
     fn record_external_operation(
@@ -475,7 +498,12 @@ impl MetricsRecorder for YggdrasilMetricsRecorder {
         }
     }
 
-    fn record_scheduled_task_status(&self, task: &str, failing: bool, last_run_timestamp: f64) {
+    fn record_scheduled_task_status(
+        &self,
+        task: &str,
+        health: ScheduledTaskHealth,
+        last_run_timestamp: f64,
+    ) {
         let product = &self.product;
         product
             .scheduled_task_last_run
@@ -484,7 +512,10 @@ impl MetricsRecorder for YggdrasilMetricsRecorder {
         product
             .scheduled_task_failing
             .bind(&[task])
-            .set(if failing { 1.0 } else { 0.0 });
+            .set(match health {
+                ScheduledTaskHealth::Healthy => 0.0,
+                ScheduledTaskHealth::Failing => 1.0,
+            });
     }
 
     fn system_metrics_updater_task(
@@ -499,15 +530,13 @@ impl MetricsRecorder for YggdrasilMetricsRecorder {
 mod tests {
     #[cfg(feature = "prometheus")]
     use super::AuditWriterSample;
-    use super::NoopMetrics;
+    use super::{NoopMetrics, RoleReadiness, ScheduledTaskHealth};
     use tokio_util::sync::CancellationToken;
 
     #[cfg(feature = "metrics")]
     #[test]
     fn product_catalog_is_namespaced_and_has_unique_wire_names() {
         let provider = aster_forge_metrics::MetricsProvider::builder()
-            .with_prometheus()
-            .unwrap()
             .build()
             .unwrap();
         super::product::YggdrasilProductMetrics::register(&provider).unwrap();
@@ -545,8 +574,9 @@ mod tests {
         recorder.record_application_event("category", "event", "status");
         recorder.record_config_reload("file", "applied", "success", 0, 0.0);
         recorder.record_config_mutation("api", "update", "success", u64::MAX);
-        recorder.role_readiness(false);
-        recorder.role_readiness(true);
+        recorder.role_readiness(RoleReadiness::NotReady);
+        recorder.role_readiness(RoleReadiness::Ready);
+        recorder.record_sampler_failure("mail_outbox");
         recorder.record_external_operation("smtp", "send", "failure", 0.0);
         recorder.record_protocol_event("", "");
         recorder.record_captcha_event("", "");
@@ -559,7 +589,7 @@ mod tests {
         recorder.record_texture_cleanup(0, 0, 0, 0, 0);
         recorder.set_mail_outbox_active(0);
         recorder.record_audit_writer(super::AuditWriterSample::default());
-        recorder.record_scheduled_task_status("", false, 0.0);
+        recorder.record_scheduled_task_status("", ScheduledTaskHealth::Healthy, 0.0);
         assert!(
             recorder
                 .system_metrics_updater_task(CancellationToken::new())
@@ -616,8 +646,13 @@ mod tests {
             refused_invalid: 3,
             refused_clock: 4,
         });
-        recorder.record_scheduled_task_status("system-health-check", true, 1234.0);
-        recorder.role_readiness(true);
+        recorder.record_scheduled_task_status(
+            "system-health-check",
+            ScheduledTaskHealth::Failing,
+            1234.0,
+        );
+        recorder.record_sampler_failure("mail_outbox");
+        recorder.role_readiness(RoleReadiness::Ready);
 
         let body = provider
             .export_prometheus(std::time::Duration::from_secs(1))
@@ -656,6 +691,7 @@ mod tests {
             "aster_yggdrasil_audit_writer_refused{reason=\"clock\"} 4",
             "aster_yggdrasil_scheduled_task_last_run_timestamp_seconds{task=\"system-health-check\"} 1234",
             "aster_yggdrasil_scheduled_task_failing{task=\"system-health-check\"} 1",
+            "aster_yggdrasil_sampler_failures_total{stage=\"mail_outbox\"} 1",
             "aster_runtime_ready 1",
         ] {
             assert!(
@@ -706,8 +742,8 @@ mod tests {
         recorder.record_texture_cleanup(0, 0, 0, 0, 0);
         recorder.set_mail_outbox_active(0);
         recorder.record_audit_writer(AuditWriterSample::default());
-        recorder.record_scheduled_task_status("idle-task", false, 0.0);
-        recorder.role_readiness(false);
+        recorder.record_scheduled_task_status("idle-task", ScheduledTaskHealth::Healthy, 0.0);
+        recorder.role_readiness(RoleReadiness::NotReady);
 
         let body = provider
             .export_prometheus(std::time::Duration::from_secs(1))
@@ -753,7 +789,7 @@ mod tests {
         }
 
         // Readiness flips the gauge instead of accumulating.
-        recorder.role_readiness(true);
+        recorder.role_readiness(RoleReadiness::Ready);
         let body = provider
             .export_prometheus(std::time::Duration::from_secs(1))
             .await

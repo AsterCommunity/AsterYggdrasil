@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::runtime::AppState;
 use aster_forge_tasks::ScheduledHealth;
-use aster_yggdrasil_metrics::AuditWriterSample;
+use aster_yggdrasil_metrics::{AuditWriterSample, ScheduledTaskHealth};
 
 /// How often the product samples operational gauges (mail outbox backlog, audit writer
 /// snapshot, scheduled task catalog status).
@@ -43,7 +43,10 @@ pub(crate) async fn sample_operational_metrics(state: &AppState) {
     state.db_handles.record_pool_metrics("main");
     match state.mail_outbox_store().count_active().await {
         Ok(count) => metrics.set_mail_outbox_active(count),
-        Err(error) => tracing::warn!(error = %error, "sampling mail outbox backlog failed"),
+        Err(error) => {
+            metrics.record_sampler_failure("mail_outbox");
+            tracing::warn!(error = %error, "sampling mail outbox backlog failed");
+        }
     }
     let snapshot = state.audit_writer().snapshot();
     let refusals = snapshot.refusals();
@@ -67,12 +70,19 @@ pub(crate) async fn sample_operational_metrics(state: &AppState) {
     {
         Ok(statuses) => {
             for status in statuses {
-                let failing = matches!(status.state.health, ScheduledHealth::Failing { .. });
+                let health = if matches!(status.state.health, ScheduledHealth::Failing { .. }) {
+                    ScheduledTaskHealth::Failing
+                } else {
+                    ScheduledTaskHealth::Healthy
+                };
                 let last_run_timestamp = status.last_run_at.map_or(0.0, |at| at.timestamp() as f64);
-                metrics.record_scheduled_task_status(&status.name, failing, last_run_timestamp);
+                metrics.record_scheduled_task_status(&status.name, health, last_run_timestamp);
             }
         }
-        Err(error) => tracing::warn!(error = %error, "sampling scheduled task status failed"),
+        Err(error) => {
+            metrics.record_sampler_failure("scheduled_tasks");
+            tracing::warn!(error = %error, "sampling scheduled task status failed");
+        }
     }
 }
 
@@ -379,5 +389,46 @@ mod tests {
             .await
             .unwrap();
         assert_series(&body, "aster_yggdrasil_mail_outbox_active", "0");
+    }
+
+    #[tokio::test]
+    async fn sampler_counts_failed_stages_and_keeps_sampling_the_rest() {
+        let (state, recorder) = metrics_state().await;
+        for table in ["aster_forge_mail_outbox", "aster_forge_scheduled_tasks"] {
+            let sql = format!("ALTER TABLE {table} RENAME TO {table}_gone");
+            let statement = sea_orm::Statement::from_string(sea_orm::DbBackend::Sqlite, sql);
+            sea_orm::ConnectionTrait::execute_raw(state.writer_db(), statement)
+                .await
+                .expect("the probe table should be renamed away");
+        }
+
+        sample_operational_metrics(&state).await;
+        sample_operational_metrics(&state).await;
+
+        let body = recorder
+            .forge_recorder()
+            .provider()
+            .unwrap()
+            .export_prometheus(Duration::from_secs(1))
+            .await
+            .unwrap();
+        assert_series(
+            &body,
+            "aster_yggdrasil_sampler_failures_total{stage=\"mail_outbox\"}",
+            "2",
+        );
+        assert_series(
+            &body,
+            "aster_yggdrasil_sampler_failures_total{stage=\"scheduled_tasks\"}",
+            "2",
+        );
+        // The audit snapshot still publishes when the DB-backed stages fail.
+        assert_series(&body, "aster_yggdrasil_audit_writer_persisted", "0");
+        assert!(
+            !body
+                .lines()
+                .any(|line| line.starts_with("aster_yggdrasil_mail_outbox_active")),
+            "stale outbox gauge must not be fabricated: {body}"
+        );
     }
 }

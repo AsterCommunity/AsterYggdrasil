@@ -3120,7 +3120,7 @@
         "type": "prometheus",
         "uid": "$datasource"
       },
-      "description": "Number of scheduled maintenance tasks whose last run failed.",
+      "description": "Scheduled maintenance task failure indicators summed across the selected instances and tasks.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4905,14 +4905,91 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$datasource"
+      },
+      "description": "Periodic operational metric sampler failures by fixed sampling stage.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 8,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 4,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 184
+      },
+      "id": 69,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "pluginVersion": "10.0.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "sum by (stage) (rate(aster_yggdrasil_sampler_failures_total{job=~\"$job\", instance=~\"$instance\", service_name=\"asteryggdrasil\", aster_metrics_schema_version=\"astercosm-metrics/v1\", deployment_environment_name=~\"$environment\", aster_role=~\"$role\", service_instance_id=~\"$runtime_instance\"}[$__rate_interval]))",
+          "instant": false,
+          "legendFormat": "{{stage}}",
+          "range": true,
+          "refId": "A"
+        }
+      ],
+      "title": "Operational Sampler Failures",
+      "type": "timeseries"
+    },
+    {
       "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 184
+        "y": 192
       },
-      "id": 69,
+      "id": 70,
       "panels": [],
       "title": "集群与配置 Cluster & Config",
       "type": "row"
@@ -4950,9 +5027,9 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 185
+        "y": 193
       },
-      "id": 70,
+      "id": 71,
       "options": {
         "colorMode": "background",
         "graphMode": "area",
@@ -5017,9 +5094,9 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 185
+        "y": 193
       },
-      "id": 71,
+      "id": 72,
       "options": {
         "colorMode": "value",
         "graphMode": "area",
@@ -5088,9 +5165,9 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 185
+        "y": 193
       },
-      "id": 72,
+      "id": 73,
       "options": {
         "colorMode": "background",
         "graphMode": "area",
@@ -5159,9 +5236,9 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 185
+        "y": 193
       },
-      "id": 73,
+      "id": 74,
       "options": {
         "colorMode": "background",
         "graphMode": "area",
@@ -5238,9 +5315,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 189
+        "y": 197
       },
-      "id": 74,
+      "id": 75,
       "options": {
         "legend": {
           "calcs": [
@@ -5315,9 +5392,9 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 189
+        "y": 197
       },
-      "id": 75,
+      "id": 76,
       "options": {
         "legend": {
           "calcs": [
@@ -5404,9 +5481,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 197
+        "y": 205
       },
-      "id": 76,
+      "id": 77,
       "options": {
         "legend": {
           "calcs": [
@@ -5481,9 +5558,9 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 197
+        "y": 205
       },
-      "id": 77,
+      "id": 78,
       "options": {
         "legend": {
           "calcs": [
@@ -5558,9 +5635,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 205
+        "y": 213
       },
-      "id": 78,
+      "id": 79,
       "options": {
         "legend": {
           "calcs": [
@@ -5635,9 +5712,9 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 205
+        "y": 213
       },
-      "id": 79,
+      "id": 80,
       "options": {
         "legend": {
           "calcs": [
@@ -5712,9 +5789,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 213
+        "y": 221
       },
-      "id": 80,
+      "id": 81,
       "options": {
         "legend": {
           "calcs": [
@@ -5789,9 +5866,9 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 213
+        "y": 221
       },
-      "id": 81,
+      "id": 82,
       "options": {
         "legend": {
           "calcs": [
@@ -5866,9 +5943,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 221
+        "y": 229
       },
-      "id": 82,
+      "id": 83,
       "options": {
         "legend": {
           "calcs": [
@@ -5943,9 +6020,9 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 221
+        "y": 229
       },
-      "id": 83,
+      "id": 84,
       "options": {
         "legend": {
           "calcs": [
@@ -6020,9 +6097,9 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 229
+        "y": 237
       },
-      "id": 84,
+      "id": 85,
       "options": {
         "legend": {
           "calcs": [
@@ -6139,7 +6216,6 @@
         "type": "query"
       },
       {
-        "allValue": ".*",
         "current": {
           "selected": true,
           "text": "All",

@@ -136,12 +136,12 @@ Grafana 示例账号是 `admin` / `admin`。生产环境应改成独立强密码
 https://yggdrasil.docs.astercosm.com/grafana/asteryggdrasil-overview.json
 ```
 
-导入方式：
+导入方式（Grafana 的 URL 导入框只接受 Grafana.com dashboard URL 或 ID，不接受任意站点的 JSON URL，因此这里先下载文件或复制 JSON 内容）：
 
 1. 打开 Grafana
-2. 进入 `Dashboards -> New -> Import`
-3. 粘贴上面的 JSON URL，或者下载 JSON 后上传
-4. 选择你的 Prometheus datasource
+2. 如果还没有 Prometheus datasource，先在 `Connections -> Data sources` 添加 Prometheus，服务地址填 `http://prometheus:9090`（即前面 Compose 示例里的 Prometheus 容器），保存并测试连接
+3. 进入 `Dashboards -> New -> Import`，下载上面的 JSON 文件后通过 `Upload dashboard JSON file` 上传，或把文件内容粘贴到 `Import dashboard JSON`
+4. 选择刚创建的 Prometheus datasource
 5. 导入 `AsterYggdrasil Overview`
 
 dashboard 会提供：
@@ -150,7 +150,7 @@ dashboard 会提供：
 - 协议面：authenticate / refresh / validate / invalidate / signout 与 join / hasJoined 的请求量、错误比例、Yggdrasil HTTP 延迟、会话服务器错误率、会话转发服务器列表缓存命中率
 - 安全面：登录与 refresh 事件、登录失败比例、CAPTCHA 挑战/校验结果、限流决策（含 GCRA 拒绝与本地回退来源）、能力 ban 拦截、登录失败原因
 - 材质面：材质 HTTP 请求、存储后端（local/S3）操作量与延迟、一致性检查结果、清理任务结果、预览/材质 blob 缓存事件
-- 运行时：任务队列积压与最老任务年龄、任务状态转换/重试/处理器耗时、邮件 outbox 积压、外部调用延迟、审计写入器积压/落库/拒绝、数据库连接池与查询、产品缓存命中率、计划任务运行与失败状态
+- 运行时：任务队列积压与最老任务年龄、任务状态转换/重试/处理器耗时、邮件 outbox 积压、外部调用延迟、审计写入器积压/落库/拒绝、数据库连接池与查询、产品缓存命中率、计划任务运行与失败状态、采样器失败计数
 - 集群与配置：角色就绪状态与降级实例、runtime health 状态、配置 reload 频率/延迟与变更、config_sync 连接事件、租约接管、进程资源
 
 dashboard 查询基于下列指标标签：
@@ -164,7 +164,7 @@ dashboard 查询基于下列指标标签：
 - `action`、`outcome`、`reason`、`event`、`status`、`tier`、`source`
 - `driver`、`operation`、`cache`、`result`、`task`、`scope`、`kind`、`component`、`system`、`category`
 
-其中 `job`、`instance` 来自 Prometheus scrape target，不是服务自己写入的业务标签。部分产品指标是周期采样值（如数据库连接池、邮件 outbox 积压、审计写入器状态、计划任务上次运行时间/失败状态，30 秒一次），采样周期与 `scrape_interval` 对齐即可；无数据表示未知或不适用，dashboard 不用 0 填充，也不要把多实例的 goroutine/进程级 gauge 直接求和。OTLP 用户可以通过 collector 把同一套指标和标签转发到 Prometheus 数据源，dashboard 本身要求 Prometheus datasource。
+其中 `job`、`instance` 来自 Prometheus scrape target，不是服务自己写入的业务标签。部分产品指标是周期采样值（如数据库连接池、邮件 outbox 积压、审计写入器状态、计划任务上次运行时间/失败状态、采样器失败计数，30 秒一次），采样周期与 `scrape_interval` 对齐即可；无数据表示未知或不适用，dashboard 不用 0 填充。原始进程/积压类 gauge 按实例展示，不要按实例直接求和；`Scheduled Tasks Failing` 汇总面板是有意按所选实例和任务累加的失败状态计数，`Operational Sampler Failures` 面板按固定采样阶段展示失败速率。OTLP 用户可以通过 collector 把同一套指标和标签转发到 Prometheus 数据源，dashboard 本身要求 Prometheus datasource。
 
 ## 审计健康检查
 

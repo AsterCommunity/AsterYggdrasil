@@ -136,12 +136,12 @@ Full online docs URL:
 https://yggdrasil.docs.astercosm.com/grafana/asteryggdrasil-overview.json
 ```
 
-Import steps:
+Import steps (Grafana's URL import field accepts only Grafana.com dashboard URLs or IDs, not an arbitrary site JSON URL, so download the file or copy the JSON content first):
 
 1. Open Grafana
-2. Go to `Dashboards -> New -> Import`
-3. Paste the JSON URL above, or download and upload the JSON
-4. Select your Prometheus datasource
+2. If no Prometheus datasource exists yet, add one under `Connections -> Data sources` with server URL `http://prometheus:9090` (the Prometheus container from the Compose example above), save it, and test the connection
+3. Go to `Dashboards -> New -> Import`, download the JSON file above and use `Upload dashboard JSON file`, or paste its contents into `Import dashboard JSON`
+4. Select the Prometheus datasource you created
 5. Import `AsterYggdrasil Overview`
 
 The dashboard includes:
@@ -150,7 +150,7 @@ The dashboard includes:
 - Protocol: authenticate / refresh / validate / invalidate / signout and join / hasJoined traffic, error ratio, Yggdrasil HTTP latency, session-server error rate, session-forward server cache hit ratio
 - Security: login and refresh events, login failure ratio, CAPTCHA challenge/verification outcomes, rate-limit decisions (including GCRA rejections and local fallback source), capability ban rejections, login failure reasons
 - Texture: texture HTTP requests, storage backend (local/S3) operation rate and latency, consistency-check results, cleanup results, preview/blob cache events
-- Runtime: task queue backlog and oldest task age, task transitions/retries/handler duration, mail outbox backlog, external operation latency, audit writer backlog/persisted/refused, database pools and queries, product cache hit ratios, scheduled task runs and failure state
+- Runtime: task queue backlog and oldest task age, task transitions/retries/handler duration, mail outbox backlog, external operation latency, audit writer backlog/persisted/refused, database pools and queries, product cache hit ratios, scheduled task runs and failure state, sampler failure counts
 - Cluster & Config: role readiness and degraded instances, runtime health status, config reload rate/latency/mutations, config_sync connection events, lease takeovers, process resources
 
 Dashboard queries use these metric labels:
@@ -164,7 +164,7 @@ Dashboard queries use these metric labels:
 - `action`, `outcome`, `reason`, `event`, `status`, `tier`, `source`
 - `driver`, `operation`, `cache`, `result`, `task`, `scope`, `kind`, `component`, `system`, `category`
 
-`job` and `instance` come from Prometheus scrape targets, not business labels written by the service. Some product metrics are periodic samples (database pool connections, mail outbox backlog, audit writer state, scheduled-task last-run timestamp/failure state — every 30 seconds); align `scrape_interval` with that cadence. Missing data means unknown or not applicable: the dashboard does not zero-fill and does not sum per-process gauges across instances. OTLP users can forward the same metric names and labels through a collector to a Prometheus datasource; the dashboard itself requires a Prometheus datasource.
+`job` and `instance` come from Prometheus scrape targets, not business labels written by the service. Some product metrics are periodic samples (database pool connections, mail outbox backlog, audit writer state, scheduled-task last-run timestamp/failure state, sampler failure counts — every 30 seconds); align `scrape_interval` with that cadence. Missing data means unknown or not applicable: the dashboard does not zero-fill. Raw process/backlog gauges stay per instance and must not be summed across instances; the `Scheduled Tasks Failing` summary intentionally sums failure indicators across the selected instances and tasks, and the `Operational Sampler Failures` panel shows failure rates by fixed sampling stage. OTLP users can forward the same metric names and labels through a collector to a Prometheus datasource; the dashboard itself requires a Prometheus datasource.
 
 ## Audit health checking
 

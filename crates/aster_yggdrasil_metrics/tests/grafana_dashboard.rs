@@ -41,7 +41,7 @@ fn expressions(dashboard: &Value) -> Vec<(&str, &str)> {
 
 // Every shipped query uses explicit selectors. This small extractor checks their
 // names and label contract; it deliberately does not claim to parse PromQL.
-fn selectors(expression: &str) -> Vec<(&str, Vec<&str>)> {
+fn selectors(expression: &str) -> Vec<(&str, Vec<&str>, &str)> {
     expression
         .match_indices('{')
         .map(|(index, _)| {
@@ -51,11 +51,12 @@ fn selectors(expression: &str) -> Vec<(&str, Vec<&str>)> {
                 .next()
                 .unwrap();
             let end = expression[index + 1..].find('}').unwrap() + index + 1;
-            let labels = expression[index + 1..end]
+            let matchers = &expression[index + 1..end];
+            let labels = matchers
                 .split(',')
                 .map(|matcher| matcher.trim().split(['=', '!']).next().unwrap().trim())
                 .collect();
-            (name, labels)
+            (name, labels, matchers)
         })
         .collect()
 }
@@ -148,7 +149,7 @@ fn dashboard_selectors_use_registered_names_and_supported_labels() {
     for (title, expression) in expressions(&dashboard) {
         let found = selectors(expression);
         assert!(!found.is_empty(), "{title}");
-        for (name, labels) in found {
+        for (name, labels, matchers) in found {
             if name == "up" {
                 assert!(
                     labels
@@ -167,7 +168,10 @@ fn dashboard_selectors_use_registered_names_and_supported_labels() {
                 );
             }
             for filter in COMMON_FILTERS {
-                assert!(expression.contains(filter), "{title} missing {filter}");
+                assert!(
+                    matchers.contains(filter),
+                    "{title}: selector {name} missing {filter}"
+                );
             }
         }
     }
@@ -188,15 +192,20 @@ fn dashboard_legends_reference_labels_present_in_their_target() {
             }
             let expression = target["expr"].as_str().unwrap();
             let aggregates = aggregate_labels(expression);
-            let mut available: BTreeSet<String> = common_labels
-                .iter()
-                .map(|label| (*label).to_string())
-                .collect();
-            available.extend(aggregates.iter().map(|label| (*label).to_string()));
-            available.insert("le".to_string());
-            for (name, _) in selectors(expression) {
-                if let Some(metric_labels) = schema.get(name) {
-                    available.extend(metric_labels.iter().cloned());
+            let aggregated = expression.contains(" by (")
+                || ["sum(", "min(", "max(", "histogram_quantile(", "clamp_min("]
+                    .iter()
+                    .any(|form| expression.contains(form));
+            let mut available: BTreeSet<String> = BTreeSet::new();
+            if aggregated {
+                // Aggregations keep only their explicit `by` labels; raw labels are dropped.
+                available.extend(aggregates.iter().map(|label| (*label).to_string()));
+            } else {
+                available.extend(common_labels.iter().map(|label| (*label).to_string()));
+                for (name, _, _) in selectors(expression) {
+                    if let Some(metric_labels) = schema.get(name) {
+                        available.extend(metric_labels.iter().cloned());
+                    }
                 }
             }
             for label in labels {
@@ -296,6 +305,23 @@ fn dashboard_filters_only_real_yggdrasil_resources_and_omits_drive_node_mode() {
             );
         }
     }
+    let job = template
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|variable| variable["name"] == "job")
+        .unwrap();
+    assert_eq!(job["includeAll"], true);
+    assert!(
+        job.get("allValue").is_none(),
+        "custom wildcard bypasses the asteryggdrasil job candidates"
+    );
+    assert!(
+        job["query"]["query"]
+            .as_str()
+            .unwrap()
+            .contains("service_name=\"asteryggdrasil\"")
+    );
     let (_, target_health) = expressions(&dashboard)
         .into_iter()
         .find(|(title, _)| *title == "Target Health")
