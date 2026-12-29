@@ -168,7 +168,6 @@ fn create_fallback_files(dist_path: &Path) -> io::Result<()> {
     <link rel="apple-touch-icon" href="%ASTERYGGDRASIL_FAVICON_URL%" />
     <meta name="description" content="%ASTERYGGDRASIL_DESCRIPTION%" />
     <meta http-equiv="Content-Security-Policy" content="%ASTERYGGDRASIL_CSP%" />
-    <meta name="asteryggdrasil-version" content="%ASTERYGGDRASIL_VERSION%" />
     <meta name="asteryggdrasil-wordmark-dark" content="%ASTERYGGDRASIL_WORDMARK_DARK_URL%" />
     <meta name="asteryggdrasil-wordmark-light" content="%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%" />
     <meta name="asteryggdrasil-csrf-cookie-name" content="%ASTERYGGDRASIL_CSRF_COOKIE_NAME%" />

@@ -4,23 +4,30 @@ import { RouterProvider } from "react-router-dom";
 import { Toaster } from "sonner";
 import { usePwaUpdate } from "@/hooks/usePwaUpdate";
 import { i18next, scheduleLocaleWarmup } from "@/i18n";
+import { shouldSkipInitialAuthCheck } from "@/lib/startupRoutes";
 import { router } from "@/router";
 import { useAuthStore } from "@/stores/authStore";
-import {
-	initFrontendConfigRuntime,
-	useFrontendConfigStore,
-} from "@/stores/frontendConfigStore";
-import { useInitStatusStore } from "@/stores/initStatusStore";
-import { initThemeRuntime } from "@/stores/themeStore";
 
-initThemeRuntime();
-initFrontendConfigRuntime();
-void useFrontendConfigStore.getState().load();
-scheduleLocaleWarmup();
-// Boot the two independent session probes in parallel with the first route
-// render instead of letting the gate cascade serialize them.
-void useInitStatusStore.getState().check();
-void useAuthStore.getState().bootstrap();
+function loadPublicConfig() {
+	void import("@/stores/frontendConfigStore").then(
+		({ initFrontendConfigRuntime, useFrontendConfigStore }) => {
+			initFrontendConfigRuntime();
+			void useFrontendConfigStore.getState().load();
+		},
+	);
+}
+
+function initTheme() {
+	void import("@/stores/themeStore").then(({ initThemeRuntime }) => {
+		initThemeRuntime();
+	});
+}
+
+function checkInitStatus() {
+	void import("@/stores/initStatusStore").then(({ useInitStatusStore }) => {
+		void useInitStatusStore.getState().check();
+	});
+}
 
 const toasterStyle = {
 	zIndex: "var(--z-toast)",
@@ -49,6 +56,17 @@ function App() {
 	const checking = useAuthStore((state) => state.checking);
 	const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
 	const role = useAuthStore((state) => state.user?.role);
+
+	useEffect(() => {
+		const skipAuthCheck = shouldSkipInitialAuthCheck(window.location.pathname);
+		loadPublicConfig();
+		initTheme();
+		checkInitStatus();
+		scheduleLocaleWarmup();
+		if (!skipAuthCheck) {
+			void useAuthStore.getState().bootstrap();
+		}
+	}, []);
 
 	useEffect(() => {
 		if (checking || !isAuthenticated) return;

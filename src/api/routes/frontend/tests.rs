@@ -285,6 +285,42 @@ async fn legacy_root_service_worker_files_retire_the_old_scope() {
 }
 
 #[actix_web::test]
+async fn app_html_does_not_replace_the_removed_version_placeholder() {
+    let root = TempRoot::new("version");
+    root.write(
+        "index.html",
+        "<html><head><meta name=\"asteryggdrasil-version\" content=\"%ASTERYGGDRASIL_VERSION%\" /></head><body>ok</body></html>",
+    );
+    let site =
+        FrontendSite::from_config(&config(Some(root.path()), LandingMode::Builtin, None)).unwrap();
+    let app = frontend_app!(site);
+
+    let resp = call(&app, Method::GET, "/app/").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_text(resp).await;
+    assert!(body.contains("%ASTERYGGDRASIL_VERSION%"), "{body}");
+}
+
+#[actix_web::test]
+async fn app_html_strips_empty_wordmark_preload_tags() {
+    let root = TempRoot::new("preload");
+    root.write(
+        "index.html",
+        "<html><head>\n\t\t<link rel=\"preload\" as=\"image\" href=\"%ASTERYGGDRASIL_WORDMARK_DARK_URL%\" media=\"(prefers-color-scheme: light)\" />\n\t\t<link rel=\"preload\" as=\"image\" href=\"%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%\" media=\"(prefers-color-scheme: dark)\" />\n</head><body>ok</body></html>",
+    );
+    let site =
+        FrontendSite::from_config(&config(Some(root.path()), LandingMode::Builtin, None)).unwrap();
+    let app = frontend_app!(site);
+
+    let resp = call(&app, Method::GET, "/app/").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_text(resp).await;
+    assert!(!body.contains("rel=\"preload\""), "{body}");
+    assert!(!body.contains("href=\"\""), "{body}");
+    assert!(body.contains("ok"));
+}
+
+#[actix_web::test]
 async fn app_directory_replaces_embedded_build_wholesale() {
     let app_dir = app_root();
     let site = FrontendSite::from_config(&config(Some(app_dir.path()), LandingMode::Builtin, None))

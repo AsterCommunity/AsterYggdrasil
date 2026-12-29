@@ -10,10 +10,10 @@ const ROUTES_DIR = path.resolve("src/router");
 const WARMUP_SOURCE = path.resolve("src/lib/pwaWarmupLoaders.ts");
 
 const BUDGETS = {
-	entryRawBytes: 40 * 1024,
-	entryGzipBytes: 12 * 1024,
-	loginRawBytes: 24 * 1024,
-	loginGzipBytes: 8 * 1024,
+	entryRawBytes: 20 * 1024,
+	entryGzipBytes: 7 * 1024,
+	loginRawBytes: 12 * 1024,
+	loginGzipBytes: 5 * 1024,
 	precacheEntries: 450,
 	precacheRawBytes: 5 * 1024 * 1024,
 };
@@ -22,7 +22,7 @@ const BUDGETS = {
 // admin-only chunks must never ride the startup graph, the login graph, or
 // the service worker precache. The locale split keeps `admin-*` locale
 // chunks out of precache too, so the /admin/i pattern covers them.
-const STARTUP_FORBIDDEN = [
+const PRECACHE_FORBIDDEN = [
 	/admin/i,
 	/MinecraftPreview/,
 	/RechartsTrendPlot/,
@@ -30,6 +30,19 @@ const STARTUP_FORBIDDEN = [
 	/preview-data/,
 	/pwaWarmup/,
 ];
+
+// The entry graph must not statically pull in the deferred config, theme, or
+// public-shell modules; login and public pages load them as route chunks.
+const ENTRY_FORBIDDEN = [
+	...PRECACHE_FORBIDDEN,
+	/frontendConfigStore/i,
+	/themeStore/i,
+	/PublicEntryShell/i,
+	/ErrorPage/i,
+	/AppShell/i,
+];
+
+const LOGIN_FORBIDDEN = PRECACHE_FORBIDDEN;
 
 function fail(message) {
 	throw new Error(`[startup-audit] ${message}`);
@@ -185,7 +198,7 @@ function collectPrecacheRequiredAssets() {
 		const entry = `${ASSET_PREFIX}${name}`;
 		if (
 			cacheableExtensions.has(path.extname(name)) &&
-			!STARTUP_FORBIDDEN.some((pattern) => pattern.test(entry))
+			!PRECACHE_FORBIDDEN.some((pattern) => pattern.test(entry))
 		) {
 			entries.push(entry);
 		}
@@ -212,7 +225,7 @@ function auditPrecache() {
 	}
 
 	const entryList = [...entries];
-	assertNoForbidden("service worker precache", entryList, STARTUP_FORBIDDEN);
+	assertNoForbidden("service worker precache", entryList, PRECACHE_FORBIDDEN);
 
 	const totalBytes = entryList.reduce((sum, entry) => sum + fileSize(entry), 0);
 	warnBudget("precache entry count", entryList.length, BUDGETS.precacheEntries);
@@ -232,8 +245,8 @@ function auditStartupGraphs() {
 	const entryGraph = collectStaticGraph(entry);
 	const loginGraph = new Set([...entryGraph, ...collectStaticGraph(login)]);
 
-	assertNoForbidden("startup graph", entryGraph, STARTUP_FORBIDDEN);
-	assertNoForbidden("login graph", loginGraph, STARTUP_FORBIDDEN);
+	assertNoForbidden("startup graph", entryGraph, ENTRY_FORBIDDEN);
+	assertNoForbidden("login graph", loginGraph, LOGIN_FORBIDDEN);
 
 	assertBudget("entry chunk raw size", fileSize(entry), BUDGETS.entryRawBytes);
 	assertBudget(
@@ -249,6 +262,18 @@ function auditStartupGraphs() {
 	);
 
 	return { entry, entryGraph, login, loginGraph };
+}
+
+function auditWordmarkPreloads() {
+	const html = readDistFile("index.html");
+	const expected = [
+		'<link rel="preload" as="image" href="%ASTERYGGDRASIL_WORDMARK_DARK_URL%" media="(prefers-color-scheme: light)" />',
+		'<link rel="preload" as="image" href="%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%" media="(prefers-color-scheme: dark)" />',
+	];
+	const missing = expected.filter((tag) => !html.includes(tag));
+	if (missing.length > 0) {
+		fail(`index.html is missing wordmark preloads: ${missing.join(", ")}`);
+	}
 }
 
 function collectRouteLazyPageImports() {
@@ -298,6 +323,7 @@ function main() {
 	if (!existsSync(DIST_DIR))
 		fail("dist directory does not exist; run build first");
 
+	auditWordmarkPreloads();
 	const precache = auditPrecache();
 	const startup = auditStartupGraphs();
 	const warmup = auditWarmupCoverage();

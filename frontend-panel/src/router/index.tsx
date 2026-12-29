@@ -1,19 +1,26 @@
+import { Suspense } from "react";
 import {
 	createBrowserRouter,
 	Navigate,
 	type RouteObject,
 } from "react-router-dom";
 import { lazyWithPreload } from "@/lib/lazyWithPreload";
-import ErrorPage from "@/pages/ErrorPage";
 import { AuthenticatedGate } from "@/router/AuthenticatedGate";
 import { accountRoutes } from "@/router/accountRoutes";
 import { adminRoutes } from "@/router/adminRoutes";
 import { authRoutes } from "@/router/authRoutes";
 import { InitializedGate, UninitializedGate } from "@/router/InitGate";
+import { Loading } from "@/router/Loading";
 import { publicRoutes } from "@/router/publicRoutes";
 import { APP_BASE_PATH, accountPaths, publicPaths } from "@/router/routePaths";
 import { authElement, publicElement } from "@/router/routeSuspense";
 
+const ErrorPage = lazyWithPreload(() => import("@/pages/ErrorPage"));
+const errorElement = (
+	<Suspense fallback={<Loading />}>
+		<ErrorPage />
+	</Suspense>
+);
 const InitPage = lazyWithPreload(() => import("@/pages/InitPage"));
 const EmailChangeConfirmPage = lazyWithPreload(
 	() => import("@/pages/EmailChangeConfirmPage"),
@@ -40,12 +47,12 @@ export const appRoutes: RouteObject[] = [
 	{
 		path: publicPaths.init,
 		element: <UninitializedGate />,
-		errorElement: <ErrorPage />,
+		errorElement,
 		children: [{ index: true, element: publicElement(<InitPage />) }],
 	},
 	{
 		element: <InitializedGate />,
-		errorElement: <ErrorPage />,
+		errorElement,
 		children: [
 			...publicRoutes,
 			...authRoutes,

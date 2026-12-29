@@ -61,6 +61,7 @@ export default function ExternalAuthLinkPage() {
 	const navigate = useNavigate();
 	const branding = useFrontendConfigStore((state) => state.branding);
 	const checking = useAuthStore((state) => state.checking);
+	const bootstrap = useAuthStore((state) => state.bootstrap);
 	const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
 	const pending = readPending(location.search);
 	const [view, setView] = useState<LinkView>({ kind: "loading" });
@@ -70,6 +71,10 @@ export default function ExternalAuthLinkPage() {
 	const here = `${location.pathname}${location.search}`;
 
 	usePageTitle(t("login.externalAuthLinkTitle"));
+
+	useEffect(() => {
+		if (checking) void bootstrap();
+	}, [bootstrap, checking]);
 
 	useEffect(() => {
 		if (!isAuthenticated || pending.length === 0) return;

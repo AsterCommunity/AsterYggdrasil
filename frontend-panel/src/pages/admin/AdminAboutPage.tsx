@@ -6,7 +6,6 @@ import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import { Icon, type IconName } from "@/components/ui/icon";
-import { config } from "@/config/app";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { cn } from "@/lib/utils";
@@ -87,11 +86,6 @@ export default function AdminAboutPage() {
 			icon: "BracketsCurly",
 			label: t("admin.aboutPage.backendVersion"),
 			value: displayVersion,
-		},
-		{
-			icon: "Monitor",
-			label: t("admin.aboutPage.frontendVersion"),
-			value: formatVersion(config.appVersion),
 		},
 		{
 			icon: "Shuffle",

@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { authService } from "@/services/authService";
 
 type InitStatusState = {
 	checking: boolean;
@@ -25,6 +24,7 @@ export const useInitStatusStore = create<InitStatusState>((set, get) => ({
 		inFlightCheck = (async () => {
 			set({ checking: true, error: null });
 			try {
+				const { authService } = await import("@/services/authService");
 				const result = await authService.check();
 				set({
 					checking: false,
