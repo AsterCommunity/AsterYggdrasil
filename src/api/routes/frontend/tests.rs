@@ -285,6 +285,23 @@ async fn legacy_root_service_worker_files_retire_the_old_scope() {
 }
 
 #[actix_web::test]
+async fn app_html_does_not_replace_the_removed_version_placeholder() {
+    let root = TempRoot::new("version");
+    root.write(
+        "index.html",
+        "<html><head><meta name=\"asteryggdrasil-version\" content=\"%ASTERYGGDRASIL_VERSION%\" /></head><body>ok</body></html>",
+    );
+    let site =
+        FrontendSite::from_config(&config(Some(root.path()), LandingMode::Builtin, None)).unwrap();
+    let app = frontend_app!(site);
+
+    let resp = call(&app, Method::GET, "/app/").await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = body_text(resp).await;
+    assert!(body.contains("%ASTERYGGDRASIL_VERSION%"), "{body}");
+}
+
+#[actix_web::test]
 async fn app_html_strips_empty_wordmark_preload_tags() {
     let root = TempRoot::new("preload");
     root.write(

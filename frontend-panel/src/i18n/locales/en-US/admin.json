@@ -441,7 +441,6 @@
 			"backendVersion": "Server version",
 			"buildTime": "Build time",
 			"buildTimeUnknown": "Unknown build time",
-			"frontendVersion": "Frontend version",
 			"license": "License",
 			"notLoaded": "Not loaded",
 			"loadErrorTitle": "Failed to load system info",

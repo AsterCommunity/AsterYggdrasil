@@ -441,7 +441,6 @@
 			"backendVersion": "服务端版本",
 			"buildTime": "构建时间",
 			"buildTimeUnknown": "未知构建时间",
-			"frontendVersion": "前端版本",
 			"license": "许可证",
 			"notLoaded": "尚未加载",
 			"loadErrorTitle": "系统信息加载失败",

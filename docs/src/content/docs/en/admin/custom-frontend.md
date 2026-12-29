@@ -85,7 +85,6 @@ These placeholders are replaced when HTML is served:
 | `%ASTERYGGDRASIL_FAVICON_URL%` | Site settings | Favicon URL |
 | `%ASTERYGGDRASIL_WORDMARK_DARK_URL%` | Site settings | Wordmark resource URL |
 | `%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%` | Site settings | Wordmark resource URL |
-| `%ASTERYGGDRASIL_VERSION%` | Server build | Deployed version |
 | `%ASTERYGGDRASIL_CSP%` | Built-in policy | The page's baseline `Content-Security-Policy` |
 
 ## Path safety

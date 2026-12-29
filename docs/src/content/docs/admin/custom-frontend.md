@@ -85,7 +85,6 @@ landing_csp = ""            # dir/redirect 模式首页的 Content-Security-Poli
 | `%ASTERYGGDRASIL_FAVICON_URL%` | 站点配置 | favicon 地址 |
 | `%ASTERYGGDRASIL_WORDMARK_DARK_URL%` | 站点配置 | 字标资源地址 |
 | `%ASTERYGGDRASIL_WORDMARK_LIGHT_URL%` | 站点配置 | 字标资源地址 |
-| `%ASTERYGGDRASIL_VERSION%` | 服务端版本 | 当前部署版本 |
 | `%ASTERYGGDRASIL_CSP%` | 内置策略 | 页面基线 `Content-Security-Policy` |
 
 ## 路径安全

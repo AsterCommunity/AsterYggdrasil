@@ -18,7 +18,6 @@ const ALI_HEADER: &str = "X-Authlib-Injector-API-Location";
 pub(super) fn render_template(html: &str, state: &AppState) -> String {
     let runtime_config = state.runtime_config();
     let rendered = html
-        .replace("%ASTERYGGDRASIL_VERSION%", env!("CARGO_PKG_VERSION"))
         .replace(
             "%ASTERYGGDRASIL_TITLE%",
             &escape_html(runtime_config.branding().title.clone()),
