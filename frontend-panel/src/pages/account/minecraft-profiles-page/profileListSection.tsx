@@ -1,7 +1,8 @@
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { MinecraftProfilesPageController } from "@/components/account/profiles-page/useMinecraftProfilesPageController";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
+import { PROFILE_PAGE_SIZE_OPTIONS } from "@/components/account/profiles-page/useMinecraftProfilesPageController";
+import { ListPagination } from "@/components/common/ListPagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,8 +25,6 @@ import { MinecraftSkinAvatar } from "@/components/yggdrasil/MinecraftSkinAvatar"
 import { shortMinecraftProfileUuid } from "@/lib/minecraftProfile";
 import { cn } from "@/lib/utils";
 import type { YggdrasilProfile } from "@/types/api";
-
-const PROFILE_PAGE_SIZE_OPTIONS = [5, 10] as const;
 
 export function ProfilesPageHeader() {
 	const { t } = useTranslation();
@@ -125,19 +124,14 @@ export function ProfileListSection({
 							onOpenRenameDialog={onOpenRenameDialog}
 						/>
 						{profiles.length > 0 ? (
-							<AdminOffsetPagination
+							<ListPagination
 								currentPage={profileCurrentPage}
 								nextDisabled={profileNextDisabled}
 								onNext={onNextProfilePage}
 								onPageSizeChange={onChangePageSize}
 								onPrevious={onPreviousProfilePage}
-								pageSize={String(profilePageSize)}
-								pageSizeOptions={PROFILE_PAGE_SIZE_OPTIONS.map((pageSize) => ({
-									label: t("admin.pagination.pageSizeOption", {
-										count: pageSize,
-									}),
-									value: String(pageSize),
-								}))}
+								pageSize={profilePageSize}
+								pageSizeOptions={PROFILE_PAGE_SIZE_OPTIONS}
 								prevDisabled={profilePrevDisabled}
 								total={profileTotal}
 								totalPages={profileTotalPages}

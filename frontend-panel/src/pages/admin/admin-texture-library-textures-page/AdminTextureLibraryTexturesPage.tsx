@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { TextureLibrarySectionNav } from "@/components/admin/TextureLibrarySectionNav";
 import { AdminFilterToolbar } from "@/components/common/AdminFilterToolbar";
 import { AdminTableList } from "@/components/common/AdminTableList";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AppPageShell } from "@/components/layout/AppPageShell";
@@ -18,7 +18,6 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { usePageTitle } from "@/hooks/usePageTitle";
-import { parsePageSizeOption } from "@/lib/pagination";
 import { adminTextureLibraryPath } from "@/router/routePaths";
 import type {
 	MinecraftTextureLibraryStatus,
@@ -85,22 +84,17 @@ export default function AdminTextureLibraryTexturesPage({
 
 	const pagination = useMemo(
 		() => (
-			<AdminOffsetPagination
+			<ListPagination
 				total={list.total}
 				currentPage={currentPage}
 				totalPages={totalPages}
-				pageSize={String(pageSize)}
-				pageSizeOptions={TEXTURE_PAGE_SIZE_OPTIONS.map((size) => ({
-					label: t("admin.pagination.pageSizeOption", { count: size }),
-					value: String(size),
-				}))}
+				pageSize={pageSize}
+				pageSizeOptions={TEXTURE_PAGE_SIZE_OPTIONS}
 				prevDisabled={list.prevPageDisabled}
 				nextDisabled={list.nextPageDisabled}
 				onPrevious={list.goPrevious}
 				onNext={list.goNext}
-				onPageSizeChange={(value) => {
-					const next = parsePageSizeOption(value, TEXTURE_PAGE_SIZE_OPTIONS);
-					if (next == null) return;
+				onPageSizeChange={(next) => {
 					setFilters({ pageSize: next });
 				}}
 			/>
@@ -114,7 +108,6 @@ export default function AdminTextureLibraryTexturesPage({
 			list.total,
 			pageSize,
 			setFilters,
-			t,
 			totalPages,
 		],
 	);

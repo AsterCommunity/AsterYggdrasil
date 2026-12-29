@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { DateTimeText } from "@/components/common/DateTimeText";
+import { ListPagination } from "@/components/common/ListPagination";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
@@ -86,6 +87,7 @@ export function WardrobeListSection({
 		nextPageDisabled: boolean;
 		prevPageDisabled: boolean;
 		total: number;
+		totalPages: number;
 	};
 	previewTextureId: number | null;
 	uploading: boolean;
@@ -200,92 +202,19 @@ export function WardrobeListSection({
 					</div>
 				)}
 			</div>
-			<WardrobePagination
+			<ListPagination
 				currentPage={textureList.currentPage}
 				nextDisabled={textureList.nextPageDisabled}
-				prevDisabled={textureList.prevPageDisabled}
-				pageSize={pageSize}
-				total={textureTotal}
-				totalPages={Math.max(1, Math.ceil(textureTotal / pageSize))}
 				onNext={textureList.goNext}
 				onPageSizeChange={onPageSizeChange}
 				onPrevious={textureList.goPrevious}
+				pageSize={pageSize}
+				pageSizeOptions={WARDROBE_PAGE_SIZE_OPTIONS}
+				prevDisabled={textureList.prevPageDisabled}
+				total={textureTotal}
+				totalPages={textureList.totalPages}
 			/>
 		</section>
-	);
-}
-
-function WardrobePagination({
-	currentPage,
-	nextDisabled,
-	onNext,
-	onPageSizeChange,
-	onPrevious,
-	pageSize,
-	prevDisabled,
-	total,
-	totalPages,
-}: {
-	currentPage: number;
-	nextDisabled: boolean;
-	onNext: () => void;
-	onPageSizeChange: (pageSize: number) => void;
-	onPrevious: () => void;
-	pageSize: number;
-	prevDisabled: boolean;
-	total: number;
-	totalPages: number;
-}) {
-	const { t } = useTranslation();
-	if (total <= 0) return null;
-
-	return (
-		<div className="flex flex-col gap-3 border-t border-border/70 bg-muted/20 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-			<div className="text-sm text-muted-foreground">
-				{t("admin.pagination.entriesPage", {
-					current: currentPage,
-					pages: totalPages,
-					total,
-				})}
-			</div>
-			<div className="flex flex-wrap items-center gap-2">
-				<select
-					aria-label={t("admin.pagination.pageSize")}
-					className="h-8 rounded-lg border border-input/80 bg-card/70 px-2.5 text-sm shadow-xs outline-none transition-[background-color,border-color,box-shadow] focus-visible:border-ring focus-visible:bg-background focus-visible:ring-3 focus-visible:ring-ring/30 dark:bg-input/25 dark:shadow-none"
-					value={String(pageSize)}
-					onChange={(event) =>
-						onPageSizeChange(Number(event.currentTarget.value))
-					}
-				>
-					{WARDROBE_PAGE_SIZE_OPTIONS.map((option) => (
-						<option key={option} value={option}>
-							{t("admin.pagination.pageSizeOption", { count: option })}
-						</option>
-					))}
-				</select>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					disabled={prevDisabled}
-					onClick={onPrevious}
-				>
-					{t("admin.pagination.previous")}
-				</Button>
-				<span className="rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground">
-					{currentPage}
-				</span>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					disabled={nextDisabled}
-					onClick={onNext}
-				>
-					{t("admin.pagination.next")}
-				</Button>
-			</div>
-		</div>
 	);
 }
 

@@ -1,15 +1,14 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { Button } from "@/components/ui/button";
 import { DialogLifecycle } from "@/components/ui/dialog-lifecycle";
 import { Icon } from "@/components/ui/icon";
-import { parsePageSizeOption } from "@/lib/pagination";
 import type { AdminExternalAuthProviderInfo } from "@/types/api";
 import { ExternalAuthProviderDialog } from "./ExternalAuthProviderDialog";
 import {
@@ -41,7 +40,6 @@ function AdminExternalAuthPageLayout({
 		openCreate,
 		openEdit,
 		pageSize,
-		pageSizeOptions,
 		state,
 		totalPages,
 		updatePagination,
@@ -65,7 +63,6 @@ function AdminExternalAuthPageLayout({
 				currentPage={currentPage}
 				hasNextPage={list.nextCursor !== null}
 				pageSize={pageSize}
-				pageSizeOptions={pageSizeOptions}
 				state={state}
 				totalPages={totalPages}
 				providers={list.items}
@@ -139,7 +136,6 @@ function ExternalAuthProviderList({
 	onTestProvider,
 	onUpdatePagination,
 	pageSize,
-	pageSizeOptions,
 	providers,
 	loading,
 	state,
@@ -159,7 +155,6 @@ function ExternalAuthProviderList({
 		pageSize?: (typeof EXTERNAL_AUTH_PAGE_SIZE_OPTIONS)[number];
 	}) => void;
 	pageSize: (typeof EXTERNAL_AUTH_PAGE_SIZE_OPTIONS)[number];
-	pageSizeOptions: { label: string; value: string }[];
 	providers: AdminExternalAuthProviderInfo[];
 	loading: boolean;
 	state: ExternalAuthUiState;
@@ -180,22 +175,17 @@ function ExternalAuthProviderList({
 	const headerRow = useMemo(() => <ExternalAuthProvidersTableHeader />, []);
 	const pagination = useMemo(
 		() => (
-			<AdminOffsetPagination
+			<ListPagination
 				total={total}
 				currentPage={currentPage}
 				totalPages={totalPages}
-				pageSize={String(pageSize)}
-				pageSizeOptions={pageSizeOptions}
+				pageSize={pageSize}
+				pageSizeOptions={EXTERNAL_AUTH_PAGE_SIZE_OPTIONS}
 				prevDisabled={currentPage <= 1}
 				nextDisabled={!hasNextPage}
 				onPrevious={onPreviousPage}
 				onNext={onNextPage}
-				onPageSizeChange={(value) => {
-					const next = parsePageSizeOption(
-						value,
-						EXTERNAL_AUTH_PAGE_SIZE_OPTIONS,
-					);
-					if (next == null) return;
+				onPageSizeChange={(next) => {
 					onUpdatePagination({ pageSize: next });
 				}}
 			/>
@@ -207,7 +197,6 @@ function ExternalAuthProviderList({
 			onPreviousPage,
 			onUpdatePagination,
 			pageSize,
-			pageSizeOptions,
 			total,
 			totalPages,
 		],

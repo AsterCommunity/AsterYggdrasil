@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AppPageShell } from "@/components/layout/AppPageShell";
@@ -16,7 +16,6 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { parsePageSizeOption } from "@/lib/pagination";
 import { ForwardServerDialog } from "./ForwardServerDialog";
 import {
 	ForwardServerRow,
@@ -57,7 +56,6 @@ function AdminYggdrasilForwardingPageLayout({
 		onSetField,
 		onSubmitForm,
 		pageSize,
-		pageSizeOptions,
 		selectedSortLabel,
 		sort,
 		sortOptions,
@@ -70,19 +68,17 @@ function AdminYggdrasilForwardingPageLayout({
 	const headerRow = useMemo(() => <ForwardServerTableHeader />, []);
 	const pagination = useMemo(
 		() => (
-			<AdminOffsetPagination
+			<ListPagination
 				total={list.total}
 				currentPage={currentPage}
 				totalPages={totalPages}
-				pageSize={String(pageSize)}
-				pageSizeOptions={pageSizeOptions}
+				pageSize={pageSize}
+				pageSizeOptions={PAGE_SIZE_OPTIONS}
 				prevDisabled={list.prevPageDisabled}
 				nextDisabled={list.nextPageDisabled}
 				onPrevious={list.goPrevious}
 				onNext={list.goNext}
-				onPageSizeChange={(value) => {
-					const next = parsePageSizeOption(value, PAGE_SIZE_OPTIONS);
-					if (next == null) return;
+				onPageSizeChange={(next) => {
 					updatePagination({ pageSize: next });
 				}}
 			/>
@@ -95,7 +91,6 @@ function AdminYggdrasilForwardingPageLayout({
 			list.prevPageDisabled,
 			list.total,
 			pageSize,
-			pageSizeOptions,
 			totalPages,
 			updatePagination,
 		],

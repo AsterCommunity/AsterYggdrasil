@@ -1,7 +1,7 @@
 import { useCallback, useReducer } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -167,21 +167,12 @@ export function ExternalAuthLinksSection() {
 					))
 				)}
 			</div>
-			<AdminOffsetPagination
+			<ListPagination
 				currentPage={list.currentPage}
 				nextDisabled={list.nextPageDisabled}
 				onNext={list.goNext}
-				onPageSizeChange={() => {}}
 				onPrevious={list.goPrevious}
-				pageSize={String(EXTERNAL_AUTH_LINK_PAGE_SIZE)}
-				pageSizeOptions={[
-					{
-						label: t("admin.pagination.pageSizeOption", {
-							count: EXTERNAL_AUTH_LINK_PAGE_SIZE,
-						}),
-						value: String(EXTERNAL_AUTH_LINK_PAGE_SIZE),
-					},
-				]}
+				pageSize={EXTERNAL_AUTH_LINK_PAGE_SIZE}
 				prevDisabled={list.prevPageDisabled}
 				total={linkTotal}
 				totalPages={list.totalPages}

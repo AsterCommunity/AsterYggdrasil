@@ -3,7 +3,6 @@ import { useCallback, useMemo, useReducer } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { InviteUserDialog } from "@/components/admin/admin-users-page/InviteUserDialog";
 import {
 	UserInvitationsTableHeader,
@@ -12,6 +11,7 @@ import {
 import { UsersSectionNav } from "@/components/admin/UsersSectionNav";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AppPageShell } from "@/components/layout/AppPageShell";
@@ -27,7 +27,6 @@ import {
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingAction } from "@/hooks/usePendingAction";
 import { usePendingId } from "@/hooks/usePendingId";
-import { parsePageSizeOption } from "@/lib/pagination";
 import { inviteUserSchema } from "@/lib/validation";
 import { adminUserService } from "@/services/adminService";
 import type {
@@ -167,25 +166,19 @@ export default function AdminUserInvitationsPage() {
 		});
 	});
 
-	const pageSizeOptions = INVITATION_PAGE_SIZE_OPTIONS.map((size) => ({
-		label: t("admin.pagination.pageSizeOption", { count: size }),
-		value: String(size),
-	}));
 	const pagination = useMemo(
 		() => (
-			<AdminOffsetPagination
+			<ListPagination
 				total={total}
 				currentPage={currentPage}
 				totalPages={totalPages}
-				pageSize={String(pageSize)}
-				pageSizeOptions={pageSizeOptions}
+				pageSize={pageSize}
+				pageSizeOptions={INVITATION_PAGE_SIZE_OPTIONS}
 				prevDisabled={list.prevPageDisabled}
 				nextDisabled={list.nextPageDisabled}
 				onPrevious={list.goPrevious}
 				onNext={list.goNext}
-				onPageSizeChange={(value) => {
-					const next = parsePageSizeOption(value, INVITATION_PAGE_SIZE_OPTIONS);
-					if (next == null) return;
+				onPageSizeChange={(next) => {
 					setQuery({ pageSize: next });
 				}}
 			/>
@@ -197,7 +190,6 @@ export default function AdminUserInvitationsPage() {
 			list.nextPageDisabled,
 			list.prevPageDisabled,
 			pageSize,
-			pageSizeOptions,
 			setQuery,
 			total,
 			totalPages,

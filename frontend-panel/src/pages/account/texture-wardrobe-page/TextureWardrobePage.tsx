@@ -157,6 +157,7 @@ export default function TextureWardrobePage() {
 						nextPageDisabled: textureList.nextPageDisabled,
 						prevPageDisabled: textureList.prevPageDisabled,
 						total: textureTotal,
+						totalPages: textureList.totalPages,
 					}}
 					previewTextureId={previewTexture?.id ?? null}
 					uploading={submitting}

@@ -26,8 +26,7 @@ import type {
 } from "@/types/api";
 import { useMinecraftProfilesPageState } from "./useMinecraftProfilesPageState";
 
-const DEFAULT_PROFILE_PAGE_SIZE = 5;
-const PROFILE_PAGE_SIZE_OPTIONS = [5, 10] as const;
+export const PROFILE_PAGE_SIZE_OPTIONS = [5, 10] as const;
 const PROFILE_SEARCH_DEBOUNCE_MS = 300;
 const WARDROBE_PICKER_LIMIT = 50;
 
@@ -440,13 +439,7 @@ export function useMinecraftProfilesPageController() {
 		dispatch({ type: "deleteDialogOpen", value: true });
 	}
 
-	function changeProfilePageSize(value: string | null) {
-		const parsed = Number(value);
-		const nextPageSize = PROFILE_PAGE_SIZE_OPTIONS.includes(
-			parsed as (typeof PROFILE_PAGE_SIZE_OPTIONS)[number],
-		)
-			? parsed
-			: DEFAULT_PROFILE_PAGE_SIZE;
+	function changeProfilePageSize(nextPageSize: number) {
 		// pageSize is a list dep, so the profile list resets and reloads.
 		dispatch({ type: "profilePageSize", value: nextPageSize });
 	}

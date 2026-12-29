@@ -243,10 +243,6 @@ export function useAdminExternalAuthPageController() {
 		state.providerKinds.find((kind) => kind.kind === state.form.providerKind) ??
 		state.providerKinds[0] ??
 		null;
-	const pageSizeOptions = EXTERNAL_AUTH_PAGE_SIZE_OPTIONS.map((size) => ({
-		label: t("admin.pagination.pageSizeOption", { count: size }),
-		value: String(size),
-	}));
 	const createSteps: ExternalAuthCreateStep[] = useMemo(
 		() => [
 			{
@@ -468,7 +464,6 @@ export function useAdminExternalAuthPageController() {
 		openCreate,
 		openEdit,
 		pageSize,
-		pageSizeOptions,
 		state,
 		stepAnimationRef,
 		totalPages,

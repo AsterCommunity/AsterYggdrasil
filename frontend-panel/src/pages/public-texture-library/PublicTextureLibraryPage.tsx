@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { ListPagination } from "@/components/common/ListPagination";
 import { AppFooter } from "@/components/layout/AppFooter";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { Badge } from "@/components/ui/badge";
@@ -191,56 +192,19 @@ export default function PublicTextureLibraryPage() {
 								)}
 							</div>
 
-							{total > 0 ? (
-								<div className="flex flex-col gap-3 border-black/10 border-t bg-white/45 px-4 py-3 dark:border-white/10 dark:bg-white/[0.035] sm:flex-row sm:items-center sm:justify-between">
-									<div className="text-sm text-muted-foreground">
-										{t("admin.pagination.entriesPage", {
-											current: currentPage,
-											pages: totalPages,
-											total,
-										})}
-									</div>
-									<div className="flex flex-wrap items-center gap-2">
-										<label className="flex items-center gap-2 text-sm text-muted-foreground">
-											<span>{t("admin.pagination.pageSize")}</span>
-											<select
-												value={pageSize}
-												aria-label={t("admin.pagination.pageSize")}
-												className="h-8 rounded-md border border-input bg-background px-2 text-sm"
-												onChange={(event) => {
-													changePageSize(Number(event.currentTarget.value));
-												}}
-											>
-												{LIBRARY_PAGE_SIZE_OPTIONS.map((option) => (
-													<option key={option} value={option}>
-														{t("admin.pagination.pageSizeOption", {
-															count: option,
-														})}
-													</option>
-												))}
-											</select>
-										</label>
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											disabled={list.prevPageDisabled}
-											onClick={list.goPrevious}
-										>
-											{t("admin.pagination.previous")}
-										</Button>
-										<Button
-											type="button"
-											variant="outline"
-											size="sm"
-											disabled={list.nextPageDisabled}
-											onClick={list.goNext}
-										>
-											{t("admin.pagination.next")}
-										</Button>
-									</div>
-								</div>
-							) : null}
+							<ListPagination
+								className="border-t border-black/10 bg-white/45 px-4 py-3 dark:border-white/10 dark:bg-white/[0.035]"
+								currentPage={currentPage}
+								nextDisabled={list.nextPageDisabled}
+								onNext={list.goNext}
+								onPageSizeChange={changePageSize}
+								onPrevious={list.goPrevious}
+								pageSize={pageSize}
+								pageSizeOptions={LIBRARY_PAGE_SIZE_OPTIONS}
+								prevDisabled={list.prevPageDisabled}
+								total={total}
+								totalPages={totalPages}
+							/>
 						</section>
 					) : null}
 				</div>

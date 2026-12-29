@@ -14,21 +14,24 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
-interface AdminOffsetPaginationProps {
+interface ListPaginationProps<PageSize extends number> {
+	className?: string;
 	currentPage: number;
 	nextDisabled: boolean;
 	onNext: () => void;
-	onPageSizeChange: (value: string | null) => void;
+	onPageSizeChange?: (pageSize: PageSize) => void;
 	onPrevious: () => void;
-	pageSize: string;
-	pageSizeOptions: Array<{ label: string; value: string }>;
+	pageSize: PageSize;
+	pageSizeOptions?: readonly PageSize[];
 	prevDisabled: boolean;
 	total: number;
 	totalPages: number;
 }
 
-export function AdminOffsetPagination({
+export function ListPagination<PageSize extends number>({
+	className,
 	currentPage,
 	nextDisabled,
 	onNext,
@@ -39,15 +42,26 @@ export function AdminOffsetPagination({
 	prevDisabled,
 	total,
 	totalPages,
-}: AdminOffsetPaginationProps) {
+}: ListPaginationProps<PageSize>) {
 	const { t } = useTranslation();
 
 	if (total <= 0) {
 		return null;
 	}
 
+	const options = (pageSizeOptions ?? []).map((size) => ({
+		label: t("admin.pagination.pageSizeOption", { count: size }),
+		value: String(size),
+	}));
+	const showPageSizeSelect = options.length > 1 && onPageSizeChange != null;
+
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-4 text-sm text-muted-foreground md:px-6">
+		<div
+			className={cn(
+				"flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground",
+				className ?? "px-4 pb-4 md:px-6",
+			)}
+		>
 			<div className="flex min-w-0 flex-wrap items-center gap-3">
 				<span className="whitespace-nowrap">
 					{t("admin.pagination.entriesPage", {
@@ -56,25 +70,38 @@ export function AdminOffsetPagination({
 						total,
 					})}
 				</span>
-				<Select
-					items={pageSizeOptions}
-					value={pageSize}
-					onValueChange={onPageSizeChange}
-				>
-					<SelectTrigger
-						width="page-size"
-						aria-label={t("admin.pagination.pageSize")}
+				{showPageSizeSelect ? (
+					<Select
+						items={options}
+						value={String(pageSize)}
+						onValueChange={(value) => {
+							if (value == null || !onPageSizeChange || !pageSizeOptions) {
+								return;
+							}
+							const parsed = Number(value);
+							const matched = pageSizeOptions.find(
+								(option) => option === parsed,
+							);
+							if (matched !== undefined) {
+								onPageSizeChange(matched);
+							}
+						}}
 					>
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent align="start">
-						{pageSizeOptions.map((option) => (
-							<SelectItem key={option.value} value={option.value}>
-								{option.label}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
+						<SelectTrigger
+							width="page-size"
+							aria-label={t("admin.pagination.pageSize")}
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent align="start">
+							{options.map((option) => (
+								<SelectItem key={option.value} value={option.value}>
+									{option.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				) : null}
 			</div>
 			<TooltipProvider>
 				<div className="flex items-center gap-2">

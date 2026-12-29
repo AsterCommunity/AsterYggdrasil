@@ -1,7 +1,6 @@
 import { type FormEvent, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { TextureLibrarySectionNav } from "@/components/admin/TextureLibrarySectionNav";
 import { AdminFilterToolbar } from "@/components/common/AdminFilterToolbar";
 import {
@@ -13,6 +12,7 @@ import {
 } from "@/components/common/AdminTable";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { DateTimeText } from "@/components/common/DateTimeText";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AppPageShell } from "@/components/layout/AppPageShell";
@@ -40,7 +40,6 @@ import { handleApiError } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingId } from "@/hooks/usePendingId";
-import { parsePageSizeOption } from "@/lib/pagination";
 import { adminTextureLibraryService } from "@/services/adminService";
 import type {
 	MinecraftTextureReportReason,
@@ -120,28 +119,23 @@ export default function AdminTextureLibraryReportsPage() {
 		(status !== "pending" ? 1 : 0) + (reason !== ALL_VALUE ? 1 : 0);
 	const pagination = useMemo(
 		() => (
-			<AdminOffsetPagination
+			<ListPagination
 				total={list.total}
 				currentPage={list.currentPage}
 				totalPages={list.totalPages}
-				pageSize={String(pageSize)}
-				pageSizeOptions={REPORT_PAGE_SIZE_OPTIONS.map((size) => ({
-					label: t("admin.pagination.pageSizeOption", { count: size }),
-					value: String(size),
-				}))}
+				pageSize={pageSize}
+				pageSizeOptions={REPORT_PAGE_SIZE_OPTIONS}
 				prevDisabled={list.prevPageDisabled}
 				nextDisabled={list.nextPageDisabled}
 				onPrevious={list.goPrevious}
 				onNext={list.goNext}
-				onPageSizeChange={(value) => {
-					const next = parsePageSizeOption(value, REPORT_PAGE_SIZE_OPTIONS);
-					if (next == null) return;
+				onPageSizeChange={(next) => {
 					// pageSize is a list dep, so the cursor list resets itself.
 					setPageSize(next);
 				}}
 			/>
 		),
-		[list, pageSize, t],
+		[list, pageSize],
 	);
 
 	const openDialog = useCallback(

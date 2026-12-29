@@ -10,7 +10,6 @@ import {
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { AdminUserFiltersToolbar } from "@/components/admin/admin-users-page/AdminUserFiltersToolbar";
 import { GeneratedPasswordDialog } from "@/components/admin/admin-users-page/GeneratedPasswordDialog";
 import { InviteUserDialog } from "@/components/admin/admin-users-page/InviteUserDialog";
@@ -27,6 +26,7 @@ import {
 import { UsersSectionNav } from "@/components/admin/UsersSectionNav";
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AppPageShell } from "@/components/layout/AppPageShell";
@@ -46,7 +46,6 @@ import {
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingAction } from "@/hooks/usePendingAction";
 import { usePendingId } from "@/hooks/usePendingId";
-import { parsePageSizeOption } from "@/lib/pagination";
 import { inviteUserSchema } from "@/lib/validation";
 import { adminUserPath } from "@/router/routePaths";
 import { adminUserService } from "@/services/adminService";
@@ -316,10 +315,6 @@ function useAdminUsersPageController() {
 		],
 		[t],
 	);
-	const pageSizeOptions = USER_PAGE_SIZE_OPTIONS.map((size) => ({
-		label: t("admin.pagination.pageSizeOption", { count: size }),
-		value: String(size),
-	}));
 	const filtered =
 		Boolean(committedKeyword) ||
 		role !== "__all__" ||
@@ -391,19 +386,17 @@ function useAdminUsersPageController() {
 	const headerRow = useMemo(() => <UsersTableHeader />, []);
 	const pagination = useMemo(
 		() => (
-			<AdminOffsetPagination
+			<ListPagination
 				total={list.total}
 				currentPage={list.currentPage}
 				totalPages={list.totalPages}
-				pageSize={String(pageSize)}
-				pageSizeOptions={pageSizeOptions}
+				pageSize={pageSize}
+				pageSizeOptions={USER_PAGE_SIZE_OPTIONS}
 				prevDisabled={list.prevPageDisabled}
 				nextDisabled={list.nextPageDisabled}
 				onPrevious={list.goPrevious}
 				onNext={list.goNext}
-				onPageSizeChange={(value) => {
-					const next = parsePageSizeOption(value, USER_PAGE_SIZE_OPTIONS);
-					if (next == null) return;
+				onPageSizeChange={(next) => {
 					setQuery({ pageSize: next });
 				}}
 			/>
@@ -417,7 +410,6 @@ function useAdminUsersPageController() {
 			list.totalPages,
 			list.total,
 			pageSize,
-			pageSizeOptions,
 			setQuery,
 		],
 	);

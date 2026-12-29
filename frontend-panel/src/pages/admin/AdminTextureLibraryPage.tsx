@@ -1,7 +1,6 @@
 import { type FormEvent, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { TextureLibrarySectionNav } from "@/components/admin/TextureLibrarySectionNav";
 import {
 	AdminTable,
@@ -15,6 +14,7 @@ import {
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { EmptyState } from "@/components/common/EmptyState";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AdminSurface } from "@/components/layout/AdminSurface";
@@ -186,10 +186,6 @@ export default function AdminTextureLibraryPage() {
 
 	const currentPage = list.currentPage;
 	const totalPages = Math.max(currentPage, Math.ceil(list.total / pageSize));
-	const pageSizeOptions = TAG_PAGE_SIZE_OPTIONS.map((size) => ({
-		label: t("admin.pagination.pageSizeOption", { count: size }),
-		value: String(size),
-	}));
 
 	return (
 		<AppPageShell>
@@ -356,20 +352,17 @@ export default function AdminTextureLibraryPage() {
 				)}
 			</AdminTableShell>
 
-			<AdminOffsetPagination
+			<ListPagination
 				currentPage={currentPage}
 				nextDisabled={list.nextPageDisabled}
 				onNext={list.goNext}
-				onPageSizeChange={(value) => {
-					const parsed = Number.parseInt(value ?? "", 10);
-					if (TAG_PAGE_SIZE_OPTIONS.includes(parsed as never)) {
-						// pageSize is a list dep, so the cursor list resets itself.
-						setPageSize(parsed);
-					}
+				onPageSizeChange={(next) => {
+					// pageSize is a list dep, so the cursor list resets itself.
+					setPageSize(next);
 				}}
 				onPrevious={list.goPrevious}
-				pageSize={String(pageSize)}
-				pageSizeOptions={pageSizeOptions}
+				pageSize={pageSize}
+				pageSizeOptions={TAG_PAGE_SIZE_OPTIONS}
 				prevDisabled={list.prevPageDisabled}
 				total={list.total}
 				totalPages={totalPages}

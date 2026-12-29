@@ -1,8 +1,8 @@
 import { type ReactNode, useCallback, useMemo, useReducer } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { DateTimeText } from "@/components/common/DateTimeText";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { SessionPlatformIcon } from "@/components/common/SessionPlatformIcon";
 import { Badge } from "@/components/ui/badge";
@@ -135,13 +135,7 @@ export function LoginDevicesSection() {
 		}
 	}, [list, t]);
 
-	function changePageSize(value: string | null) {
-		const parsed = Number(value);
-		const nextPageSize = SESSION_PAGE_SIZE_OPTIONS.includes(
-			parsed as (typeof SESSION_PAGE_SIZE_OPTIONS)[number],
-		)
-			? parsed
-			: DEFAULT_SESSION_PAGE_SIZE;
+	function changePageSize(nextPageSize: number) {
 		// pageSize is a list dep, so the cursor list resets itself.
 		dispatch({ type: "set_page_size", value: nextPageSize });
 	}
@@ -251,17 +245,14 @@ export function LoginDevicesSection() {
 								onRevoke={revokeSession}
 							/>
 						))}
-						<AdminOffsetPagination
+						<ListPagination
 							currentPage={list.currentPage}
 							nextDisabled={list.nextPageDisabled}
 							onNext={list.goNext}
 							onPageSizeChange={changePageSize}
 							onPrevious={list.goPrevious}
-							pageSize={String(pageSize)}
-							pageSizeOptions={SESSION_PAGE_SIZE_OPTIONS.map((size) => ({
-								label: t("admin.pagination.pageSizeOption", { count: size }),
-								value: String(size),
-							}))}
+							pageSize={pageSize}
+							pageSizeOptions={SESSION_PAGE_SIZE_OPTIONS}
 							prevDisabled={list.prevPageDisabled}
 							total={sessionTotal}
 							totalPages={list.totalPages}

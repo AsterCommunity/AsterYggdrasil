@@ -59,10 +59,6 @@ export function useAdminYggdrasilForwardingPageController() {
 	const deleteDialogCleanupRef = useRef<ReturnType<typeof setTimeout> | null>(
 		null,
 	);
-	const pageSizeOptions = PAGE_SIZE_OPTIONS.map((size) => ({
-		label: t("admin.pagination.pageSizeOption", { count: size }),
-		value: String(size),
-	}));
 	const sortOptions = useMemo(
 		() =>
 			SORT_OPTIONS.map((value) => ({
@@ -273,7 +269,6 @@ export function useAdminYggdrasilForwardingPageController() {
 		form,
 		list,
 		pageSize,
-		pageSizeOptions,
 		selectedSortLabel,
 		sort,
 		sortOptions,

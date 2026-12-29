@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useReducer } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { DateTimeText } from "@/components/common/DateTimeText";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -331,21 +331,12 @@ export function SecurityPasskeysSection() {
 						);
 					})
 				)}
-				<AdminOffsetPagination
+				<ListPagination
 					currentPage={list.currentPage}
 					nextDisabled={list.nextPageDisabled}
 					onNext={list.goNext}
-					onPageSizeChange={() => {}}
 					onPrevious={list.goPrevious}
-					pageSize={String(PASSKEY_PAGE_SIZE)}
-					pageSizeOptions={[
-						{
-							label: t("admin.pagination.pageSizeOption", {
-								count: PASSKEY_PAGE_SIZE,
-							}),
-							value: String(PASSKEY_PAGE_SIZE),
-						},
-					]}
+					pageSize={PASSKEY_PAGE_SIZE}
 					prevDisabled={list.prevPageDisabled}
 					total={list.total}
 					totalPages={list.totalPages}

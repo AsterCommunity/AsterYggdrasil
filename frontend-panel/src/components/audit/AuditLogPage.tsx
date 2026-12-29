@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { AdminOffsetPagination } from "@/components/admin/AdminOffsetPagination";
 import { AdminFilterToolbar } from "@/components/common/AdminFilterToolbar";
 import {
 	ADMIN_TABLE_MONO_TEXT_CLASS,
@@ -16,6 +15,7 @@ import {
 import { AdminTableList } from "@/components/common/AdminTableList";
 import { DateTimeText } from "@/components/common/DateTimeText";
 import { EmptyState } from "@/components/common/EmptyState";
+import { ListPagination } from "@/components/common/ListPagination";
 import { RefreshButton } from "@/components/common/RefreshButton";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AdminSurface } from "@/components/layout/AdminSurface";
@@ -50,7 +50,6 @@ import {
 	getAuditActionBadgeClass,
 	isAuditEntityType,
 } from "@/lib/audit";
-import { parsePageSizeOption } from "@/lib/pagination";
 import type {
 	AuditEntityType,
 	AuditLogEntry,
@@ -155,11 +154,6 @@ export function AuditLogPage({
 			value,
 		})),
 	] satisfies ReadonlyArray<{ label: string; value: AuditEntityTypeFilter }>;
-	const pageSizeOptions = AUDIT_PAGE_SIZE_OPTIONS.map((size) => ({
-		label: t("admin.pagination.pageSizeOption", { count: size }),
-		value: String(size),
-	}));
-
 	const [exporting, setExporting] = useState(false);
 	const handleExport = async () => {
 		if (!exportCsv || exporting) return;
@@ -182,11 +176,7 @@ export function AuditLogPage({
 	}, [setQuery]);
 
 	const handlePageSizeChange = useCallback(
-		(value: string | null) => {
-			const next = parsePageSizeOption(value, AUDIT_PAGE_SIZE_OPTIONS);
-			if (next == null) {
-				return;
-			}
+		(next: (typeof AUDIT_PAGE_SIZE_OPTIONS)[number]) => {
 			setQuery({ pageSize: next });
 		},
 		[setQuery],
@@ -194,14 +184,14 @@ export function AuditLogPage({
 
 	const pagination = useMemo(
 		() => (
-			<AdminOffsetPagination
+			<ListPagination
 				currentPage={currentPage}
 				nextDisabled={auditList.nextPageDisabled}
 				onNext={auditList.goNext}
 				onPageSizeChange={handlePageSizeChange}
 				onPrevious={auditList.goPrevious}
-				pageSize={String(pageSize)}
-				pageSizeOptions={pageSizeOptions}
+				pageSize={pageSize}
+				pageSizeOptions={AUDIT_PAGE_SIZE_OPTIONS}
 				prevDisabled={auditList.prevPageDisabled}
 				total={auditList.total}
 				totalPages={totalPages}
@@ -215,7 +205,6 @@ export function AuditLogPage({
 			auditList.nextPageDisabled,
 			auditList.prevPageDisabled,
 			pageSize,
-			pageSizeOptions,
 			auditList.total,
 			totalPages,
 		],

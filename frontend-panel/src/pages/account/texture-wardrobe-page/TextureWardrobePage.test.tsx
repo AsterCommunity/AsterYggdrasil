@@ -1042,9 +1042,19 @@ describe("TextureWardrobePage", () => {
 		);
 		await renderPage();
 
-		fireEvent.change(screen.getByLabelText("admin.pagination.pageSize"), {
-			target: { value: "20" },
+		fireEvent.click(
+			screen.getByRole("combobox", { name: "admin.pagination.pageSize" }),
+		);
+		expect(
+			await screen.findByRole("option", {
+				name: 'admin.pagination.pageSizeOption {"count":10}',
+			}),
+		).toBeInTheDocument();
+		const option20 = screen.getByRole("option", {
+			name: 'admin.pagination.pageSizeOption {"count":20}',
 		});
+		fireEvent.pointerDown(option20);
+		fireEvent.click(option20);
 
 		await waitFor(() => {
 			expect(
@@ -1054,16 +1064,6 @@ describe("TextureWardrobePage", () => {
 				expect.any(AbortSignal),
 			);
 		});
-		expect(
-			screen.getByRole("option", {
-				name: 'admin.pagination.pageSizeOption {"count":10}',
-			}),
-		).toBeInTheDocument();
-		expect(
-			screen.getByRole("option", {
-				name: 'admin.pagination.pageSizeOption {"count":20}',
-			}),
-		).toBeInTheDocument();
 	});
 
 	it("shows the profile skin avatar without exposing UUIDs in the bind dialog", async () => {
