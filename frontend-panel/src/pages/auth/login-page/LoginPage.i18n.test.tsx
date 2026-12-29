@@ -68,7 +68,7 @@ describe("LoginPage rendered locale", () => {
 		).toBeInTheDocument();
 
 		const brandLink = within(screen.getByRole("banner")).getByRole("link", {
-			name: /AsterYggdrasil.*Minecraft skin site and Yggdrasil authentication server/,
+			name: /AsterYggdrasil/,
 		});
 		expect(brandLink).toHaveAttribute("href", "/");
 		expect(brandLink.querySelector("img")).toHaveClass("size-10");

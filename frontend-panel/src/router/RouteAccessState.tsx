@@ -36,12 +36,7 @@ export function RouteAccessState({
 	usePageTitle(title);
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			tagline={t("brand.tagline")}
-			variant="auth"
-		>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className="mx-auto flex w-full max-w-2xl flex-1 items-center px-4 py-12 sm:px-6">
 				<section className="grid w-full gap-5 rounded-2xl border border-border/70 bg-card/88 p-6 text-card-foreground shadow-2xl shadow-black/10 ring-1 ring-foreground/5 backdrop-blur-xl sm:p-8">
 					<div className="flex size-12 items-center justify-center rounded-xl bg-muted text-muted-foreground">

@@ -62,7 +62,6 @@ export default function ActivateAccountPage() {
 		<PublicEntryShell
 			branding={branding}
 			title={brandTitle}
-			tagline={t("brand.tagline")}
 			variant="auth"
 			hideLanguageOnMobile
 		>

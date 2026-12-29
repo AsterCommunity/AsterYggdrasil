@@ -13,13 +13,11 @@ import { cn } from "@/lib/utils";
 type LanguageMenuProps = {
 	className?: string;
 	compactOnMobile?: boolean;
-	tone?: "default" | "hero";
 };
 
 export function LanguageMenu({
 	className,
 	compactOnMobile = false,
-	tone = "default",
 }: LanguageMenuProps) {
 	const { t, i18n } = useTranslation();
 	const language = i18n.language?.startsWith("zh") ? "zh-CN" : "en-US";
@@ -41,10 +39,7 @@ export function LanguageMenu({
 						variant="ghost"
 						size="sm"
 						className={cn(
-							"h-10 rounded-full px-3",
-							tone === "hero"
-								? "border border-black/10 bg-white/64 text-[#102118] shadow-lg shadow-black/10 backdrop-blur-md hover:bg-white/80 aria-expanded:bg-white/80 dark:border-white/12 dark:bg-white/9 dark:text-white dark:hover:bg-white/14 dark:aria-expanded:bg-white/14"
-								: "border border-border/60 bg-card/70 shadow-xs hover:bg-card aria-expanded:bg-card",
+							"h-10 rounded-full px-3 text-muted-foreground hover:bg-secondary/60 hover:text-foreground aria-expanded:bg-secondary/60",
 							compactOnMobile &&
 								"size-10 justify-center p-0 sm:h-10 sm:w-auto sm:justify-start sm:px-3",
 							className,

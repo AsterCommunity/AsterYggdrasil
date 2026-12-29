@@ -296,12 +296,7 @@ export default function InitPage() {
 	}
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			tagline={t("brand.tagline")}
-			variant="auth"
-		>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className={authEntryMainClassName}>
 				<InitHero />
 				<InitFormCard

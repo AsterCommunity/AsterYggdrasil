@@ -286,7 +286,6 @@ export default function ResetPasswordPage() {
 		<PublicEntryShell
 			branding={branding}
 			title={brandTitle}
-			tagline={t("brand.tagline")}
 			variant="auth"
 			hideLanguageOnMobile
 		>

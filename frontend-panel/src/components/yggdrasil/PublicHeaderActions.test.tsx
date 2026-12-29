@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
-import { PublicTextureHeaderActions } from "@/components/yggdrasil/PublicTextureHeaderActions";
+import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions";
 import type { AuthUserInfo } from "@/types/api";
 
 vi.mock("react-i18next", () => ({
@@ -32,12 +32,12 @@ const baseUser: AuthUserInfo = {
 };
 
 function renderActions(
-	props: Partial<Parameters<typeof PublicTextureHeaderActions>[0]> = {},
+	props: Partial<Parameters<typeof PublicHeaderActions>[0]> = {},
 ) {
 	const { isAuthenticated = true, user = baseUser, onLogout = vi.fn() } = props;
 	return render(
 		<MemoryRouter>
-			<PublicTextureHeaderActions
+			<PublicHeaderActions
 				isAuthenticated={isAuthenticated}
 				user={user}
 				onLogout={onLogout}
@@ -46,7 +46,7 @@ function renderActions(
 	);
 }
 
-describe("PublicTextureHeaderActions", () => {
+describe("PublicHeaderActions", () => {
 	it("renders the login link for signed-out visitors", () => {
 		renderActions({ isAuthenticated: false, user: null });
 

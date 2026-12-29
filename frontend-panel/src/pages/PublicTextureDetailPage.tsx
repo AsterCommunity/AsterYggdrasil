@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { PublicTextureHeaderActions } from "@/components/yggdrasil/PublicTextureHeaderActions";
+import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions";
 import { getApiErrorMessage } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
@@ -114,11 +114,11 @@ export default function PublicTextureDetailPage() {
 		<PublicEntryShell
 			branding={branding}
 			title={serverName}
-			tagline={t("brand.tagline")}
 			variant="home"
 			hideLanguageOnMobile
+			hidePreferenceControls={isAuthenticated && Boolean(user)}
 			headerActions={
-				<PublicTextureHeaderActions
+				<PublicHeaderActions
 					isAuthenticated={isAuthenticated}
 					user={user}
 					onLogout={() => void logout()}

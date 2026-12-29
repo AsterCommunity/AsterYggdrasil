@@ -8,23 +8,23 @@ import type { AppliedBranding } from "@/lib/branding";
 type PublicEntryShellProps = {
 	branding: AppliedBranding;
 	title: string;
-	tagline: string;
 	variant: "home" | "auth";
 	children: ReactNode;
 	headerActions?: ReactNode;
 	footer?: ReactNode;
 	hideLanguageOnMobile?: boolean;
+	hidePreferenceControls?: boolean;
 };
 
 export function PublicEntryShell({
 	branding,
 	title,
-	tagline,
 	variant,
 	children,
 	headerActions,
 	footer,
 	hideLanguageOnMobile = false,
+	hidePreferenceControls = false,
 }: PublicEntryShellProps) {
 	return (
 		<div
@@ -48,17 +48,18 @@ export function PublicEntryShell({
 							wordmarkClassName="h-10 max-w-52"
 						/>
 						<span className="min-w-0">
-							<span className="block truncate font-semibold text-xl text-foreground tracking-normal">
+							<span className="block truncate text-xl font-semibold tracking-normal text-foreground">
 								{title}
-							</span>
-							<span className="block truncate font-medium text-[0.68rem] text-primary uppercase tracking-[0.18em]">
-								{tagline}
 							</span>
 						</span>
 					</Link>
 					<nav className="flex shrink-0 items-center gap-2">
-						<ThemeToggleButton tone="hero" />
-						<LanguageMenu tone="hero" compactOnMobile={hideLanguageOnMobile} />
+						{hidePreferenceControls ? null : (
+							<>
+								<ThemeToggleButton />
+								<LanguageMenu compactOnMobile={hideLanguageOnMobile} />
+							</>
+						)}
 						{headerActions}
 					</nav>
 				</header>

@@ -11,22 +11,11 @@ import { useRegisterPageController } from "@/pages/auth/register-page/useRegiste
  * (`@/pages/LoginPage`).
  */
 export default function RegisterPage() {
-	const {
-		branding,
-		brandTitle,
-		description,
-		formCardProps,
-		headline,
-		tagline,
-	} = useRegisterPageController();
+	const { branding, brandTitle, description, formCardProps, headline } =
+		useRegisterPageController();
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			tagline={tagline}
-			variant="auth"
-		>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className={authEntryMainClassName}>
 				<LoginHero
 					isRegister={true}

@@ -11,22 +11,11 @@ import { useLoginPageController } from "@/pages/auth/login-page/useLoginPageCont
  * separate page (`auth/register-page/RegisterPage.tsx`).
  */
 export default function LoginPage() {
-	const {
-		branding,
-		brandTitle,
-		description,
-		formCardProps,
-		headline,
-		tagline,
-	} = useLoginPageController();
+	const { branding, brandTitle, description, formCardProps, headline } =
+		useLoginPageController();
 
 	return (
-		<PublicEntryShell
-			branding={branding}
-			title={brandTitle}
-			tagline={tagline}
-			variant="auth"
-		>
+		<PublicEntryShell branding={branding} title={brandTitle} variant="auth">
 			<main className={authEntryMainClassName}>
 				<LoginHero
 					isRegister={false}

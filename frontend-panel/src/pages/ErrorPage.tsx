@@ -90,7 +90,6 @@ export default function ErrorPage() {
 		<PublicEntryShell
 			branding={branding}
 			title={serverName}
-			tagline={t("brand.tagline")}
 			variant="home"
 			hideLanguageOnMobile
 			footer={<AppFooter />}

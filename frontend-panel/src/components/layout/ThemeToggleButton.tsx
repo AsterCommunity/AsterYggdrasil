@@ -16,7 +16,6 @@ import {
 
 type ThemeToggleButtonProps = {
 	className?: string;
-	tone?: "default" | "hero";
 };
 
 const MODE_OPTIONS: readonly {
@@ -39,10 +38,7 @@ function iconForMode(mode: ThemeMode): IconName {
 	return "Sun";
 }
 
-export function ThemeToggleButton({
-	className,
-	tone = "default",
-}: ThemeToggleButtonProps) {
+export function ThemeToggleButton({ className }: ThemeToggleButtonProps) {
 	const { t } = useTranslation();
 	const mode = useThemeStore((state) => state.mode);
 	const setMode = useThemeStore((state) => state.setMode);
@@ -57,8 +53,7 @@ export function ThemeToggleButton({
 						size="icon-sm"
 						data-theme-surface="control"
 						className={cn(
-							"size-9 rounded-full border border-border/60 bg-card/70 text-foreground shadow-xs backdrop-blur hover:bg-card",
-							tone === "hero" && "border-border/50 bg-card/64 shadow-sm",
+							"size-9 rounded-full text-muted-foreground hover:bg-secondary/60 hover:text-foreground aria-expanded:bg-secondary/60",
 							className,
 						)}
 						aria-label={t("shell.themeAction")}

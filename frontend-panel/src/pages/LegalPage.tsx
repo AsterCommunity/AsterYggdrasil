@@ -261,7 +261,6 @@ export function LegalPage({ kind }: { kind: LegalPageKind }) {
 		<PublicEntryShell
 			branding={branding}
 			title={serverName}
-			tagline={t("brand.tagline")}
 			variant="home"
 			hideLanguageOnMobile
 			headerActions={

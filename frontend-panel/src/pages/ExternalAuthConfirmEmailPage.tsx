@@ -166,7 +166,6 @@ export default function ExternalAuthConfirmEmailPage() {
 		<PublicEntryShell
 			branding={branding}
 			title={brandTitle}
-			tagline={t("brand.tagline")}
 			variant="auth"
 			hideLanguageOnMobile
 		>

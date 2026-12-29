@@ -5,7 +5,7 @@ import { AppFooter } from "@/components/layout/AppFooter";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { PublicTextureHeaderActions } from "@/components/yggdrasil/PublicTextureHeaderActions";
+import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions";
 import { TextureTagFilterPanel } from "@/components/yggdrasil/TextureTagFilterPanel";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
@@ -57,11 +57,11 @@ export default function PublicTextureLibraryPage() {
 		<PublicEntryShell
 			branding={branding}
 			title={serverName}
-			tagline={t("brand.tagline")}
 			variant="home"
 			hideLanguageOnMobile
+			hidePreferenceControls={isAuthenticated && Boolean(user)}
 			headerActions={
-				<PublicTextureHeaderActions
+				<PublicHeaderActions
 					isAuthenticated={isAuthenticated}
 					user={user}
 					onLogout={() => void logout()}

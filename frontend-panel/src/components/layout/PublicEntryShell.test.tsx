@@ -35,7 +35,6 @@ describe("PublicEntryShell", () => {
 				<PublicEntryShell
 					branding={DEFAULT_BRANDING}
 					title="AsterYggdrasil"
-					tagline="Yggdrasil API"
 					variant="home"
 				>
 					<main>Content</main>

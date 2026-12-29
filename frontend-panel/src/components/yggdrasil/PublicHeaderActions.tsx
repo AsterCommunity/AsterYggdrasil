@@ -13,7 +13,7 @@ type Props = {
 	onLogout: () => void;
 };
 
-export function PublicTextureHeaderActions({
+export function PublicHeaderActions({
 	isAuthenticated,
 	user,
 	onLogout,
