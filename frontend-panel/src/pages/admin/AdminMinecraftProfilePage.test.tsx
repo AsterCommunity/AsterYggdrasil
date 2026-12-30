@@ -9,6 +9,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminMinecraftProfilePage from "@/pages/admin/AdminMinecraftProfilePage";
 import { adminLookupResource } from "@/services/adminLookupResource";
+import { deferred } from "@/test/deferred";
 
 const toastMock = vi.hoisted(() => ({
 	error: vi.fn(),
@@ -150,6 +151,10 @@ function renderPage(
 				<Route
 					path="/app/admin/users/:id"
 					element={<div>user detail page</div>}
+				/>
+				<Route
+					path="/app/admin/minecraft-profiles"
+					element={<div>profiles page</div>}
 				/>
 			</Routes>
 		</MemoryRouter>,
@@ -422,5 +427,299 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 			);
 		});
 		expect(screen.getByRole("dialog")).toBeInTheDocument();
+	});
+
+	it("renders the missing UUID state when the route carries no identity id", async () => {
+		render(
+			<MemoryRouter initialEntries={["/app/admin/minecraft-profiles"]}>
+				<Routes>
+					<Route
+						path="/app/admin/minecraft-profiles"
+						element={<AdminMinecraftProfilePage />}
+					/>
+				</Routes>
+			</MemoryRouter>,
+		);
+
+		expect(
+			await screen.findByText("No identity UUID was provided."),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("heading", { name: "Minecraft identity" }),
+		).toBeInTheDocument();
+		expect(adminMinecraftProfileServiceMock.get).not.toHaveBeenCalled();
+
+		const whitespace = render(
+			<MemoryRouter initialEntries={["/app/admin/minecraft-profiles/%20%20"]}>
+				<Routes>
+					<Route
+						path="/app/admin/minecraft-profiles/:uuid"
+						element={<AdminMinecraftProfilePage />}
+					/>
+				</Routes>
+			</MemoryRouter>,
+		);
+		expect(
+			await screen.findAllByText("No identity UUID was provided."),
+		).toHaveLength(2);
+		expect(adminMinecraftProfileServiceMock.get).not.toHaveBeenCalled();
+		whitespace.unmount();
+	});
+
+	it("surfaces a profile load failure and recovers on refresh", async () => {
+		adminMinecraftProfileServiceMock.get.mockRejectedValueOnce(
+			new Error("profile load failed"),
+		);
+
+		renderPage();
+
+		await waitFor(() => {
+			expect(toastMock.error).toHaveBeenCalledWith("profile load failed");
+		});
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Minecraft identity" }),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Rename identity" }),
+		).toBeDisabled();
+		expect(
+			screen.getByRole("button", { name: "Delete identity" }),
+		).toBeDisabled();
+		expect(
+			screen.getByText("No textures are bound to this identity."),
+		).toBeInTheDocument();
+
+		fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0]);
+
+		expect(
+			await screen.findByRole("heading", { level: 1, name: "AdminOld" }),
+		).toBeInTheDocument();
+		expect(adminMinecraftProfileServiceMock.get).toHaveBeenCalledTimes(2);
+	});
+
+	it("ignores canceled profile loads without surfacing an error", async () => {
+		adminMinecraftProfileServiceMock.get.mockRejectedValueOnce(
+			Object.assign(new Error("canceled"), { name: "AbortError" }),
+		);
+
+		renderPage();
+
+		await waitFor(() => {
+			expect(
+				screen.getByRole("button", { name: "Delete identity" }),
+			).toBeDisabled();
+		});
+		expect(toastMock.error).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole("heading", { level: 1, name: "Minecraft identity" }),
+		).toBeInTheDocument();
+	});
+
+	it("aborts the profile request when the page unmounts", async () => {
+		const pending = deferred<typeof baseProfile>();
+		adminMinecraftProfileServiceMock.get.mockReturnValueOnce(pending.promise);
+
+		const { unmount } = renderPage();
+		const signal = adminMinecraftProfileServiceMock.get.mock.calls[0]?.[1] as
+			| AbortSignal
+			| undefined;
+		expect(signal?.aborted).toBe(false);
+
+		unmount();
+		expect(signal?.aborted).toBe(true);
+	});
+
+	it("falls back to the numeric owner id when the owner lookup fails", async () => {
+		adminUserServiceMock.get.mockRejectedValueOnce(new Error("owner failed"));
+
+		renderPage();
+
+		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
+		expect(screen.getByText("#1")).toBeInTheDocument();
+		expect(toastMock.error).not.toHaveBeenCalled();
+		expect(
+			screen.queryByRole("link", { name: /Owner Display/ }),
+		).not.toBeInTheDocument();
+	});
+
+	it("deletes the profile after confirmation and navigates back to users", async () => {
+		adminMinecraftProfileServiceMock.delete.mockResolvedValueOnce(undefined);
+
+		renderPage();
+		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
+
+		fireEvent.click(screen.getByRole("button", { name: "Delete identity" }));
+		const dialog = screen.getByRole("dialog", {
+			name: "Delete this Minecraft identity?",
+		});
+		expect(
+			within(dialog).getByText(
+				"This unbinds the identity's textures; you will no longer be able to play as this character.",
+			),
+		).toBeInTheDocument();
+		fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+		await waitFor(() => {
+			expect(adminMinecraftProfileServiceMock.delete).toHaveBeenCalledWith(
+				"profile-uuid",
+			);
+		});
+		expect(toastMock.success).toHaveBeenCalledWith("Identity deleted");
+		expect(await screen.findByText("users page")).toBeInTheDocument();
+	});
+
+	it("keeps the profile page open and reports deletion failures", async () => {
+		adminMinecraftProfileServiceMock.delete.mockRejectedValueOnce(
+			new Error("delete profile failed"),
+		);
+
+		renderPage();
+		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
+		fireEvent.click(screen.getByRole("button", { name: "Delete identity" }));
+		const dialog = screen.getByRole("dialog", {
+			name: "Delete this Minecraft identity?",
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+		await waitFor(() => {
+			expect(toastMock.error).toHaveBeenCalledWith("delete profile failed");
+		});
+		expect(
+			screen.getByRole("heading", { level: 1, name: "AdminOld" }),
+		).toBeInTheDocument();
+		expect(screen.queryByText("users page")).not.toBeInTheDocument();
+		await waitFor(() => {
+			expect(
+				screen.queryByRole("dialog", {
+					name: "Delete this Minecraft identity?",
+				}),
+			).not.toBeInTheDocument();
+		});
+	});
+
+	it("deletes a bound texture and reloads the profile", async () => {
+		adminMinecraftProfileServiceMock.listTextures
+			.mockResolvedValueOnce([
+				texture({ texture_type: "skin", url: "/textures/skin.png" }),
+			])
+			.mockResolvedValueOnce([]);
+		adminMinecraftProfileServiceMock.deleteTexture.mockResolvedValueOnce(
+			undefined,
+		);
+
+		renderPage();
+		await screen.findByText("Bound Skin");
+		fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+		const dialog = screen.getByRole("dialog", {
+			name: "Delete this texture?",
+		});
+		expect(
+			within(dialog).getByText(
+				"The SKIN binding will be removed from this identity.",
+			),
+		).toBeInTheDocument();
+		fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+		await waitFor(() => {
+			expect(
+				adminMinecraftProfileServiceMock.deleteTexture,
+			).toHaveBeenCalledWith("profile-uuid", "skin");
+		});
+		expect(toastMock.success).toHaveBeenCalledWith("SKIN deleted");
+		await waitFor(() => {
+			expect(adminMinecraftProfileServiceMock.get).toHaveBeenCalledTimes(2);
+		});
+		expect(
+			await screen.findByText("No textures are bound to this identity."),
+		).toBeInTheDocument();
+	});
+
+	it("keeps the bound texture and reports deletion failures", async () => {
+		adminMinecraftProfileServiceMock.listTextures.mockResolvedValueOnce([
+			texture({ texture_type: "cape", url: "/textures/cape.png" }),
+		]);
+		adminMinecraftProfileServiceMock.deleteTexture.mockRejectedValueOnce(
+			new Error("texture delete failed"),
+		);
+
+		renderPage();
+		await screen.findByText("Bound Skin");
+		fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+		const dialog = screen.getByRole("dialog", {
+			name: "Delete this texture?",
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+		await waitFor(() => {
+			expect(toastMock.error).toHaveBeenCalledWith("texture delete failed");
+		});
+		expect(screen.getByText("Bound Skin")).toBeInTheDocument();
+		expect(adminMinecraftProfileServiceMock.get).toHaveBeenCalledTimes(1);
+	});
+
+	it("links default textures to their raw URL and disables their deletion", async () => {
+		adminMinecraftProfileServiceMock.listTextures.mockResolvedValueOnce([
+			texture({
+				source: "default",
+				texture_type: "skin",
+				url: "/textures/default-skin.png",
+			}),
+			texture({
+				id: 8,
+				source: "bound",
+				texture_id: 108,
+				texture_type: "cape",
+				url: "/textures/bound-cape.png",
+			}),
+		]);
+
+		renderPage();
+		await screen.findByText("Default texture");
+
+		const links = screen.getAllByRole("link", { name: "Open" });
+		expect(links[0]).toHaveAttribute("href", "/textures/default-skin.png");
+		expect(links[0]).toHaveAttribute("target", "_blank");
+		expect(links[1]).toHaveAttribute("href", "/app/admin/texture-library/108");
+		expect(links[1]).not.toHaveAttribute("target");
+
+		const deleteButtons = screen.getAllByRole("button", { name: "Delete" });
+		expect(deleteButtons).toHaveLength(2);
+		expect(deleteButtons[0]).toBeDisabled();
+		expect(deleteButtons[1]).toBeEnabled();
+	});
+
+	it("returns to the identities list when opened from a profile list", async () => {
+		renderPage({
+			pathname: "/app/admin/minecraft-profiles/profile-uuid",
+			state: { returnTo: "/app/admin/minecraft-profiles" },
+		});
+
+		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
+		fireEvent.click(screen.getByRole("button", { name: "Back to identities" }));
+
+		expect(await screen.findByText("profiles page")).toBeInTheDocument();
+	});
+
+	it("closes the texture delete dialog on cancel without calling the service", async () => {
+		adminMinecraftProfileServiceMock.listTextures.mockResolvedValueOnce([
+			texture({ texture_type: "skin", url: "/textures/skin.png" }),
+		]);
+
+		renderPage();
+		await screen.findByText("Bound Skin");
+		fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+		const dialog = screen.getByRole("dialog", {
+			name: "Delete this texture?",
+		});
+		fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+		await waitFor(() => {
+			expect(
+				screen.queryByRole("dialog", { name: "Delete this texture?" }),
+			).not.toBeInTheDocument();
+		});
+		expect(
+			adminMinecraftProfileServiceMock.deleteTexture,
+		).not.toHaveBeenCalled();
 	});
 });

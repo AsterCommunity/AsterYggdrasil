@@ -170,4 +170,175 @@ test.describe("route guards", () => {
 			await context.close();
 		}
 	});
+	test("serves the public texture library and legal pages to guests", async ({
+		browser,
+	}) => {
+		const context = await browser.newContext({
+			locale: "en-US",
+			storageState: { cookies: [], origins: [] },
+		});
+		const page = await context.newPage();
+		try {
+			await page.goto("/textures");
+			await expect(page).toHaveURL(/\/textures$/);
+			await expect(
+				page.getByRole("heading", {
+					exact: true,
+					name: "Public texture library",
+				}),
+			).toBeVisible();
+			await expect(
+				page.getByText(
+					"Discover skins and capes shared by other players, then copy them into your wardrobe and bind them to an identity.",
+				),
+			).toBeVisible();
+			await expect(
+				page.getByRole("link", { name: "Login / Register" }),
+			).toHaveAttribute("href", "/app/login?next=%2Ftextures");
+			const footerNav = page.getByRole("navigation", { name: "Navigation" });
+			await expect(
+				footerNav.getByRole("link", { name: "Terms of Service" }),
+			).toHaveAttribute("href", "/tos");
+			await expect(
+				footerNav.getByRole("link", { name: "Privacy Policy" }),
+			).toHaveAttribute("href", "/privacy");
+
+			await page.goto("/tos");
+			await expect(page).toHaveURL(/\/tos$/);
+			await expect(
+				page.getByRole("heading", { name: "Terms of Service", exact: true }),
+			).toBeVisible();
+			await expect(page.getByText("1. Service Scope and Status")).toBeVisible();
+
+			await page.goto("/privacy");
+			await expect(page).toHaveURL(/\/privacy$/);
+			await expect(
+				page.getByRole("heading", { name: "Privacy Policy", exact: true }),
+			).toBeVisible();
+			await expect(page.getByText("1. Data We Process")).toBeVisible();
+		} finally {
+			await context.close();
+		}
+	});
+
+	test("shows the unavailable state for unknown public texture ids", async ({
+		browser,
+	}) => {
+		const context = await browser.newContext({
+			locale: "en-US",
+			storageState: { cookies: [], origins: [] },
+		});
+		const page = await context.newPage();
+		try {
+			await page.goto("/textures/not-a-number");
+			await expect(
+				page.getByRole("heading", { name: "Texture unavailable" }),
+			).toBeVisible();
+			await expect(
+				page.getByText(
+					"This public texture does not exist or is no longer public.",
+				),
+			).toBeVisible();
+			await expect(
+				page.getByRole("link", { name: "Back to public texture library" }),
+			).toHaveAttribute("href", "/textures");
+		} finally {
+			await context.close();
+		}
+	});
+
+	test("keeps the public texture library and legal pages usable on mobile", async ({
+		browser,
+	}) => {
+		const context = await browser.newContext({
+			locale: "en-US",
+			storageState: { cookies: [], origins: [] },
+		});
+		const page = await context.newPage();
+		try {
+			await page.setViewportSize({ width: 390, height: 844 });
+			await page.goto("/textures");
+			await expect(
+				page.getByRole("heading", {
+					exact: true,
+					name: "Public texture library",
+				}),
+			).toBeVisible();
+			await expect(
+				page.getByPlaceholder("Search name, tag, or uploader"),
+			).toBeVisible();
+			await expect(
+				page.getByRole("button", { name: "Toggle theme" }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("button", { name: "Language" }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("link", { name: "Login / Register" }),
+			).toBeVisible();
+
+			await page.goto("/tos");
+			await expect(
+				page.getByRole("heading", { name: "Terms of Service", exact: true }),
+			).toBeVisible();
+		} finally {
+			await context.close();
+		}
+	});
+
+	test("persists theme and language choices from the public shell", async ({
+		browser,
+	}) => {
+		const context = await browser.newContext({
+			locale: "en-US",
+			storageState: { cookies: [], origins: [] },
+		});
+		const page = await context.newPage();
+		try {
+			await page.goto("/textures");
+			await expect(
+				page.getByRole("heading", {
+					exact: true,
+					name: "Public texture library",
+				}),
+			).toBeVisible();
+			await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+
+			await page.getByRole("button", { name: "Toggle theme" }).click();
+			await page.getByRole("menuitem", { name: "Dark", exact: true }).click();
+			await expect(page.locator("html")).toHaveClass(/dark/);
+			await page.reload();
+			await expect(
+				page.getByRole("heading", {
+					exact: true,
+					name: "Public texture library",
+				}),
+			).toBeVisible();
+			await expect(page.locator("html")).toHaveClass(/dark/);
+
+			await page.getByRole("button", { name: "Language" }).click();
+			await page
+				.getByRole("menuitem", { name: "Simplified Chinese", exact: true })
+				.click();
+			await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+			await expect(
+				page.getByRole("heading", { exact: true, name: "公开材质库" }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("link", { name: "登录 / 注册" }),
+			).toBeVisible();
+
+			await page.reload();
+			await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+			await expect(page.locator("html")).toHaveClass(/dark/);
+			await expect(
+				page.getByRole("heading", { exact: true, name: "公开材质库" }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("link", { name: "登录 / 注册" }),
+			).toBeVisible();
+		} finally {
+			await context.close();
+		}
+	});
 });

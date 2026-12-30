@@ -1,10 +1,11 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TextureLibraryTextureAvatar } from "./TextureLibraryTextureAvatar";
 
 vi.mock("react-i18next", () => ({
 	useTranslation: () => ({
-		t: (key: string) => key,
+		t: (key: string, values?: Record<string, unknown>) =>
+			values ? `${key} ${JSON.stringify(values)}` : key,
 	}),
 }));
 
@@ -97,5 +98,49 @@ describe("TextureLibraryTextureAvatar", () => {
 			"[image-rendering:pixelated]",
 		);
 		expect(globalThis.fetch).not.toHaveBeenCalled();
+	});
+
+	it("localizes the avatar title when the texture has no name", () => {
+		render(
+			<TextureLibraryTextureAvatar
+				texture={{
+					id: 14,
+					name: "",
+					texture_type: "skin",
+					url: "/textures/unnamed.png",
+				}}
+				testId="texture-avatar"
+				imageTestId="texture-avatar-image"
+			/>,
+		);
+
+		expect(screen.getByTestId("texture-avatar")).toHaveAttribute(
+			"title",
+			'wardrobe.texturePreviewAlt {"type":"wardrobe.type.skin"}',
+		);
+	});
+
+	it("falls back to the cape icon when a cape image fails to load", () => {
+		render(
+			<TextureLibraryTextureAvatar
+				texture={{
+					id: 15,
+					name: "Broken Cape",
+					texture_type: "cape",
+					url: "/textures/broken-cape.png",
+				}}
+				testId="texture-avatar"
+				imageTestId="texture-avatar-image"
+			/>,
+		);
+
+		fireEvent.error(screen.getByTestId("texture-avatar-image"));
+
+		expect(
+			screen.queryByTestId("texture-avatar-image"),
+		).not.toBeInTheDocument();
+		expect(
+			document.querySelector('[data-slot="minecraft-cape-avatar-fallback"]'),
+		).toBeInTheDocument();
 	});
 });
