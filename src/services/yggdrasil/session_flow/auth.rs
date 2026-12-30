@@ -9,7 +9,7 @@ use aster_yggdrasil_protocol::{
     YggdrasilTokenReq,
 };
 
-use super::error::{YggdrasilError, YggdrasilErrorKind};
+use super::error::{YggdrasilError, YggdrasilErrorKind, protocol_error_outcome};
 use super::login::{LoginTarget, resolve_login_target, user_info};
 use super::profile_summary;
 use super::token::{self, TokenUse};
@@ -62,7 +62,7 @@ fn access_review_pending() -> YggdrasilError {
 /// account that may not sign in, or one banned from Yggdrasil access. A sign-in while the
 /// account's access review is due, or with a password the account must change first, says so
 /// instead.
-pub async fn authenticate<S>(
+async fn authenticate_inner<S>(
     state: &S,
     body: YggdrasilAuthenticateReq,
     req: &HttpRequest,
@@ -194,7 +194,7 @@ where
 ///
 /// [`YggdrasilErrorKind::InvalidToken`] for a session that is not live or was refreshed
 /// concurrently; the profile errors for a refused selection.
-pub async fn refresh<S>(
+async fn refresh_inner<S>(
     state: &S,
     body: YggdrasilRefreshReq,
     req: &HttpRequest,
@@ -294,7 +294,7 @@ where
 /// # Errors
 ///
 /// [`YggdrasilErrorKind::InvalidToken`] otherwise.
-pub async fn validate<S>(
+async fn validate_inner<S>(
     state: &S,
     body: YggdrasilTokenReq,
 ) -> std::result::Result<(), YggdrasilError>
@@ -319,7 +319,7 @@ where
 /// # Errors
 ///
 /// The internal error of a failed write.
-pub async fn invalidate<S>(
+async fn invalidate_inner<S>(
     state: &S,
     body: YggdrasilTokenReq,
     req: &HttpRequest,
@@ -370,7 +370,7 @@ where
 /// # Errors
 ///
 /// The same invalid-credentials answer as [`authenticate`].
-pub async fn signout<S>(
+async fn signout_inner<S>(
     state: &S,
     username: &str,
     password: &str,
@@ -504,4 +504,98 @@ where
         admitted,
         forced_profile,
     }))
+}
+
+/// Records the `authenticate` protocol outcome and returns the service result.
+pub async fn authenticate<S>(
+    state: &S,
+    body: YggdrasilAuthenticateReq,
+    req: &HttpRequest,
+) -> std::result::Result<LauncherSignIn<YggdrasilAuthenticateResp>, YggdrasilError>
+where
+    S: SharedRuntimeState,
+{
+    let result = authenticate_inner(state, body, req).await;
+    let outcome = match &result {
+        Ok(LauncherSignIn::Done(_)) => "success",
+        Ok(LauncherSignIn::Backoff { .. }) => "backoff",
+        Err(error) => protocol_error_outcome(error.kind()),
+    };
+    state
+        .metrics()
+        .record_protocol_event("authenticate", outcome);
+    result
+}
+
+/// Records the `refresh` protocol outcome and returns the service result.
+pub async fn refresh<S>(
+    state: &S,
+    body: YggdrasilRefreshReq,
+    req: &HttpRequest,
+) -> std::result::Result<YggdrasilRefreshResp, YggdrasilError>
+where
+    S: SharedRuntimeState,
+{
+    let result = refresh_inner(state, body, req).await;
+    let outcome = match &result {
+        Ok(_) => "success",
+        Err(error) => protocol_error_outcome(error.kind()),
+    };
+    state.metrics().record_protocol_event("refresh", outcome);
+    result
+}
+
+/// Records the `validate` protocol outcome and returns the service result.
+pub async fn validate<S>(
+    state: &S,
+    body: YggdrasilTokenReq,
+) -> std::result::Result<(), YggdrasilError>
+where
+    S: SharedRuntimeState,
+{
+    let result = validate_inner(state, body).await;
+    let outcome = match &result {
+        Ok(()) => "success",
+        Err(error) => protocol_error_outcome(error.kind()),
+    };
+    state.metrics().record_protocol_event("validate", outcome);
+    result
+}
+
+/// Records the `invalidate` protocol outcome and returns the service result.
+pub async fn invalidate<S>(
+    state: &S,
+    body: YggdrasilTokenReq,
+    req: &HttpRequest,
+) -> std::result::Result<(), YggdrasilError>
+where
+    S: SharedRuntimeState,
+{
+    let result = invalidate_inner(state, body, req).await;
+    let outcome = match &result {
+        Ok(()) => "success",
+        Err(error) => protocol_error_outcome(error.kind()),
+    };
+    state.metrics().record_protocol_event("invalidate", outcome);
+    result
+}
+
+/// Records the `signout` protocol outcome and returns the service result.
+pub async fn signout<S>(
+    state: &S,
+    username: &str,
+    password: &str,
+    req: &HttpRequest,
+) -> std::result::Result<LauncherSignIn<()>, YggdrasilError>
+where
+    S: SharedRuntimeState,
+{
+    let result = signout_inner(state, username, password, req).await;
+    let outcome = match &result {
+        Ok(LauncherSignIn::Done(())) => "success",
+        Ok(LauncherSignIn::Backoff { .. }) => "backoff",
+        Err(error) => protocol_error_outcome(error.kind()),
+    };
+    state.metrics().record_protocol_event("signout", outcome);
+    result
 }

@@ -14,7 +14,6 @@ use crate::config::definitions::Product;
 use crate::errors::Result;
 use crate::runtime::{AccountRuntimeState as _, AppState, SharedRuntimeState};
 use crate::services::ops::task::{FALLBACK, TexturePreview};
-use aster_forge_metrics::SharedMetricsRecorder;
 use aster_forge_metrics::TaskQueueMetrics;
 use aster_forge_runtime::{HealthStatus, SystemHealthReport};
 use aster_forge_tasks::{
@@ -23,6 +22,7 @@ use aster_forge_tasks::{
     TaskConsumers, TaskLaneName, TaskLaneSettings, TaskRunConfig, UpkeepSettings,
 };
 use aster_forge_utils::reverse_dns::ReverseDns;
+use aster_yggdrasil_metrics::SharedMetricsRecorder;
 
 /// The product's scheduled maintenance tasks, by their catalog names (the names the pre-adoption
 /// `system_runtime` tasks had, so the imported schedule carries on).
@@ -85,7 +85,9 @@ pub fn task_consumers(state: &AppState) -> TaskConsumers {
         .handler(TexturePreview::new(state.clone()))
         // Forge's account purge, queued by a deletion and by the upkeep's reconcile.
         .handler(state.accounts().flows().account_purge())
-        .metrics(Arc::new(TaskQueueMetrics::new(state.metrics().clone())))
+        .metrics(Arc::new(TaskQueueMetrics::new(
+            state.metrics().forge_recorder(),
+        )))
 }
 
 /// The lanes' live limits and poll intervals, read from the runtime configuration before each
@@ -258,6 +260,10 @@ fn spawn_maintenance_tasks(
             state.clone(),
         ));
     }
+    tasks.push(super::metrics_sampler::spawn_metrics_sampler(
+        state,
+        shutdown_token,
+    ));
 
     tasks
 }
@@ -289,13 +295,28 @@ fn scheduled_task_started(task: &ScheduledTaskName) -> std::time::Instant {
     std::time::Instant::now()
 }
 
-fn scheduled_task_finished(
+const fn scheduled_outcome_label(outcome: &ScheduledRunOutcome) -> &'static str {
+    match outcome {
+        ScheduledRunOutcome::Idle => "idle",
+        ScheduledRunOutcome::Worked { .. } => "worked",
+        ScheduledRunOutcome::Degraded { .. } => "degraded",
+        ScheduledRunOutcome::Failed { .. } => "failed",
+    }
+}
+
+pub(crate) fn scheduled_task_finished(
+    metrics: &SharedMetricsRecorder,
     task: &ScheduledTaskName,
     started: std::time::Instant,
     outcome: ScheduledRunOutcome,
 ) -> ScheduledRunOutcome {
-    let duration_ms =
-        aster_forge_utils::numbers::duration_to_u64_millis_saturating(started.elapsed());
+    let elapsed = started.elapsed();
+    let duration_ms = aster_forge_utils::numbers::duration_to_u64_millis_saturating(elapsed);
+    metrics.record_scheduled_task_run(
+        task.as_str(),
+        scheduled_outcome_label(&outcome),
+        elapsed.as_secs_f64(),
+    );
     match &outcome {
         ScheduledRunOutcome::Failed { code, .. } => tracing::warn!(
             task = task.as_str(),
@@ -327,10 +348,11 @@ fn scheduled_task_finished(
     outcome
 }
 
-async fn run_system_health_check(state: web::Data<AppState>) -> ScheduledRunOutcome {
+pub(crate) async fn run_system_health_check(state: web::Data<AppState>) -> ScheduledRunOutcome {
     let started = scheduled_task_started(&SYSTEM_HEALTH_CHECK);
     let report = crate::services::ops::health::run_system_health_checks(state.get_ref()).await;
     scheduled_task_finished(
+        state.get_ref().metrics(),
         &SYSTEM_HEALTH_CHECK,
         started,
         system_health_outcome(&report),
@@ -354,36 +376,48 @@ fn system_health_outcome(report: &SystemHealthReport) -> ScheduledRunOutcome {
     }
 }
 
-async fn run_yggdrasil_storage_consistency_check(
+pub(crate) async fn run_yggdrasil_storage_consistency_check(
     state: web::Data<AppState>,
 ) -> ScheduledRunOutcome {
     let started = scheduled_task_started(&YGGDRASIL_STORAGE_CONSISTENCY_CHECK);
-    let outcome =
-        match crate::services::texture::check_texture_storage_consistency(state.get_ref()).await {
-            Ok(report) if report.missing > 0 || report.hash_mismatched > 0 => {
-                let summary = yggdrasil_storage_consistency_failure_summary(&report);
-                tracing::warn!(
-                    checked = report.checked,
-                    missing = report.missing,
-                    hash_mismatched = report.hash_mismatched,
-                    issues = %summary,
-                    "Yggdrasil object storage consistency issues found"
-                );
-                ScheduledRunOutcome::Failed {
-                    code: "storage_consistency_check",
-                    text: summary,
-                }
-            }
-            Ok(report) if report.checked > 0 => ScheduledRunOutcome::Worked {
-                summary: format!("checked {} object storage records", report.checked),
-            },
-            Ok(_) => ScheduledRunOutcome::Idle,
-            Err(error) => ScheduledRunOutcome::Failed {
+    let check = crate::services::texture::check_texture_storage_consistency(state.get_ref()).await;
+    if let Ok(report) = &check {
+        state.get_ref().metrics().record_storage_consistency(
+            report.checked,
+            report.missing,
+            report.hash_mismatched,
+        );
+    }
+    let outcome = match check {
+        Ok(report) if report.missing > 0 || report.hash_mismatched > 0 => {
+            let summary = yggdrasil_storage_consistency_failure_summary(&report);
+            tracing::warn!(
+                checked = report.checked,
+                missing = report.missing,
+                hash_mismatched = report.hash_mismatched,
+                issues = %summary,
+                "Yggdrasil object storage consistency issues found"
+            );
+            ScheduledRunOutcome::Failed {
                 code: "storage_consistency_check",
-                text: error.to_string(),
-            },
-        };
-    scheduled_task_finished(&YGGDRASIL_STORAGE_CONSISTENCY_CHECK, started, outcome)
+                text: summary,
+            }
+        }
+        Ok(report) if report.checked > 0 => ScheduledRunOutcome::Worked {
+            summary: format!("checked {} object storage records", report.checked),
+        },
+        Ok(_) => ScheduledRunOutcome::Idle,
+        Err(error) => ScheduledRunOutcome::Failed {
+            code: "storage_consistency_check",
+            text: error.to_string(),
+        },
+    };
+    scheduled_task_finished(
+        state.get_ref().metrics(),
+        &YGGDRASIL_STORAGE_CONSISTENCY_CHECK,
+        started,
+        outcome,
+    )
 }
 
 fn yggdrasil_storage_consistency_failure_summary(
@@ -432,7 +466,9 @@ fn yggdrasil_storage_consistency_failure_summary(
     summary
 }
 
-async fn run_yggdrasil_texture_cleanup(state: web::Data<AppState>) -> ScheduledRunOutcome {
+pub(crate) async fn run_yggdrasil_texture_cleanup(
+    state: web::Data<AppState>,
+) -> ScheduledRunOutcome {
     let started = scheduled_task_started(&YGGDRASIL_TEXTURE_CLEANUP);
     let registration = match crate::services::texture::register_bound_textures_in_wardrobe(
         state.get_ref(),
@@ -445,13 +481,26 @@ async fn run_yggdrasil_texture_cleanup(state: web::Data<AppState>) -> ScheduledR
                 code: "texture_cleanup",
                 text: error.protocol_message(),
             };
-            return scheduled_task_finished(&YGGDRASIL_TEXTURE_CLEANUP, started, outcome);
+            return scheduled_task_finished(
+                state.get_ref().metrics(),
+                &YGGDRASIL_TEXTURE_CLEANUP,
+                started,
+                outcome,
+            );
         }
     };
 
-    let outcome = match crate::services::texture::cleanup_orphan_texture_blobs(state.get_ref())
-        .await
-    {
+    let cleanup = crate::services::texture::cleanup_orphan_texture_blobs(state.get_ref()).await;
+    if let Ok(result) = &cleanup {
+        state.get_ref().metrics().record_texture_cleanup(
+            result.scanned,
+            result.deleted,
+            result.skipped,
+            result.failed,
+            result.preview_deleted,
+        );
+    }
+    let outcome = match cleanup {
         Ok(result) if result.failed > 0 => {
             // The sweep finished every other object; the failed ones stay
             // claimed or untracked and are retried by the next run.
@@ -515,7 +564,12 @@ async fn run_yggdrasil_texture_cleanup(state: web::Data<AppState>) -> ScheduledR
             text: error.to_string(),
         },
     };
-    scheduled_task_finished(&YGGDRASIL_TEXTURE_CLEANUP, started, outcome)
+    scheduled_task_finished(
+        state.get_ref().metrics(),
+        &YGGDRASIL_TEXTURE_CLEANUP,
+        started,
+        outcome,
+    )
 }
 
 fn build_background_tasks_base(
@@ -733,7 +787,12 @@ mod tests {
         let logs = CapturedLogs::new();
         logs.capture(|| {
             let started = scheduled_task_started(&task);
-            scheduled_task_finished(&task, started, ScheduledRunOutcome::Idle);
+            scheduled_task_finished(
+                &aster_yggdrasil_metrics::NoopMetrics::arc(),
+                &task,
+                started,
+                ScheduledRunOutcome::Idle,
+            );
         });
         let events = logs.events();
         assert_eq!(events[0].message, "scheduled task started");
@@ -751,6 +810,7 @@ mod tests {
         failing.capture(|| {
             let started = scheduled_task_started(&task);
             scheduled_task_finished(
+                &aster_yggdrasil_metrics::NoopMetrics::arc(),
                 &task,
                 started,
                 ScheduledRunOutcome::Failed {

@@ -112,7 +112,10 @@ pub async fn copy_public_texture_to_wardrobe<S>(
     display_name: NullablePatch<String>,
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
+    S: DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
+        + crate::runtime::AccountRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     ensure_texture_library_enabled(state)?;
     user::ban::ensure_user_not_banned(state, user_id, capability::texture_library::INTERACT)

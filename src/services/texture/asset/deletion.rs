@@ -215,7 +215,10 @@ pub async fn delete_texture<S>(
     texture_type: MinecraftTextureType,
 ) -> std::result::Result<Option<minecraft_profile_texture_repo::ProfileTexture>, TextureError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: CacheRuntimeState
+        + DatabaseRuntimeState
+        + TextureStorageRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     user::ban::ensure_user_not_banned(state, profile.user_id, capability::texture::UPLOAD)
         .await
@@ -254,7 +257,10 @@ pub async fn delete_texture_for_profile<S>(
     texture_type: MinecraftTextureType,
 ) -> std::result::Result<Option<DeletedMinecraftTexture>, TextureError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: CacheRuntimeState
+        + DatabaseRuntimeState
+        + TextureStorageRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     let deleted = delete_texture(state, profile, texture_type).await?;
     Ok(deleted.map(|texture| DeletedMinecraftTexture {

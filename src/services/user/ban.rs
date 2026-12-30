@@ -177,7 +177,7 @@ pub struct UserBanEventInfo {
 /// ban covering the given capability scope.
 pub async fn ensure_user_not_banned<S>(state: &S, user_id: i64, scope: PermissionId) -> Result<()>
 where
-    S: DatabaseRuntimeState,
+    S: DatabaseRuntimeState + crate::runtime::MetricsRuntimeState,
 {
     if let Some(ban) = active_user_ban_for_scope(state, user_id, &scope).await? {
         tracing::debug!(
@@ -186,6 +186,7 @@ where
             scope = scope.as_str(),
             "user capability rejected by active ban"
         );
+        state.metrics().record_ban_rejection(scope.as_str());
         return Err(AsterError::auth_forbidden_code(
             AsterErrorCode::UserBanForbidden,
             format!("user is banned from {}", scope.as_str()),

@@ -5,6 +5,7 @@ use crate::api::response::{ApiResponse, HealthResponse};
 use crate::runtime::AppState;
 use crate::services::ops::health;
 use actix_web::{HttpResponse, web};
+use aster_yggdrasil_metrics::RoleReadiness;
 
 /// The Basic realm of the Prometheus scrape route.
 #[cfg(feature = "metrics")]
@@ -77,13 +78,20 @@ pub async fn ready(
     tracing::debug!("serving readiness probe");
     if role.as_ref().is_some_and(|role| !role.ready()) {
         tracing::debug!("readiness probe rejected: process role is not ready");
+        state.metrics().role_readiness(RoleReadiness::NotReady);
         return HttpResponse::ServiceUnavailable().json(ApiResponse::<()>::error_body(
             AsterErrorCode::RuntimeUnavailable,
             READY_ROLE_NOT_READY_MESSAGE,
             Some(true),
         ));
     }
-    match health::check_ready(state.get_ref()).await {
+    let result = health::check_ready(state.get_ref()).await;
+    state.metrics().role_readiness(if result.is_ok() {
+        RoleReadiness::Ready
+    } else {
+        RoleReadiness::NotReady
+    });
+    match result {
         Ok(_) => {
             tracing::debug!("readiness probe succeeded");
             HttpResponse::Ok().json(ApiResponse::ok(status_response("ready")))

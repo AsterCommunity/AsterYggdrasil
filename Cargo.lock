@@ -1249,6 +1249,7 @@ dependencies = [
  "aster_forge_utils",
  "aster_forge_validation",
  "aster_yggdrasil",
+ "aster_yggdrasil_metrics",
  "aster_yggdrasil_migration",
  "aster_yggdrasil_model",
  "aster_yggdrasil_outbound",
@@ -1302,6 +1303,18 @@ dependencies = [
  "webauthn-authenticator-rs",
  "webauthn-rs",
  "webauthn-rs-proto",
+]
+
+[[package]]
+name = "aster_yggdrasil_metrics"
+version = "0.1.0-beta.5"
+dependencies = [
+ "aster_forge_metrics",
+ "aster_forge_middleware",
+ "aster_forge_utils",
+ "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -7893,6 +7906,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",

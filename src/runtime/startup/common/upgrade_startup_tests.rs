@@ -51,9 +51,13 @@ async fn a_synthetic_pre_adoption_database_starts_and_starts_again() {
     let config = Arc::new(config);
 
     for start in ["the upgrading start", "the start after the upgrade"] {
-        let prepared = prepare_common_state(Arc::clone(&config), default_logging_health())
-            .await
-            .unwrap_or_else(|error| panic!("{start} should succeed: {error}"));
+        let prepared = prepare_common_state(
+            Arc::clone(&config),
+            default_logging_health(),
+            crate::runtime::role::ServeRole::All,
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{start} should succeed: {error}"));
         drop(prepared);
     }
 }

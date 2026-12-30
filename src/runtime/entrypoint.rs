@@ -16,7 +16,7 @@ pub async fn run(
     role: ServeRole,
     location: &crate::config::loader::ConfigLocation,
 ) -> io::Result<()> {
-    let bootstrap = crate::runtime::bootstrap::bootstrap(location)
+    let bootstrap = crate::runtime::bootstrap::bootstrap(role, location)
         .await
         .map_err(|error| io::Error::other(error.to_string()))?;
     let metrics = bootstrap.state.metrics().clone();

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use aster_forge_config::ConfigCoreError;
 use aster_forge_config::system::{ConfigCheck, ConfigReloadObservation, ConfigSyncRuntime};
 use aster_forge_events::EventConnectionObservation;
-use aster_forge_metrics::SharedMetricsRecorder;
+use aster_yggdrasil_metrics::SharedMetricsRecorder;
 use tokio_util::sync::CancellationToken;
 
 use crate::errors::{AsterError, Result};

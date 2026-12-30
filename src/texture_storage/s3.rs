@@ -596,7 +596,9 @@ mod tests {
                 ..TextureStorageConfig::default()
             };
 
-            let storage = create_texture_store(&config).unwrap();
+            let storage =
+                create_texture_store(&config, &aster_yggdrasil_metrics::NoopMetrics::arc())
+                    .unwrap();
 
             assert_eq!(storage.backend_name(), "s3");
         }

@@ -10,8 +10,8 @@
 use crate::db::repository::minecraft_texture_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
-    AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
-    TaskQueueRuntimeState, TextureStorageRuntimeState,
+    AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, MetricsRuntimeState,
+    RuntimeConfigRuntimeState, TaskQueueRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::texture::{
     TextureBlob, TextureBlobBytes, TexturePreviewLookup, read_texture_blob_bytes,
@@ -35,7 +35,7 @@ pub async fn wardrobe_texture_image<S>(
     texture_id: i64,
 ) -> Result<TextureImage>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState + MetricsRuntimeState,
 {
     let texture = wardrobe_owned_texture(state, user_id, texture_id).await?;
     let bytes = read_texture_blob_bytes(
@@ -59,7 +59,7 @@ where
 /// library, whatever its review state.
 pub async fn admin_texture_image<S>(state: &S, texture_id: i64) -> Result<TextureImage>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState + MetricsRuntimeState,
 {
     if texture_id <= 0 {
         return Err(admin_texture_not_found(texture_id));
@@ -113,7 +113,8 @@ where
         + RuntimeConfigRuntimeState
         + TextureStorageRuntimeState
         + AppConfigRuntimeState
-        + TaskQueueRuntimeState,
+        + TaskQueueRuntimeState
+        + MetricsRuntimeState,
 {
     let texture = wardrobe_owned_texture(state, user_id, texture_id).await?;
     let lookup = texture_preview_for_texture(state, &texture).await?;
@@ -131,7 +132,8 @@ where
         + RuntimeConfigRuntimeState
         + TextureStorageRuntimeState
         + AppConfigRuntimeState
-        + TaskQueueRuntimeState,
+        + TaskQueueRuntimeState
+        + MetricsRuntimeState,
 {
     if texture_id <= 0 {
         return Err(admin_texture_not_found(texture_id));
