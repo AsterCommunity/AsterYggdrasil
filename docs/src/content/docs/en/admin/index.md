@@ -1,6 +1,6 @@
 ---
 title: "Admin Console"
-description: "The AsterYggdrasil admin console menu map: what Overview, Users, Groups, Texture Library, Audit, Tasks, External Auth, Yggdrasil Forwarding and System Settings each do, plus the scene page for each."
+description: "The AsterYggdrasil admin console menu map: what Overview, Users, Groups, Minecraft identities, Texture Library, Audit, Tasks, External Auth, Yggdrasil Forwarding and System Settings each do, plus the scene page for each."
 ---
 
 :::tip[What this page covers]
@@ -14,8 +14,9 @@ The first account created automatically becomes an administrator. On first run, 
 | What you want to do | Where to go | Read deeper |
 | --- | --- | --- |
 | Site-wide status, 7-day trends and service health | `Admin Console -> Overview` | [Overview](#overview) on this page |
-| Create users, change roles, revoke sessions, maintain profiles | `Admin Console -> Users` | [Users and profiles](#users-and-profiles) on this page |
-| Per-group profile and texture limits | `Admin Console -> Groups` | [Users and profiles](#users-and-profiles) on this page |
+| Create users, change roles, revoke sessions, maintain identities | `Admin Console -> Users` | [Users and identities](#users-and-identities) on this page |
+| Per-group profile and texture limits | `Admin Console -> Groups` | [Users and identities](#users-and-identities) on this page |
+| Search Minecraft identities across accounts, check owners and open details | `Admin Console -> Minecraft identities` | [Users and identities](#users-and-identities) on this page |
 | Restrict a user by business capability | `Admin Console -> Users -> User detail -> Capability bans` | [Capability Bans](/en/admin/user-bans/) |
 | Review, handle reports, maintain public library tags | `Admin Console -> Texture Library` | [Texture Library Administration](/en/admin/texture-library/) |
 | Inspect or delete profile-bound textures, clean up by hash | `Admin Console -> Texture Library` | [Textures](#textures) on this page |
@@ -50,39 +51,41 @@ To see the site's current state first, open `Admin Console -> Overview`.
 
 You will find:
 
-- Total players, profiles, textures and active tokens
+- Total players, identities, textures and active tokens
 - 7-day trends for active users, active players, new textures and Yggdrasil API calls
 - Recent authentication, account and admin events
 - Service status for the database, Yggdrasil auth, site sessions, object storage and texture storage
 
 To check which build is actually running, start with the server version on the Overview page, then confirm under `Admin Console -> About`.
 
-## Users and profiles
+## Users and identities
 
-Users are the site's login identities; Minecraft profiles are the in-game identities. One user can own several profiles.
+Users are the site's login identities; Minecraft identities are the in-game identities. One user can own several identities.
 
 `Admin Console -> Users` handles day-to-day account management. You can:
 
 - Create a user, or invite one by email (invitation links are sent only by mail)
 - Search and filter users, adjust roles, status and operator permissions
 - Open a user's detail page and revoke their sessions
-- Maintain the Minecraft profiles and textures owned by that account in the detail page
+- Maintain the Minecraft identities and textures owned by that account in the detail page
 - Revoke invitations that are still pending
 
 `Admin Console -> Groups` sets per-member profile and texture limits by group. 0 means unlimited; duplicate content does not consume quota twice, and deleting frees it again.
 
-Day-to-day account work — creating or inviting users, adjusting roles, status and operator permissions, revoking a user's sessions, revoking pending invitations — happens under `Admin Console -> Users`; the Minecraft profiles and textures owned by an account are maintained in the user detail page, with renames and deletions handled on the profile page. The complete admin API endpoint list lives in the developer docs' [Admin API quick reference](https://yggdrasil.docs.astercosm.com/developer/en/api/) (Chinese version: /developer/api/).
+`Admin Console -> Minecraft identities` lists every Minecraft identity across accounts with search, cursor pagination and owner hydration when the viewer has the users scope, and opens the identity detail page; the page needs the `profiles` scope.
 
-Profile renames use the rename action on the profile page or the rename API; never edit the database directly, or tokens, launcher caches, allowlists, texture properties and the audit trail desynchronize.
+Day-to-day account work — creating or inviting users, adjusting roles, status and operator permissions, revoking a user's sessions, revoking pending invitations — happens under `Admin Console -> Users`; the Minecraft identities and textures owned by an account are maintained in the user detail page, with renames and deletions handled on the identity page. The complete admin API endpoint list lives in the developer docs' [Admin API quick reference](https://yggdrasil.docs.astercosm.com/developer/en/api/) (Chinese version: /developer/api/).
+
+Profile renames use the rename action on the identity page or the rename API; never edit the database directly, or tokens, launcher caches, allowlists, texture properties and the audit trail desynchronize.
 
 ## Textures
 
 Textures have two layers:
 
 - wardrobe: the user's own texture library.
-- profile texture: the skin/cape slots bound to a Minecraft profile.
+- profile texture: the skin/cape slots bound to a Minecraft identity.
 
-To view the textures bound to a profile or remove a skin/cape slot binding: `Admin Console -> Users -> User detail`, open the profile from its profile list. Viewing, unpublishing and deleting library-side textures happen under `Admin Console -> Texture Library`. Deleting texture references by hash currently exists only as an admin API with no console page; the endpoint is in the developer docs' [Admin API quick reference](https://yggdrasil.docs.astercosm.com/developer/en/api/).
+To view the textures bound to an identity or remove a skin/cape slot binding: `Admin Console -> Users -> User detail`, open the identity from its identity list. Viewing, unpublishing and deleting library-side textures happen under `Admin Console -> Texture Library`. Deleting texture references by hash currently exists only as an admin API with no console page; the endpoint is in the developer docs' [Admin API quick reference](https://yggdrasil.docs.astercosm.com/developer/en/api/).
 
 Deletions run through the service layer's reference counting. Never delete storage files directly, or the consistency check will report missing objects.
 

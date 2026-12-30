@@ -43,17 +43,17 @@ The backend currently includes:
 The frontend currently includes:
 
 - `/` public connection page with authlib-injector setup information.
-- `/init` first administrator setup.
-- `/login` and `/register` account entry with external auth and passkey login.
-- `/reset-password` and `/invite/:token` password-reset and invitation registration entry points.
-- `/force-password-change` forced password-change entry.
-- `/account` personal space home (greeting, primary identity, quick starts, recent looks).
-- `/account/profiles` player identities: create, rename, delete, and bind skins/capes per identity.
-- `/account/wardrobe` current-user texture library, public library submission state, and review/unpublish notes.
-- `/account/help` help and guide: launcher setup (API root, drag-to-launcher, server JVM args) and common questions.
-- `/account/audit` current-user audit log.
-- `/account/settings` Account & security, sessions, and passkeys; `/settings/security` remains as a compatibility route for the old security settings entry.
-- `/admin/*` config, users, user invitations, Minecraft identities, public texture library, external auth, audit, task, and about pages.
+- `/app/init` first administrator setup.
+- `/app/login` and `/app/register` account entry with external auth and passkey login.
+- `/app/reset-password` and `/app/invite/:token` password-reset and invitation registration entry points.
+- `/app/force-password-change` forced password-change entry.
+- `/app/account` personal space home (greeting, primary identity, quick starts, recent looks).
+- `/app/account/profiles` player identities: create, rename, delete, and bind skins/capes per identity.
+- `/app/account/wardrobe` current-user texture library, public library submission state, and review/unpublish notes.
+- `/app/account/help` help and guide: launcher setup (API root, drag-to-launcher, server JVM args) and common questions.
+- `/app/account/audit` current-user audit log.
+- `/app/account/settings` Account & security, sessions, and passkeys; `/app/settings/security` remains as a compatibility route for the old security settings entry.
+- `/app/admin/*` config, users, user invitations, Minecraft identities, public texture library, external auth, audit, task, and about pages.
 - `/tos` and `/privacy` legal pages.
 
 ## Backend Extension Path
@@ -62,7 +62,7 @@ Offline migration lives in `src/cli/commands/database_migration/`, following Dri
 
 Like Drive, apply lazily creates `aster_cli_database_migrations` in the target. This CLI-private checkpoint table stays outside the product entity/migration set; ordinary server startup and read-only preview must not create it. MySQL uses InnoDB so rows and checkpoint progress commit atomically.
 
-Run `cargo nextest run --locked --profile database --test test_database_migration_cli` for real PostgreSQL/MySQL containers, all six cross-backend directions, and interruption/resume. Nextest serializes this test target. Run different Cargo feature configurations sequentially, or use separate `CARGO_TARGET_DIR` directories: these E2Es launch `target/debug/aster_yggdrasil`, which another feature build can replace while tests are running. Run `cargo nextest run --locked --profile ci --workspace` for the workspace regression suite. Operator steps are in the [deployment guide](https://yggdrasil.astercosm.com/en/deployment/).
+Run `cargo nextest run --locked --profile database --test test_database_migration_cli` for real PostgreSQL/MySQL containers, all six cross-backend directions, and interruption/resume. Nextest serializes this test target. Run different Cargo feature configurations sequentially, or use separate `CARGO_TARGET_DIR` directories: these E2Es launch `target/debug/aster_yggdrasil`, which another feature build can replace while tests are running. Run `cargo nextest run --locked --profile ci --workspace` for the workspace regression suite. Operator steps are in the [deployment guide](https://yggdrasil.docs.astercosm.com/en/deploy/).
 
 Use this shape for new backend functionality:
 
@@ -96,7 +96,7 @@ The process entrypoint lives in `src/runtime/entrypoint.rs`, with concrete assem
 3. `src/components.rs` builds the product runtime bundle and registers background task, mail outbox, audit, and database components.
 4. `AsterRuntime::builder().component(http).component(product_components).run().await` runs the service, waits for shutdown, and closes components through the dependency graph.
 
-Yggdrasil no longer maintains primary/follower startup branches. Multi-instance deployments coordinate through Forge: the scheduled maintenance group runs only on the instance holding the `aster_yggdrasil.background_tasks` runtime lease (other instances stand by and retry), and queue consumers claim individual tasks with token-fenced leases. `tests/test_scheduled_lease_takeover.rs` pins this with two application instances (separate pools and caches over one database): exactly one becomes primary while both run, a graceful stop releases the lease to the standby, and a crashed holder is replaced after the TTL. Leadership is not fenced: a primary whose renewal stalls past the TTL keeps running until the renewal returns, so keep instance clocks synchronized and the database reachable within the TTL. Do not bring back a local start-mode branch.
+Deployment uses `[deployment].profile = "single" | "cluster"` to select the deployment strategy; Yggdrasil no longer maintains primary/follower startup branches. `cluster` requires PostgreSQL/MySQL, Redis cache, Redis config-sync and S3/MinIO. Forge runtime lease/claim coordinates multi-instance background tasks: the scheduled maintenance group runs only on the instance holding the `aster_yggdrasil.background_tasks` runtime lease (other instances stand by and retry), and queue consumers claim individual tasks with token-fenced leases. `tests/test_scheduled_lease_takeover.rs` pins this with two application instances (separate pools and caches over one database): exactly one becomes primary while both run, a graceful stop releases the lease to the standby, and a crashed holder is replaced after the TTL. Leadership is not fenced: a primary whose renewal stalls past the TTL keeps running until the renewal returns, so keep instance clocks synchronized and the database reachable within the TTL. Configuration sync reconnects with a full reconcile from the writer DB. Do not bring back a local start-mode branch.
 
 ## Graceful Shutdown
 

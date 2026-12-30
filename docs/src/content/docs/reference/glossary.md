@@ -10,9 +10,9 @@ description: "AsterYggdrasil 术语表：站点账号、Minecraft profile、ward
 | 术语 | 解释 | 相关文档 |
 | --- | --- | --- |
 | 站点账号 | 登录网站和启动器认证的身份。账号负责登录，不直接是进服身份；一个账号可以拥有多个 Minecraft profile。 | [玩家使用](/players/) |
-| Minecraft profile | 进服身份：玩家名、UUID 和材质属性都挂在它上面。profile 独立建模，不混在账号表里，所以账号和角色能分清楚。 | [玩家档案](/players/profiles/) |
-| profile name | 进服时显示的角色名。支持受控改名：UUID、材质绑定和审计链路保持不变，旧 Yggdrasil token 临时失效，启动器 refresh 后拿到新名。 | [玩家档案](/players/profiles/) |
-| UUID | profile 创建时生成的固定标识。改名、换材质都不会变，启动器和服务端用它指认角色。 | [玩家档案](/players/profiles/) |
+| Minecraft profile | 进服身份：玩家名、UUID 和材质属性都挂在它上面。profile 独立建模，不混在账号表里，所以账号和角色能分清楚。 | [玩家身份](/players/profiles/) |
+| profile name | 进服时显示的角色名。支持受控改名：UUID、材质绑定和审计链路保持不变，旧 Yggdrasil token 临时失效，启动器 refresh 后拿到新名。 | [玩家身份](/players/profiles/) |
+| UUID | profile 创建时生成的固定标识。改名、换材质都不会变，启动器和服务端用它指认角色。 | [玩家身份](/players/profiles/) |
 | Yggdrasil 协议 | Minecraft 启动器、authlib-injector 和服务端使用的认证协议。本站协议根路径是 `/api/yggdrasil`，字段、状态码和错误体按 authlib-injector 规范返回，不套站点 API 的统一 envelope。 | [Yggdrasil API](/integration/yggdrasil-api/) |
 | authlib-injector | 让 Minecraft 客户端接入第三方认证服务器的注入器。AsterYggdrasil 的协议端点按它的规范实现。 | [接入总览](/integration/) |
 | API Location Indication（ALI） | 站点首页返回的响应头 `X-Authlib-Injector-API-Location: /api/yggdrasil/`。支持 ALI 的启动器只填站点根地址，就能自动发现真正的协议根路径。 | [Yggdrasil API](/integration/yggdrasil-api/) |

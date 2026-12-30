@@ -1,6 +1,6 @@
 # AsterYggdrasil 开发者指南
 
-AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不再是通用 Rust + React 模板。当前代码已经包含账号系统、外部认证、passkey、用户档案、Minecraft profile、衣柜材质、authlib-injector 兼容接口、运行时配置、后台任务、审计和管理后台。
+AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不再是通用 Rust + React 模板。当前代码已经包含账号系统、外部认证、passkey、用户资料、Minecraft 玩家身份、衣柜材质、authlib-injector 兼容接口、运行时配置、后台任务、审计和管理后台。
 
 这些文档描述当前实现和扩展约定。新增内容要围绕 Minecraft/Yggdrasil 业务建模，不要把旧模板里的云盘、文件分享、团队协作或通用 starter 叙事带回来。
 
@@ -21,7 +21,7 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 - 产品域命名要直接表达 `yggdrasil`、`minecraft_profile`、`texture`、`skin`、`cape`、`wardrobe`、`authlib_injector` 等语义。
 - 项目后台和站点自身 API 使用统一 response envelope；Yggdrasil 协议端点必须保持协议原生响应格式。
 - 新公开错误原因时扩展 `AsterErrorCode`，不要新增第二套客户端可见 subcode。
-- 管理员操作、安全敏感变更、Minecraft profile/texture 变更、Yggdrasil token/session 行为和运行时生命周期事件要接 audit。
+- 管理员操作、安全敏感变更、Minecraft 玩家身份/材质变更、Yggdrasil token/session 行为和运行时生命周期事件要接 audit。
 - API contract 改动必须同步 OpenAPI schema 和前端生成类型。
 - 已发布后的 migration 只追加，不改已经应用过的迁移。
 - `frontend-panel/` 已经是产品前端，不要再按模板/demo 的信息架构扩展。
@@ -33,27 +33,27 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 - 本地账号、注册、登录、refresh/logout、会话管理和用户资料。
 - Passkey/WebAuthn 登录与凭据管理。
 - 外部认证 provider、OAuth/OIDC 登录、账号绑定和邮箱验证流程。
-- Minecraft profile 创建、查询、删除和材质绑定。
+- Minecraft 玩家身份创建、查询、删除和材质绑定。
 - Wardrobe 材质库，支持皮肤/披风上传、校验、存储、绑定和删除。
 - 公共材质库，支持 wardrobe 材质提交、审核、发布、下架、标签和登录用户举报。
 - Yggdrasil/authlib-injector 协议接口，包括 metadata、authenticate、refresh、validate、invalidate、signout、join、hasJoined、profile、textures，以及可选的会话转发（管理员配置的上游与 `forwardedTextures` 代理）。
-- 管理后台 API，包括配置、用户、Minecraft profile、审计、外部认证 provider、后台任务、Yggdrasil 会话转发和系统信息。
+- 管理后台 API，包括配置、用户、Minecraft 玩家身份、审计、外部认证 provider、后台任务、Yggdrasil 会话转发和系统信息。
 - 运行时配置、邮件 outbox、审计、后台任务、metrics、CORS/CSRF、安全头和限流。
 
 前端已经落地这些主要页面：
 
 - `/` 公共接入页和 authlib-injector 连接信息。
-- `/init` 初始化首个管理员。
-- `/login`、`/register` 账号入口，包含外部认证和 passkey 登录。
-- `/reset-password`、`/invite/:token` 密码重置和邀请注册入口。
-- `/force-password-change` 强制改密入口。
-- `/account` 玩家空间首页（问候、当前身份、快捷开始、最近的外观）。
-- `/account/profiles` 玩家身份：创建、改名、删除，以及为每个身份绑定皮肤与披风。
-- `/account/wardrobe` 当前用户材质衣柜、公共材质库提交状态和审核/下架意见。
-- `/account/help` 帮助与指南：启动器接入（API Root、拖拽接入、服务端 JVM 参数）与常见问题。
-- `/account/audit` 当前用户审计记录。
-- `/account/settings` 账户与安全、会话和 passkey；`/settings/security` 兼容旧安全设置入口。
-- `/admin/*` 管理配置、用户、用户邀请、Minecraft 玩家身份、公共材质库、外部认证、审计、任务和关于页。
+- `/app/init` 初始化首个管理员。
+- `/app/login`、`/app/register` 账号入口，包含外部认证和 passkey 登录。
+- `/app/reset-password`、`/app/invite/:token` 密码重置和邀请注册入口。
+- `/app/force-password-change` 强制改密入口。
+- `/app/account` 个人空间首页（问候、当前身份、快捷开始、最近的外观）。
+- `/app/account/profiles` 玩家身份：创建、改名、删除，以及为每个身份绑定皮肤与披风。
+- `/app/account/wardrobe` 当前用户材质衣柜、公共材质库提交状态和审核/下架意见。
+- `/app/account/help` 帮助与指南：启动器接入（API Root、拖拽接入、服务端 JVM 参数）与常见问题。
+- `/app/account/audit` 当前用户审计记录。
+- `/app/account/settings` 账户与安全、会话和 passkey；`/app/settings/security` 兼容旧安全设置入口。
+- `/app/admin/*` 管理配置、用户、用户邀请、Minecraft 玩家身份、公共材质库、外部认证、审计、任务和关于页。
 - `/tos`、`/privacy` 法务页面。
 
 ## 后端扩展路径
@@ -62,7 +62,7 @@ AsterYggdrasil 是自建 Minecraft 皮肤站和 Yggdrasil 认证服务器，不�
 
 与 Drive 一致，apply 在目标库懒创建 `aster_cli_database_migrations`。此 CLI 私有检查点表不进入产品 entity/migration 集合，普通服务启动和只读预览不会创建它；MySQL 使用 InnoDB，保证数据与检查点进度一起提交。
 
-迁移测试使用 `cargo nextest run --locked --profile database --test test_database_migration_cli`，包含真实 PostgreSQL/MySQL 容器、六个跨库方向及其中断恢复；完整测试目标在 nextest 中串行执行。不同 Cargo feature 构建必须串行执行，或分别设置 `CARGO_TARGET_DIR`；这些 E2E 会启动 `target/debug/aster_yggdrasil`，其他 feature 构建可能在测试期间覆盖该二进制。日常全量回归使用 `cargo nextest run --locked --profile ci --workspace`。运维步骤见[部署总览](https://yggdrasil.astercosm.com/deployment/)。
+迁移测试使用 `cargo nextest run --locked --profile database --test test_database_migration_cli`，包含真实 PostgreSQL/MySQL 容器、六个跨库方向及其中断恢复；完整测试目标在 nextest 中串行执行。不同 Cargo feature 构建必须串行执行，或分别设置 `CARGO_TARGET_DIR`；这些 E2E 会启动 `target/debug/aster_yggdrasil`，其他 feature 构建可能在测试期间覆盖该二进制。日常全量回归使用 `cargo nextest run --locked --profile ci --workspace`。运维步骤见[部署总览](https://yggdrasil.docs.astercosm.com/deploy/)。
 
 新增后端能力时按这个形状走：
 
@@ -96,7 +96,7 @@ frontend-panel/src/pages/      需要时增加页面
 3. `src/components.rs` 构建产品 runtime bundle，并注册后台任务、mail outbox、audit 和 database component。
 4. `AsterRuntime::builder().component(http).component(product_components).run().await` 运行服务，等待退出信号并按 component dependency graph 关闭。
 
-当前使用 `[deployment].profile = "single" | "cluster"` 选择部署策略，不维护 primary/follower 启动分支。`cluster` 要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO；Forge runtime 的 lease/claim 负责协调多实例后台任务：定时维护任务组只在持有 `aster_yggdrasil.background_tasks` runtime lease 的实例上运行（其他实例 standby 重试），队列消费者以带 token 栅栏的租约认领单个任务。`tests/test_scheduled_lease_takeover.rs` 用两个应用实例（各自的连接池与缓存、共享一个数据库）钉住这一点：同时运行时只有一个主实例，主实例优雅停止会把 lease 交给 standby，崩溃的持有者在 TTL 过期后被接管。lease 没有 fencing：续租卡住超过 TTL 的主实例会一直运行到续租返回，因此需要保持实例时钟同步，且数据库在 TTL 内可达。配置同步断线重连后会从 writer DB 全量 reconcile。
+当前使用 `[deployment].profile = "single" | "cluster"` 选择部署策略，不维护 primary/follower 启动分支。`cluster` 要求 PostgreSQL/MySQL、Redis cache、Redis config-sync 和 S3/MinIO；Forge runtime 的 lease/claim 负责协调多实例后台任务：定时维护任务组只在持有 `aster_yggdrasil.background_tasks` runtime lease 的实例上运行（其他实例 standby 重试），队列消费者以带 token 栅栏的租约认领单个任务。`tests/test_scheduled_lease_takeover.rs` 用两个应用实例（各自的连接池与缓存、共享一个数据库）钉住这一点：同时运行时只有一个主实例，主实例优雅停止会把 lease 交给 standby，崩溃的持有者在 TTL 过期后被接管。lease 没有 fencing：续租卡住超过 TTL 的主实例会一直运行到续租返回，因此需要保持实例时钟同步，且数据库在 TTL 内可达。配置同步断线重连后会从 writer DB 全量 reconcile。不要重新引入本地启动模式分支。
 
 ## 优雅退出
 
@@ -110,7 +110,7 @@ frontend-panel/src/pages/      需要时增加页面
 6. `audit_manager` flush 全局 audit buffer。
 7. `database` 关闭 writer/reader 句柄。
 
-新增长跑 worker 时，必须监听 shutdown token，并保证持久化状态可恢复。新增有生命周期副作用的子系统时，优先在自己的模块暴露 component 构造函数，再由 `src/runtime/components.rs` 统一组合，不要把 shutdown 顺序散落到入口。
+新增长跑 worker 时，必须监听 shutdown token，并保证持久化状态可恢复。新增有生命周期副作用的子系统时，优先在自己的模块暴露 component 构造函数，再由 `src/components.rs` 统一组合，不要把 shutdown 顺序散落到入口。
 
 audit runtime component、`audit_logs` 共享 schema、基础写入、批量写入、通用 cursor 查询、统计和删除 helper 来自 AsterForge。Yggdrasil 只保留 typed `AuditAction`、detail schema、权限、presentation 和业务统计口径。
 
@@ -165,7 +165,7 @@ Audit 代码在 `src/services/ops/audit/`，稳定枚举在 `crates/aster_yggdra
 - admin task retry 和 cleanup
 - admin user capability ban 创建、更新和撤销
 - mail send 和 mail delivery failure
-- Minecraft profile 创建和删除
+- Minecraft 玩家身份创建和删除
 - Minecraft texture 上传、绑定和删除
 - 公共材质库提交、撤回、审核通过、打回、下架和举报处理
 - Yggdrasil authenticate、refresh、invalidate、signout、join server
@@ -182,7 +182,7 @@ Audit entry 应包含结构化 details 和 presentation metadata。前端优先�
 { "code": "success", "msg": "", "data": {} }
 ```
 
-客户端可见失败暴露稳定的 `AsterErrorCode`。错误码覆盖 auth、validation、external auth、mail、config、audit log、task、Minecraft profile、Minecraft texture、wardrobe、公共材质库与举报、passkey、用户、邀请、会话转发、avatar 和 frontend config。DTO 校验规则通过 `ValidationError.code` 携带同一套码（多字段混合校验失败回退 `bad_request`）；新的失败路径返回具体码，不再回落到通用码。
+客户端可见失败暴露稳定的 `AsterErrorCode`。错误码覆盖 auth、validation、external auth、mail、config、audit log、task、Minecraft 玩家身份、Minecraft texture、wardrobe、公共材质库与举报、passkey、用户、邀请、会话转发、avatar 和 frontend config。DTO 校验规则通过 `ValidationError.code` 携带同一套码（多字段混合校验失败回退 `bad_request`）；新的失败路径返回具体码，不再回落到通用码。
 
 Yggdrasil/authlib-injector 协议端点是例外：它们按协议返回状态码、字段和错误体，不包项目 envelope。协议错误映射留在 `crates/aster_yggdrasil_protocol/src/error.rs`，由 `src/api/routes/yggdrasil.rs` 周边的路由层落成响应，不要污染全局错误系统。
 

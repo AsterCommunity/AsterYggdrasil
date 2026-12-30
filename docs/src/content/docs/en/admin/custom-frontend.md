@@ -39,18 +39,18 @@ Environment overrides work as usual, e.g. `ASTER__FRONTEND__LANDING_MODE=disable
 
 | Mode | `/` | Other landing paths |
 | --- | --- | --- |
-| `builtin` | The app's `index.html`, which renders the public entry page | `/textures` and `/textures/{id}`: the app's `index.html`, which renders the public texture library; other pages 302 to `/`; files 404 |
+| `builtin` | The app's `index.html`, which renders the public entry page | `/textures`, `/textures/{id}`, `/tos` and `/privacy`: the app's `index.html`, which renders the public texture library and the legal pages; other pages 302 to `/`; files 404 |
 | `dir` | `landing_dir/index.html` | Exact file, then `path/index.html` (a request without the trailing slash first gets a 302 to `path/`); otherwise as above |
 | `disabled` | 302 to `/app` | 302 to `/app`; files 404 |
 | `redirect` | 200 bridge page (`meta refresh` to the external URL) | 302 to the external URL; files 404 |
 
-The public texture library belongs to the landing side. The built-in landing serves it at `/textures` and `/textures/{id}`, the addresses earlier releases published. In the other modes those paths belong to that landing like any other path, and the app's links to the library (navigation, footer, and the return after signing in from a library page) still lead there, as full page loads:
+The public texture library and the legal pages (`/tos` and `/privacy`, no longer under `/app/tos` and `/app/privacy`) belong to the landing side. The built-in landing serves the library at `/textures` and `/textures/{id}`, the addresses earlier releases published, and the legal pages at `/tos` and `/privacy`. In the other modes those paths belong to that landing like any other path, and the app's links to the library (navigation, footer, and the return after signing in from a library page) still lead there, as full page loads:
 
-- `dir`: `/textures` and `/textures/{id}` are served by `landing_dir` with the rules above: the exact file, then `textures/index.html` or `textures/{id}/index.html` (after the 302 that adds the trailing slash). Without one, the page 302s to `/`. A static site therefore needs a page per address it wants to serve, or a page of its own that reads the id from the query.
+- `dir`: `/textures`, `/textures/{id}`, `/tos` and `/privacy` are served by `landing_dir` with the rules above: the exact file, then `textures/index.html`, `textures/{id}/index.html`, `tos/index.html` or `privacy/index.html` (after the 302 that adds the trailing slash). Without one, the page 302s to `/`. A static site therefore needs a page per address it wants to serve, or a page of its own that reads the id from the query.
 - `redirect`: they 302 to the external URL.
 - `disabled`: they 302 to `/app`.
 
-A custom landing page that wants a texture library builds it on the public endpoints below; without one, the app's library links end on that landing's home page (or the app, when the landing page is disabled).
+A custom landing page that wants a texture library builds it on the public endpoints below; without one, the app's library links end on that landing's home page (or the app, when the landing page is disabled). The legal pages follow the same rule.
 
 In `redirect` mode `/` deliberately does not answer with a 3xx: launchers such as HMCL and PCL follow redirects and only read `X-Authlib-Injector-API-Location` from the **final** response, so a redirect to another site would hide the Yggdrasil API. `/` therefore returns a 200 page carrying that header and lets the browser move on.
 
