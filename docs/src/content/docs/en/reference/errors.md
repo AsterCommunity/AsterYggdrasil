@@ -44,7 +44,7 @@ Failure response:
 ### How to locate an error
 
 1. Read the HTTP status first and rule out gateway/proxy errors (those carry no envelope).
-2. Use the dot prefix of `code` to find the domain: `auth.` is authentication, `minecraft_profile.` is player profiles, `texture_library.` is the public texture library.
+2. Use the dot prefix of `code` to find the domain: `auth.` is authentication, `minecraft_profile.` is player identities, `texture_library.` is the public texture library.
 3. Match the full string in the tables below. Match complete codes; do not guess behavior from a prefix.
 4. When reporting, include: `code`, `msg`, the time, and what you were doing.
 
@@ -211,7 +211,7 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `permission.not_registered` | Referenced a permission identifier that is not registered | Check the scope spelling; use only the built-in permissions shown in the panel |
 | `permission.not_admin_area` | The permission is not an admin-area scope and cannot be granted to an operator | Grant only admin-area scopes shown in the panel |
 
-### Minecraft profiles
+### Minecraft identities
 
 | Code | Meaning | What to do |
 | --- | --- | --- |
@@ -219,7 +219,7 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `minecraft_profile.uuid_invalid` | The UUID format is invalid | Use lowercase hyphenated UUIDs |
 | `minecraft_profile.name_invalid` | The profile name is invalid | Pick a name that passes the naming rules |
 | `minecraft_profile.name_taken` | The profile name is in use | Pick another name |
-| `minecraft_profile.limit_exceeded` | The user group's profile limit is reached | Delete unused profiles, or ask an admin to adjust the [user group limits](/en/admin/#users-and-profiles) |
+| `minecraft_profile.limit_exceeded` | The user group's profile limit is reached | Delete unused profiles, or ask an admin to adjust the [user group limits](/en/admin/#users-and-identities) |
 | `minecraft_profile.delete_forbidden` | This profile may not be deleted | Read the response; contact an admin if unclear |
 
 ### Users and user groups

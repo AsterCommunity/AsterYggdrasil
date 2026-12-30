@@ -18,7 +18,7 @@ description: AsterYggdrasil 玩家使用分区首页：账号与 profile 的心�
 - 管理员允许公开注册：新用户可以自己注册。
 - 管理员启用了注册激活或密码重置：邮件配置必须能正常投递。
 
-排查"为什么我看不到某个 profile / 材质"时，第一步永远是：先确认自己登录的是哪个账号。profile 的创建、改名和删除见 [玩家档案](/players/profiles/)。
+排查"为什么我看不到某个 profile / 材质"时，第一步永远是：先确认自己登录的是哪个账号。profile 的创建、改名和删除见 [玩家身份](/players/profiles/)。
 
 ## 两条材质路线
 
@@ -31,7 +31,7 @@ description: AsterYggdrasil 玩家使用分区首页：账号与 profile 的心�
 
 | 你想做什么 | 去哪里 |
 | --- | --- |
-| 创建、改名或删除 Minecraft profile | [玩家档案](/players/profiles/) |
+| 创建、改名或删除 Minecraft profile | [玩家身份](/players/profiles/) |
 | 上传皮肤披风、管理衣柜、使用公共材质库 | [材质与衣柜](/players/textures/) |
 | 用启动器登录、理解 token 行为 | [启动器登录](/integration/launcher-login/) |
 | 在启动器里填服务器地址 | [接入总览](/integration/) |

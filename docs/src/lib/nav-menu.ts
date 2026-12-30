@@ -15,7 +15,7 @@ const chineseNavigation: NavEntry[] = [
 		label: "玩家",
 		items: [
 			{ label: "玩家使用", href: "/players/" },
-			{ label: "玩家档案", href: "/players/profiles/" },
+			{ label: "玩家身份", href: "/players/profiles/" },
 			{ label: "材质与衣柜", href: "/players/textures/" },
 		],
 	},
@@ -46,6 +46,7 @@ const chineseNavigation: NavEntry[] = [
 			{ label: "单实例 Docker", href: "/deploy/docker/" },
 			{ label: "单实例 systemd", href: "/deploy/systemd/" },
 			{ label: "反向代理", href: "/deploy/reverse-proxy/" },
+			{ label: "前端部署到 CDN", href: "/deploy/frontend-cdn/" },
 			{ label: "多实例与负载均衡", href: "/deploy/multi-instance/" },
 			{ label: "API / worker 分离", href: "/deploy/roles/" },
 		],
@@ -88,7 +89,7 @@ const englishNavigation: NavEntry[] = [
 		label: "Players",
 		items: [
 			{ label: "Player Usage", href: "/en/players/" },
-			{ label: "Player Profiles", href: "/en/players/profiles/" },
+			{ label: "Player Identities", href: "/en/players/profiles/" },
 			{ label: "Textures and Wardrobe", href: "/en/players/textures/" },
 		],
 	},
@@ -119,6 +120,7 @@ const englishNavigation: NavEntry[] = [
 			{ label: "Single-Instance Docker", href: "/en/deploy/docker/" },
 			{ label: "Single-Instance systemd", href: "/en/deploy/systemd/" },
 			{ label: "Reverse Proxy", href: "/en/deploy/reverse-proxy/" },
+			{ label: "Frontend on a CDN", href: "/en/deploy/frontend-cdn/" },
 			{ label: "Multi-Instance and Load Balancing", href: "/en/deploy/multi-instance/" },
 			{ label: "API / Worker Roles", href: "/en/deploy/roles/" },
 		],

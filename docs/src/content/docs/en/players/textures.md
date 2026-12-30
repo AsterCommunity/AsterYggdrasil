@@ -12,7 +12,7 @@ Skins and capes from the player's point of view: where to upload them, how to bi
 Textures have two entry points; pick by the tool you use:
 
 - **Launchers and authlib-injector-compatible tools** go through the Yggdrasil upload interface, which writes the texture straight onto the target profile.
-- **Web management** happens on the `Texture Wardrobe` page in the account center: upload to your wardrobe first, then bind it to a profile.
+- **Web management** happens on the `Wardrobe` page in the account center: upload to your wardrobe first, then bind it to a profile.
 
 Launchers and authlib-injector-compatible tools use the Yggdrasil protocol texture upload endpoints:
 
@@ -28,14 +28,14 @@ The wardrobe is your own texture library. Textures uploaded to it belong to you 
 
 The usual flow:
 
-1. On the `Texture Wardrobe` page, click `Upload texture` and pick a skin or cape file.
+1. On the `Wardrobe` page, click `Upload texture` and pick a skin or cape file.
 2. Submit it to the public library. Submission is the intent to publish; there is no "make it public first" step.
 3. If the site requires review, wait for the admin to approve the review round; if not, the submission becomes `published` immediately.
 4. Other signed-in users can copy the texture from the public library into their own wardrobe.
 
 Whether the public library is open at all, and whether publishing requires review, is decided by the site administrator; if you cannot see the library or cannot submit, ask the administrator first. The configuration details live in [Texture Library Configuration](/en/reference/config/runtime/texture-library/).
 
-On the public library pages you can search by name, tag, or uploader, open a texture and click `Copy to wardrobe` to add it to your own, and report problematic textures to the administrator with `Report` (sign-in required). To publish one of your own wardrobe textures, go back to the `Texture Wardrobe` page and click `Submit for review` or `Publish to library` on the selected texture — which action is available depends on whether the site requires review.
+On the public library pages you can search by name, tag, or uploader, open a texture and click `Copy to wardrobe` to add it to your own, and report problematic textures to the administrator with `Report` (sign-in required). To publish one of your own wardrobe textures, go back to the `Wardrobe` page and click `Submit for review` or `Publish to library` on the selected texture — which action is available depends on whether the site requires review.
 
 Copying a library texture requires sign-in. The copy creates or reuses a texture record in your wardrobe and stays private by default; it is not republished automatically.
 

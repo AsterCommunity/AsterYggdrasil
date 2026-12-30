@@ -53,7 +53,7 @@ login_email_code
 
 1. 先在 AsterForge 的 `MailTemplateCode` 增加枚举值、SeaORM string value 和 `as_str()`。
 2. 在 `src/config/mail_templates/` 增加 subject 和 HTML 模板文件。
-3. 在 `src/config/mail.rs` 的 `template_subject_key()`、`template_html_key()`、默认模板函数里注册。
+3. 在 `src/config/mail.rs` 注册 subject/html 的键与默认值。
 4. 在同一模块增加 subject/html runtime config key（注册进 `Mail` 组）。
 5. 在 `src/services/mail/template.rs` 增加 payload 类型、变量列表、render 分支和单元测试。
 6. 在 `src/api/openapi.rs` 确认 `MailTemplateCode` 和相关 DTO/schema 已注册。

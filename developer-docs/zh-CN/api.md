@@ -84,7 +84,7 @@
 | `GET` | `/api/v1/admin/user-bans/{ban_id}/events` | 封禁回溯（创建、修改、撤销记录） |
 | `GET` | `/api/v1/me/bans?effective_only=true` | 用户自查当前生效封禁 |
 
-请求体和查询参数中的 scope 使用完整 capability ID（`com.astercosm.yggdrasil.capability.<域>.<名>`）；scope 语义和扩展规则见[用户能力封禁实现说明](./user-bans.md)。
+请求体和查询参数中的 scope 使用完整 capability ID（`com.astercosm.yggdrasil.capability.<area>.<name>`）；scope 语义和扩展规则见[用户能力封禁实现说明](./user-bans.md)。
 
 ## 审计
 

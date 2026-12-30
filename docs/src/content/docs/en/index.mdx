@@ -4,7 +4,7 @@ description: AsterYggdrasil documentation home, organized by getting started, pl
 template: splash
 hero:
   title: '<span class="sr-only">AsterYggdrasil</span><img class="hero-logo dark:sl-hidden" src="/asteryggdrasil/asteryggdrasil-banner-light.svg" alt="" aria-hidden="true" /><img class="hero-logo light:sl-hidden" src="/asteryggdrasil/asteryggdrasil-banner.svg" alt="" aria-hidden="true" />'
-  tagline: "Official documentation. Built with Rust on AsterForge — one binary serving site accounts, player profiles, launcher login, join verification, skin and cape hosting, and a moderated public texture library."
+  tagline: "Official documentation. Built with Rust on AsterForge — one binary serving site accounts, player identities, launcher login, join verification, skin and cape hosting, and a moderated public texture library."
   actions:
     - text: Quick Start
       link: /en/start/quick-start/
@@ -22,9 +22,9 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 ## What it is
 
-AsterYggdrasil is a self-hosted Minecraft skin site and Yggdrasil/authlib-injector authentication server. Once it runs on your own server, player accounts, Minecraft profiles, skins and capes, launcher sign-in, and server join verification are all served by you — no third-party skin site, no Mojang online mode.
+AsterYggdrasil is a self-hosted Minecraft skin site and Yggdrasil/authlib-injector authentication server. Once it runs on your own server, player accounts, Minecraft identities, skins and capes, launcher sign-in, and server join verification are all served by you — no third-party skin site, no Mojang online mode.
 
-It focuses on one domain: Minecraft and Yggdrasil. It is not a Minecraft server manager, not a Mojang replacement for arbitrary online-mode clients, and not a plugin ecosystem. The account kernel, task queue and mail outbox come from AsterForge; the Yggdrasil protocol, profile lifecycle and texture domain are the product's own implementation. The public boundaries of the current beta are on the [About page](/en/reference/about/).
+It focuses on one domain: Minecraft and Yggdrasil. It is not a Minecraft server manager, not a Mojang replacement for arbitrary online-mode clients, and not a plugin ecosystem. The account kernel, task queue and mail outbox come from AsterForge; the Yggdrasil protocol, identity lifecycle and texture domain are the product's own implementation. The public boundaries of the current beta are on the [About page](/en/reference/about/).
 
 ## Start by purpose
 
@@ -34,7 +34,7 @@ Walk through the [Quick Start](/en/start/quick-start/): start the backend, creat
 
 ### I am a player
 
-Enter through [Player Usage](/en/players/). First, a site account and a Minecraft profile are two different things; then see [Player Profiles](/en/players/profiles/) and [Textures and Wardrobe](/en/players/textures/). The launcher login protocol lives at [Launcher Login](/en/integration/launcher-login/) — you only need it when troubleshooting.
+Enter through [Player Usage](/en/players/). First, a site account and a Minecraft profile are two different things; then see [Player Identities](/en/players/profiles/) and [Textures and Wardrobe](/en/players/textures/). The launcher login protocol lives at [Launcher Login](/en/integration/launcher-login/) — you only need it when troubleshooting.
 
 ### I am connecting a launcher or a server
 
@@ -61,8 +61,8 @@ Read [Contributing to the Docs](/en/reference/docs-contributing/) first. These d
 ---
 
 <CardGrid>
-  <LinkCard title="First deployment" href="/en/start/quick-start/" description="From quick start to production: get accounts, profiles and textures working locally first, then public URLs, reverse proxy and backups." />
-  <LinkCard title="Player usage" href="/en/players/" description="How site accounts relate to Minecraft profiles, the two texture routes, the wardrobe and the public library, in real usage order." />
+  <LinkCard title="First deployment" href="/en/start/quick-start/" description="From quick start to production: get accounts, identities and textures working locally first, then public URLs, reverse proxy and backups." />
+  <LinkCard title="Player usage" href="/en/players/" description="How site accounts relate to Minecraft identities, the two texture routes, the wardrobe and the public library, in real usage order." />
   <LinkCard title="Protocol integration" href="/en/integration/" description="Launcher setup, the login protocol, the Yggdrasil API, session forwarding and troubleshooting, for server owners and launcher authors." />
   <LinkCard title="Admin configuration" href="/en/reference/config/" description="Static config.toml and runtime settings split by section: fields, defaults and value ranges, without the long-page scrolling." />
   <LinkCard title="Deployment" href="/en/deploy/" description="Docker, systemd, reverse proxy, and multi-instance load balancing — scenario pages organized by deployment shape." />

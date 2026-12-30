@@ -13,7 +13,7 @@ If you only want to run the service first, go straight to [Getting Started](/en/
 
 To give players accounts, skins, and capes, a server owner usually faces two options: hand player identity to a third-party skin site, or assemble a PHP skin site plus a pile of temporary scripts. The first puts player data and texture files in someone else's hands; the second burns you out on maintenance sooner or later.
 
-I wrote AsterYggdrasil to offer a third option: a self-hosted Minecraft skin site and Yggdrasil/authlib-injector authentication server. Account login, Minecraft profiles, skin/cape textures, launcher authentication, and server join verification all live inside your own service — the database, the texture files, and the signing keys are yours.
+I wrote AsterYggdrasil to offer a third option: a self-hosted Minecraft skin site and Yggdrasil/authlib-injector authentication server. Account login, Minecraft identities, skin/cape textures, launcher authentication, and server join verification all live inside your own service — the database, the texture files, and the signing keys are yours.
 
 It is not an empty shell. The current code actually ships:
 
@@ -57,7 +57,7 @@ I do not want a skin-site project that only lives while it lives in my hands. It
 
 ## Current Boundaries
 
-Minecraft profile names support controlled renames through the user or administrator APIs. A controlled rename keeps the UUID, texture bindings, and audit trail, then temporarily invalidates bound Yggdrasil tokens. Do not edit names directly in the database — launcher caches, tokens, server whitelists, and texture signatures will drift out of sync.
+Minecraft identity names support controlled renames through the user or administrator APIs. A controlled rename keeps the UUID, texture bindings, and audit trail, then temporarily invalidates bound Yggdrasil tokens. Do not edit names directly in the database — launcher caches, tokens, server whitelists, and texture signatures will drift out of sync.
 
 Texture uploads accept PNG only. The server re-encodes uploads into sanitized PNG files and hashes the processed bytes. Raw uploads are not kept.
 

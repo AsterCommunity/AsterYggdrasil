@@ -20,7 +20,7 @@ Find your scenario in a row, read the summary, then jump to the authoritative pa
 
 | Scenario | In one line | Authoritative page |
 | --- | --- | --- |
-| Create profiles, upload skins | Players create a profile in the account center and bind an upload from the wardrobe; renames keep the UUID — rename and deletion boundaries live on the profile pages | [Player Profiles](/en/players/profiles/) / [Textures and Wardrobe](/en/players/textures/) |
+| Create profiles, upload skins | Players create a profile in the account center and bind an upload from the wardrobe; renames keep the UUID — rename and deletion boundaries live on the Player identities page | [Player Identities](/en/players/profiles/) / [Textures and Wardrobe](/en/players/textures/) |
 | Connect launchers and join servers | The launcher takes the site root (auto-discovery) or `/api/yggdrasil`, then joins a test server once | [Launcher Setup](/en/integration/launcher-setup/) |
 | Open the public texture library | Turn the library on, decide whether uploads need review; reports and tags are handled in the console | [Texture Library Administration](/en/admin/texture-library/) / [Library and Preview](/en/reference/config/runtime/texture-library/) |
 | Configure external login | Wire up OIDC / OAuth2 / GitHub / Google / Microsoft / QQ providers and register the callback URL | [External Auth Providers](/en/admin/external-auth/) |

@@ -12,7 +12,7 @@ The docs site is split into seven sections by reader role; the URL prefix matche
 | Section | Prefix | Readers | What goes here |
 | --- | --- | --- | --- |
 | Start | `/start/` | New deployers | Quick Start, the deployment chooser, common workflows |
-| Players | `/players/` | Regular users | Player profiles, textures and wardrobe |
+| Players | `/players/` | Regular users | Player identities, textures and wardrobe |
 | Integration | `/integration/` | Server owners, launcher authors | Launcher setup and login, Yggdrasil API, session forwarding, troubleshooting |
 | Admin | `/admin/` | Instance admins | Task map, external login, texture library, bans, audit, object storage |
 | Deploy | `/deploy/` | Deployers | Docker, systemd, reverse proxy, multi-instance and load balancing, API / worker separation |
@@ -61,6 +61,7 @@ Recommended terms:
 
 - `site account`
 - `Minecraft profile`
+- `player identity`
 - `profile name`
 - `wardrobe`
 - `skin`
