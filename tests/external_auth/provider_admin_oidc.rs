@@ -34,7 +34,7 @@ async fn admin_provider_api_masks_secret_and_public_list_only_shows_enabled() {
     .await;
     let provider_key = created_provider_key(&created);
     assert!(Uuid::parse_str(&provider_key).is_ok());
-    assert_eq!(created["data"]["client_secret"], "***REDACTED***");
+    assert!(created["data"].get("client_secret").is_none());
     assert_eq!(created["data"]["client_secret_configured"], true);
     assert_eq!(
         created["data"]["icon_url"],
@@ -50,10 +50,7 @@ async fn admin_provider_api_masks_secret_and_public_list_only_shows_enabled() {
     assert_eq!(resp.status(), 200);
     let list_body: Value = test::read_body_json(resp).await;
     assert_eq!(list_body["data"]["total"], 1);
-    assert_eq!(
-        list_body["data"]["items"][0]["client_secret"],
-        "***REDACTED***"
-    );
+    assert!(list_body["data"]["items"][0].get("client_secret").is_none());
 
     let req = crate::common::request::get()
         .uri("/api/v1/auth/external-auth/providers")

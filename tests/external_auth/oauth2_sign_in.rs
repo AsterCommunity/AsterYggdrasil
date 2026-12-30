@@ -8,7 +8,6 @@
 use actix_web::{body::MessageBody, dev::ServiceResponse};
 use aster_yggdrasil::api::api_error_code::ApiErrorCode;
 use aster_yggdrasil::types::external_auth::ExternalAuthAccountCreation;
-use serde_json::Value;
 
 use crate::common;
 use crate::external_auth::flow;
@@ -128,7 +127,7 @@ async fn a_public_client_sends_no_secret() {
         },
     )
     .await;
-    assert_eq!(created["data"]["client_secret"], Value::Null);
+    assert!(created["data"].get("client_secret").is_none());
     assert_eq!(created["data"]["client_secret_configured"], false);
     let key = created_provider_key(&created);
 

@@ -45,7 +45,7 @@ use super::{
     ExternalAuthProviderTestCheck, ExternalAuthProviderTestParamsInput,
     ExternalAuthProviderTestResult, ExternalAuthPublicProvider, UpdateExternalAuthProviderInput,
 };
-use super::{EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN, EXTERNAL_AUTH_URL_MAX_LEN, REDACTED_SECRET};
+use super::{EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN, EXTERNAL_AUTH_URL_MAX_LEN};
 
 fn descriptor_to_info(descriptor: ExternalAuthProviderDescriptor) -> ExternalAuthProviderKindInfo {
     ExternalAuthProviderKindInfo {
@@ -118,10 +118,6 @@ fn provider_to_admin(
         token_url,
         userinfo_url,
         client_id: model.client_id,
-        client_secret: model
-            .sealed_client_secret
-            .as_ref()
-            .map(|_| REDACTED_SECRET.to_string()),
         client_secret_configured: model.sealed_client_secret.is_some(),
         scopes: model.scopes,
         enabled: model.enabled,
@@ -775,7 +771,7 @@ fn seal(
 
 /// Applies a partial update to a provider. Absent fields keep their stored
 /// value; `NullablePatch` fields additionally distinguish clearing (`null`)
-/// from omission. Secret updates honor the redacted placeholder.
+/// from omission.
 pub async fn update_provider(
     state: &impl SharedRuntimeState,
     origin: &RequestOrigin,
@@ -900,7 +896,7 @@ pub async fn update_provider(
 }
 
 /// Deletes a provider and its linked identities under the acting administrator's live session.
-/// Returns the redacted provider for the post-commit audit, without a callback URL.
+/// Returns the provider view for the post-commit audit, without a callback URL.
 ///
 /// # Errors
 /// An ended session, a lost administrator role, a missing or unsupported provider, or a store error.

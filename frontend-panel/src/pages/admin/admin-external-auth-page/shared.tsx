@@ -22,7 +22,6 @@ import type {
 export const EXTERNAL_AUTH_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 export const DEFAULT_EXTERNAL_AUTH_PAGE_SIZE = 20 as const;
 export const DEFAULT_SCOPES = "openid email profile";
-const REDACTED_SECRET = "***REDACTED***";
 export const MICROSOFT_DEFAULT_TENANT = "common";
 export const MICROSOFT_CUSTOM_TENANT_MODE = "custom";
 export const MICROSOFT_TENANT_PRESETS = [
@@ -239,8 +238,8 @@ export function formFromProvider(
 		authorizationUrl: provider.authorization_url ?? "",
 		avatarUrlClaim: provider.avatar_url_claim ?? "",
 		clientId: provider.client_id,
-		// The API only returns a redacted placeholder; keep the secret field
-		// blank so leaving it untouched preserves the stored secret.
+		// The API never returns the stored secret; keep the field blank so
+		// leaving it untouched preserves the stored secret.
 		clientSecret: "",
 		displayName: provider.display_name,
 		displayNameClaim: provider.display_name_claim ?? "",
@@ -311,7 +310,7 @@ export function updatePayload(
 		authorization_url: updateConnectionValue(form, form.authorizationUrl, kind),
 		avatar_url_claim: emptyToNull(form.avatarUrlClaim),
 		client_id: emptyToUndefined(form.clientId),
-		...(form.clientSecret.trim() && !isRedactedSecret(form.clientSecret)
+		...(form.clientSecret.trim()
 			? { client_secret: form.clientSecret.trim() }
 			: {}),
 		display_name: emptyToUndefined(form.displayName),
@@ -346,9 +345,7 @@ export function testParamsPayload(
 	return {
 		authorization_url: createConnectionValue(form, form.authorizationUrl, kind),
 		client_id: form.clientId.trim(),
-		client_secret: isRedactedSecret(form.clientSecret)
-			? null
-			: emptyToNull(form.clientSecret),
+		client_secret: emptyToNull(form.clientSecret),
 		issuer_url: createConnectionValue(form, form.issuerUrl, kind),
 		options: optionsPayload(form),
 		provider_kind: form.providerKind,
@@ -453,10 +450,6 @@ export function microsoftTenantFromIssuerUrl(value: string | null | undefined) {
 
 function normalizeMicrosoftTenantValue(value: string) {
 	return value.trim().toLowerCase();
-}
-
-function isRedactedSecret(value: string) {
-	return value.trim() === REDACTED_SECRET;
 }
 
 export function requiredFieldsMissing(

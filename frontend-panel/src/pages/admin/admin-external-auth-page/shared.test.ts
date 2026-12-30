@@ -223,7 +223,7 @@ describe("external auth provider shared helpers", () => {
 		expect(JSON.stringify(update)).not.toContain("icon_url");
 	});
 
-	it("clears optional claim fields as null while preserving configured redacted secret on update", () => {
+	it("clears optional claim fields as null and sends any typed secret on update", () => {
 		const update = updatePayload(
 			form({
 				avatarUrlClaim: " ",
@@ -244,6 +244,7 @@ describe("external auth provider shared helpers", () => {
 
 		expect(update).toMatchObject({
 			avatar_url_claim: null,
+			client_secret: "***REDACTED***",
 			display_name_claim: null,
 			email_claim: null,
 			email_verified_claim: null,
@@ -251,11 +252,9 @@ describe("external auth provider shared helpers", () => {
 			subject_claim: null,
 			username_claim: null,
 		});
-		expect(update).not.toHaveProperty("client_secret");
-		expect(JSON.stringify(update)).not.toContain("***REDACTED***");
 	});
 
-	it("keeps redacted secrets out of test params and includes provider options", () => {
+	it("sends the typed secret to test params and includes provider options", () => {
 		const payload = testParamsPayload(
 			form({
 				clientSecret: "***REDACTED***",
@@ -267,7 +266,7 @@ describe("external auth provider shared helpers", () => {
 		);
 
 		expect(payload).toMatchObject({
-			client_secret: null,
+			client_secret: "***REDACTED***",
 			options: { microsoft: { tenant: "organizations" } },
 			provider_kind: "microsoft",
 		});
@@ -308,7 +307,6 @@ describe("external auth provider shared helpers", () => {
 			authorization_url: null,
 			avatar_url_claim: "picture",
 			client_id: "client",
-			client_secret: "***REDACTED***",
 			client_secret_configured: true,
 			created_at: "2026-01-01T00:00:00Z",
 			display_name: "Microsoft",

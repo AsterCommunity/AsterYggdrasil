@@ -23,7 +23,7 @@ async fn admin_external_auth_requires_authentication() {
 }
 
 #[actix_web::test]
-async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
+async fn admin_external_auth_crud_never_returns_secret_and_exposes_public_provider() {
     let state = common::setup().await;
     crate::common::apply_setting(
         &state,
@@ -60,7 +60,7 @@ async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
         .expect("provider key should be returned")
         .to_string();
     assert_eq!(body["data"]["provider_kind"], "generic_oauth2");
-    assert_eq!(body["data"]["client_secret"], "***REDACTED***");
+    assert!(body["data"].get("client_secret").is_none());
     assert_eq!(body["data"]["client_secret_configured"], true);
     assert_eq!(
         body["data"]["icon_url"],
@@ -115,6 +115,7 @@ async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["total"], 1);
     assert_eq!(body["data"]["items"][0]["key"], provider_key);
+    assert!(body["data"]["items"][0].get("client_secret").is_none());
 
     let req = crate::common::request::patch()
         .uri(&format!(
@@ -179,6 +180,61 @@ async fn admin_external_auth_crud_redacts_secret_and_exposes_public_provider() {
     assert!(authorize_url.starts_with("http://127.0.0.1/authorize?"));
     assert!(authorize_url.contains("client_id=client-id"));
     assert!(authorize_url.contains("state="));
+}
+
+#[actix_web::test]
+async fn admin_external_auth_provider_secret_update_semantics() {
+    let state = common::setup().await;
+    let app = create_test_app!(state);
+    let token = setup_admin!(app);
+
+    // The old redacted placeholder is an ordinary secret value now: a provider whose real
+    // secret happens to be that literal stores it like any other.
+    let req = crate::common::request::post()
+        .uri("/api/v1/admin/external-auth/providers")
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({
+            "provider_kind": "generic_oauth2",
+            "display_name": "Secret Semantics",
+            "authorization_url": "http://127.0.0.1/authorize",
+            "token_url": "http://127.0.0.1/token",
+            "userinfo_url": "http://127.0.0.1/userinfo",
+            "client_id": "client-id",
+            "client_secret": "***REDACTED***"
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 201);
+    let body: Value = test::read_body_json(resp).await;
+    let provider_id = body["data"]["id"].as_i64().expect("provider id");
+    assert!(body["data"].get("client_secret").is_none());
+    assert_eq!(body["data"]["client_secret_configured"], true);
+
+    let uri = format!("/api/v1/admin/external-auth/providers/{provider_id}");
+    for (change, configured) in [
+        (serde_json::json!({ "enabled": false }), true),
+        (serde_json::json!({ "client_secret": null }), false),
+        (
+            serde_json::json!({ "client_secret": "***REDACTED***" }),
+            true,
+        ),
+        (
+            serde_json::json!({ "client_secret": "second-secret" }),
+            true,
+        ),
+        (serde_json::json!({ "client_secret": "   " }), false),
+    ] {
+        let req = crate::common::request::patch()
+            .uri(&uri)
+            .insert_header(common::bearer_header(&token))
+            .set_json(change)
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: Value = test::read_body_json(resp).await;
+        assert!(body["data"].get("client_secret").is_none());
+        assert_eq!(body["data"]["client_secret_configured"], configured);
+    }
 }
 
 #[actix_web::test]

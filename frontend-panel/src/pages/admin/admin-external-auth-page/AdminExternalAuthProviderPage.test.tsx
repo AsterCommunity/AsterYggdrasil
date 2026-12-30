@@ -210,9 +210,7 @@ describe("AdminExternalAuthProviderPage", () => {
 	});
 
 	it("edits an existing provider on its own page", async () => {
-		adminExternalAuthServiceMock.get.mockResolvedValue(
-			provider({ client_secret: "***REDACTED***" }),
-		);
+		adminExternalAuthServiceMock.get.mockResolvedValue(provider());
 		adminExternalAuthServiceMock.update.mockResolvedValue(
 			provider({ display_name: "Renamed OIDC" }),
 		);

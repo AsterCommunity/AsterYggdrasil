@@ -103,7 +103,7 @@ async fn admin_create_and_test_generic_oauth2_provider_requires_manual_endpoints
     assert_eq!(created["data"]["provider_kind"], "generic_oauth2");
     assert_eq!(created["data"]["protocol"], "oauth2");
     assert_eq!(created["data"]["issuer_url"], Value::Null);
-    assert_eq!(created["data"]["client_secret"], "***REDACTED***");
+    assert!(created["data"].get("client_secret").is_none());
     assert_eq!(created["data"]["client_secret_configured"], true);
     assert_eq!(created["data"]["scopes"], "read:user user:email");
 

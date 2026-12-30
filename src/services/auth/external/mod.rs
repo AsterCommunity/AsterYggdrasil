@@ -39,7 +39,6 @@ pub use providers::{
 pub use sign_in::{ExternalCallbackOutcome, finish_login, start_login};
 
 const DEFAULT_SCOPES: &str = "openid email profile";
-const REDACTED_SECRET: &str = "***REDACTED***";
 const EXTERNAL_AUTH_IDENTITY_NAMESPACE_MAX_LEN: usize = 512;
 const EXTERNAL_AUTH_URL_MAX_LEN: usize = 2048;
 
@@ -207,8 +206,7 @@ pub struct ExternalAuthLinkInfo {
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
 /// Admin view of a configured external auth provider. The client secret is
-/// always redacted to `REDACTED_SECRET`; use `client_secret_configured` to
-/// know whether a real secret is stored.
+/// never returned; `client_secret_configured` reports whether one is stored.
 pub struct AdminExternalAuthProviderInfo {
     /// Provider row id used in admin update/delete/test routes.
     pub id: i64,
@@ -245,8 +243,6 @@ pub struct AdminExternalAuthProviderInfo {
     pub userinfo_url: Option<String>,
     /// OAuth client id registered at the provider.
     pub client_id: String,
-    /// Redacted placeholder; the real secret is never returned to clients.
-    pub client_secret: Option<String>,
     /// Whether a non-empty client secret is stored.
     pub client_secret_configured: bool,
     /// Space-separated OAuth scopes requested during login.
@@ -308,7 +304,7 @@ pub struct CreateExternalAuthProviderInput {
     pub userinfo_url: Option<String>,
     /// OAuth client id registered at the provider.
     pub client_id: String,
-    /// OAuth client secret stored server-side; never echoed back in full.
+    /// OAuth client secret stored server-side; never returned by the API.
     pub client_secret: Option<String>,
     /// Space-separated scopes; falls back to the kind default when absent.
     pub scopes: Option<String>,
@@ -384,8 +380,8 @@ pub struct UpdateExternalAuthProviderInput {
     pub options: Option<ExternalAuthProviderOptions>,
     /// New OAuth client id; unchanged when absent.
     pub client_id: Option<String>,
-    /// Client secret; `null` clears it, the redacted placeholder keeps the
-    /// stored secret, a new value replaces it.
+    /// Client secret; `null` or a blank value clears it, a new value replaces
+    /// it, and omitting the field keeps the stored secret.
     #[serde(default)]
     #[cfg_attr(
         all(debug_assertions, feature = "openapi"),
