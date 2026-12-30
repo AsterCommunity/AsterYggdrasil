@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **官方 Grafana dashboard 与产品指标覆盖** — 仓库新增 `docs/public/grafana/asteryggdrasil-overview.json`（Aster Metrics v1），覆盖 Yggdrasil 协议流量与延迟、安全事件（登录/刷新、CAPTCHA、限流决策、能力 ban）、材质存储与一致性、运行时任务/邮件/审计/数据库/缓存以及集群就绪与配置同步；监控文档补充 Prometheus 抓取配置、最小 Prometheus + Grafana Compose 示例和导入步骤。产品指标与 Forge 基础设施指标注册在同一实例级 provider 上（`aster_yggdrasil_*`）：协议动作结果、CAPTCHA 事件、ban 拒绝、材质存储操作与耗时、进程内缓存查找、计划任务运行/耗时/目录状态、存储一致性检查与材质清理计数、邮件 outbox 积压、审计写入器积压/落库/拒绝快照，以及外部调用耗时（SMTP、outbox 投递、外部登录交换、会话转发查询）。`aster_role` 现在携带进程服务角色（`all` / `api` / `worker`）而不再是固定值 `server`，维护采样器每 30 秒发布一次数据库连接池快照。(#360)
 
+- **Kubernetes 部署交付物** — 新增 `deploy/helm/asteryggdrasil/` Helm Chart 与 `deploy/kubernetes/` Kustomize manifests，覆盖 cluster profile 多副本部署：单 `serve all` Deployment 或 API / worker 拆分 Deployment、HPA、PDB、Ingress、只限制入站的 NetworkPolicy、非 root UID 10001 + 只读根文件系统、preStop 摘流量排空，以及通过 values/Secret 声明外部 PostgreSQL/MySQL、Redis（cache 与 config-sync）和 S3/MinIO 端点，不内嵌任何有状态依赖。模板拒绝覆盖 Chart 管理/敏感环境变量及其别名、非法 PDB、非法对象存储设置和缺少镜像 tag/digest。新增中英文 `deploy/kubernetes.md` 文档、Kubernetes CI workflow（helm lint/template、kustomize 和 kubeconform 校验）、`scripts/test-role-manifests.py`、`scripts/smoke-role-runtime.py`，并把 Chart `appVersion`、镜像 tag 和生产 overlay tag 纳入 release 版本守卫。(#361)
+
 ### Fixed
 
 - **管理端任务列表识别 Forge 账号清理任务** — 删除账号排队的清理任务（kind `com.astercosm.forge.auth.account_purge`）此前在任务页显示为“无法读取的任务 #id”（`entry: "undecodable"`），因为 `BackgroundTaskKind` 只枚举了 `texture_preview_generate`。现在该类型为 `account_purge`，从 Forge 自己的 `AccountPurge` 类型解码 payload（`account_id`）、result（`batches`）、五次尝试上限和标题行（“账号清理 #id”），`kind=account_purge` 筛选也能匹配。重试或取消清理任务返回其任务信息，不再因行无法解码而失败。OpenAPI schema 与生成的 SDK 包含新的 kind、payload 和 result，管理端任务页的中英文文案覆盖类型、标题与状态。

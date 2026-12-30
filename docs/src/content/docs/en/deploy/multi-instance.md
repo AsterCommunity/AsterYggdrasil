@@ -71,4 +71,4 @@ Run at least these checks:
 4. Stop Redis: `/health` stays 200 while `/health/ready` turns 503; after Redis recovers, readiness returns to 200 on its own.
 5. Watch periodic tasks under `Admin Console -> Tasks` and confirm a single instance produces the execution record per round, with no duplicate runs.
 
-The full production checklist is in [Production Launch Checklist](/en/ops/launch-checklist/).
+The full production checklist is in [Production Launch Checklist](/en/ops/launch-checklist/). For Helm/Kustomize manifests on Kubernetes clusters, see [Kubernetes Deployment](/en/deploy/kubernetes/).

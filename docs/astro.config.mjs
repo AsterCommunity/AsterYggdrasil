@@ -170,6 +170,11 @@ const sidebar = assertUniqueSidebarLinks([
 				link: "/deploy/systemd/",
 			},
 			{
+				label: "Kubernetes 部署",
+				translations: { en: "Kubernetes Deployment" },
+				link: "/deploy/kubernetes/",
+			},
+			{
 				label: "反向代理",
 				translations: { en: "Reverse Proxy" },
 				link: "/deploy/reverse-proxy/",
