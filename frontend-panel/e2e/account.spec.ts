@@ -190,7 +190,9 @@ test.describe("account workspace", () => {
 				page.getByRole("heading", { name: "Account & security" }),
 			).toBeVisible();
 			await page.reload();
-			await expect(page.getByText("E2E Display").first()).toBeVisible();
+			await expect(
+				page.getByRole("button", { name: "E2E Display" }),
+			).toBeVisible();
 		} finally {
 			await context.close();
 		}

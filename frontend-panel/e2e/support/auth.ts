@@ -32,11 +32,7 @@ export async function registerViaUi(
 	await page.getByLabel("Confirm password").fill(password);
 	// The terms checkbox is visually hidden (sr-only inside its label), so
 	// click the visible label text to toggle it.
-	await page
-		.getByText(
-			"I understand this account is used for Aster profile, texture, and authentication management.",
-		)
-		.click();
+	await page.getByText(/I understand this account is used for Aster/).click();
 	const submit = page.getByRole("button", { name: "Register now" });
 	await expect(submit).toBeEnabled({ timeout: 10_000 });
 	await submit.click();
@@ -89,7 +85,7 @@ export async function changeForcedPasswordViaUi(
 /** Creates a Minecraft profile through the profiles page inline form. */
 export async function createProfileViaUi(page: Page, profileName: string) {
 	await page.goto("/app/account/profiles");
-	await page.getByLabel("Player name").fill(profileName);
+	await page.getByLabel("Player name", { exact: true }).fill(profileName);
 	await page.getByRole("button", { name: "Create", exact: true }).click();
 	await expect(page.getByText(profileName).first()).toBeVisible();
 }

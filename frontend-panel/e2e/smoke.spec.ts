@@ -45,14 +45,20 @@ test("serves the public Yggdrasil entry screen", async ({ page, request }) => {
 	await page.goto("/");
 	await expect(page).toHaveURL(/\/$/);
 	await expect(
-		page.getByRole("heading", { name: "Your Minecraft identity and skin hub" }),
+		page.getByRole("heading", { name: /Your identity, your world/ }),
 	).toBeVisible();
 	await expect(
 		page.getByRole("link", { name: "Login / Register" }),
 	).toBeVisible();
-	await expect(page.getByText("Safe and reliable")).toBeVisible();
-	await expect(page.getByText("Skin management")).toBeVisible();
-	await expect(page.getByText("Fast and stable")).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: "Your Identity", exact: true }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: "Your Appearance", exact: true }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: "Your Community", exact: true }),
+	).toBeVisible();
 });
 
 test("shows login as a standalone route and protects account routes", async ({
@@ -88,13 +94,17 @@ test("keeps the public entry usable on mobile", async ({ page }) => {
 	await page.goto("/");
 
 	await expect(
-		page.getByRole("link", { name: "Sign in" }).first(),
+		page.getByRole("link", { name: "Login / Register" }).first(),
 	).toBeVisible();
 	await expect(
-		page.getByRole("link", { name: "Public texture library" }).first(),
+		page.getByRole("link", { name: /^Get started$/ }).first(),
 	).toBeVisible();
-	await expect(page.getByText("Safe and reliable")).toBeVisible();
-	await expect(page.getByText("Skin management")).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: "Your Identity", exact: true }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: "Your Appearance", exact: true }),
+	).toBeVisible();
 });
 
 test("keeps app topbar compact across account and admin shells", async ({

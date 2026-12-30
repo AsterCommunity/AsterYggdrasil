@@ -122,10 +122,11 @@ fn help_outputs_are_stable_and_never_touch_server_state() {
                 .lines()
                 .filter_map(|line| line.split_whitespace().next())
                 .collect();
-            let mut expected = vec!["serve", "hash-password", "version"];
+            let mut expected = vec!["serve", "hash-password"];
             if cfg!(feature = "operations-cli") {
                 expected.push("database-migrate");
             }
+            expected.push("version");
             expected.push("help");
             assert_eq!(names, expected);
         }

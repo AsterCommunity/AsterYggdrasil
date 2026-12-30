@@ -668,7 +668,7 @@ describe("AppLayout", () => {
 		const adminLink = within(topbar).getByRole("link", {
 			name: "Administration",
 		});
-		expect(adminLink).toHaveAttribute("href", "/");
+		expect(adminLink).toHaveAttribute("href", "/app/admin");
 		expect(adminLink).toHaveTextContent("Administration");
 		expect(adminLink.querySelector("img")).toBeNull();
 		expect(

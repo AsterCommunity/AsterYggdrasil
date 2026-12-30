@@ -140,7 +140,7 @@ test.describe("route guards", () => {
 			await expect(page).toHaveURL(/\/$/);
 			await expect(
 				page.getByRole("heading", {
-					name: "Your Minecraft identity and skin hub",
+					name: /Your identity, your world/,
 				}),
 			).toBeVisible();
 			await expect(
@@ -208,14 +208,18 @@ test.describe("route guards", () => {
 			await expect(
 				page.getByRole("heading", { name: "Terms of Service", exact: true }),
 			).toBeVisible();
-			await expect(page.getByText("1. Service Scope and Status")).toBeVisible();
+			await expect(
+				page.getByRole("heading", { name: "1. Service Scope and Status" }),
+			).toBeVisible();
 
 			await page.goto("/privacy");
 			await expect(page).toHaveURL(/\/privacy$/);
 			await expect(
 				page.getByRole("heading", { name: "Privacy Policy", exact: true }),
 			).toBeVisible();
-			await expect(page.getByText("1. Data We Process")).toBeVisible();
+			await expect(
+				page.getByRole("heading", { name: "1. Data We Process" }),
+			).toBeVisible();
 		} finally {
 			await context.close();
 		}
@@ -240,7 +244,9 @@ test.describe("route guards", () => {
 				),
 			).toBeVisible();
 			await expect(
-				page.getByRole("link", { name: "Back to public texture library" }),
+				page
+					.getByRole("link", { name: "Back to public texture library" })
+					.first(),
 			).toHaveAttribute("href", "/textures");
 		} finally {
 			await context.close();

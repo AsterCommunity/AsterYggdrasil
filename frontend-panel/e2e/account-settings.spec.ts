@@ -274,7 +274,12 @@ test.describe("account settings and wardrobe", () => {
 			await expect(
 				page.getByRole("button", { name: displayName }),
 			).toBeVisible();
-			await expect(page.getByText(displayName).first()).toBeVisible();
+			await expect(
+				page
+					.getByText(displayName, { exact: true })
+					.filter({ visible: true })
+					.first(),
+			).toBeVisible();
 
 			await page
 				.getByRole("tab", { name: "Sign-in & security", exact: true })
