@@ -31,6 +31,7 @@ export function PublicTextureDetail({
 					playerName={texture.name}
 					skinUrl={skinUrl}
 					capeUrl={capeUrl}
+					model={texture.texture_model}
 					emptyTitle={t("wardrobe.previewEmptyTitle")}
 					emptyDescription={t("wardrobe.previewEmptyDescription")}
 					failedTitle={t("profiles.previewFailedTitle")}

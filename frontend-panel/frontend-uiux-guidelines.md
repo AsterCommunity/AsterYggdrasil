@@ -432,7 +432,7 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 - 优先复用 `components/ui`、`components/common`、`lib` 下已有模块；新浮层用 Base UI 封装（`ui/dialog.tsx`、`ui/dropdown-menu.tsx`、`ui/select.tsx`），不手写 portal/定位/Escape
 - 服务层策略（credentials、缓存、重试、资源身份）不进组件；遵守 `AGENTS.md` 的“前端服务层治理”
 - 页面按领域拆目录：页面文件只组装，状态与数据编排放同域 hook/controller，子区块独立成文件；单文件保持在 400 行左右，超 1000 行 CI 拒绝
-- 角色预览（`MinecraftPreview`）保持懒加载（`MinecraftPreviewPanel`），不能进入口 chunk；`skinview3d` 依赖已临时移除，自有渲染器落地前预览是中性底上的 2D 静态贴图，不得重新引入 `three`/`skinview3d`
+- 角色预览（`MinecraftPreview`）保持懒加载（`MinecraftPreviewPanel`），不能进入口 chunk；3D 预览由 `components/yggdrasil/preview/` 下的自研 WebGL 渲染器实现（保留所有面、不做背面剔除，UV 内缩避免图集串色），无 WebGL 或失败时回退到中性底上的 2D 静态贴图，不得重新引入 `three`/`skinview3d`
 - 主题、颜色、圆角、字体只能用 `index.css` token 和 Tailwind utility；新增语义 token 先在 `index.css` 声明亮暗两值，再写进本文 5.1 表
 
 测试和验证：
@@ -442,7 +442,7 @@ AsterYggdrasil 不应该像一个管理后台，而应该像一个属于 Minecra
 - react-doctor 本地 advisory 检查：`bunx react-doctor . --no-supply-chain`；新增豁免必须带理由
 - 关键 UI 变更至少检查 375px、768px、1024px、1440px，亮色和暗色两态
 - 主题 store、导航结构、总览页和玩家身份页的改动必须补单测；涉及真实流程时同步更新/补 `e2e/`
-- 预览组件（`MinecraftPreview`）必须做非空渲染与失败回退检查；普通 UI 不引入无关 3D/canvas 运行时
+- 预览组件（`MinecraftPreview`）必须做非空渲染与失败回退检查；预览用几何/姿态/UV 逻辑放 `components/yggdrasil/preview/` 并补单测，普通 UI 不引入无关 3D/canvas 运行时
 
 ## 12. 新功能设计自查清单
 

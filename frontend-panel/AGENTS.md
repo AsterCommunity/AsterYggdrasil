@@ -118,7 +118,7 @@ bun run test:e2e
 - 动效用于减少突兀感，不用于装饰。普通主题和状态过渡约 160-220ms，必须尊重 `prefers-reduced-motion`。
 - 新增或修改中文文案时同步更新英文 i18n；英文不要机器直译，要保持同样的信息密度和语气。用户侧文案面向玩家工作流，不写成内部模块清单。
 - 主题模式为 Light（默认）/ Dark / System，策略见 guidelines §5.6；不要再新增一套 theme hook 或重复的 localStorage key。
-- 角色预览（`MinecraftPreview`）必须通过 `MinecraftPreviewPanel` 懒加载，不能进入口 chunk；`skinview3d` 依赖已临时移除，自有渲染器实现前预览为中性底 2D 贴图，不要重新引入 `three`/`skinview3d`。
+- 角色预览（`MinecraftPreview`）必须通过 `MinecraftPreviewPanel` 懒加载，不能进入口 chunk；3D 预览由 `components/yggdrasil/preview/` 下的自研 WebGL 渲染器（`SkinRenderer` + `skinGeometry`/`math`/`pose`）实现，无 WebGL、上下文丢失或纹理加载失败时回退到中性底 2D 贴图；不要重新引入 `three`/`skinview3d`。
 
 ## API 和服务层
 

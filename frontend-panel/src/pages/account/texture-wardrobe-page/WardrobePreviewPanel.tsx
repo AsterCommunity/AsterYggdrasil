@@ -40,6 +40,7 @@ export function WardrobePreviewPanel({
 				playerName={texture ? t(`wardrobe.type.${texture.texture_type}`) : null}
 				skinUrl={skinUrl}
 				capeUrl={capeUrl}
+				model={texture?.texture_model ?? "default"}
 				emptyTitle={t("wardrobe.previewEmptyTitle")}
 				emptyDescription={t("wardrobe.previewEmptyDescription")}
 				failedTitle={t("profiles.previewFailedTitle")}

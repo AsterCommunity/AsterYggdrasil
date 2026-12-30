@@ -72,6 +72,7 @@ export function IdentityCard({ data }: { data: AccountOverviewData }) {
 								playerName={primary.name}
 								skinUrl={data.primarySkinUrl}
 								capeUrl={data.primaryCapeUrl}
+								model={data.primaryModel}
 								showHeader={false}
 								emptyTitle={t("account.overview.identityNoSkinTitle")}
 								emptyDescription={t(

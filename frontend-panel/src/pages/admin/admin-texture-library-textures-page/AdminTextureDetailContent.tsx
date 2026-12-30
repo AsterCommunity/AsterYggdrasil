@@ -126,6 +126,7 @@ export function AdminTextureDetailContent({
 							playerName={previewDescriptor(t, texture)}
 							skinUrl={texture.texture_type === "skin" ? texture.url : null}
 							capeUrl={texture.texture_type === "cape" ? texture.url : null}
+							model={texture.texture_model}
 							emptyTitle={t("profiles.previewEmptyTitle")}
 							emptyDescription={t("profiles.previewEmptyDescription")}
 							failedTitle={t("profiles.previewFailedTitle")}

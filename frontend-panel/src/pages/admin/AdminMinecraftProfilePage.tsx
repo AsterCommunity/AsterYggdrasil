@@ -480,6 +480,7 @@ function ProfilePreviewSidebar({
 				playerName={profile?.name}
 				skinUrl={skinTexture?.url ?? null}
 				capeUrl={capeTexture?.url ?? null}
+				model={skinTexture?.texture_model ?? "default"}
 				emptyTitle={t("profiles.previewEmptyTitle")}
 				emptyDescription={t("profiles.previewEmptyDescription")}
 				failedTitle={t("profiles.previewFailedTitle")}
