@@ -421,7 +421,6 @@ mod tests {
                 target_user_id: target.id(),
                 scopes: vec![capability::texture::UPLOAD],
                 reason: "metrics probe".to_string(),
-                public_reason: None,
                 admin_note: None,
                 starts_at: None,
                 expires_at: None,

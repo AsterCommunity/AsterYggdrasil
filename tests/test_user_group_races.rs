@@ -145,8 +145,6 @@ async fn a_profile_committed_while_profile_creation_waits_on_the_owner_lock_coun
                     user_id,
                     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                     "RaceFirst",
-                    MinecraftTextureModel::Default,
-                    "skin,cape",
                     stamp,
                 )
                 .await?;

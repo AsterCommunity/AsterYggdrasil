@@ -163,7 +163,6 @@ async fn ban(
             target_user_id: target,
             scopes: vec![capability::texture::UPLOAD],
             reason: "clock boundary".to_string(),
-            public_reason: None,
             admin_note: None,
             starts_at: Some(starts_at),
             expires_at,

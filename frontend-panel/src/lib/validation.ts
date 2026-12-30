@@ -75,7 +75,11 @@ export const inviteUserSchema = z.object({ email: emailSchema });
  * `issues[0]` keeps reporting the same first error as before.
  */
 export const banFormSchema = z.object({
-	reason: z.string().trim().min(1, "admin.users.bans.reasonRequired"),
+	reason: z
+		.string()
+		.trim()
+		.min(1, "admin.users.bans.reasonRequired")
+		.max(1000, "admin.users.bans.reasonTooLong"),
 	scopes: z.array(z.string()).min(1, "admin.users.bans.scopeRequired"),
 });
 

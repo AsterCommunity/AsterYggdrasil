@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
@@ -104,10 +104,12 @@ const activeBan: AccountUserBanInfo = {
 	effective_status: "active",
 	expires_at: null,
 	id: 11,
-	public_reason: "Visible policy reason",
-	reason: "Internal fallback reason",
+	reason: "Visible policy reason",
 	revoked_at: null,
-	scopes: ["com.astercosm.yggdrasil.capability.texture.upload"],
+	scopes: [
+		"com.astercosm.yggdrasil.capability.texture.upload",
+		"com.astercosm.yggdrasil.capability.yggdrasil.access",
+	],
 	starts_at: "2026-06-18T00:00:00.000Z",
 	status: "active",
 	updated_at: "2026-06-18T00:00:00.000Z",
@@ -266,7 +268,7 @@ describe("AccountOverviewPage", () => {
 		).toHaveAttribute("href", "/app/account/profiles");
 	});
 
-	it("shows active capability bans without internal admin fields", async () => {
+	it("shows active capability bans in the overview hero without admin fields", async () => {
 		accountServiceMock.listBans.mockResolvedValue({
 			items: [activeBan],
 			limit: 8,
@@ -276,18 +278,24 @@ describe("AccountOverviewPage", () => {
 
 		renderPage(baseUser);
 
+		const hero = (await screen.findByRole("heading", { level: 1 })).closest(
+			"section",
+		);
+		expect(hero).not.toBeNull();
+		const heroScope = hero as HTMLElement;
 		expect(
-			await screen.findByText("Some account capabilities are restricted"),
+			await within(heroScope).findByText(
+				"2 capabilities are currently restricted.",
+			),
 		).toBeInTheDocument();
 		expect(
-			screen.getByText("1 capability is currently restricted."),
+			await within(heroScope).findByText("Texture upload and wardrobe"),
 		).toBeInTheDocument();
 		expect(
-			await screen.findByText("Texture upload and wardrobe"),
+			within(heroScope).getByText("Visible policy reason"),
 		).toBeInTheDocument();
-		expect(screen.getByText("Visible policy reason")).toBeInTheDocument();
 		expect(
-			screen.queryByText("Internal fallback reason"),
+			within(heroScope).queryByText("internal note"),
 		).not.toBeInTheDocument();
 		expect(accountServiceMock.listBans).toHaveBeenCalledWith(
 			{
@@ -298,12 +306,13 @@ describe("AccountOverviewPage", () => {
 		);
 	});
 
-	it("hides the capability alert when no bans are active", async () => {
+	it("hides the capability status when no bans are active", async () => {
 		renderPage(baseUser);
 		await screen.findByRole("heading", { name: "OldName" });
 
+		expect(screen.queryByText("Capability ban status")).not.toBeInTheDocument();
 		expect(
-			screen.queryByText("Some account capabilities are restricted"),
+			screen.queryByText("2 capabilities are currently restricted."),
 		).not.toBeInTheDocument();
 	});
 
@@ -315,8 +324,6 @@ describe("AccountOverviewPage", () => {
 		expect(
 			await screen.findByRole("heading", { name: "OldName" }),
 		).toBeInTheDocument();
-		expect(
-			screen.queryByText("Some account capabilities are restricted"),
-		).not.toBeInTheDocument();
+		expect(screen.queryByText("Capability ban status")).not.toBeInTheDocument();
 	});
 });

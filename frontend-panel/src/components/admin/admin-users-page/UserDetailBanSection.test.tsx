@@ -114,7 +114,6 @@ describe("UserDetailBanSection", () => {
 			user_id: 7,
 		});
 		expect(screen.getByText("1 active")).toBeInTheDocument();
-		expect(screen.getByText("visible reason")).toBeInTheDocument();
 	});
 
 	it("validates the create dialog and sends trimmed nullable fields", async () => {
@@ -126,6 +125,9 @@ describe("UserDetailBanSection", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "Add ban" }));
 		const dialog = topDialog();
+		expect(
+			within(dialog).queryByLabelText("User-facing reason"),
+		).not.toBeInTheDocument();
 		fireEvent.click(within(dialog).getByRole("button", { name: "Add ban" }));
 		expect(
 			await within(dialog).findByText("Enter a ban reason."),
@@ -133,9 +135,6 @@ describe("UserDetailBanSection", () => {
 
 		fireEvent.change(within(dialog).getByLabelText("Reason"), {
 			target: { value: "  profile abuse  " },
-		});
-		fireEvent.change(within(dialog).getByLabelText("User-facing reason"), {
-			target: { value: "  visible  " },
 		});
 		fireEvent.change(within(dialog).getByLabelText("Admin note"), {
 			target: { value: "   " },
@@ -149,7 +148,6 @@ describe("UserDetailBanSection", () => {
 			expect(adminUserServiceMock.createBan).toHaveBeenCalledWith(7, {
 				admin_note: null,
 				expires_at: null,
-				public_reason: "visible",
 				reason: "profile abuse",
 				scopes: ["com.astercosm.yggdrasil.capability.yggdrasil.access"],
 				starts_at: new Date("2026-06-18T09:30").toISOString(),
@@ -186,7 +184,6 @@ describe("UserDetailBanSection", () => {
 			expect(adminUserServiceMock.createBan).toHaveBeenCalledWith(7, {
 				admin_note: null,
 				expires_at: null,
-				public_reason: null,
 				reason: "scope toggle",
 				scopes: ["com.astercosm.yggdrasil.capability.yggdrasil.access"],
 				starts_at: null,
@@ -208,9 +205,6 @@ describe("UserDetailBanSection", () => {
 		fireEvent.change(within(dialog).getByLabelText("Reason"), {
 			target: { value: "  profile abuse  " },
 		});
-		fireEvent.change(within(dialog).getByLabelText("User-facing reason"), {
-			target: { value: "   " },
-		});
 		fireEvent.change(within(dialog).getByLabelText("Admin note"), {
 			target: { value: "  updated  " },
 		});
@@ -220,7 +214,6 @@ describe("UserDetailBanSection", () => {
 			expect(adminUserServiceMock.updateBan).toHaveBeenCalledWith(11, {
 				admin_note: "updated",
 				expires_at: null,
-				public_reason: null,
 				reason: "profile abuse",
 				scopes: ["com.astercosm.yggdrasil.capability.texture.upload"],
 				starts_at: "2026-06-18T00:00:00.000Z",

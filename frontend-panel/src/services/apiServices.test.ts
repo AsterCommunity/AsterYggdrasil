@@ -572,7 +572,6 @@ describe("admin services", () => {
 	it("uses admin user capability ban endpoints", async () => {
 		const ban = createUserBan({
 			admin_note: "internal",
-			public_reason: "policy",
 			reason: "spam",
 			starts_at: "2026-06-18T00:00:00Z",
 		});
@@ -601,7 +600,6 @@ describe("admin services", () => {
 		await adminUserService.createBan(7, {
 			admin_note: "internal",
 			expires_at: null,
-			public_reason: "policy",
 			reason: "spam",
 			scopes: ["com.astercosm.yggdrasil.capability.texture.upload"],
 			starts_at: null,
@@ -617,7 +615,6 @@ describe("admin services", () => {
 		expect(apiMock.post).toHaveBeenNthCalledWith(1, "/admin/users/7/bans", {
 			admin_note: "internal",
 			expires_at: null,
-			public_reason: "policy",
 			reason: "spam",
 			scopes: ["com.astercosm.yggdrasil.capability.texture.upload"],
 			starts_at: null,
@@ -1415,9 +1412,7 @@ describe("yggdrasilService", () => {
 			created_at: "2026-06-15T00:00:00Z",
 			id: 7,
 			name: "AdminRenamed",
-			texture_model: "default",
 			updated_at: "2026-06-15T00:00:00Z",
-			uploadable_textures: "skin,cape",
 			user_id: 1,
 			uuid: "profile-uuid",
 		});

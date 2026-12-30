@@ -195,7 +195,8 @@ async fn admin_minecraft_profiles_can_be_listed_filtered_and_deleted() {
                 .any(|item| item["uuid"] == alpha
                     && item["name"] == "AdminAlpha"
                     && item["user_id"] == user_id
-                    && item["uploadable_textures"] == "skin,cape")
+                    && item.get("texture_model").is_none()
+                    && item.get("uploadable_textures").is_none())
         );
     }
 
@@ -299,8 +300,8 @@ async fn admin_can_view_single_minecraft_profile_details() {
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["data"]["uuid"], profile_id);
     assert_eq!(body["data"]["name"], "DetailUser");
-    assert_eq!(body["data"]["uploadable_textures"], "skin,cape");
-    assert_eq!(body["data"]["texture_model"], "default");
+    assert!(body["data"].get("texture_model").is_none());
+    assert!(body["data"].get("uploadable_textures").is_none());
 
     let req = crate::common::request::get()
         .uri("/api/v1/admin/minecraft-profiles/not-a-uuid")

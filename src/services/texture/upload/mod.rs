@@ -157,7 +157,7 @@ where
 
 /// Sanitizes, deduplicates, and binds an uploaded texture to the profile's
 /// `texture_type` slot, replacing any previous binding and cleaning up the
-/// orphaned asset. Checks ban status and the profile's upload allowlist first.
+/// orphaned asset. Checks ban status and the global upload switches first.
 pub async fn store_texture<S>(
     state: &S,
     profile: &minecraft_profile::Model,
@@ -186,7 +186,8 @@ where
         texture_model = ?texture_model,
         "storing profile texture"
     );
-    ensure_upload_allowed(profile, texture_type)?;
+    let policy = state.runtime_config().yggdrasil();
+    ensure_upload_allowed(&policy, texture_type)?;
     let wardrobe_texture = store_or_reuse_wardrobe_texture(
         state,
         StoreTextureAssetInput {

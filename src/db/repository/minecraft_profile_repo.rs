@@ -7,7 +7,6 @@ use aster_forge_db::search_query;
 use aster_forge_db::transaction::InTransaction;
 use aster_forge_validation::name_key::{FoldedName, NameKey};
 use aster_yggdrasil_model::entities::minecraft_profile::{self, Entity as MinecraftProfile};
-use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel;
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, PaginatorTrait,
@@ -51,8 +50,6 @@ pub async fn create<C: ConnectionTrait>(
     user_id: i64,
     uuid: &str,
     name: &str,
-    texture_model: MinecraftTextureModel,
-    uploadable_textures: &str,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<minecraft_profile::Model> {
     minecraft_profile::ActiveModel {
@@ -60,8 +57,6 @@ pub async fn create<C: ConnectionTrait>(
         uuid: Set(uuid.to_string()),
         name: Set(name.to_string()),
         name_key: Set(name_key(name)),
-        texture_model: Set(texture_model),
-        uploadable_textures: Set(uploadable_textures.to_string()),
         created_at: Set(now),
         updated_at: Set(now),
         ..Default::default()

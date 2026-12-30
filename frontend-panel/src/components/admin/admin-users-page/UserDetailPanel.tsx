@@ -178,22 +178,6 @@ function userDetailDraftReducer(
 	}
 }
 
-function userDetailDraftKey(user: AdminUserInfo) {
-	return [
-		user.id,
-		user.username,
-		user.email,
-		user.group_id,
-		(user.operator_scopes ?? []).join(","),
-		user.role,
-		user.status,
-		user.email_standing,
-		user.profile_count,
-		user.session_version,
-		user.must_change_password,
-	].join(":");
-}
-
 export function UserDetailPanel({
 	onBack,
 	onRevokeSessions,
@@ -451,10 +435,10 @@ export function UserDetailPanel({
 			onBack={onBack}
 			title={getUserDisplayName(user)}
 		>
-			<div key={userDetailDraftKey(user)}>
+			<div>
 				<div className="grid gap-8 lg:grid-cols-[300px_minmax(0,1fr)]">
 					<UserDetailSidebar user={user} />
-					<div className="min-w-0 space-y-8">
+					<div className="flex min-w-0 flex-col gap-8">
 						{/* An account the signed-in staff may not administer is shown read-only. */}
 						<fieldset
 							disabled={!manageable}

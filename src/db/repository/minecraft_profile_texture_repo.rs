@@ -383,8 +383,6 @@ mod tests {
                 self.user_id,
                 &uuid_digit.to_string().repeat(32),
                 name,
-                MinecraftTextureModel::Default,
-                "skin,cape",
                 now,
             )
             .await

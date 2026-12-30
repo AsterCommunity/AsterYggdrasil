@@ -36,10 +36,11 @@
 		"recentActivityTitle": "近期活动",
 		"recentActivityEmpty": "暂无近期活动",
 		"bans": {
-			"title": "能力状态",
+			"title": "封禁状态",
 			"activeSummary": "当前有 {{count}} 项能力受限",
 			"clearSummary": "当前没有生效中的能力限制",
 			"empty": "账户能力未被限制",
+			"unavailable": "封禁状态暂时无法加载",
 			"startsAt": "开始",
 			"expiresAt": "结束",
 			"noExpiration": "长期",
@@ -119,9 +120,7 @@
 			"recentEmptyDescription": "上传第一张皮肤或披风，它会出现在这里",
 			"helpTitle": "需要帮助？",
 			"helpDescription": "第一次用 AsterYggdrasil？这里讲怎么配启动器、建身份、传皮肤，以及账户安全",
-			"helpAction": "入门指南",
-			"capabilityRestrictedTitle": "部分账户能力受限",
-			"capabilityRestrictedSummary": "当前有 {{count}} 项能力受限"
+			"helpAction": "入门指南"
 		}
 	},
 	"profiles": {

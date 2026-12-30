@@ -112,7 +112,6 @@ pub async fn create_user_ban(
             target_user_id: path.into_inner(),
             scopes: body.scopes.clone(),
             reason: body.reason.clone(),
-            public_reason: body.public_reason.clone(),
             admin_note: body.admin_note.clone(),
             starts_at: body.starts_at,
             expires_at: body.expires_at,
@@ -166,7 +165,6 @@ pub async fn update_user_ban(
         user::ban::UpdateUserBanInput {
             scopes: body.scopes.clone(),
             reason: body.reason.clone(),
-            public_reason: body.public_reason.clone(),
             admin_note: body.admin_note.clone(),
             starts_at: body.starts_at,
             expires_at: body.expires_at,
@@ -277,7 +275,6 @@ async fn log_user_ban_audit(
                 status: ban.status,
                 effective_status: ban.effective_status,
                 reason: &ban.reason,
-                public_reason: ban.public_reason.as_deref(),
                 admin_note: ban.admin_note.as_deref(),
                 revoke_note: ban.revoke_note.as_deref(),
                 starts_at: ban.starts_at,

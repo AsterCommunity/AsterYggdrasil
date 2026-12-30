@@ -18,6 +18,9 @@ const REVEAL_CLASS =
  * Drive-style admin entrance animation (fade + slide from top, 200ms with
  * backwards fill and reduced-motion opt-out). Use delays 75/150/200 for
  * staggered detail cards instead of repeating the utility chain everywhere.
+ * The CSS animation runs on mount, so pages that refresh or save in place
+ * must keep the revealed subtree mounted instead of swapping it for a
+ * loading branch.
  */
 export function AdminReveal({
 	as: Tag = "div",

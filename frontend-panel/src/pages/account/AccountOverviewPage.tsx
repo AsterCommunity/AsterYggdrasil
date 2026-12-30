@@ -1,8 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { AppPageShell } from "@/components/layout/AppPageShell";
+import { useActiveCapabilityBans } from "@/hooks/useActiveCapabilityBans";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useAuthStore } from "@/stores/authStore";
-import { CapabilityRestrictionAlert } from "./account-overview-page/CapabilityRestrictionAlert";
 import { HelpPromptCard } from "./account-overview-page/HelpPromptCard";
 import { IdentityCard } from "./account-overview-page/IdentityCard";
 import { OverviewHero } from "./account-overview-page/OverviewHero";
@@ -18,6 +18,7 @@ export default function AccountOverviewPage() {
 	const { t } = useTranslation();
 	const user = useAuthStore((state) => state.user);
 	const data = useAccountOverviewData();
+	const { bans: activeBans } = useActiveCapabilityBans();
 	const accountName =
 		user?.profile?.display_name?.trim() || user?.username?.trim() || "Player";
 
@@ -25,8 +26,7 @@ export default function AccountOverviewPage() {
 
 	return (
 		<AppPageShell>
-			<CapabilityRestrictionAlert bans={data.activeBans} />
-			<OverviewHero displayName={accountName} />
+			<OverviewHero bans={activeBans} displayName={accountName} />
 			<div className="flex flex-col gap-6">
 				<div className="contents xl:grid xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] xl:gap-6">
 					<div className="order-1 grid min-w-0 xl:order-none">

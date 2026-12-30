@@ -76,9 +76,7 @@ const baseProfile = {
 	created_at: "2026-06-15T00:00:00Z",
 	id: 7,
 	name: "AdminOld",
-	texture_model: "default" as const,
 	updated_at: "2026-06-15T00:00:00Z",
-	uploadable_textures: "skin,cape",
 	user_id: 1,
 	uuid: "profile-uuid",
 };

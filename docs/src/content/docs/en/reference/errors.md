@@ -241,7 +241,7 @@ The "What to do" column says who acts and where: player-side fixes name the play
 | `user_ban.not_active` | The target ban is not in an active state | Only update or revoke currently active bans |
 | `user_ban.duration_invalid` | The expiry is not later than the start | Fix the time range |
 | `user_ban.reason_invalid` | Reason, note, or scope list is invalid | Complete the fields per the form |
-| `user_ban.forbidden` | Blocked by a capability ban (HTTP 403) | Players: read the visible reason; admins: check the record in the user detail page |
+| `user_ban.forbidden` | Blocked by a capability ban (HTTP 403) | Players: read the ban reason; admins: check the record in the user detail page |
 | `user_group.not_found` | The user group does not exist | Check the group ID |
 | `user_group.name_invalid` | The group name is invalid | Pick another name |
 | `user_group.name_taken` | The group name is in use | Pick another name |

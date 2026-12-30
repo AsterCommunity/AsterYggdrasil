@@ -203,7 +203,9 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 				setDetailLoading(false);
 				return;
 			}
-			setDetailTexture(null);
+			setDetailTexture((current) =>
+				current?.id === textureId ? current : null,
+			);
 			setDetailLoading(false);
 			handleApiError(error);
 		} finally {

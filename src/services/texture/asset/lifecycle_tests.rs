@@ -652,8 +652,6 @@ async fn binding_rejects_an_owned_asset_outside_the_wardrobe() {
         owner,
         "44444444444444444444444444444444",
         "Binder",
-        MinecraftTextureModel::Default,
-        "skin,cape",
         now,
     )
     .await
@@ -719,8 +717,6 @@ async fn hash_deletion_failure_rolls_back_bindings_and_reference_counts() {
         owner,
         "22222222222222222222222222222222",
         "Rollback",
-        MinecraftTextureModel::Default,
-        "skin,cape",
         now,
     )
     .await

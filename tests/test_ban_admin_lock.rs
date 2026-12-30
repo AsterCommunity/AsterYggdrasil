@@ -50,7 +50,6 @@ fn ban_input(target: i64) -> CreateUserBanInput {
         target_user_id: target,
         scopes: vec![capability::texture::UPLOAD],
         reason: "account lock".to_string(),
-        public_reason: None,
         admin_note: None,
         starts_at: None,
         expires_at: None,

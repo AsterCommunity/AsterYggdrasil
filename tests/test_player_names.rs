@@ -186,8 +186,6 @@ async fn the_name_key_index_refuses_a_duplicate_insert() {
         uuid: Set(aster_forge_utils::id::new_short_token()),
         name: Set("STEVE".to_owned()),
         name_key: Set(minecraft_profile_repo::name_key("STEVE")),
-        texture_model: Set(aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Default),
-        uploadable_textures: Set("skin,cape".to_owned()),
         created_at: Set(now),
         updated_at: Set(now),
         ..Default::default()

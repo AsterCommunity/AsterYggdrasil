@@ -394,7 +394,6 @@ fn detail_message(
             copy_param(details, &mut params, "status");
             copy_param(details, &mut params, "effective_status");
             copy_param(details, &mut params, "reason");
-            copy_param(details, &mut params, "public_reason");
             copy_param(details, &mut params, "admin_note");
             copy_param(details, &mut params, "revoke_note");
             copy_param(details, &mut params, "starts_at");

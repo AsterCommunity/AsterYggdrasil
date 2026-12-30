@@ -201,7 +201,6 @@ export function createUserBan(
 		created_by_user_id: 1,
 		scopes: ["com.astercosm.yggdrasil.capability.texture.upload"],
 		reason: "upload abuse",
-		public_reason: "visible reason",
 		admin_note: "internal note",
 		revoke_note: null,
 		revoked_by_user_id: null,

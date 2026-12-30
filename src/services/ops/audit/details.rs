@@ -182,11 +182,8 @@ pub struct UserBanAuditDetails<'a> {
     /// Stored status with expired-but-active bans folded to `Expired` at
     /// audit time.
     pub effective_status: UserBanStatus,
-    /// Internal ban reason recorded by the issuer.
+    /// Ban reason recorded by the issuer.
     pub reason: &'a str,
-    /// Reason shown to the banned user, when provided.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub public_reason: Option<&'a str>,
     /// Issuer-only note, when provided.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub admin_note: Option<&'a str>,

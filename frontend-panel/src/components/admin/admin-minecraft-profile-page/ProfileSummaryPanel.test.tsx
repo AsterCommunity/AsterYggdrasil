@@ -14,8 +14,6 @@ function profile(
 		user_id: 9,
 		uuid: "profile-uuid",
 		name: "AdminPlayer",
-		texture_model: "default",
-		uploadable_textures: "skin,cape",
 		created_at: "2026-06-15T00:00:00.000Z",
 		updated_at: "2026-06-16T00:00:00.000Z",
 		...overrides,

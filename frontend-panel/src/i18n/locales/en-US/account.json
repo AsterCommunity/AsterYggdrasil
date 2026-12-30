@@ -38,11 +38,12 @@
 		"recentActivityTitle": "Recent activity",
 		"recentActivityEmpty": "No recent activity.",
 		"bans": {
-			"title": "Capability status",
+			"title": "Capability ban status",
 			"activeSummary_one": "{{count}} capability is currently restricted.",
 			"activeSummary_other": "{{count}} capabilities are currently restricted.",
 			"clearSummary": "No capability restrictions are currently active.",
 			"empty": "No account capabilities are restricted.",
+			"unavailable": "Capability ban status is temporarily unavailable.",
 			"startsAt": "Starts",
 			"expiresAt": "Ends",
 			"noExpiration": "No expiration",
@@ -122,9 +123,7 @@
 			"recentEmptyDescription": "Upload your first skin or cape and it will show up here.",
 			"helpTitle": "Need a hand?",
 			"helpDescription": "New to AsterYggdrasil? How to connect a launcher, create identities, upload skins, and keep your account safe",
-			"helpAction": "Read the quick start",
-			"capabilityRestrictedTitle": "Some account capabilities are restricted",
-			"capabilityRestrictedSummary": "{{count}} capability is currently restricted."
+			"helpAction": "Read the quick start"
 		}
 	},
 	"profiles": {

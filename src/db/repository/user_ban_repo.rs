@@ -23,10 +23,8 @@ pub struct CreateUserBan {
     pub user_id: i64,
     /// Capability scopes the ban removes.
     pub scopes: UserBanScopes,
-    /// Internal reason shown to admins.
+    /// Reason shown to admins and the affected user.
     pub reason: String,
-    /// Reason shown to the affected user when set.
-    pub public_reason: Option<String>,
     /// Free-form note for admin bookkeeping.
     pub admin_note: Option<String>,
     /// Admin or system actor issuing the ban; `None` means automated.
@@ -45,10 +43,8 @@ pub struct CreateUserBan {
 pub struct UpdateUserBan {
     /// Replaces the banned scopes when set.
     pub scopes: Option<UserBanScopes>,
-    /// Replaces the internal reason when set.
+    /// Replaces the reason when set.
     pub reason: Option<String>,
-    /// Replaces or clears the public reason when set.
-    pub public_reason: Option<Option<String>>,
     /// Replaces or clears the admin note when set.
     pub admin_note: Option<Option<String>>,
     /// Replaces the effective start instant when set.
@@ -104,7 +100,6 @@ pub async fn create<C: ConnectionTrait>(
         scopes: Set(input.scopes),
         status: Set(UserBanStatus::Active),
         reason: Set(input.reason),
-        public_reason: Set(input.public_reason),
         admin_note: Set(input.admin_note),
         created_by_user_id: Set(input.created_by_user_id),
         starts_at: Set(input.starts_at),
@@ -245,7 +240,6 @@ pub async fn update<C: ConnectionTrait>(
     // m19; sea-orm's ActiveValue::unwrap is invisible to the unwrap_used deny).
     let scopes = input.scopes.unwrap_or(ban.scopes);
     let reason = input.reason.unwrap_or(ban.reason);
-    let public_reason = input.public_reason.unwrap_or(ban.public_reason);
     let admin_note = input.admin_note.unwrap_or(ban.admin_note);
     let starts_at = input.starts_at.unwrap_or(ban.starts_at);
     let expires_at = input.expires_at.unwrap_or(ban.expires_at);
@@ -256,7 +250,6 @@ pub async fn update<C: ConnectionTrait>(
     let outcome = UserBan::update_many()
         .col_expr(user_ban::Column::Scopes, Expr::value(scopes))
         .col_expr(user_ban::Column::Reason, Expr::value(reason))
-        .col_expr(user_ban::Column::PublicReason, Expr::value(public_reason))
         .col_expr(user_ban::Column::AdminNote, Expr::value(admin_note))
         .col_expr(user_ban::Column::StartsAt, Expr::value(starts_at))
         .col_expr(user_ban::Column::ExpiresAt, Expr::value(expires_at))

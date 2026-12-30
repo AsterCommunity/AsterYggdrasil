@@ -6,7 +6,7 @@ use crate::errors::AsterError;
 pub enum TextureErrorKind {
     /// Requested texture type is not one of the supported path segments.
     InvalidTextureType,
-    /// The profile's `uploadable_textures` allowlist excludes this type.
+    /// The global upload switch for this texture type is disabled.
     UploadDisabled,
     /// The account is banned from texture uploads or profile management.
     UserBanForbidden,

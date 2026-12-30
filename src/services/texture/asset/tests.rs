@@ -182,8 +182,6 @@ async fn cleanup_orphan_texture_blobs_deletes_unreferenced_storage_keys_only() {
         user.id(),
         "1234567890abcdef1234567890abcdef",
         "CleanupSkin",
-        MinecraftTextureModel::Default,
-        "skin,cape",
         now,
     )
     .await
@@ -285,8 +283,6 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
         user.id(),
         "abcdefabcdefabcdefabcdefabcdefab",
         "ConsistencySkin",
-        MinecraftTextureModel::Default,
-        "skin,cape",
         now,
     )
     .await
@@ -319,8 +315,6 @@ async fn check_texture_storage_consistency_reports_missing_and_storage_key_misma
         user.id(),
         "fedcbafedcbafedcbafedcbafedcbafe",
         "MissingTexture",
-        MinecraftTextureModel::Default,
-        "skin,cape",
         now,
     )
     .await
@@ -373,8 +367,6 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
         user.id(),
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "RegisterOne",
-        MinecraftTextureModel::Default,
-        "skin,cape",
         now,
     )
     .await
@@ -384,8 +376,6 @@ async fn register_bound_textures_in_wardrobe_converts_and_deduplicates_existing_
         user.id(),
         "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "RegisterTwo",
-        MinecraftTextureModel::Default,
-        "skin,cape",
         now,
     )
     .await
@@ -478,17 +468,9 @@ async fn register_bound_textures_never_renames_existing_wardrobe_entries() {
         ("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "NamesThree"),
     ] {
         profiles.push(
-            minecraft_profile_repo::create(
-                state.writer_db(),
-                user.id(),
-                uuid,
-                name,
-                MinecraftTextureModel::Default,
-                "skin,cape",
-                now,
-            )
-            .await
-            .unwrap(),
+            minecraft_profile_repo::create(state.writer_db(), user.id(), uuid, name, now)
+                .await
+                .unwrap(),
         );
     }
     let named_hash = "aaaabbbbccccddddaaaabbbbccccddddaaaabbbbccccddddaaaabbbbccccdddd";
@@ -612,8 +594,6 @@ async fn registration_skips_an_asset_unbound_after_the_scan() {
         user.id(),
         "ffffffffffffffffffffffffffffffff",
         "UnboundOne",
-        MinecraftTextureModel::Default,
-        "skin,cape",
         now,
     )
     .await

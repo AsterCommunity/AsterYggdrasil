@@ -1,10 +1,8 @@
 import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { logger } from "@/lib/logger";
-import { accountService } from "@/services/accountService";
 import { yggdrasilService } from "@/services/yggdrasilService";
 import { profileTextureStore } from "@/stores/profileTextureStore";
 import type {
-	AccountUserBanInfo,
 	MinecraftTextureMetadata,
 	MinecraftWardrobeTextureMetadata,
 	YggdrasilProfile,
@@ -12,7 +10,6 @@ import type {
 
 const IDENTITY_PREVIEW_LIMIT = 1;
 const RECENT_LOOKS_LIMIT = 3;
-const ACTIVE_BANS_LIMIT = 8;
 
 export type OverviewPrimaryTextures = {
 	cape: MinecraftTextureMetadata | null;
@@ -26,10 +23,10 @@ const EMPTY_PRIMARY_TEXTURES: OverviewPrimaryTextures = {
 
 /**
  * Personal overview data owner: loads the player's identities, the primary
- * identity's bound textures (through the shared profile texture cache), the
- * most recent wardrobe looks and the account's active capability bans. All
- * four reads share `useResourceQuery`, so unmount/parameter changes abort
- * in-flight requests and canceled errors never reach state.
+ * identity's bound textures (through the shared profile texture cache) and
+ * the most recent wardrobe looks. All reads share `useResourceQuery`, so
+ * unmount/parameter changes abort in-flight requests and canceled errors
+ * never reach state.
  */
 export function useAccountOverviewData() {
 	const profilesQuery = useResourceQuery<YggdrasilProfile[]>({
@@ -98,20 +95,7 @@ export function useAccountOverviewData() {
 			logger.warn("Failed to load recent wardrobe textures", error),
 	});
 
-	const bansQuery = useResourceQuery<AccountUserBanInfo[]>({
-		clearOnError: true,
-		deps: [],
-		load: async ({ signal }) =>
-			(
-				await accountService.listBans(
-					{ effective_only: true, limit: ACTIVE_BANS_LIMIT },
-					signal,
-				)
-			).items.filter((ban) => ban.effective),
-	});
-
 	return {
-		activeBans: bansQuery.data ?? [],
 		identitiesLoading: profilesQuery.loading,
 		primaryCapeUrl: primaryTextures.cape?.url ?? null,
 		primaryModel: primaryTextures.skin?.texture_model ?? "default",

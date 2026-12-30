@@ -73,8 +73,6 @@ async fn seed_wearable_skin(
         owner.id(),
         &'b'.to_string().repeat(32),
         name,
-        MinecraftTextureModel::Default,
-        "skin",
         now,
     )
     .await
@@ -286,8 +284,6 @@ async fn an_upload_reusing_a_withdrawn_texture_refuses_the_bind() {
         owner.id(),
         &'c'.to_string().repeat(32),
         "updbnd",
-        MinecraftTextureModel::Default,
-        "skin",
         now,
     )
     .await

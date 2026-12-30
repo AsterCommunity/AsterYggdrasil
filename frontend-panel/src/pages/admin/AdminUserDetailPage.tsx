@@ -72,7 +72,7 @@ export default function AdminUserDetailPage() {
 
 	return (
 		<AppPageShell>
-			{loading ? (
+			{loading && !user ? (
 				<div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
 					<Icon name="Spinner" className="size-4 animate-spin" />
 					{t("common.loading")}

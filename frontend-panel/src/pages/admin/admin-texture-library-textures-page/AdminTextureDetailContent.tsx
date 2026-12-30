@@ -67,34 +67,35 @@ export function AdminTextureDetailContent({
 		);
 	}
 
+	const currentTexture = texture?.id === validTextureId ? texture : null;
 	// Review decisions are issued against the texture's current review round;
 	// a texture that never joined the library has no round to act on.
-	const hasReviewRound = texture?.library_round_id != null;
+	const hasReviewRound = currentTexture?.library_round_id != null;
 	const canApprove =
-		texture != null &&
-		texture.library_status === "pending_review" &&
+		currentTexture != null &&
+		currentTexture.library_status === "pending_review" &&
 		hasReviewRound;
 	const canUnpublish =
-		texture?.library_status === "published" && hasReviewRound;
+		currentTexture?.library_status === "published" && hasReviewRound;
 
 	return (
 		<AdminDetailPageShell
 			backLabel={backLabel}
 			title={
-				texture
-					? textureDisplayName(texture)
+				currentTexture
+					? textureDisplayName(currentTexture)
 					: t("admin.textureLibraryDetailPage.title")
 			}
 			description={t("admin.textureLibraryDetailPage.description")}
 			onBack={() => void navigate(backPath)}
 			actions={<RefreshButton loading={loading} onClick={onRefresh} />}
 		>
-			{loading ? (
+			{loading && !currentTexture ? (
 				<div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.72fr)]">
 					<Skeleton className="h-[34rem] rounded-lg" />
 					<Skeleton className="h-[34rem] rounded-lg" />
 				</div>
-			) : !texture ? (
+			) : !currentTexture ? (
 				<AdminSurface>
 					<div className="space-y-2">
 						<h2 className="text-lg font-semibold">
@@ -110,8 +111,8 @@ export function AdminTextureDetailContent({
 					<AdminReveal className="min-w-0">
 						<AdminSurface padded={false} className="min-w-0 overflow-hidden">
 							<div className="grid gap-5 p-4 sm:p-5">
-								<TextureRecordSection texture={texture} />
-								<TextureReviewSection texture={texture} />
+								<TextureRecordSection texture={currentTexture} />
+								<TextureReviewSection texture={currentTexture} />
 							</div>
 						</AdminSurface>
 					</AdminReveal>
@@ -123,10 +124,18 @@ export function AdminTextureDetailContent({
 					>
 						<MinecraftPreviewPanel
 							label={t("admin.textureLibraryDetailPage.preview")}
-							playerName={previewDescriptor(t, texture)}
-							skinUrl={texture.texture_type === "skin" ? texture.url : null}
-							capeUrl={texture.texture_type === "cape" ? texture.url : null}
-							model={texture.texture_model}
+							playerName={previewDescriptor(t, currentTexture)}
+							skinUrl={
+								currentTexture.texture_type === "skin"
+									? currentTexture.url
+									: null
+							}
+							capeUrl={
+								currentTexture.texture_type === "cape"
+									? currentTexture.url
+									: null
+							}
+							model={currentTexture.texture_model}
 							emptyTitle={t("profiles.previewEmptyTitle")}
 							emptyDescription={t("profiles.previewEmptyDescription")}
 							failedTitle={t("profiles.previewFailedTitle")}
@@ -139,7 +148,7 @@ export function AdminTextureDetailContent({
 							canApprove={canApprove}
 							canUnpublish={canUnpublish}
 							submitting={submitting}
-							texture={texture}
+							texture={currentTexture}
 							onApprove={onApprove}
 							onDelete={onDelete}
 							onReject={onReject}

@@ -260,7 +260,7 @@ authlib-injector 明确要求材质上传/删除缺失或错误 token 返回 `40
 
 如果 profile 没有绑定 skin，当前实现会补内置默认皮肤。默认模型由 profile UUID 最低位稳定决定：偶数使用 Steve/default，奇数使用 Alex/slim。默认皮肤也通过 `/api/yggdrasil/textures/{hash}` 公开读取。
 
-`uploadableTextures` 的 `value` 当前来自 profile 记录里的可上传能力，例如 `skin,cape`、`skin`、`cape`。它告诉 authlib-injector 客户端这个 profile 可通过协议上传哪些材质。
+`uploadableTextures` 的 `value` 由当前全局上传开关（`yggdrasil_allow_skin_upload`、`yggdrasil_allow_cape_upload`）实时生成，例如 `skin,cape`、`skin`、`cape`，不存储在 profile 记录里；开关变化后已有 profile 也会跟随，profile properties 缓存指纹包含这两个开关。它告诉 authlib-injector 客户端这个 profile 可通过协议上传哪些材质。
 
 ### Authserver 请求/响应字段
 
@@ -389,8 +389,8 @@ Minecraft services 端点是例外：非内部错误统一映射成 `401 { "path
 | `yggdrasil_server_name` | metadata `meta.serverName`。 |
 | `yggdrasil_implementation_name` | metadata `meta.implementationName`，默认 `AsterYggdrasil`。 |
 | `yggdrasil_allow_profile_name_login` | 允许 profile name 登录，同时驱动 `feature.non_email_login`。 |
-| `yggdrasil_allow_skin_upload` | 控制 Yggdrasil skin 上传能力，并影响 `uploadableTextures` property。 |
-| `yggdrasil_allow_cape_upload` | 控制 Yggdrasil cape 上传能力，并影响 `uploadableTextures` property。 |
+| `yggdrasil_allow_skin_upload` | 控制 Yggdrasil skin 上传能力，并实时决定 `uploadableTextures` property。 |
+| `yggdrasil_allow_cape_upload` | 控制 Yggdrasil cape 上传能力，并实时决定 `uploadableTextures` property。 |
 | `yggdrasil_enable_profile_key` | 开启 `/minecraftservices/player/certificates`，并声明 `feature.enable_profile_key`。 |
 | `yggdrasil_enable_mojang_anti_features` | 开启 `/minecraftservices/privileges`、`/player/attributes`、`/privacy/blocklist`，并声明 `feature.enable_mojang_anti_features`。 |
 | `yggdrasil_token_ttl_days` | Yggdrasil access token 生命周期。 |

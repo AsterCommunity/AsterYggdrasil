@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { CapabilityBanStatusCard } from "@/components/account/CapabilityBanStatus";
 import { SettingsPageIntro } from "@/components/common/SettingsScaffold";
 import { AppPageShell } from "@/components/layout/AppPageShell";
 import { LoginDevicesSection } from "@/components/settings/LoginDevicesSection";
@@ -6,6 +7,7 @@ import { SecurityPasskeysSection } from "@/components/settings/SecurityPasskeysS
 import { Icon, type IconName } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useActiveCapabilityBans } from "@/hooks/useActiveCapabilityBans";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import {
 	slidingIndicatorStyle,
@@ -58,6 +60,11 @@ const SETTINGS_TABS: ReadonlyArray<{
 export default function AccountSettingsPage() {
 	const { t } = useTranslation();
 	const { activeTab, setActiveTab, user } = useAccountSettingsPageController();
+	const {
+		bans: activeBans,
+		loading: activeBansLoading,
+		unavailable: activeBansUnavailable,
+	} = useActiveCapabilityBans(user != null);
 	const tabIndicator = useSlidingIndicator(
 		activeTab,
 		'[role="tab"][aria-selected="true"]',
@@ -94,6 +101,12 @@ export default function AccountSettingsPage() {
 			<SecuritySummaryCard
 				user={user}
 				onNavigate={(tab) => setActiveTab(tab)}
+			/>
+
+			<CapabilityBanStatusCard
+				bans={activeBans}
+				loading={activeBansLoading}
+				unavailable={activeBansUnavailable}
 			/>
 
 			<Tabs

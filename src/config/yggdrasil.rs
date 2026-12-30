@@ -263,9 +263,8 @@ impl RuntimeYggdrasilPolicy {
         })
     }
 
-    /// Builds the comma-separated `uploadable_textures` value stored on new
-    /// Minecraft profiles ("skin", "cape", or both), based on the upload
-    /// switches at creation time.
+    /// Builds the comma-separated Yggdrasil `uploadableTextures` property value
+    /// ("skin", "cape", or both) from the current upload switches.
     pub fn uploadable_textures_value(&self) -> String {
         let mut values = Vec::new();
         if self.allow_skin_upload {
