@@ -4,16 +4,31 @@ import {
 	render,
 	screen,
 	waitFor,
+	within,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
-import { createAdminUser, createAdminUserPage } from "@/test/fixtures";
+import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
+import { setAuthenticatedUser } from "@/test/authState";
+import { deferred } from "@/test/deferred";
+import {
+	createAdminInvitation,
+	createAdminUser,
+	createAdminUserPage,
+	createAuthUser,
+} from "@/test/fixtures";
 import AdminUsersPage from "./AdminUsersPage";
+
+const toastMock = vi.hoisted(() => ({
+	error: vi.fn(),
+	success: vi.fn(),
+}));
 
 const adminUserServiceMock = vi.hoisted(() => ({
 	create: vi.fn(),
 	createInvitation: vi.fn(),
+	delete: vi.fn(),
 	list: vi.fn(),
 	revokeSessions: vi.fn(),
 }));
@@ -23,10 +38,7 @@ vi.mock("@/services/adminService", () => ({
 }));
 
 vi.mock("sonner", () => ({
-	toast: {
-		error: vi.fn(),
-		success: vi.fn(),
-	},
+	toast: toastMock,
 }));
 
 const createdUser = createAdminUser({
@@ -325,4 +337,475 @@ describe("AdminUsersPage", () => {
 		);
 		expect(keywordCalls.filter((k) => k === "alice")).toHaveLength(1);
 	});
+
+	describe("list edge states and filters", () => {
+		it("shows the empty state when no users exist", async () => {
+			adminUserServiceMock.list.mockResolvedValue(createAdminUserPage([]));
+
+			renderPage();
+
+			expect(await screen.findByText("No users")).toBeInTheDocument();
+			expect(
+				screen.getByText(
+					"Created or invited accounts will be listed after they exist.",
+				),
+			).toBeInTheDocument();
+			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
+				{
+					after_created_at: undefined,
+					after_id: undefined,
+					keyword: "",
+					limit: 20,
+					role: undefined,
+					standing: undefined,
+					status: undefined,
+				},
+				expect.any(AbortSignal),
+			);
+		});
+
+		it("shows the filtered empty state when a restored filter matches nothing", async () => {
+			adminUserServiceMock.list.mockResolvedValue(createAdminUserPage([]));
+
+			renderPage({ initialEntries: ["/app/admin/users?status=disabled"] });
+
+			expect(await screen.findByText("No matching users")).toBeInTheDocument();
+			expect(
+				screen.getByText(
+					"Adjust the keyword, role, status, or standing filters and search again.",
+				),
+			).toBeInTheDocument();
+			expect(adminUserServiceMock.list).toHaveBeenCalledWith(
+				expect.objectContaining({ status: "disabled" }),
+				expect.any(AbortSignal),
+			);
+			expect(
+				screen.getByRole("button", { name: /^Filters/ }),
+			).toHaveTextContent("1");
+		});
+
+		it("surfaces list errors and refreshes back into the loaded list", async () => {
+			adminUserServiceMock.list.mockRejectedValueOnce(
+				new Error("list exploded"),
+			);
+
+			renderPage();
+
+			await waitFor(() => {
+				expect(toastMock.error).toHaveBeenCalledWith("list exploded");
+			});
+			expect(await screen.findByText("No users")).toBeInTheDocument();
+
+			adminUserServiceMock.list.mockResolvedValueOnce(
+				createAdminUserPage([createAdminUser({ id: 7, username: "alex" })]),
+			);
+			fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+			expect(await screen.findByText("alex")).toBeInTheDocument();
+			expect(adminUserServiceMock.list).toHaveBeenCalledTimes(2);
+		});
+
+		it("selects role and status filters, clears them, and changes the page size", async () => {
+			adminUserServiceMock.list.mockResolvedValue(
+				createAdminUserPage([createAdminUser({ id: 7, username: "alex" })]),
+			);
+
+			renderPage();
+			await screen.findByText("alex");
+
+			const choose = async (comboboxName: string, optionName: string) => {
+				fireEvent.click(screen.getByRole("combobox", { name: comboboxName }));
+				const option = await screen.findByRole("option", { name: optionName });
+				fireEvent.pointerDown(option);
+				fireEvent.click(option);
+			};
+
+			fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+			await choose("Role", "Admin");
+			await waitFor(() => {
+				expect(adminUserServiceMock.list).toHaveBeenLastCalledWith(
+					expect.objectContaining({ role: "admin" }),
+					expect.any(AbortSignal),
+				);
+			});
+
+			await choose("Status", "Disabled");
+			await waitFor(() => {
+				expect(adminUserServiceMock.list).toHaveBeenLastCalledWith(
+					expect.objectContaining({ role: "admin", status: "disabled" }),
+					expect.any(AbortSignal),
+				);
+			});
+			expect(
+				screen.getByRole("button", { name: /^Filters/ }),
+			).toHaveTextContent("2");
+
+			fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+			await waitFor(() => {
+				expect(adminUserServiceMock.list).toHaveBeenLastCalledWith(
+					expect.objectContaining({
+						keyword: "",
+						role: undefined,
+						standing: undefined,
+						status: undefined,
+					}),
+					expect.any(AbortSignal),
+				);
+			});
+
+			await choose("Page size", "50 / page");
+			await waitFor(() => {
+				expect(adminUserServiceMock.list).toHaveBeenLastCalledWith(
+					expect.objectContaining({ limit: 50 }),
+					expect.any(AbortSignal),
+				);
+			});
+		});
+
+		it("navigates to the user detail page when a row is activated", async () => {
+			adminUserServiceMock.list.mockResolvedValue(
+				createAdminUserPage([createAdminUser({ id: 7, username: "alex" })]),
+			);
+
+			renderPage();
+			const row = (await screen.findByText("alex")).closest(
+				"tr",
+			) as HTMLElement;
+			fireEvent.click(row);
+
+			expect(await screen.findByText("user detail")).toBeInTheDocument();
+		});
+	});
+
+	describe("row actions and permissions", () => {
+		const alice = createAdminUser({
+			id: 7,
+			username: "alex",
+			email: "alex@example.com",
+		});
+
+		it("cancels deletion without calling the service, then deletes after confirmation", async () => {
+			setAuthenticatedUser(createAuthUser({ id: 1, role: "admin" }));
+			adminUserServiceMock.list
+				.mockResolvedValueOnce(createAdminUserPage([alice]))
+				.mockResolvedValueOnce(createAdminUserPage([]));
+			adminUserServiceMock.delete.mockResolvedValue(undefined);
+
+			renderPage();
+			const row = (await screen.findByText("alex")).closest(
+				"tr",
+			) as HTMLElement;
+
+			fireEvent.click(within(row).getByRole("button", { name: "Delete user" }));
+			let dialog = openDialog();
+			expect(within(dialog).getByText("Delete alex?")).toBeInTheDocument();
+			fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+			await waitFor(() => {
+				expect(openDialogs()).toHaveLength(0);
+			});
+			expect(adminUserServiceMock.delete).not.toHaveBeenCalled();
+
+			fireEvent.click(within(row).getByRole("button", { name: "Delete user" }));
+			dialog = openDialog();
+			fireEvent.click(
+				within(dialog).getByRole("button", { name: "Delete user" }),
+			);
+
+			await waitFor(() => {
+				expect(adminUserServiceMock.delete).toHaveBeenCalledWith(7);
+			});
+			await waitFor(() => {
+				expect(toastMock.success).toHaveBeenCalledWith("User deleted");
+			});
+			expect(await screen.findByText("No users")).toBeInTheDocument();
+			expect(adminUserServiceMock.list).toHaveBeenCalledTimes(2);
+		});
+
+		it("surfaces deletion failures without reloading the list", async () => {
+			setAuthenticatedUser(createAuthUser({ id: 1, role: "admin" }));
+			adminUserServiceMock.list.mockResolvedValue(createAdminUserPage([alice]));
+			adminUserServiceMock.delete.mockRejectedValueOnce(
+				new Error("delete exploded"),
+			);
+
+			renderPage();
+			const row = (await screen.findByText("alex")).closest(
+				"tr",
+			) as HTMLElement;
+			fireEvent.click(within(row).getByRole("button", { name: "Delete user" }));
+			fireEvent.click(
+				within(openDialog()).getByRole("button", { name: "Delete user" }),
+			);
+
+			await waitFor(() => {
+				expect(toastMock.error).toHaveBeenCalledWith("delete exploded");
+			});
+			expect(adminUserServiceMock.list).toHaveBeenCalledTimes(1);
+			await waitFor(() => {
+				expect(openDialogs()).toHaveLength(0);
+			});
+		});
+
+		it("reloads without deleting the initial admin account", async () => {
+			setAuthenticatedUser(createAuthUser({ id: 1, role: "admin" }));
+			adminUserServiceMock.list.mockResolvedValue(
+				createAdminUserPage([
+					createAdminUser({ id: 1, role: "admin", username: "root" }),
+				]),
+			);
+
+			renderPage();
+			const row = (await screen.findByText("root")).closest(
+				"tr",
+			) as HTMLElement;
+			fireEvent.click(within(row).getByRole("button", { name: "Delete user" }));
+			fireEvent.click(
+				within(openDialog()).getByRole("button", { name: "Delete user" }),
+			);
+
+			await waitFor(() => {
+				expect(adminUserServiceMock.list).toHaveBeenCalledTimes(2);
+			});
+			expect(adminUserServiceMock.delete).not.toHaveBeenCalled();
+			expect(toastMock.success).not.toHaveBeenCalled();
+		});
+
+		it("revokes sessions after confirmation and reports failures", async () => {
+			setAuthenticatedUser(createAuthUser({ id: 1, role: "admin" }));
+			adminUserServiceMock.list.mockResolvedValue(createAdminUserPage([alice]));
+			adminUserServiceMock.revokeSessions.mockResolvedValueOnce({
+				message: "done",
+			});
+
+			renderPage();
+			const row = (await screen.findByText("alex")).closest(
+				"tr",
+			) as HTMLElement;
+			fireEvent.click(
+				within(row).getByRole("button", { name: "Revoke sessions" }),
+			);
+			let dialog = openDialog();
+			expect(
+				within(dialog).getByText("Revoke all sessions for alex?"),
+			).toBeInTheDocument();
+			fireEvent.click(
+				within(dialog).getByRole("button", { name: "Revoke sessions" }),
+			);
+
+			await waitFor(() => {
+				expect(adminUserServiceMock.revokeSessions).toHaveBeenCalledWith(7);
+			});
+			await waitFor(() => {
+				expect(toastMock.success).toHaveBeenCalledWith(
+					"Every session of the user ended",
+				);
+			});
+
+			adminUserServiceMock.revokeSessions.mockRejectedValueOnce(
+				new Error("revoke exploded"),
+			);
+			fireEvent.click(
+				within(row).getByRole("button", { name: "Revoke sessions" }),
+			);
+			dialog = openDialog();
+			fireEvent.click(
+				within(dialog).getByRole("button", { name: "Revoke sessions" }),
+			);
+			await waitFor(() => {
+				expect(toastMock.error).toHaveBeenCalledWith("revoke exploded");
+			});
+		});
+
+		it("disables destructive row actions for an operator on an administrator", async () => {
+			setAuthenticatedUser(createAuthUser({ id: 9, role: "operator" }));
+			adminUserServiceMock.list.mockResolvedValue(
+				createAdminUserPage([
+					createAdminUser({ id: 1, role: "admin", username: "root" }),
+					createAdminUser({ id: 7, role: "user", username: "alex" }),
+				]),
+			);
+
+			renderPage();
+			const rootRow = (await screen.findByText("root")).closest(
+				"tr",
+			) as HTMLElement;
+			const alexRow = screen.getByText("alex").closest("tr") as HTMLElement;
+
+			expect(
+				within(rootRow).getByRole("button", { name: "Delete user" }),
+			).toBeDisabled();
+			expect(
+				within(rootRow).getByRole("button", { name: "Revoke sessions" }),
+			).toBeDisabled();
+			expect(
+				within(alexRow).getByRole("button", { name: "Delete user" }),
+			).toBeEnabled();
+			expect(
+				within(alexRow).getByRole("button", { name: "Revoke sessions" }),
+			).toBeEnabled();
+		});
+	});
+
+	describe("dialogs", () => {
+		it("validates, sends, and closes the invitation dialog", async () => {
+			useFrontendConfigStore.setState({ mailLinksAvailable: true });
+			adminUserServiceMock.createInvitation.mockResolvedValueOnce(
+				createAdminInvitation({ email: "new@example.com", id: 43 }),
+			);
+
+			renderPage();
+			fireEvent.click(
+				await screen.findByRole("button", { name: "Invite user" }),
+			);
+			let dialog = openDialog();
+			const input = within(dialog).getByLabelText("Invited email");
+
+			const form = input.closest("form");
+			expect(form).not.toBeNull();
+			fireEvent.change(input, { target: { value: "not-an-email" } });
+			fireEvent.submit(form as HTMLFormElement);
+			expect(
+				await within(dialog).findByText("Enter a valid email address."),
+			).toBeInTheDocument();
+			expect(adminUserServiceMock.createInvitation).not.toHaveBeenCalled();
+
+			fireEvent.change(input, { target: { value: "  new@example.com  " } });
+			fireEvent.submit(form as HTMLFormElement);
+			await waitFor(() => {
+				expect(adminUserServiceMock.createInvitation).toHaveBeenCalledWith({
+					email: "new@example.com",
+				});
+			});
+			expect(
+				await within(dialog).findByText("Invitation created"),
+			).toBeInTheDocument();
+			expect(
+				within(dialog).getByText("Its link was mailed to new@example.com."),
+			).toBeInTheDocument();
+			expect(toastMock.success).toHaveBeenCalledWith("Invitation created");
+
+			fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+			await waitFor(() => {
+				expect(openDialogs()).toHaveLength(0);
+			});
+
+			fireEvent.click(
+				screen.getAllByRole("button", { name: "Invite user" })[0],
+			);
+			dialog = openDialog();
+			expect(within(dialog).getByLabelText("Invited email")).toHaveValue("");
+		});
+
+		it("keeps the invitation dialog open and disables closing while sending", async () => {
+			useFrontendConfigStore.setState({ mailLinksAvailable: true });
+			const pending = deferred<ReturnType<typeof createAdminInvitation>>();
+			adminUserServiceMock.createInvitation.mockReturnValueOnce(
+				pending.promise,
+			);
+
+			renderPage();
+			fireEvent.click(
+				await screen.findByRole("button", { name: "Invite user" }),
+			);
+			const dialog = openDialog();
+			fireEvent.change(within(dialog).getByLabelText("Invited email"), {
+				target: { value: "wait@example.com" },
+			});
+			fireEvent.click(
+				within(dialog).getByRole("button", { name: "Send invitation" }),
+			);
+			await waitFor(() => {
+				expect(
+					within(dialog).getByRole("button", { name: "Cancel" }),
+				).toBeDisabled();
+			});
+			expect(
+				within(dialog).getByRole("button", { name: "Send invitation" }),
+			).toBeDisabled();
+
+			await act(async () => {
+				pending.resolve(
+					createAdminInvitation({ email: "wait@example.com", id: 44 }),
+				);
+				await pending.promise;
+			});
+			expect(
+				await within(dialog).findByText("Invitation created"),
+			).toBeInTheDocument();
+		});
+
+		it("keeps the create dialog open and surfaces create failures", async () => {
+			setAuthenticatedUser(createAuthUser({ id: 1, role: "admin" }));
+			adminUserServiceMock.create.mockRejectedValueOnce(
+				new Error("create exploded"),
+			);
+
+			renderPage();
+			fireEvent.click(await screen.findByRole("button", { name: "Add user" }));
+			let dialog = openDialog();
+			fireEvent.change(within(dialog).getByLabelText(/^Username/), {
+				target: { value: "new-user" },
+			});
+			fireEvent.change(within(dialog).getByLabelText(/^Email/), {
+				target: { value: "new@example.com" },
+			});
+			fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+
+			await waitFor(() => {
+				expect(toastMock.error).toHaveBeenCalledWith("create exploded");
+			});
+			expect(openDialogs()).toHaveLength(1);
+
+			fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+			await waitFor(() => {
+				expect(openDialogs()).toHaveLength(0);
+			});
+
+			adminUserServiceMock.create.mockResolvedValueOnce({
+				generated_password: "pw-test-123",
+				user: createdUser,
+			});
+			fireEvent.click(screen.getByRole("button", { name: "Add user" }));
+			dialog = openDialog();
+			fireEvent.change(within(dialog).getByLabelText(/^Username/), {
+				target: { value: "alex-1" },
+			});
+			fireEvent.change(within(dialog).getByLabelText(/^Email/), {
+				target: { value: "alex@example.com" },
+			});
+			fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+
+			await screen.findByText("Temporary password shown once");
+			const writeText = vi.fn().mockResolvedValue(undefined);
+			Object.defineProperty(navigator, "clipboard", {
+				configurable: true,
+				value: { writeText },
+			});
+			fireEvent.click(
+				screen.getByRole("button", { name: "Copy temporary password" }),
+			);
+			await waitFor(() => {
+				expect(writeText).toHaveBeenCalledWith("pw-test-123");
+			});
+			await waitFor(() => {
+				expect(toastMock.success).toHaveBeenCalledWith("Copied");
+			});
+			Object.defineProperty(navigator, "clipboard", {
+				configurable: true,
+				value: undefined,
+			});
+		});
+	});
 });
+
+function openDialogs() {
+	return screen
+		.queryAllByRole("dialog", { hidden: true })
+		.filter((element) => !element.hasAttribute("hidden"));
+}
+
+function openDialog() {
+	const dialog = openDialogs().at(-1);
+	expect(dialog).toBeDefined();
+	return dialog as HTMLElement;
+}

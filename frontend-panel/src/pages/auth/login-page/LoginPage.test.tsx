@@ -428,4 +428,121 @@ describe("LoginPage", () => {
 			expect(passwordInput.selectionEnd).toBe(7);
 		});
 	});
+	it("reports validation errors when the login form is submitted empty", async () => {
+		renderLoginPage();
+
+		const identifier = await screen.findByLabelText("login.identifier");
+		fireEvent.submit(identifier.closest("form") as HTMLFormElement);
+
+		expect(toastMock.error).toHaveBeenCalledWith("login.validationFailed");
+		expect(
+			screen.getByText("login.validationIdentifierRequired"),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("login.validationPasswordRequired"),
+		).toBeInTheDocument();
+	});
+
+	it("starts an external login and resets loading when the request fails", async () => {
+		externalAuthServiceMock.listPublic.mockResolvedValue([
+			{ display_name: "GitHub", kind: "github", key: "github-main" },
+		]);
+		externalAuthServiceMock.startAuthAlias.mockRejectedValue(
+			new ApiError("external_auth.disabled", "disabled"),
+		);
+		renderLoginPage("/app/login?next=%2Fapp%2Faccount%2Fwardrobe");
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "login.tabExternal" }),
+		);
+		const providerButton = await screen.findByRole("button", {
+			name: "login.externalLogin",
+		});
+		fireEvent.click(providerButton);
+
+		await waitFor(() =>
+			expect(toastMock.error).toHaveBeenCalledWith(
+				"message:external_auth.disabled",
+			),
+		);
+		expect(externalAuthServiceMock.startAuthAlias).toHaveBeenCalledWith(
+			"github",
+			"github-main",
+			{ return_path: "/app/account/wardrobe" },
+		);
+		await waitFor(() => expect(providerButton).toBeEnabled());
+	});
+
+	it("explains and disables passkey login when the browser does not support it", async () => {
+		renderLoginPage();
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "login.tabPasskey" }),
+		);
+
+		expect(screen.getByText("login.passkeysUnsupported")).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "login.passkeyLogin" }),
+		).toBeDisabled();
+		expect(authServiceMock.startPasskeyLogin).not.toHaveBeenCalled();
+	});
+
+	it("reports a cancelled passkey ceremony and allows another attempt", async () => {
+		webAuthnMock.isWebAuthnSupported.mockReturnValue(true);
+		webAuthnMock.getPasskeyCredential.mockRejectedValue(
+			new webAuthnMock.WebAuthnCancelledError(),
+		);
+		renderLoginPage();
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "login.tabPasskey" }),
+		);
+		const continueButton = await screen.findByRole("button", {
+			name: "login.passkeyLogin",
+		});
+		fireEvent.click(continueButton);
+
+		await waitFor(() =>
+			expect(toastMock.error).toHaveBeenCalledWith("login.passkeyCancelled"),
+		);
+		expect(authServiceMock.finishPasskeyLogin).not.toHaveBeenCalled();
+		await waitFor(() => expect(continueButton).toBeEnabled());
+	});
+
+	it("reports an unsupported passkey error and a generic passkey refusal", async () => {
+		webAuthnMock.isWebAuthnSupported.mockReturnValue(true);
+		webAuthnMock.getPasskeyCredential.mockRejectedValueOnce(
+			new webAuthnMock.WebAuthnUnsupportedError(),
+		);
+		const { unmount } = renderLoginPage();
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "login.tabPasskey" }),
+		);
+		fireEvent.click(
+			await screen.findByRole("button", { name: "login.passkeyLogin" }),
+		);
+		await waitFor(() =>
+			expect(toastMock.error).toHaveBeenCalledWith("login.passkeyUnsupported"),
+		);
+		unmount();
+
+		toastMock.error.mockReset();
+		webAuthnMock.getPasskeyCredential.mockRejectedValueOnce(
+			new ApiError("auth.credentials_failed", "invalid"),
+		);
+		renderLoginPage();
+
+		fireEvent.click(
+			await screen.findByRole("button", { name: "login.tabPasskey" }),
+		);
+		fireEvent.click(
+			await screen.findByRole("button", { name: "login.passkeyLogin" }),
+		);
+		await waitFor(() =>
+			expect(toastMock.error).toHaveBeenCalledWith(
+				"message:auth.credentials_failed",
+			),
+		);
+	});
 });

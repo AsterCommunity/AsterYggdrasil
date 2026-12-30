@@ -52,6 +52,21 @@ ALLOWLIST = {
     "frontend-panel/src/stores/frontendConfigStore.test.ts": (
         "public_base_urls fixture for config display, not a request"
     ),
+    # Yggdrasil protocol client surface: the launcher protocol methods and
+    # server-address root live here; the panel UI itself calls site routes.
+    "frontend-panel/src/services/yggdrasilService.ts": (
+        "Yggdrasil protocol client and launcher server-address config, not a panel UI request"
+    ),
+    # Runtime endpoint wiring test asserting yggdrasilApiRoot() config, like
+    # apiServices.test.ts above; not a panel fetch.
+    "frontend-panel/src/services/httpRuntimeConfig.test.ts": (
+        "asserts runtime yggdrasilApiRoot config, not a fetch"
+    ),
+    # Unit tests for the protocol client's URL construction above; they assert
+    # protocol paths, not panel UI requests.
+    "frontend-panel/src/services/yggdrasilServiceBranches.test.ts": (
+        "tests the Yggdrasil protocol client URL construction, not a fetch"
+    ),
 }
 
 
