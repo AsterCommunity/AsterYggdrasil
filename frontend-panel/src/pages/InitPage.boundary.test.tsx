@@ -141,6 +141,14 @@ describe("InitPage boundary behavior", () => {
 		expect(
 			screen.getByRole("button", { name: "init.createAdmin" }),
 		).not.toBeDisabled();
+
+		setPublicSiteUrl("http://[::1]:8080");
+		expect(
+			screen.queryByText("init.publicSiteUrlHttpWarning"),
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "init.createAdmin" }),
+		).not.toBeDisabled();
 	});
 
 	it("toggles password visibility", () => {

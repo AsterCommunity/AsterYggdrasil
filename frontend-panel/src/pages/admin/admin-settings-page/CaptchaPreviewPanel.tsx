@@ -17,7 +17,7 @@ export function CaptchaPreviewPanel({
 }) {
 	const { t } = useTranslation();
 	const [imageBase64, setImageBase64] = useState<string | null>(null);
-	const [loading, setLoading] = useState(false);
+	const [loading, setLoading] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	const previewValues = useMemo(
 		() => buildCaptchaPreviewValues(configs, drafts),

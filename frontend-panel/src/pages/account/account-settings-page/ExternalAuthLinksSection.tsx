@@ -8,7 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { getApiErrorMessage } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
-import { externalAuthKindIconPath } from "@/lib/externalAuthProviders";
+import {
+	externalAuthKindIconPath,
+	normalizeExternalAuthIconUrl,
+} from "@/lib/externalAuthProviders";
 import { cn } from "@/lib/utils";
 import { externalAuthService } from "@/services/externalAuthService";
 import type { DateTimeIdCursor, ExternalAuthLinkInfo } from "@/types/api";
@@ -46,6 +49,34 @@ function externalAuthLinksReducer(
 			return { ...state, busyIds };
 		}
 	}
+}
+
+function LinkProviderIcon({
+	iconUrl,
+	kind,
+}: {
+	iconUrl: string | null | undefined;
+	kind: ExternalAuthLinkInfo["provider_kind"];
+}) {
+	const configuredIcon = normalizeExternalAuthIconUrl(iconUrl);
+	const kindIcon = externalAuthKindIconPath(kind);
+
+	return (
+		<img
+			src={configuredIcon || kindIcon}
+			alt=""
+			className="size-8 rounded-lg bg-secondary/60 object-contain p-1"
+			onError={(event) => {
+				if (
+					configuredIcon &&
+					event.currentTarget.dataset.fallbackTried !== "1"
+				) {
+					event.currentTarget.dataset.fallbackTried = "1";
+					event.currentTarget.src = kindIcon;
+				}
+			}}
+		/>
+	);
 }
 
 export function ExternalAuthLinksSection() {
@@ -131,13 +162,9 @@ export function ExternalAuthLinksSection() {
 							className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
 						>
 							<div className="flex min-w-0 items-center gap-3">
-								<img
-									src={
-										link.provider_icon_url ||
-										externalAuthKindIconPath(link.provider_kind)
-									}
-									alt=""
-									className="size-8 rounded-lg bg-secondary/60 object-contain p-1"
+								<LinkProviderIcon
+									iconUrl={link.provider_icon_url}
+									kind={link.provider_kind}
 								/>
 								<div className="min-w-0">
 									<div className="truncate text-sm font-semibold">
