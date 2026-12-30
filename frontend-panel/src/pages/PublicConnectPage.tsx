@@ -158,7 +158,9 @@ export default function PublicConnectPage() {
 										src={`${import.meta.env.BASE_URL}static/images/${card.image}`}
 										alt=""
 										aria-hidden="true"
-										className="absolute inset-0 size-full object-cover object-center dark:brightness-[.72] dark:saturate-[.9]"
+										draggable={false}
+										onContextMenu={(event) => event.preventDefault()}
+										className="absolute inset-0 size-full object-cover object-center select-none dark:brightness-[.72] dark:saturate-[.9]"
 										style={{
 											WebkitMaskImage:
 												"linear-gradient(to top, transparent 0%, transparent 8%, rgba(0, 0, 0, 0.3) 32%, black 58%)",
