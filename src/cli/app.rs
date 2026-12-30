@@ -54,12 +54,6 @@ pub(super) enum RootCommand {
         "Generate an authentication verifier (stdin until EOF)"
     })]
     HashPassword,
-    /// Report the version and build identity
-    Version {
-        /// Print build identity as JSON
-        #[arg(long)]
-        json: bool,
-    },
     /// Move database data between SQLite, PostgreSQL, and MySQL instances. Database only; texture objects are not moved.
     #[cfg(feature = "operations-cli")]
     DatabaseMigrate {
@@ -68,6 +62,12 @@ pub(super) enum RootCommand {
         /// Output format for the migration report
         #[arg(long, value_enum, default_value = "auto")]
         output_format: OutputFormat,
+    },
+    /// Report the version and build identity
+    Version {
+        /// Print build identity as JSON
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -181,5 +181,21 @@ mod tests {
             RootCli::try_parse_from(["aster_yggdrasil", "hash-password", "extra"]).is_err(),
             "hash-password must not accept positional arguments"
         );
+    }
+
+    #[test]
+    fn subcommands_are_listed_in_declared_order() {
+        use clap::CommandFactory;
+        let command = RootCli::command();
+        let names: Vec<_> = command
+            .get_subcommands()
+            .map(|subcommand| subcommand.get_name())
+            .filter(|name| *name != "help")
+            .collect();
+        #[cfg(feature = "operations-cli")]
+        let expected = vec!["serve", "hash-password", "database-migrate", "version"];
+        #[cfg(not(feature = "operations-cli"))]
+        let expected = vec!["serve", "hash-password", "version"];
+        assert_eq!(names, expected);
     }
 }
