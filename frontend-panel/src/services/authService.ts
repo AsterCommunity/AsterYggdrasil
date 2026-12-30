@@ -100,6 +100,15 @@ export function invalidateMeCache() {
 	authCaches.me.invalidate("me");
 }
 
+/**
+ * Drops the cached identity without aborting an in-flight `/auth/me`. The HTTP
+ * interceptor refreshes the token because that very request got a 401; aborting
+ * it here would reject the caller (boot bootstrap) before the refresh lands.
+ */
+export function detachMeCache() {
+	authCaches.me.invalidate("me", { abortInFlight: false });
+}
+
 export function invalidateSessionsCache() {
 	authCaches.sessions.invalidate("sessions");
 }
@@ -287,7 +296,7 @@ export const authService = {
 		);
 	},
 	refresh: async () => {
-		invalidateMeCache();
+		detachMeCache();
 		return api.post<AuthTokenResponse>("/auth/refresh");
 	},
 	changePassword: async (data: ChangePasswordRequest) => {

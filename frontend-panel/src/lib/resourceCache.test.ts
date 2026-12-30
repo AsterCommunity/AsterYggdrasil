@@ -151,6 +151,26 @@ describe("ResourceCache", () => {
 		await expect(pending).rejects.toMatchObject({ name: "AbortError" });
 	});
 
+	it("detaches an in-flight load without aborting it when asked", async () => {
+		const cache = new ResourceCache<string>({ ttlMs: 60_000 });
+		const gate = deferred<string>();
+		let signal: AbortSignal | undefined;
+		const pending = cache.load("me", (requestSignal) => {
+			signal = requestSignal;
+			return gate.promise;
+		});
+
+		cache.invalidate("me", { abortInFlight: false });
+		expect(signal?.aborted).toBe(false);
+		expect(cache.has("me")).toBe(false);
+
+		const fresh = cache.load("me", async () => "fresh");
+		await expect(fresh).resolves.toBe("fresh");
+		gate.resolve("detached");
+		await expect(pending).resolves.toBe("detached");
+		expect(signal?.aborted).toBe(false);
+	});
+
 	it("update() only applies to a fresh settled value and reports whether it did", async () => {
 		const cache = new ResourceCache<string>({ ttlMs: 60_000 });
 		const loader = vi.fn(async () => "initial");

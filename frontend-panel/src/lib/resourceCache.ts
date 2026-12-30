@@ -10,6 +10,15 @@ export type ResourceCacheLoadOptions = {
 	signal?: AbortSignal;
 };
 
+export type ResourceCacheInvalidateOptions = {
+	/**
+	 * Abort an in-flight load when detaching it (default). Pass `false` when the
+	 * pending request is itself waiting on the invalidation's side effect (for
+	 * example a `/auth/me` waiting on the token refresh that drops its cache).
+	 */
+	abortInFlight?: boolean;
+};
+
 type ResourceEntry<Value> = {
 	controller: AbortController;
 	consumers: Set<symbol>;
@@ -111,12 +120,18 @@ export class ResourceCache<Value> {
 		return true;
 	}
 
-	/** Drops one key; an in-flight request is aborted so stale data cannot commit. */
-	invalidate(key: string) {
+	/**
+	 * Drops one key. An in-flight request is aborted by default so stale data
+	 * cannot commit; `abortInFlight: false` detaches it instead, letting the
+	 * caller keep awaiting a request that the invalidation depends on.
+	 */
+	invalidate(key: string, options: ResourceCacheInvalidateOptions = {}) {
 		const entry = this.entries.get(key);
 		if (!entry) return;
 		this.entries.delete(key);
-		if (!entry.settled) entry.controller.abort();
+		if (!entry.settled && options.abortInFlight !== false) {
+			entry.controller.abort();
+		}
 	}
 
 	clear() {

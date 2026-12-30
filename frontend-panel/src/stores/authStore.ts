@@ -16,7 +16,7 @@ import {
 	writeJsonStorageItem,
 	writeStorageItem,
 } from "@/lib/storage";
-import { authService, invalidateMeCache } from "@/services/authService";
+import { authService, detachMeCache } from "@/services/authService";
 import { externalAuthService } from "@/services/externalAuthService";
 import {
 	type ApiClientErrorCode,
@@ -826,7 +826,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 		// The cached profile and its in-flight read belong to the pre-rotation
 		// cookie, so the adopt read must go to the server.
 		sessionGeneration += 1;
-		invalidateMeCache();
+		detachMeCache();
 		// The winner's facts carry the rotated expiry and access-review state;
 		// an older tab's event without them leaves this tab's stored values.
 		const adoptedExpiresAt = outcome.peerSession

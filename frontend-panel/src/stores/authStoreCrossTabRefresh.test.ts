@@ -5,11 +5,14 @@ const authServiceMock = vi.hoisted(() => ({
 	login: vi.fn(),
 	refresh: vi.fn(),
 	confirmPasswordReset: vi.fn(),
+	detachMeCache: vi.fn(),
 	invalidateMeCache: vi.fn(),
 }));
 
 vi.mock("@/services/authService", () => ({
 	authService: authServiceMock,
+	detachMeCache: (...args: Parameters<typeof authServiceMock.detachMeCache>) =>
+		authServiceMock.detachMeCache(...args),
 	invalidateMeCache: (
 		...args: Parameters<typeof authServiceMock.invalidateMeCache>
 	) => authServiceMock.invalidateMeCache(...args),
@@ -84,6 +87,7 @@ describe("authStore cross-tab refresh", () => {
 		authServiceMock.login.mockReset();
 		authServiceMock.refresh.mockReset();
 		authServiceMock.confirmPasswordReset.mockReset();
+		authServiceMock.detachMeCache.mockReset();
 		authServiceMock.invalidateMeCache.mockReset();
 		authServiceMock.me.mockResolvedValue(fullUser);
 		authServiceMock.login.mockResolvedValue({ expires_in: 3600 });
@@ -95,6 +99,7 @@ describe("authStore cross-tab refresh", () => {
 		await useAuthStore.getState().login("steve", "password");
 		authServiceMock.me.mockClear();
 		authServiceMock.refresh.mockClear();
+		authServiceMock.detachMeCache.mockClear();
 		authServiceMock.invalidateMeCache.mockClear();
 		seedPeerRefreshLock();
 		seedPeerRefreshEvent("success");
@@ -112,7 +117,7 @@ describe("authStore cross-tab refresh", () => {
 		expect(authServiceMock.me).toHaveBeenCalledTimes(1);
 		// The cached identity and its in-flight read belong to the
 		// pre-rotation cookie, so the adopt read must go to the server.
-		expect(authServiceMock.invalidateMeCache).toHaveBeenCalledTimes(1);
+		expect(authServiceMock.detachMeCache).toHaveBeenCalledTimes(1);
 		expect(useAuthStore.getState().user?.username).toBe("alex");
 		expect(useAuthStore.getState().isAuthenticated).toBe(true);
 	});
@@ -131,6 +136,7 @@ describe("authStore cross-tab refresh", () => {
 
 			authServiceMock.me.mockClear();
 			authServiceMock.refresh.mockClear();
+			authServiceMock.detachMeCache.mockClear();
 			authServiceMock.invalidateMeCache.mockClear();
 			seedPeerRefreshLock();
 			seedPeerRefreshEvent("success", undefined, {
