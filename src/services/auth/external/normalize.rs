@@ -5,7 +5,7 @@ use aster_forge_external_auth::provider::normalize as forge_normalize;
 use aster_forge_utils::url::RequestOrigin;
 use aster_yggdrasil_model::types::external_auth::ExternalAuthProtocol;
 
-use super::{DEFAULT_SCOPES, EXTERNAL_AUTH_URL_MAX_LEN, REDACTED_SECRET};
+use super::{DEFAULT_SCOPES, EXTERNAL_AUTH_URL_MAX_LEN};
 
 pub(super) fn parse_allowed_domains(raw: Option<&str>) -> Result<Vec<String>> {
     forge_normalize::parse_allowed_domains(raw).map_err(crate::errors::AsterError::from)
@@ -34,12 +34,12 @@ pub(super) fn normalize_optional_claim(
 pub(super) fn normalize_secret_create(value: Option<String>) -> Option<String> {
     value
         .map(|secret| secret.trim().to_string())
-        .filter(|secret| !secret.is_empty() && secret != REDACTED_SECRET)
+        .filter(|secret| !secret.is_empty())
 }
 
 /// What an update does to a provider's client secret.
 pub(super) enum SecretChange {
-    /// Absent, or the redacted placeholder the admin view shows: the stored secret stays.
+    /// Absent: the stored secret stays.
     Keep,
     /// `null` or blank: no secret.
     Clear,
@@ -53,7 +53,6 @@ pub(super) fn secret_change(value: NullablePatch<String>) -> SecretChange {
         NullablePatch::Null => SecretChange::Clear,
         NullablePatch::Value(secret) => match secret.trim() {
             "" => SecretChange::Clear,
-            REDACTED_SECRET => SecretChange::Keep,
             trimmed => SecretChange::Replace(trimmed.to_owned()),
         },
     }
@@ -124,7 +123,38 @@ pub(super) fn callback_url(
 
 #[cfg(test)]
 mod tests {
-    use super::default_return_path;
+    use aster_forge_api::NullablePatch;
+
+    use super::{SecretChange, default_return_path, normalize_secret_create, secret_change};
+
+    #[test]
+    fn the_old_redacted_placeholder_is_an_ordinary_client_secret() {
+        assert_eq!(
+            normalize_secret_create(Some("***REDACTED***".to_string())).as_deref(),
+            Some("***REDACTED***")
+        );
+        assert_eq!(normalize_secret_create(Some("  ".to_string())), None);
+        assert!(matches!(
+            secret_change(NullablePatch::Value("***REDACTED***".to_string())),
+            SecretChange::Replace(secret) if secret == "***REDACTED***"
+        ));
+        assert!(matches!(
+            secret_change(NullablePatch::Value(" new-secret ".to_string())),
+            SecretChange::Replace(secret) if secret == "new-secret"
+        ));
+        assert!(matches!(
+            secret_change(NullablePatch::Absent),
+            SecretChange::Keep
+        ));
+        assert!(matches!(
+            secret_change(NullablePatch::Null),
+            SecretChange::Clear
+        ));
+        assert!(matches!(
+            secret_change(NullablePatch::Value("  ".to_string())),
+            SecretChange::Clear
+        ));
+    }
 
     #[test]
     fn default_return_path_is_the_app_home() {

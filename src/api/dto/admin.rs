@@ -394,7 +394,7 @@ pub struct CreateExternalAuthProviderReq {
         message = "client_id must not exceed 255 bytes"
     ))]
     pub client_id: String,
-    /// OAuth client secret stored server-side; never echoed back in full.
+    /// OAuth client secret stored server-side; never returned by the API.
     pub client_secret: Option<String>,
     /// Space-separated OAuth scopes; falls back to the kind default when
     /// omitted.
@@ -503,7 +503,8 @@ pub struct UpdateExternalAuthProviderReq {
         message = "client_id must not exceed 255 bytes"
     ))]
     pub client_id: Option<String>,
-    /// New client secret, `null` to remove, or omit to keep.
+    /// New client secret; `null` or a blank value removes it, a new value
+    /// replaces it, and omitting the field keeps the stored secret.
     #[serde(default)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = Option<String>))]
     pub client_secret: NullablePatch<String>,

@@ -41,4 +41,10 @@ fn external_auth_provider_openapi_hides_immutable_fields() {
     assert!(update.get("key").is_none());
     assert!(update.get("slug").is_none());
     assert!(update.get("kind").is_none());
+
+    let admin_provider =
+        &value["components"]["schemas"]["AdminExternalAuthProviderInfo"]["properties"];
+    assert!(admin_provider.get("client_secret").is_none());
+    assert!(admin_provider.get("client_secret_configured").is_some());
+    assert!(admin_provider.get("client_id").is_some());
 }

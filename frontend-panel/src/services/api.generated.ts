@@ -3174,8 +3174,7 @@ export interface components {
         AdminEmailStandingAction: "prove" | "unprove";
         /**
          * @description Admin view of a configured external auth provider. The client secret is
-         *     always redacted to `REDACTED_SECRET`; use `client_secret_configured` to
-         *     know whether a real secret is stored.
+         *     never returned; `client_secret_configured` reports whether one is stored.
          */
         AdminExternalAuthProviderInfo: {
             /** @description When a first sign-in through this provider creates an account. */
@@ -3201,8 +3200,6 @@ export interface components {
             callback_url?: string | null;
             /** @description OAuth client id registered at the provider. */
             client_id: string;
-            /** @description Redacted placeholder; the real secret is never returned to clients. */
-            client_secret?: string | null;
             /** @description Whether a non-empty client secret is stored. */
             client_secret_configured: boolean;
             /** @description When the provider was created. */
@@ -4163,7 +4160,7 @@ export interface components {
             avatar_url_claim?: string | null;
             /** @description OAuth client id registered at the provider; non-blank, up to 255 bytes. */
             client_id: string;
-            /** @description OAuth client secret stored server-side; never echoed back in full. */
+            /** @description OAuth client secret stored server-side; never returned by the API. */
             client_secret?: string | null;
             /**
              * @description Human-readable name shown on the login page; non-blank, up to 128
@@ -4480,8 +4477,6 @@ export interface components {
                 callback_url?: string | null;
                 /** @description OAuth client id registered at the provider. */
                 client_id: string;
-                /** @description Redacted placeholder; the real secret is never returned to clients. */
-                client_secret?: string | null;
                 /** @description Whether a non-empty client secret is stored. */
                 client_secret_configured: boolean;
                 /** @description When the provider was created. */
@@ -7550,7 +7545,10 @@ export interface components {
             avatar_url_claim?: string | null;
             /** @description New OAuth client id; up to 255 bytes when provided. */
             client_id?: string | null;
-            /** @description New client secret, `null` to remove, or omit to keep. */
+            /**
+             * @description New client secret; `null` or a blank value removes it, a new value
+             *     replaces it, and omitting the field keeps the stored secret.
+             */
             client_secret?: string | null;
             /** @description New display name; up to 128 bytes when provided. */
             display_name?: string | null;
@@ -8903,8 +8901,7 @@ export interface operations {
                         code: components["schemas"]["AsterErrorCode"];
                         /**
                          * @description Admin view of a configured external auth provider. The client secret is
-                         *     always redacted to `REDACTED_SECRET`; use `client_secret_configured` to
-                         *     know whether a real secret is stored.
+                         *     never returned; `client_secret_configured` reports whether one is stored.
                          */
                         data?: {
                             /** @description When a first sign-in through this provider creates an account. */
@@ -8930,8 +8927,6 @@ export interface operations {
                             callback_url?: string | null;
                             /** @description OAuth client id registered at the provider. */
                             client_id: string;
-                            /** @description Redacted placeholder; the real secret is never returned to clients. */
-                            client_secret?: string | null;
                             /** @description Whether a non-empty client secret is stored. */
                             client_secret_configured: boolean;
                             /** @description When the provider was created. */
@@ -9116,8 +9111,7 @@ export interface operations {
                         code: components["schemas"]["AsterErrorCode"];
                         /**
                          * @description Admin view of a configured external auth provider. The client secret is
-                         *     always redacted to `REDACTED_SECRET`; use `client_secret_configured` to
-                         *     know whether a real secret is stored.
+                         *     never returned; `client_secret_configured` reports whether one is stored.
                          */
                         data?: {
                             /** @description When a first sign-in through this provider creates an account. */
@@ -9143,8 +9137,6 @@ export interface operations {
                             callback_url?: string | null;
                             /** @description OAuth client id registered at the provider. */
                             client_id: string;
-                            /** @description Redacted placeholder; the real secret is never returned to clients. */
-                            client_secret?: string | null;
                             /** @description Whether a non-empty client secret is stored. */
                             client_secret_configured: boolean;
                             /** @description When the provider was created. */
@@ -9309,8 +9301,7 @@ export interface operations {
                         code: components["schemas"]["AsterErrorCode"];
                         /**
                          * @description Admin view of a configured external auth provider. The client secret is
-                         *     always redacted to `REDACTED_SECRET`; use `client_secret_configured` to
-                         *     know whether a real secret is stored.
+                         *     never returned; `client_secret_configured` reports whether one is stored.
                          */
                         data?: {
                             /** @description When a first sign-in through this provider creates an account. */
@@ -9336,8 +9327,6 @@ export interface operations {
                             callback_url?: string | null;
                             /** @description OAuth client id registered at the provider. */
                             client_id: string;
-                            /** @description Redacted placeholder; the real secret is never returned to clients. */
-                            client_secret?: string | null;
                             /** @description Whether a non-empty client secret is stored. */
                             client_secret_configured: boolean;
                             /** @description When the provider was created. */
