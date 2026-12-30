@@ -118,6 +118,19 @@ function report(overrides: Partial<TextureReportInfo> = {}): TextureReportInfo {
 			width: 64,
 		},
 		texture_id: 12,
+		texture_snapshot: {
+			display_name: "Reported Skin",
+			hash: "hash-reported",
+			image_url: "/api/v1/admin/textures/12/image",
+			owner: {
+				name: "Steve",
+				public_uuid: "uploader-public-uuid",
+			},
+			owner_user_id: 1,
+			texture_id: 12,
+			texture_model: "slim",
+			texture_type: "skin",
+		},
 		updated_at: "2026-06-15T00:00:00Z",
 		...overrides,
 	};
@@ -459,6 +472,19 @@ describe("AdminTextureLibraryReportsPage", () => {
 					reporter: null,
 					texture: null,
 					texture_id: 99,
+					texture_snapshot: {
+						display_name: null,
+						hash: "hash-reported",
+						image_url: "/api/v1/admin/textures/99/image",
+						owner: {
+							name: "Steve",
+							public_uuid: "uploader-public-uuid",
+						},
+						owner_user_id: 1,
+						texture_id: 99,
+						texture_model: "slim",
+						texture_type: "skin",
+					},
 				}),
 				report({
 					handled_at: "2026-06-15T02:00:00Z",
@@ -475,7 +501,16 @@ describe("AdminTextureLibraryReportsPage", () => {
 		expect(
 			await screen.findByText("admin.textureLibraryReportsPage.missingTexture"),
 		).toBeInTheDocument();
-		expect(screen.getByText("#99")).toBeInTheDocument();
+		expect(screen.getByText(/#99/)).toBeInTheDocument();
+		expect(
+			screen.getByText(/admin\.textureLibraryReportsPage\.snapshotHash/),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText(/admin\.textureLibraryReportsPage\.snapshotOwner/),
+		).toBeInTheDocument();
+		expect(
+			screen.getByTestId("admin-report-texture-evidence-8"),
+		).toBeInTheDocument();
 		expect(
 			screen.getByText("admin.textureLibraryReportsPage.unknownUser"),
 		).toBeInTheDocument();
@@ -523,5 +558,46 @@ describe("AdminTextureLibraryReportsPage", () => {
 				{ admin_note: null },
 			);
 		});
+	});
+
+	it("renders snapshot fallbacks without an owner or retained image", async () => {
+		adminTextureLibraryServiceMock.listReports.mockResolvedValue(
+			reportPage([
+				report({
+					id: 10,
+					texture: null,
+					texture_id: 100,
+					texture_snapshot: {
+						display_name: null,
+						hash: "abcdef0123456789",
+						image_url: null,
+						owner: null,
+						owner_user_id: 42,
+						texture_id: 100,
+						texture_model: "default",
+						texture_type: "cape",
+					},
+				}),
+			]),
+		);
+		renderPage();
+
+		expect(
+			await screen.findByText("admin.textureLibraryReportsPage.missingTexture"),
+		).toBeInTheDocument();
+		expect(screen.getByText(/#42/)).toBeInTheDocument();
+		expect(
+			screen.queryByTestId("admin-report-texture-evidence-10"),
+		).not.toBeInTheDocument();
+		fireEvent.click(
+			screen.getByRole("button", {
+				name: "admin.textureLibraryReportsPage.acceptAction",
+			}),
+		);
+		expect(
+			within(topDialog()).getByText(
+				"admin.textureLibraryReportsPage.missingTexture",
+			),
+		).toBeInTheDocument();
 	});
 });

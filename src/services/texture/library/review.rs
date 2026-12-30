@@ -12,7 +12,7 @@ use crate::runtime::{
 use crate::services::texture::asset::deletion;
 use crate::services::texture::validation::{
     admin_wardrobe_texture, ensure_texture_library_enabled, normalize_review_note_optional,
-    normalize_review_note_required, replace_library_texture_tags_on,
+    normalize_review_note_required, replace_library_texture_tags_on, require_report_transition,
 };
 use crate::services::user;
 use crate::services::user::account::AccountUser;
@@ -163,6 +163,17 @@ where
                     .await?
                 }
             };
+            // Resubmitting content that already carries unresolved reports
+            // makes the new round inherit them instead of starting clean (#114).
+            inherit_pending_reports_for_content_on(
+                txn,
+                user_id,
+                &texture.hash,
+                texture.id,
+                Some(entry.id),
+                now,
+            )
+            .await?;
             let tags = minecraft_texture_tag_repo::list_for_texture(txn, texture.id).await?;
             Ok((texture, entry, Some(wardrobe), tags))
         })
@@ -601,14 +612,21 @@ where
                         "texture library round was withdrawn during review",
                     )
                 })?;
-                // Only the reports filed against this publication are decided here;
-                // reports against an earlier, already withdrawn round keep their own
-                // pending decision.
+                // Only the reports targeting this publication are decided here:
+                // pending reports from superseded rounds were inherited by the
+                // resubmission's new round, so they target it too.
+                let accepted_status = require_report_transition(
+                    MinecraftTextureReportStatus::Pending,
+                    ReportEvent::Accept,
+                )?
+                .state
+                .status()
+                .ok_or_else(|| AsterError::internal_error("accepted report has no status"))?;
                 minecraft_texture_report_repo::handle_pending_for_round(
                     txn,
                     round_id,
                     minecraft_texture_report_repo::HandleTextureReport {
-                        status: MinecraftTextureReportStatus::Accepted,
+                        status: accepted_status,
                         admin_note: note,
                         handled_by_user_id: reviewer_user_id,
                         handled_at: now,

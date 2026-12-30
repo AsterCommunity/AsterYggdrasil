@@ -9,6 +9,7 @@ use aster_forge_db::lock::{Locked, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::minecraft_texture::{self, Entity as MinecraftTexture};
 use aster_yggdrasil_model::entities::texture_blob;
+use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureEvidence;
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
@@ -259,6 +260,28 @@ pub async fn hash_resolves_to_storage_key<C: ConnectionTrait>(
         .await
         .map_aster_err(AsterError::database_operation)
         .map(|texture_id| texture_id.is_some())
+}
+
+/// Captures the moderation evidence snapshot for `texture_id`, or `None` when
+/// the asset is gone. Moderation rows store this snapshot so review rounds and
+/// reports keep the hash, owner and display metadata after hard deletion.
+pub async fn evidence_snapshot<C: ConnectionTrait>(
+    db: &C,
+    texture_id: i64,
+) -> Result<Option<MinecraftTextureEvidence>> {
+    let Some(texture) = find_by_id(db, texture_id).await? else {
+        return Ok(None);
+    };
+    let display_name = crate::db::repository::wardrobe_item_repo::find_by_texture(db, texture.id)
+        .await?
+        .and_then(|item| item.display_name);
+    Ok(Some(MinecraftTextureEvidence {
+        hash: texture.hash.clone(),
+        owner_user_id: texture.user_id,
+        texture_type: texture.texture_type,
+        texture_model: texture.texture_model,
+        display_name,
+    }))
 }
 
 /// Locks the texture row for the rest of the caller's transaction

@@ -107,13 +107,13 @@ pub async fn texture_image_by_hash(
 
 /// 200/304 serving of full texture bytes.
 pub(crate) fn serve_texture_image(req: &HttpRequest, image: TextureImage) -> Result<HttpResponse> {
-    let etag = weak_etag_for_sha256_hash(&image.texture.hash);
+    let etag = weak_etag_for_sha256_hash(&image.hash);
     if request_etag_matches(req, &etag) {
         return Ok(not_modified_response(etag, TEXTURE_IMAGE_CACHE_CONTROL));
     }
     tracing::debug!(
-        texture_id = image.texture.id,
-        hash = %image.texture.hash,
+        texture_id = image.texture_id,
+        hash = %image.hash,
         content_type = %image.bytes.content_type,
         size = image.bytes.bytes.len(),
         "served authenticated texture image"

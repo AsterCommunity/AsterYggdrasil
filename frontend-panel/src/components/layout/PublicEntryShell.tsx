@@ -55,6 +55,14 @@ export function PublicEntryShell({
 				</div>
 			) : null}
 			<div className="relative z-10 flex min-h-dvh flex-col">
+				{variant === "home" ? (
+					// 顶栏悬浮在 Hero 图上：用一层极淡的顶部渐变托底，保证导航和用户名可读
+					<div
+						aria-hidden="true"
+						data-slot="public-header-scrim"
+						className="pointer-events-none absolute inset-x-0 top-0 z-10 h-24 bg-gradient-to-b from-background/90 via-background/50 to-transparent"
+					/>
+				) : null}
 				<header
 					data-theme-surface="chrome"
 					className="relative z-20 mx-auto flex h-20 w-full min-w-0 max-w-[92rem] items-center justify-between gap-4 px-4 sm:px-8 lg:px-12"
@@ -76,7 +84,7 @@ export function PublicEntryShell({
 						</span>
 					</Link>
 					{headerNav ? (
-						<nav className="hidden min-w-0 flex-1 items-center justify-center gap-6 text-sm font-medium text-muted-foreground md:flex">
+						<nav className="hidden min-w-0 flex-1 items-center justify-center gap-6 text-sm font-medium whitespace-nowrap text-foreground/75 md:flex">
 							{headerNav}
 						</nav>
 					) : null}

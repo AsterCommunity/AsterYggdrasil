@@ -51,8 +51,8 @@ pub use types::{
     DeletedMinecraftTexture, MinecraftTextureMetadata, MinecraftTextureMetadataSource,
     MinecraftTextureTagInfo, MinecraftTextureUploaderInfo, MinecraftWardrobeTextureMetadata,
     PublicTextureLibraryTextureMetadata, StoredTexture, StoredWardrobeTexture, TextureBlob,
-    TextureBlobBytes, TextureImageUrlAudience, TextureListCursor, TextureReportInfo,
-    TextureReportUserInfo, WardrobeRegistrationResult,
+    TextureBlobBytes, TextureEvidenceSnapshot, TextureImageUrlAudience, TextureListCursor,
+    TextureReportInfo, TextureReportUserInfo, WardrobeRegistrationResult,
 };
 pub use upload::processing::{TextureProcessingResult, process_texture_file, sanitize_png_texture};
 pub use validation::normalize_texture_display_name;
@@ -80,6 +80,12 @@ pub use library::catalog::{
     copy_public_texture_to_wardrobe, get_public_texture_library_texture,
     list_public_texture_library_cursor,
 };
+pub use library::report_state;
+pub use library::report_state::{
+    Decision as ReportDecision, Effect as ReportEffect, Event as ReportEvent,
+    Refusal as ReportRefusal, State as ReportState, Transition as ReportTransition,
+};
+pub(crate) use library::reports::inherit_pending_reports_for_content_on;
 pub use library::reports::reject_texture_library_report;
 pub use library::reports::{
     accept_texture_library_report, create_texture_library_report, get_admin_texture_library_report,

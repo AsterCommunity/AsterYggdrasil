@@ -14,7 +14,7 @@
 
 use crate::db::repository::{
     minecraft_profile_repo, minecraft_profile_texture_repo, minecraft_texture_repo,
-    texture_library_round_repo, wardrobe_item_repo,
+    wardrobe_item_repo,
 };
 use crate::errors::Result;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
@@ -95,7 +95,8 @@ pub(in crate::services::texture) async fn delete_asset_on(
         return Ok(None);
     }
     wardrobe_item_repo::delete_for_texture(txn, texture_id).await?;
-    texture_library_round_repo::delete_for_texture(txn, texture_id).await?;
+    // Review rounds and reports stay as moderation evidence: their texture
+    // snapshot columns outlive the asset row and blob (#114).
     minecraft_texture_repo::delete_by_id_admin(txn, texture_id, now).await?;
     for binding in &bindings {
         effects.invalidate_profile_textures(binding.binding.profile_id);

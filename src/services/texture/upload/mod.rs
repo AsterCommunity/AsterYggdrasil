@@ -745,6 +745,17 @@ where
                 )
                 .await?;
                 wardrobe_item_repo::create(txn, &texture, input.display_name, now).await?;
+                // A new upload of content that already carries unresolved
+                // reports inherits them instead of starting clean (#114).
+                inherit_pending_reports_for_content_on(
+                    txn,
+                    user_id,
+                    &processing.hash,
+                    texture.id,
+                    None,
+                    now,
+                )
+                .await?;
                 Ok(Some(texture))
             },
         )

@@ -14,9 +14,9 @@ mod tests;
 mod wardrobe;
 
 pub use asset::{
-    TextureAsset, count_all, count_by_user_id, count_created_between, find_by_hash, find_by_id,
-    find_by_id_for_user, find_by_ids, find_public_wardrobe_by_id, hash_resolves_to_storage_key,
-    list_all, list_by_hash, list_ids_by_owner, lock_by_id,
+    TextureAsset, count_all, count_by_user_id, count_created_between, evidence_snapshot,
+    find_by_hash, find_by_id, find_by_id_for_user, find_by_ids, find_public_wardrobe_by_id,
+    hash_resolves_to_storage_key, list_all, list_by_hash, list_ids_by_owner, lock_by_id,
 };
 pub(crate) use conditions::{active_blob_ids_for_hash, blob_hash_condition};
 pub(crate) use create::delete_by_id_admin;

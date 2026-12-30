@@ -147,8 +147,9 @@ pub async fn set_created_and_updated_at<C: ConnectionTrait>(
 /// the removed record.
 ///
 /// Returns `None` when the id is unknown. Does not check ownership: callers
-/// must first remove every row referencing the asset (wardrobe entry,
-/// library entry, profile bindings).
+/// must first remove every row referencing the asset that cannot outlive it
+/// (wardrobe entry and profile bindings). Review rounds and reports are
+/// moderation evidence with their own content snapshot and deliberately stay.
 /// Deletion gateway: call this only from `services::texture::deletion` (the CI
 /// guardrail enforces it), which owns the referencing-row cleanup and cache
 /// invalidation side effects. Deleting the row and releasing its blob

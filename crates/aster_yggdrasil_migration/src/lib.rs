@@ -72,6 +72,7 @@ mod m20261220_000001_seal_client_tokens;
 mod m20261220_000002_remove_texture_visibility;
 mod m20261228_000001_user_groups;
 mod m20261230_000001_cors_origins_array;
+mod m20261230_000002_texture_moderation_evidence;
 mod player_names;
 pub mod secrets;
 #[cfg(test)]
@@ -137,6 +138,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261220_000002_remove_texture_visibility::Migration),
             Box::new(m20261228_000001_user_groups::Migration),
             Box::new(m20261230_000001_cors_origins_array::Migration),
+            Box::new(m20261230_000002_texture_moderation_evidence::Migration),
         ]
     }
 }

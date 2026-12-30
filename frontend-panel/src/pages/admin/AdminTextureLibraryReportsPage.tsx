@@ -345,6 +345,15 @@ function ReportTableRow({
 }) {
 	const { t } = useTranslation();
 	const pending = report.status === "pending";
+	const snapshot = report.texture_snapshot;
+	const snapshotTexture = snapshot.image_url
+		? {
+				id: snapshot.texture_id,
+				name: snapshot.display_name ?? snapshot.hash.slice(0, 12),
+				texture_type: snapshot.texture_type,
+				url: snapshot.image_url,
+			}
+		: null;
 	return (
 		<AdminTableRow>
 			<AdminTableCell className="min-w-60">
@@ -365,12 +374,33 @@ function ReportTableRow({
 						</div>
 					</div>
 				) : (
-					<div>
-						<div className="font-medium">
-							{t("admin.textureLibraryReportsPage.missingTexture")}
-						</div>
-						<div className={ADMIN_TABLE_MUTED_TEXT_CLASS}>
-							#{report.texture_id}
+					<div className="flex min-w-0 items-center gap-3">
+						{snapshotTexture ? (
+							<TextureLibraryTextureAvatar
+								texture={snapshotTexture}
+								className="size-10"
+								testId={`admin-report-texture-evidence-${report.id}`}
+								imageTestId={`admin-report-texture-evidence-image-${report.id}`}
+							/>
+						) : null}
+						<div className="min-w-0">
+							<div className="font-medium">
+								{t("admin.textureLibraryReportsPage.missingTexture")}
+							</div>
+							<div className={ADMIN_TABLE_MUTED_TEXT_CLASS}>
+								#{report.texture_id} ·{" "}
+								{t(`wardrobe.type.${snapshot.texture_type}`)}
+							</div>
+							<div
+								className={`${ADMIN_TABLE_MUTED_TEXT_CLASS} truncate font-mono`}
+							>
+								{t("admin.textureLibraryReportsPage.snapshotHash")}:{" "}
+								{snapshot.hash.slice(0, 12)}…
+							</div>
+							<div className={`${ADMIN_TABLE_MUTED_TEXT_CLASS} truncate`}>
+								{t("admin.textureLibraryReportsPage.snapshotOwner")}:{" "}
+								{snapshot.owner?.name ?? `#${snapshot.owner_user_id}`}
+							</div>
 						</div>
 					</div>
 				)}
@@ -511,6 +541,7 @@ function ReportActionDialogContent({
 					<div className="rounded-lg bg-secondary/45 p-3">
 						<div className="text-sm font-medium">
 							{dialog.report.texture?.name ??
+								dialog.report.texture_snapshot.display_name ??
 								t("admin.textureLibraryReportsPage.missingTexture")}
 						</div>
 						<div className="mt-1 text-xs text-muted-foreground">

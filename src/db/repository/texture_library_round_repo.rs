@@ -12,7 +12,8 @@ use aster_forge_db::lock::{Locked, LockedOne, LockingSelect};
 use aster_forge_db::transaction::InTransaction;
 use aster_yggdrasil_model::entities::{minecraft_texture, texture_library_round};
 use aster_yggdrasil_model::types::yggdrasil::{
-    MinecraftTextureLibraryRoundOrigin, MinecraftTextureLibraryRoundStatus,
+    MinecraftTextureEvidence, MinecraftTextureLibraryRoundOrigin,
+    MinecraftTextureLibraryRoundStatus,
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter, QueryOrder};
@@ -172,8 +173,16 @@ pub async fn create_round<C: ConnectionTrait>(
             .ok_or_else(|| AsterError::internal_error("texture library round number overflow"))?,
         None => 1,
     };
+    let evidence = crate::db::repository::minecraft_texture_repo::evidence_snapshot(db, texture_id)
+        .await?
+        .ok_or_else(|| AsterError::record_not_found(format!("texture #{texture_id}")))?;
     texture_library_round::Entity::insert(texture_library_round::ActiveModel {
         texture_id: sea_orm::Set(texture_id),
+        texture_hash: sea_orm::Set(evidence.hash),
+        texture_owner_user_id: sea_orm::Set(evidence.owner_user_id),
+        texture_type: sea_orm::Set(evidence.texture_type),
+        texture_model: sea_orm::Set(evidence.texture_model),
+        texture_display_name: sea_orm::Set(evidence.display_name),
         origin: sea_orm::Set(origin),
         status: sea_orm::Set(status),
         round_no: sea_orm::Set(next_round_no),
@@ -204,6 +213,21 @@ pub async fn find_latest_by_texture<C: ConnectionTrait>(
         .one(db)
         .await
         .map_aster_err(AsterError::database_operation)
+}
+
+/// Latest round evidence snapshot recorded for `texture_id`, if one exists.
+pub async fn latest_evidence_for_texture<C: ConnectionTrait>(
+    db: &C,
+    texture_id: i64,
+) -> Result<Option<MinecraftTextureEvidence>> {
+    let round = find_latest_by_texture(db, texture_id).await?;
+    Ok(round.map(|round| MinecraftTextureEvidence {
+        hash: round.texture_hash,
+        owner_user_id: round.texture_owner_user_id,
+        texture_type: round.texture_type,
+        texture_model: round.texture_model,
+        display_name: round.texture_display_name,
+    }))
 }
 
 /// Applies a review decision to one round in a single conditional `UPDATE`:
@@ -294,22 +318,4 @@ pub async fn latest_round_is_withdrawn<C: ConnectionTrait>(
     Ok(find_latest_by_texture(db, texture_id)
         .await?
         .is_some_and(|latest| latest.status == MinecraftTextureLibraryRoundStatus::Withdrawn))
-}
-
-/// Removes every round for a texture entirely: the texture returns to the
-/// never-submitted state (used when a wardrobe texture is hard-deleted).
-pub async fn delete_for_texture<T: aster_forge_db::transaction::InTransaction>(
-    txn: &T,
-    texture_id: i64,
-) -> Result<()> {
-    // One statement per key in key order (AsterForge #543), matching the wardrobe's writes in
-    // the same deletion transaction.
-    aster_forge_db::lock::KeyOrdered::rows(
-        texture_library_round::Entity::find()
-            .filter(texture_library_round::Column::TextureId.eq(texture_id)),
-    )
-    .delete(txn)
-    .await
-    .map_aster_err(AsterError::database_operation)?;
-    Ok(())
 }

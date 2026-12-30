@@ -14,8 +14,8 @@ pub struct OrphanTextureCleanupResult {
     pub scanned: u64,
     /// Blobs deleted because no `minecraft_texture` row referenced them.
     pub deleted: u64,
-    /// Blobs kept because at least one texture row still references them or
-    /// an upload is still in flight.
+    /// Blobs kept because at least one texture row still references them, a
+    /// pending moderation report retains them, or an upload is still in flight.
     pub skipped: u64,
     /// Objects or generations whose cleanup failed in this sweep. They stay
     /// recorded (claimed or untracked) and are retried by the next sweep.
@@ -210,6 +210,14 @@ where
     if crate::services::texture::builtin::by_hash(&hash).is_some() {
         return Ok(false);
     }
+    if crate::db::repository::minecraft_texture_report_repo::hash_has_pending_report(
+        state.writer_db(),
+        &hash,
+    )
+    .await?
+    {
+        return Ok(false);
+    }
     state.texture_storage().delete(storage_key).await?;
     Ok(true)
 }
@@ -352,6 +360,16 @@ where
         return Ok(true);
     };
     if blob.ref_count != 0 {
+        return Ok(false);
+    }
+    // A pending report still needs the bytes to adjudicate what was reported:
+    // retain the generation until the last pending report is resolved.
+    if crate::db::repository::minecraft_texture_report_repo::hash_has_pending_report(
+        state.writer_db(),
+        &blob.hash,
+    )
+    .await?
+    {
         return Ok(false);
     }
     if blob.state != MinecraftTextureBlobState::CleanupClaimed
