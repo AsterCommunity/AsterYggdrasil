@@ -161,10 +161,8 @@ pub struct CreateUserBanReq {
     /// Capability scopes the user loses while the ban is effective; must be
     /// non-empty.
     pub scopes: Vec<PermissionId>,
-    /// Internal reason recorded for moderators; 1-128 characters.
+    /// Reason shown to administrators and the banned user; 1-1000 characters.
     pub reason: String,
-    /// Optional reason shown to the banned user; up to 1000 characters.
-    pub public_reason: Option<String>,
     /// Optional moderator-only note; up to 1000 characters.
     pub admin_note: Option<String>,
     /// Optional ban start time; defaults to now when omitted.
@@ -181,15 +179,8 @@ pub struct CreateUserBanReq {
 pub struct UpdateUserBanReq {
     /// Replacement scope set; omitted leaves the scopes unchanged.
     pub scopes: Option<Vec<PermissionId>>,
-    /// Replacement internal reason; 1-128 characters when provided.
+    /// Replacement reason; 1-1000 characters when provided.
     pub reason: Option<String>,
-    /// New reason shown to the banned user, `null` to clear, or omit to keep.
-    #[serde(default)]
-    #[cfg_attr(
-        all(debug_assertions, feature = "openapi"),
-        schema(value_type = Option<String>)
-    )]
-    pub public_reason: NullablePatch<String>,
     /// New moderator-only note, `null` to clear, or omit to keep.
     #[serde(default)]
     #[cfg_attr(

@@ -1,9 +1,9 @@
 //! Shared texture-service helpers: parsing, cache invalidation, and storage guards.
 
+use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::db::repository::minecraft_profile_repo;
 use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState};
 use aster_forge_db::clock::WaitBound;
-use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::{
     yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureType,
 };
@@ -136,14 +136,13 @@ pub struct UnpublishedTextureLibraryTexture {
 }
 
 pub(crate) fn ensure_upload_allowed(
-    profile: &minecraft_profile::Model,
+    policy: &RuntimeYggdrasilPolicy,
     texture_type: MinecraftTextureType,
 ) -> std::result::Result<(), TextureError> {
-    let allowed = profile
-        .uploadable_textures
-        .split(',')
-        .map(str::trim)
-        .any(|item| item == texture_type.as_str());
+    let allowed = match texture_type {
+        MinecraftTextureType::Skin => policy.allow_skin_upload,
+        MinecraftTextureType::Cape => policy.allow_cape_upload,
+    };
     if allowed {
         Ok(())
     } else {

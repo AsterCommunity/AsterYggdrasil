@@ -93,7 +93,7 @@ DTOs live in:
 - `src/api/dto/admin.rs`
 - `src/api/dto/account.rs`
 
-Create and update DTOs use `#[serde(deny_unknown_fields)]`. The old singular `scope` request field should be rejected. `scopes: []` should return a validation error.
+Create and update DTOs use `#[serde(deny_unknown_fields)]`. The old singular `scope` request field should be rejected, and the removed `public_reason` field is rejected as unknown too. `scopes: []` should return a validation error. `reason` is the user-visible ban reason (up to 1000 characters); `admin_note` stays administrator-only.
 
 Admin responses include internal fields such as `admin_note`, `created_by_user_id`, `revoked_by_user_id`, and `revoke_note`. Current-user responses go through `AccountUserBanInfo` and remove those internal fields.
 

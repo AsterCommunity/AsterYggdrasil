@@ -6,6 +6,7 @@ import {
 	useNavigate,
 	useSearchParams,
 } from "react-router-dom";
+import { ActionTooltipButton } from "@/components/common/ActionTooltipButton";
 import {
 	ADMIN_TABLE_MONO_TEXT_CLASS,
 	ADMIN_TABLE_MUTED_TEXT_CLASS,
@@ -22,9 +23,9 @@ import { RefreshButton } from "@/components/common/RefreshButton";
 import { UserIdentity } from "@/components/common/UserIdentity";
 import { AdminPageHeader } from "@/components/layout/AdminPageHeader";
 import { AppPageShell } from "@/components/layout/AppPageShell";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { MinecraftProfileAvatar } from "@/components/yggdrasil/MinecraftProfileAvatar";
 import { useAdminUsersByIds } from "@/hooks/useAdminUsersByIds";
 import { handleApiError } from "@/hooks/useApiError";
@@ -164,14 +165,11 @@ export default function AdminMinecraftProfilesPage() {
 					<AdminTableHead className="w-40">
 						{t("admin.minecraftProfilesPage.owner")}
 					</AdminTableHead>
-					<AdminTableHead className="w-32">
-						{t("admin.minecraftProfilesPage.model")}
-					</AdminTableHead>
-					<AdminTableHead className="w-44">
-						{t("admin.minecraftProfilesPage.uploadableTextures")}
-					</AdminTableHead>
 					<AdminTableHead className="w-44">
 						{t("admin.minecraftProfilesPage.updated")}
+					</AdminTableHead>
+					<AdminTableHead className="w-24 text-right">
+						{t("common.actions")}
 					</AdminTableHead>
 				</AdminTableRow>
 			</AdminTableHeader>
@@ -206,7 +204,7 @@ export default function AdminMinecraftProfilesPage() {
 			<AdminTableList
 				loading={list.loading}
 				items={list.items}
-				columns={5}
+				columns={4}
 				rows={6}
 				emptyIcon={<Icon name="User" className="size-5" />}
 				emptyTitle={t("admin.minecraftProfilesPage.emptyTitle")}
@@ -251,10 +249,6 @@ function AdminMinecraftProfileRow({
 }) {
 	const { t } = useTranslation();
 	const location = useLocation();
-	const uploadableTextures = profile.uploadable_textures
-		.split(",")
-		.map((value) => value.trim())
-		.filter(Boolean);
 
 	return (
 		<AdminTableRow
@@ -308,35 +302,25 @@ function AdminMinecraftProfileRow({
 				)}
 			</AdminTableCell>
 			<AdminTableCell>
-				<Badge
-					variant="outline"
-					className="rounded-md bg-secondary font-mono text-muted-foreground"
-				>
-					{profile.texture_model}
-				</Badge>
-			</AdminTableCell>
-			<AdminTableCell>
-				{uploadableTextures.length > 0 ? (
-					<div className="flex flex-wrap gap-1.5">
-						{uploadableTextures.map((type) => (
-							<Badge
-								key={type}
-								variant="outline"
-								className="rounded-md bg-secondary text-muted-foreground"
-							>
-								{t(`wardrobe.type.${type}`)}
-							</Badge>
-						))}
-					</div>
-				) : (
-					<span className={ADMIN_TABLE_MUTED_TEXT_CLASS}>-</span>
-				)}
-			</AdminTableCell>
-			<AdminTableCell>
 				<DateTimeText
 					value={profile.updated_at}
 					className={ADMIN_TABLE_MUTED_TEXT_CLASS}
 				/>
+			</AdminTableCell>
+			<AdminTableCell
+				onClick={(event) => event.stopPropagation()}
+				onKeyDown={(event) => event.stopPropagation()}
+			>
+				<div className="flex justify-end gap-1">
+					<TooltipProvider delay={100}>
+						<ActionTooltipButton
+							label={t("admin.minecraftProfilesPage.open")}
+							onClick={onOpen}
+						>
+							<Icon name="ArrowRight" className="size-4" />
+						</ActionTooltipButton>
+					</TooltipProvider>
+				</div>
 			</AdminTableCell>
 		</AdminTableRow>
 	);

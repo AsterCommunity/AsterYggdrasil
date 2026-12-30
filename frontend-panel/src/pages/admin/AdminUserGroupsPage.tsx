@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { ActionTooltipButton } from "@/components/common/ActionTooltipButton";
 import {
 	AdminTableCell,
 	AdminTableHead,
@@ -25,6 +26,7 @@ import {
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { handleApiError } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { useResourceQuery } from "@/hooks/useResourceQuery";
@@ -205,7 +207,7 @@ export default function AdminUserGroupsPage() {
 							<AdminTableHead>
 								{t("admin.users.groups.table.members")}
 							</AdminTableHead>
-							<AdminTableHead className="text-right">
+							<AdminTableHead className="w-32 text-right">
 								{t("admin.users.groups.table.actions")}
 							</AdminTableHead>
 						</AdminTableRow>
@@ -241,38 +243,34 @@ export default function AdminUserGroupsPage() {
 								count: group.member_count,
 							})}
 						</AdminTableCell>
-						<AdminTableCell>
-							<div className="flex justify-end gap-2">
-								<Button
-									type="button"
-									variant="outline"
-									size="sm"
-									onClick={(event) => {
-										event.stopPropagation();
-										openEdit(group);
-									}}
-								>
-									{t("admin.users.groups.editAction")}
-								</Button>
-								{group.is_default ? null : (
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										disabled={group.member_count > 0}
-										title={
-											group.member_count > 0
-												? t("admin.users.groups.deleteNotEmptyHint")
-												: undefined
-										}
-										onClick={(event) => {
-											event.stopPropagation();
-											setDeleting(group);
-										}}
+						<AdminTableCell
+							onClick={(event) => event.stopPropagation()}
+							onKeyDown={(event) => event.stopPropagation()}
+						>
+							<div className="flex justify-end gap-1">
+								<TooltipProvider delay={100}>
+									<ActionTooltipButton
+										label={t("admin.users.groups.editAction")}
+										onClick={() => openEdit(group)}
 									>
-										{t("admin.users.groups.deleteAction")}
-									</Button>
-								)}
+										<Icon name="PencilSimple" className="size-4" />
+									</ActionTooltipButton>
+									{group.is_default ? null : (
+										<ActionTooltipButton
+											label={t("admin.users.groups.deleteAction")}
+											tooltip={
+												group.member_count > 0
+													? t("admin.users.groups.deleteNotEmptyHint")
+													: undefined
+											}
+											disabled={group.member_count > 0}
+											className="text-destructive hover:text-destructive"
+											onClick={() => setDeleting(group)}
+										>
+											<Icon name="Trash" className="size-4" />
+										</ActionTooltipButton>
+									)}
+								</TooltipProvider>
 							</div>
 						</AdminTableCell>
 					</AdminTableRow>

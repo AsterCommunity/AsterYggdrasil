@@ -104,8 +104,7 @@ const activeBan: AccountUserBanInfo = {
 	effective_status: "active",
 	expires_at: null,
 	id: 11,
-	public_reason: "Visible policy reason",
-	reason: "Internal fallback reason",
+	reason: "Visible policy reason",
 	revoked_at: null,
 	scopes: ["com.astercosm.yggdrasil.capability.texture.upload"],
 	starts_at: "2026-06-18T00:00:00.000Z",
@@ -286,9 +285,6 @@ describe("AccountOverviewPage", () => {
 			await screen.findByText("Texture upload and wardrobe"),
 		).toBeInTheDocument();
 		expect(screen.getByText("Visible policy reason")).toBeInTheDocument();
-		expect(
-			screen.queryByText("Internal fallback reason"),
-		).not.toBeInTheDocument();
 		expect(accountServiceMock.listBans).toHaveBeenCalledWith(
 			{
 				effective_only: true,

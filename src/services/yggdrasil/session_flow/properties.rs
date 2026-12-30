@@ -37,6 +37,8 @@ where
         });
     }
 
+    let policy = state.runtime_config().yggdrasil();
+    let uploadable_textures = policy.uploadable_textures_value();
     let mut properties = Vec::new();
     let textures = minecraft_profile_texture_repo::list_by_profile(state.reader_db(), profile.id)
         .await
@@ -46,10 +48,9 @@ where
         profile_uuid = %profile.uuid,
         texture_count = textures.len(),
         signed,
-        uploadable_textures_present = !profile.uploadable_textures.trim().is_empty(),
+        uploadable_textures_present = !uploadable_textures.trim().is_empty(),
         "building yggdrasil profile properties"
     );
-    let policy = state.runtime_config().yggdrasil();
     // No lock: the time leaves the database.
     let now = state
         .clock()
@@ -72,12 +73,12 @@ where
         signed,
         "added yggdrasil textures property"
     );
-    if !profile.uploadable_textures.trim().is_empty() {
+    if !uploadable_textures.trim().is_empty() {
         let signature = if signed {
             signature::sign_texture_property(
                 &policy,
                 &state.config().secrets.keys(),
-                &profile.uploadable_textures,
+                &uploadable_textures,
             )
             .map_err(YggdrasilError::from)?
         } else {
@@ -85,13 +86,13 @@ where
         };
         properties.push(YggdrasilProfileProperty {
             name: "uploadableTextures".to_string(),
-            value: profile.uploadable_textures.clone(),
+            value: uploadable_textures.clone(),
             signature,
         });
         tracing::debug!(
             profile_id = profile.id,
             signed,
-            uploadable_textures = %profile.uploadable_textures,
+            uploadable_textures = %uploadable_textures,
             "added yggdrasil uploadableTextures property"
         );
     }

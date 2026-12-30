@@ -96,10 +96,8 @@ pub struct AccountUserBanInfo {
     pub effective_status: UserBanStatus,
     /// Whether the ban is currently in force.
     pub effective: bool,
-    /// Internal reason recorded by the moderator.
+    /// Reason recorded by the moderator, shown to the banned user.
     pub reason: String,
-    /// Optional reason shown to the banned user.
-    pub public_reason: Option<String>,
     /// Ban start time.
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub starts_at: DateTime<Utc>,
@@ -132,7 +130,6 @@ impl From<UserBanInfo> for AccountUserBanInfo {
             effective_status: value.effective_status,
             effective: value.effective,
             reason: value.reason,
-            public_reason: value.public_reason,
             starts_at: value.starts_at,
             expires_at: value.expires_at,
             revoked_at: value.revoked_at,

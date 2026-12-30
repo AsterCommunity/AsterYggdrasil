@@ -91,7 +91,7 @@ DTO 在：
 - `src/api/dto/admin.rs`
 - `src/api/dto/account.rs`
 
-创建和更新 DTO 使用 `#[serde(deny_unknown_fields)]`。旧的单数 `scope` 字段应该被拒绝。`scopes: []` 应该返回校验错误。
+创建和更新 DTO 使用 `#[serde(deny_unknown_fields)]`。旧的单数 `scope` 字段应该被拒绝，已移除的 `public_reason` 字段也会因未知字段被拒绝。`scopes: []` 应该返回校验错误。`reason` 是用户可见的封禁原因（最多 1000 字符），`admin_note` 仅管理员可见。
 
 管理员响应包含内部字段，例如 `admin_note`、`created_by_user_id`、`revoked_by_user_id`、`revoke_note`。用户自查响应通过 `AccountUserBanInfo` 去掉这些内部字段。
 

@@ -497,7 +497,6 @@
 			"searchPlaceholder": "Search player name or UUID",
 			"owner": "Owner",
 			"model": "Skin model",
-			"uploadableTextures": "Uploadable textures",
 			"updated": "Updated",
 			"emptyTitle": "No Minecraft identities",
 			"emptyDescription": "Player identities created by accounts will be listed here.",

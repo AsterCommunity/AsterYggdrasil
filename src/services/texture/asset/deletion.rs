@@ -17,7 +17,9 @@ use crate::db::repository::{
     wardrobe_item_repo,
 };
 use crate::errors::Result;
-use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
+use crate::runtime::{
+    CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
+};
 use crate::services::commit_effects::CommitEffects;
 use crate::services::texture::shared::is_valid_texture_hash;
 use crate::services::user::{self, ResourceWriter};
@@ -207,9 +209,9 @@ where
 }
 
 /// Removes a texture binding of `texture_type` from the profile after checking
-/// the user's ban status and the profile's `uploadable_textures` allowlist.
-/// Returns the deleted binding, or `None` when the profile has no such
-/// texture. Unreferenced blob storage and caches are cleaned up on deletion.
+/// the user's ban status and the global upload switches. Returns the deleted
+/// binding, or `None` when the profile has no such texture. Unreferenced blob
+/// storage and caches are cleaned up on deletion.
 pub async fn delete_texture<S>(
     state: &S,
     profile: &minecraft_profile::Model,
@@ -218,6 +220,7 @@ pub async fn delete_texture<S>(
 where
     S: CacheRuntimeState
         + DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
         + TextureStorageRuntimeState
         + crate::runtime::MetricsRuntimeState,
 {
@@ -232,7 +235,8 @@ where
         texture_type = ?texture_type,
         "deleting profile texture"
     );
-    ensure_upload_allowed(profile, texture_type)?;
+    let policy = state.runtime_config().yggdrasil();
+    ensure_upload_allowed(&policy, texture_type)?;
     let deleted = unbind_profile_texture(
         state,
         ResourceWriter::Owner,
@@ -260,6 +264,7 @@ pub async fn delete_texture_for_profile<S>(
 where
     S: CacheRuntimeState
         + DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
         + TextureStorageRuntimeState
         + crate::runtime::MetricsRuntimeState,
 {
@@ -270,8 +275,8 @@ where
     }))
 }
 
-/// Deletes a profile texture without enforcing the ban checks and the
-/// `uploadable_textures` allowlist; intended for administrative deletion paths. `staff` must be
+/// Deletes a profile texture without enforcing the ban checks and the global
+/// upload switches; intended for administrative deletion paths. `staff` must be
 /// allowed to manage the profile's owner, judged in the deletion's transaction.
 pub async fn delete_texture_for_profile_unchecked<S>(
     state: &S,

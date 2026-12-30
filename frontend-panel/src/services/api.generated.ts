@@ -3112,9 +3112,7 @@ export interface components {
              * @description Ban record id.
              */
             id: number;
-            /** @description Optional reason shown to the banned user. */
-            public_reason?: string | null;
-            /** @description Internal reason recorded by the moderator. */
+            /** @description Reason recorded by the moderator, shown to the banned user. */
             reason: string;
             /** @description When the ban was revoked; absent while the ban is not revoked. */
             revoked_at?: string | null;
@@ -4259,9 +4257,7 @@ export interface components {
              * @description Optional expiry time; omit for a ban that lasts until revoked.
              */
             expires_at?: string | null;
-            /** @description Optional reason shown to the banned user; up to 1000 characters. */
-            public_reason?: string | null;
-            /** @description Internal reason recorded for moderators; 1-128 characters. */
+            /** @description Reason shown to administrators and the banned user; 1-1000 characters. */
             reason: string;
             /**
              * @description Capability scopes the user loses while the ban is effective; must be
@@ -4410,9 +4406,7 @@ export interface components {
                  * @description Ban record id.
                  */
                 id: number;
-                /** @description Optional reason shown to the banned user. */
-                public_reason?: string | null;
-                /** @description Internal reason recorded by the moderator. */
+                /** @description Reason recorded by the moderator, shown to the banned user. */
                 reason: string;
                 /** @description When the ban was revoked; absent while the ban is not revoked. */
                 revoked_at?: string | null;
@@ -4992,12 +4986,8 @@ export interface components {
                 id: number;
                 /** @description Current player name. */
                 name: string;
-                /** @description Default skin arm model used when no skin texture overrides it. */
-                texture_model: components["schemas"]["MinecraftTextureModel"];
                 /** @description When the profile was last updated (UTC). */
                 updated_at: string;
-                /** @description Comma-separated texture types the profile may upload (skin/cape). */
-                uploadable_textures: string;
                 /**
                  * Format: int64
                  * @description Owning user's row id.
@@ -5489,9 +5479,7 @@ export interface components {
                  * @description Ban record identifier.
                  */
                 id: number;
-                /** @description Reason surfaced to the affected user, if any. */
-                public_reason?: string | null;
-                /** @description Internal justification recorded when the ban was created or updated. */
+                /** @description Reason recorded when the ban was created or updated, shown to the affected user. */
                 reason: string;
                 /** @description Note recorded when the ban was revoked. */
                 revoke_note?: string | null;
@@ -6032,12 +6020,8 @@ export interface components {
             id: number;
             /** @description Current player name. */
             name: string;
-            /** @description Default skin arm model used when no skin texture overrides it. */
-            texture_model: components["schemas"]["MinecraftTextureModel"];
             /** @description When the profile was last updated (UTC). */
             updated_at: string;
-            /** @description Comma-separated texture types the profile may upload (skin/cape). */
-            uploadable_textures: string;
             /**
              * Format: int64
              * @description Owning user's row id.
@@ -6065,12 +6049,8 @@ export interface components {
             name: string;
             /** @description Case-insensitive key of the profile name, unique across profiles. */
             name_key: string;
-            /** @description Arm model skins are rendered with (`default` wide or `slim`). */
-            texture_model: components["schemas"]["MinecraftTextureModel"];
             /** @description When the profile was last modified. */
             updated_at: string;
-            /** @description Comma-separated texture types this profile accepts (default `skin,cape`). */
-            uploadable_textures: string;
             /**
              * Format: int64
              * @description Owning user account.
@@ -7670,9 +7650,7 @@ export interface components {
             admin_note?: string | null;
             /** @description New expiry time, `null` to make the ban permanent, or omit to keep. */
             expires_at?: string | null;
-            /** @description New reason shown to the banned user, `null` to clear, or omit to keep. */
-            public_reason?: string | null;
-            /** @description Replacement internal reason; 1-128 characters when provided. */
+            /** @description Replacement reason; 1-1000 characters when provided. */
             reason?: string | null;
             /** @description Replacement scope set; omitted leaves the scopes unchanged. */
             scopes?: components["schemas"]["PermissionId"][] | null;
@@ -7810,9 +7788,7 @@ export interface components {
              * @description Ban record identifier.
              */
             id: number;
-            /** @description Reason surfaced to the affected user, if any. */
-            public_reason?: string | null;
-            /** @description Internal justification recorded when the ban was created or updated. */
+            /** @description Reason recorded when the ban was created or updated, shown to the affected user. */
             reason: string;
             /** @description Note recorded when the ban was revoked. */
             revoke_note?: string | null;
@@ -9654,12 +9630,8 @@ export interface operations {
                             id: number;
                             /** @description Current player name. */
                             name: string;
-                            /** @description Default skin arm model used when no skin texture overrides it. */
-                            texture_model: components["schemas"]["MinecraftTextureModel"];
                             /** @description When the profile was last updated (UTC). */
                             updated_at: string;
-                            /** @description Comma-separated texture types the profile may upload (skin/cape). */
-                            uploadable_textures: string;
                             /**
                              * Format: int64
                              * @description Owning user's row id.
@@ -9787,12 +9759,8 @@ export interface operations {
                             id: number;
                             /** @description Current player name. */
                             name: string;
-                            /** @description Default skin arm model used when no skin texture overrides it. */
-                            texture_model: components["schemas"]["MinecraftTextureModel"];
                             /** @description When the profile was last updated (UTC). */
                             updated_at: string;
-                            /** @description Comma-separated texture types the profile may upload (skin/cape). */
-                            uploadable_textures: string;
                             /**
                              * Format: int64
                              * @description Owning user's row id.
@@ -12036,9 +12004,7 @@ export interface operations {
                              * @description Ban record identifier.
                              */
                             id: number;
-                            /** @description Reason surfaced to the affected user, if any. */
-                            public_reason?: string | null;
-                            /** @description Internal justification recorded when the ban was created or updated. */
+                            /** @description Reason recorded when the ban was created or updated, shown to the affected user. */
                             reason: string;
                             /** @description Note recorded when the ban was revoked. */
                             revoke_note?: string | null;
@@ -12140,9 +12106,7 @@ export interface operations {
                              * @description Ban record identifier.
                              */
                             id: number;
-                            /** @description Reason surfaced to the affected user, if any. */
-                            public_reason?: string | null;
-                            /** @description Internal justification recorded when the ban was created or updated. */
+                            /** @description Reason recorded when the ban was created or updated, shown to the affected user. */
                             reason: string;
                             /** @description Note recorded when the ban was revoked. */
                             revoke_note?: string | null;
@@ -12332,9 +12296,7 @@ export interface operations {
                              * @description Ban record identifier.
                              */
                             id: number;
-                            /** @description Reason surfaced to the affected user, if any. */
-                            public_reason?: string | null;
-                            /** @description Internal justification recorded when the ban was created or updated. */
+                            /** @description Reason recorded when the ban was created or updated, shown to the affected user. */
                             reason: string;
                             /** @description Note recorded when the ban was revoked. */
                             revoke_note?: string | null;
@@ -13563,9 +13525,7 @@ export interface operations {
                              * @description Ban record identifier.
                              */
                             id: number;
-                            /** @description Reason surfaced to the affected user, if any. */
-                            public_reason?: string | null;
-                            /** @description Internal justification recorded when the ban was created or updated. */
+                            /** @description Reason recorded when the ban was created or updated, shown to the affected user. */
                             reason: string;
                             /** @description Note recorded when the ban was revoked. */
                             revoke_note?: string | null;

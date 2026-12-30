@@ -319,7 +319,7 @@ pub(crate) async fn seed_database(url: &str, user_count: usize) -> DatabaseConne
             format!("X'{key}'")
         };
         db.execute_unprepared_sql(&format!(
-            "INSERT INTO minecraft_profiles (id, user_id, uuid, name, name_key, texture_model, uploadable_textures, created_at, updated_at) VALUES (7, 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'MigratedPlayer', {key}, 'default', 'skin,cape', '{now}', '{now}')"
+            "INSERT INTO minecraft_profiles (id, user_id, uuid, name, name_key, created_at, updated_at) VALUES (7, 1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'MigratedPlayer', {key}, '{now}', '{now}')"
         ), None)
         .await
         .expect("Minecraft profile fixture should insert");

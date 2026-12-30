@@ -1,6 +1,5 @@
 //! Minecraft player profile entity.
 
-use crate::types::yggdrasil::MinecraftTextureModel;
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
 #[cfg(all(debug_assertions, feature = "openapi"))]
@@ -33,10 +32,6 @@ pub struct Model {
     #[sea_orm(unique)]
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub name_key: aster_forge_validation::name_key::NameKey,
-    /// Arm model skins are rendered with (`default` wide or `slim`).
-    pub texture_model: MinecraftTextureModel,
-    /// Comma-separated texture types this profile accepts (default `skin,cape`).
-    pub uploadable_textures: String,
     // TODO(ban-system): profile disabling should be modeled by the future ban system,
     // not by adding a quick disabled flag here. It must define login, join,
     // hasJoined, texture read, and admin policy semantics together.

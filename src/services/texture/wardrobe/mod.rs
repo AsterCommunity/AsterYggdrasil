@@ -366,6 +366,7 @@ pub async fn bind_wardrobe_texture_to_profile<S>(
 where
     S: CacheRuntimeState
         + DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
         + TextureStorageRuntimeState
         + crate::runtime::MetricsRuntimeState,
 {
@@ -382,7 +383,8 @@ where
         texture_type = ?texture_type,
         "binding wardrobe texture to profile"
     );
-    ensure_upload_allowed(profile, texture_type)?;
+    let policy = state.runtime_config().yggdrasil();
+    ensure_upload_allowed(&policy, texture_type)?;
     let Some(wardrobe_texture) = minecraft_texture_repo::find_by_id_for_user(
         state.reader_db(),
         wardrobe_texture_id,

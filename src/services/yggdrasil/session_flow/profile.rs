@@ -1,9 +1,7 @@
 use crate::api::error_code::AsterErrorCode;
 use crate::db::repository::{minecraft_profile_repo, yggdrasil_session_repo};
 use crate::errors::{AsterError, Result};
-use crate::runtime::{
-    CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
-};
+use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
 use crate::services::commit_effects::CommitEffects;
 use crate::services::user::ResourceWriter;
 use crate::services::{texture, user};
@@ -53,10 +51,6 @@ pub struct MinecraftProfileInfo {
     pub uuid: String,
     /// Current player name.
     pub name: String,
-    /// Comma-separated texture types the profile may upload (skin/cape).
-    pub uploadable_textures: String,
-    /// Default skin arm model used when no skin texture overrides it.
-    pub texture_model: aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel,
     /// When the profile was created (UTC).
     #[cfg_attr(all(debug_assertions, feature = "openapi"), schema(value_type = String))]
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -113,8 +107,6 @@ pub fn profile_info(profile: &minecraft_profile::Model) -> MinecraftProfileInfo 
         user_id: profile.user_id,
         uuid: profile.uuid.clone(),
         name: profile.name.clone(),
-        uploadable_textures: profile.uploadable_textures.clone(),
-        texture_model: profile.texture_model,
         created_at: profile.created_at,
         updated_at: profile.updated_at,
     }
@@ -122,15 +114,14 @@ pub fn profile_info(profile: &minecraft_profile::Model) -> MinecraftProfileInfo 
 
 /// Creates a Minecraft profile for the user: name is validated (3-16 ASCII
 /// letters/digits/underscores) and must be unique among live profiles; the
-/// UUID is a fresh random unhyphenated UUID and the texture upload allowlist
-/// comes from the runtime Yggdrasil policy.
+/// UUID is a fresh random unhyphenated UUID.
 pub async fn create_profile<S>(
     state: &S,
     user_id: i64,
     name: &str,
 ) -> Result<minecraft_profile::Model>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::MetricsRuntimeState,
+    S: DatabaseRuntimeState + crate::runtime::MetricsRuntimeState,
 {
     tracing::debug!(user_id, name_len = name.len(), "creating minecraft profile");
     user::ban::ensure_user_not_banned(state, user_id, capability::profile::MANAGE).await?;
@@ -140,7 +131,6 @@ where
             MINECRAFT_PROFILE_NAME_INVALID_MESSAGE,
         ));
     }
-    let policy = state.runtime_config().yggdrasil();
     // Name-uniqueness check and insert share one writer transaction: the
     // unique index is the hard backstop for a concurrent collision, and it
     // surfaces as the friendly "name taken" error instead of a raw DB
@@ -180,8 +170,6 @@ where
                 user_id,
                 &aster_forge_utils::id::new_short_token(),
                 name,
-                aster_yggdrasil_model::types::yggdrasil::MinecraftTextureModel::Default,
-                &policy.uploadable_textures_value(),
                 now,
             )
             .await
@@ -196,7 +184,6 @@ where
         user_id,
         profile_id = profile.id,
         profile_uuid = %profile.uuid,
-        uploadable_textures = %profile.uploadable_textures,
         "created minecraft profile"
     );
     Ok(profile)
@@ -474,7 +461,7 @@ where
 mod tests {
     use super::{ResourceWriter, rename_profile};
     use crate::db::repository::minecraft_profile_repo;
-    use aster_yggdrasil_model::types::{user::UserRole, yggdrasil::MinecraftTextureModel};
+    use aster_yggdrasil_model::types::user::UserRole;
 
     #[tokio::test]
     async fn rename_reports_the_name_it_actually_replaced() {
@@ -494,8 +481,6 @@ mod tests {
             user.id(),
             "33333333333333333333333333333333",
             "NameA",
-            MinecraftTextureModel::Default,
-            "skin,cape",
             now,
         )
         .await

@@ -162,9 +162,9 @@ async fn the_upgrade_fills_every_key_and_the_index_refuses_case_only_duplicates(
             .unwrap()
     );
     let insert = "INSERT INTO minecraft_profiles (id, user_id, uuid, name, name_key, \
-                  texture_model, uploadable_textures, created_at, updated_at) \
-                  VALUES (9, 1, '00000000000000000000000000000009', 'STEVE', ?, 'default', \
-                  'skin,cape', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)";
+                  created_at, updated_at) \
+                  VALUES (9, 1, '00000000000000000000000000000009', 'STEVE', ?, \
+                  CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)";
     let duplicate = execute_with_key(db, insert, Some(key("STEVE")))
         .await
         .expect_err("a case-only duplicate must be refused");

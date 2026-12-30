@@ -66,9 +66,7 @@ const profile = {
 	created_at: "2026-06-15T00:00:00Z",
 	id: 7,
 	name: "AdminOld",
-	texture_model: "default" as const,
 	updated_at: "2026-06-15T00:00:00Z",
-	uploadable_textures: "skin,cape",
 	user_id: 1,
 	uuid: "profile-uuid",
 };
@@ -134,9 +132,11 @@ describe("AdminMinecraftProfilesPage", () => {
 		expect(ownerLink).toHaveAttribute("href", "/app/admin/users/1");
 		expect(screen.getByText("Owner Display")).toBeInTheDocument();
 		expect(screen.getByText("@owner · #1")).toBeInTheDocument();
-		expect(screen.getByText("default")).toBeInTheDocument();
-		expect(screen.getByText("wardrobe.type.skin")).toBeInTheDocument();
-		expect(screen.getByText("wardrobe.type.cape")).toBeInTheDocument();
+		expect(
+			screen.queryByText("admin.minecraftProfilesPage.model"),
+		).not.toBeInTheDocument();
+		expect(screen.queryByText("wardrobe.type.skin")).not.toBeInTheDocument();
+		expect(screen.queryByText("wardrobe.type.cape")).not.toBeInTheDocument();
 	});
 
 	it("loads the bound skin texture into the identity avatar", async () => {
@@ -166,6 +166,17 @@ describe("AdminMinecraftProfilesPage", () => {
 		await screen.findByText("AdminOld");
 
 		fireEvent.click(screen.getByText("AdminOld"));
+
+		expect(await screen.findByText("profile detail page")).toBeInTheDocument();
+	});
+
+	it("opens the identity detail page from the row action", async () => {
+		renderPage();
+		await screen.findByText("AdminOld");
+
+		fireEvent.click(
+			screen.getByRole("button", { name: "admin.minecraftProfilesPage.open" }),
+		);
 
 		expect(await screen.findByText("profile detail page")).toBeInTheDocument();
 	});

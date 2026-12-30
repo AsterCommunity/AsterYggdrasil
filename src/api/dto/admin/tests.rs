@@ -142,27 +142,23 @@ fn concrete_provider_update_values_deserialize_as_value() {
 #[test]
 fn empty_user_ban_update_leaves_every_patch_field_absent() {
     let req: UpdateUserBanReq = serde_json::from_value(json!({})).unwrap();
-    assert_eq!(req.public_reason, NullablePatch::Absent);
     assert_eq!(req.admin_note, NullablePatch::Absent);
     assert_eq!(req.expires_at, NullablePatch::Absent);
 }
 
 #[test]
 fn explicit_null_user_ban_update_clears_every_patch_field() {
-    // `public_reason`/`admin_note` cover the `String` shape and `expires_at`
-    // the `DateTime<Utc>` shape. The bare shape carries its own default: a
+    // `admin_note` covers the `String` shape and `expires_at` the
+    // `DateTime<Utc>` shape. The bare shape carries its own default: a
     // forgotten `#[serde(default)]` fails loudly on `{}` instead of silently
     // changing what an explicit `null` means.
     let req: UpdateUserBanReq = serde_json::from_value(json!({
-        "public_reason": null,
         "admin_note": null,
         "expires_at": null,
     }))
     .unwrap();
-    assert_eq!(req.public_reason, NullablePatch::Null);
     assert_eq!(req.admin_note, NullablePatch::Null);
     assert_eq!(req.expires_at, NullablePatch::Null);
-    assert!(req.public_reason.is_present());
     assert!(req.admin_note.is_present());
     assert!(req.expires_at.is_present());
 }
@@ -170,18 +166,22 @@ fn explicit_null_user_ban_update_clears_every_patch_field() {
 #[test]
 fn concrete_user_ban_update_values_deserialize_as_value() {
     let req: UpdateUserBanReq = serde_json::from_value(json!({
-        "public_reason": "shown to the user",
         "admin_note": "internal",
         "expires_at": "2030-01-01T00:00:00Z",
     }))
     .unwrap();
-    assert_eq!(
-        req.public_reason,
-        NullablePatch::Value("shown to the user".to_string())
-    );
     assert_eq!(req.admin_note, NullablePatch::Value("internal".to_string()));
     assert_eq!(
         req.expires_at,
         NullablePatch::Value(Utc.with_ymd_and_hms(2030, 1, 1, 0, 0, 0).unwrap())
     );
+}
+
+#[test]
+fn user_ban_update_rejects_the_removed_public_reason_field() {
+    let error = serde_json::from_value::<UpdateUserBanReq>(json!({
+        "public_reason": "removed",
+    }))
+    .expect_err("public_reason is no longer accepted");
+    assert!(error.to_string().contains("public_reason"), "{error}");
 }

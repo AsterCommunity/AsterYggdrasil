@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **破坏性：能力封禁原因简化** —— 管理端创建/更新请求、管理端与用户自查响应、审计详情和 `user_bans` 表移除 `public_reason`；`reason` 现在是唯一对用户可见的封禁原因，长度上限从 128 放宽到 1000 字符，`admin_note` 仍仅管理员可见。迁移 `m20261230_000003_user_ban_reason_text` 删除 `public_reason` 并把 `reason` 扩到 1000 字符（不可逆）。封禁弹窗只保留原因和管理备注，用户端直接展示 `reason`。
+- **破坏性：profile 行不再保存材质上传元数据** —— `minecraft_profiles.texture_model` 与 `minecraft_profiles.uploadable_textures` 从表、实体和管理端 profile API 中移除。Yggdrasil `uploadableTextures` 与材质上传校验现在实时读取全局 `yggdrasil_allow_skin_upload` / `yggdrasil_allow_cape_upload` 开关，profile properties 缓存指纹包含这两个开关，切换后已有 profile 立即生效。迁移 `m20261230_000004_drop_profile_texture_model` 删除两列（可按旧默认值恢复）。管理端玩家身份列表移除皮肤模型和可上传材质列，并新增操作列。
+- **管理端列表操作列统一** —— 用户组列表改用与用户列表一致的图标操作按钮加 tooltip，Minecraft 玩家身份列表新增同样的右对齐操作列打开详情。材质库的快速操作保留带文字按钮，因为这些操作没有可互换的图标。
 - **前端测试体系加固** —— 面板补齐管理端、账户、认证、公共页、外壳、路由、hook、service 与 store 的单元与组件边界测试，并新增覆盖公共材质库、账户设置、管理流程与路由守卫的 Playwright e2e 用例：语句覆盖率 77.85% → 92.72%，分支 73.23% → 87.77%，函数 73.66% → 91.86%，行 79.23% → 94.14%（227 个文件 / 1784 个用例）。协议路由守卫的 allowlist 明确登记 Yggdrasil 协议客户端及其 URL 构造测试，面板测试夹具改用站点路由。(#390)
 - **公开页与登录页首屏不再等待启动请求** —— 应用级的配置、主题、初始化状态与认证引导从模块顶层移入渲染后 effect，公开首页与未登录的认证入口路由首屏不再等待 `/auth/me` 或被 `/auth/check` 阻塞；依赖会话的路由（受保护页与外部登录绑定页）在进入时自行补全状态，`InitializedGate` 改为异步检查初始化状态，而不是占住首屏。入口静态依赖图不再包含延后加载的配置、主题、公共外壳、错误页与应用外壳模块；`index.html` 按主题预加载对应的 wordmark（模板渲染时丢弃空的 preload 标签），启动审计预算收紧到入口 20/7 KiB、登录 12/5 KiB，并移除未使用的 `asteryggdrasil-version` meta 标签及 `%ASTERYGGDRASIL_VERSION%` 替换。入口 chunk 从 37.60 KiB 原始 / 10.56 KiB gzip 降到 16.78 KiB 原始 / 5.27 KiB gzip（静态依赖图 38 → 26 个文件）。(#376)
 - **前端统一的防抖、请求取消与资源缓存** —— 前端读取路径现在走统一请求层：共享防抖工具（`createDebouncedTask`、`useDebouncedValue`、`useDebouncedQueryDraft`）取代各页面自带的定时器；`AbortSignal` 贯穿 service 读取，被新请求覆盖或组件卸载后的请求会被取消，取消不再触发 toast 或重试；`ResourceCache` / `useResourceQuery` 层为账户、玩家身份、材质衣柜、公共材质库、管理端列表与详情、lookup、标签和配置读取提供 TTL、LRU 容量上限、并发 in-flight 请求合并、消费者级取消、强制刷新和精准失效。认证与外部登录缓存迁移到按会话隔离的内存缓存，变更后精准失效，旧的 `ttlPromiseCache` 已删除。(#367)
@@ -36,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **管理端详情页的进入动画只在打开页面时播放** —— 在 `/app/admin/users/:id` 保存资料或注销会话，以及刷新 `/app/admin/texture-library/:textureId` 时，不再重新挂载已显示的区块并重播进入动画；原地刷新会保留当前内容，材质详情刷新失败时也保留已加载的详情，不再退回到“不可用”状态。
 - **验证码预览首帧进入加载状态** —— `CaptchaPreviewPanel` 不再在挂载 effect 发起请求前的首帧渲染“验证码不可用”兜底；初始状态改为加载中，请求完成前始终显示骨架。 (#392)
 - **外部登录绑定列表使用安全归一化后的 provider 图标** —— 账户安全区现在通过共享的 `normalizeExternalAuthIconUrl` 校验 `provider_icon_url`，URL 非法或图片加载失败时回退到 provider kind 默认图标，与登录页和管理端保持一致。 (#392)
 - **带方括号的 IPv6 回环地址不再触发 HTTP 警告** —— `InitPage` 在处理 `URL.hostname` 返回的 `[::1]` 时去掉方括号，`http://[::1]:port` 现在按本地来源对待，不再误报为远程不安全 HTTP。 (#392)

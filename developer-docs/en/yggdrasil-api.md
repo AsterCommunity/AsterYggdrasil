@@ -260,7 +260,7 @@ Decoded `textures` property `value` JSON:
 
 If a profile has no bound skin, the current implementation adds an embedded default skin. The default model is selected stably from the profile UUID low bit: even uses Steve/default, odd uses Alex/slim. Default skins are also served through `/api/yggdrasil/textures/{hash}`.
 
-`uploadableTextures.value` comes from the profile's upload capability state, for example `skin,cape`, `skin`, or `cape`. It tells authlib-injector clients which texture types can be uploaded for that profile through protocol endpoints.
+`uploadableTextures.value` is generated live from the global upload switches (`yggdrasil_allow_skin_upload`, `yggdrasil_allow_cape_upload`), for example `skin,cape`, `skin`, or `cape`; it is not stored on the profile row. Existing profiles follow switch changes too, and the profile-properties cache fingerprint includes both switches. It tells authlib-injector clients which texture types can be uploaded for that profile through protocol endpoints.
 
 ### Authserver Request/Response Fields
 
@@ -389,8 +389,8 @@ All keys belong to the three yggdrasil categories (`yggdrasil.metadata`, `yggdra
 | `yggdrasil_server_name` | metadata `meta.serverName`. |
 | `yggdrasil_implementation_name` | metadata `meta.implementationName`, default `AsterYggdrasil`. |
 | `yggdrasil_allow_profile_name_login` | Enables profile-name login and drives `feature.non_email_login`. |
-| `yggdrasil_allow_skin_upload` | Controls Yggdrasil skin upload and affects the `uploadableTextures` property. |
-| `yggdrasil_allow_cape_upload` | Controls Yggdrasil cape upload and affects the `uploadableTextures` property. |
+| `yggdrasil_allow_skin_upload` | Controls Yggdrasil skin upload and live-determines the `uploadableTextures` property. |
+| `yggdrasil_allow_cape_upload` | Controls Yggdrasil cape upload and live-determines the `uploadableTextures` property. |
 | `yggdrasil_enable_profile_key` | Enables `/minecraftservices/player/certificates` and declares `feature.enable_profile_key`. |
 | `yggdrasil_enable_mojang_anti_features` | Enables `/minecraftservices/privileges`, `/player/attributes`, `/privacy/blocklist`, and declares `feature.enable_mojang_anti_features`. |
 | `yggdrasil_token_ttl_days` | Yggdrasil access token lifetime. |

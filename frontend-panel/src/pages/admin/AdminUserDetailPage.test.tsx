@@ -1,4 +1,11 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
@@ -93,6 +100,73 @@ describe("AdminUserDetailPage", () => {
 			total: 0,
 		});
 		adminUserGroupServiceMock.list.mockResolvedValue([createUserGroup()]);
+	});
+
+	it("does not remount detail sections or replay the reveal animation after a save", async () => {
+		useAuthStore.setState({ user: createAuthUser({ role: "admin" }) });
+		adminUserServiceMock.update.mockResolvedValue(
+			createAdminUser({
+				...user,
+				username: "esap_next",
+				email: "esap_next@example.com",
+			}),
+		);
+		const { container } = renderPage();
+
+		const usernameInput = await screen.findByDisplayValue("esap");
+		const aside = container.querySelector("aside");
+		expect(aside).toHaveClass("animate-in");
+		expect(adminUserServiceMock.listBans).toHaveBeenCalledTimes(1);
+
+		fireEvent.change(usernameInput, { target: { value: "esap_next" } });
+		fireEvent.click(screen.getAllByRole("button", { name: "保存更改" })[0]);
+
+		expect(await screen.findByText("@esap_next")).toBeInTheDocument();
+		expect(container.querySelector("aside")).toBe(aside);
+		expect(adminUserServiceMock.listBans).toHaveBeenCalledTimes(1);
+	});
+
+	it("keeps the detail panel mounted while sessions are revoked and reloaded", async () => {
+		useAuthStore.setState({ user: createAuthUser({ role: "admin" }) });
+		let resolveReload!: (value: ReturnType<typeof createAdminUser>) => void;
+		const reloadPromise = new Promise<ReturnType<typeof createAdminUser>>(
+			(resolve) => {
+				resolveReload = resolve;
+			},
+		);
+		adminUserServiceMock.get
+			.mockResolvedValueOnce(user)
+			.mockReturnValueOnce(reloadPromise);
+		const { container } = renderPage();
+
+		await screen.findByDisplayValue("esap");
+		const aside = container.querySelector("aside");
+		expect(aside).toHaveClass("animate-in");
+		expect(adminUserServiceMock.listBans).toHaveBeenCalledTimes(1);
+
+		const revoke = screen.getByRole("button", { name: "注销会话" });
+		fireEvent.click(revoke);
+
+		expect(revoke).toBeDisabled();
+		await waitFor(() => {
+			expect(adminUserServiceMock.get).toHaveBeenCalledTimes(2);
+		});
+		expect(container.querySelector("aside")).toBe(aside);
+
+		await act(async () => {
+			resolveReload(
+				createAdminUser({
+					...user,
+					session_version: user.session_version + 1,
+				}),
+			);
+			await reloadPromise;
+		});
+		await waitFor(() => {
+			expect(screen.getByRole("button", { name: "注销会话" })).toBeEnabled();
+		});
+		expect(container.querySelector("aside")).toBe(aside);
+		expect(adminUserServiceMock.listBans).toHaveBeenCalledTimes(1);
 	});
 
 	it("uses the account display name in the page title", async () => {

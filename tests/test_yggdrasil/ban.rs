@@ -38,7 +38,6 @@ async fn user_ban_yggdrasil_join_scope_blocks_join_without_invalidating_login() 
         .set_json(serde_json::json!({
             "scopes": ["com.astercosm.yggdrasil.capability.yggdrasil.join"],
             "reason": "join policy violation",
-            "public_reason": "join disabled by moderation"
         }))
         .to_request();
     let resp = test::call_service(&app, req).await;
@@ -134,7 +133,6 @@ async fn user_ban_texture_upload_scope_blocks_wardrobe_upload_before_temp_or_rec
         .set_json(serde_json::json!({
             "scopes": ["com.astercosm.yggdrasil.capability.texture.upload"],
             "reason": "upload policy violation",
-            "public_reason": "texture upload disabled by moderation"
         }))
         .to_request();
     let resp = test::call_service(&app, req).await;

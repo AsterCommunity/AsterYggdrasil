@@ -22,8 +22,6 @@ pub struct Model {
     pub status: UserBanStatus,
     /// Reason recorded when the ban was issued.
     pub reason: String,
-    /// Reason intended to be shown to the banned player.
-    pub public_reason: Option<String>,
     /// Operator-only note about the ban.
     pub admin_note: Option<String>,
     /// Admin who issued the ban; cleared when that admin is deleted.

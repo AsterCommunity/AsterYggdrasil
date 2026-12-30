@@ -25,7 +25,7 @@ use aster_yggdrasil_model::types::{
     user::UserBanEventType, user::UserBanScopes, user::UserBanScopesError, user::UserBanStatus,
 };
 
-const REASON_MAX_CHARS: usize = 128;
+const REASON_MAX_CHARS: usize = 1000;
 const NOTE_MAX_CHARS: usize = 1000;
 
 #[derive(Debug, Clone)]
@@ -36,10 +36,8 @@ pub struct CreateUserBanInput {
     /// Capability scopes the ban applies to; must be non-empty and must not
     /// overlap any other effective ban on the same user.
     pub scopes: Vec<PermissionId>,
-    /// Internal justification recorded in the audit trail (1-128 chars).
+    /// Reason shown to administrators and the affected user (1-1000 chars).
     pub reason: String,
-    /// Optional reason shown to the affected user.
-    pub public_reason: Option<String>,
     /// Optional note visible only to administrators.
     pub admin_note: Option<String>,
     /// Ban start time; defaults to the current time when omitted.
@@ -53,10 +51,8 @@ pub struct CreateUserBanInput {
 pub struct UpdateUserBanInput {
     /// Replacement scope set applied wholesale when provided.
     pub scopes: Option<Vec<PermissionId>>,
-    /// Replacement internal reason.
+    /// Replacement reason.
     pub reason: Option<String>,
-    /// Nullable patch for the user-facing reason.
-    pub public_reason: NullablePatch<String>,
     /// Nullable patch for the administrator note.
     pub admin_note: NullablePatch<String>,
     /// Replacement start time.
@@ -99,10 +95,8 @@ pub struct UserBanInfo {
     pub effective_status: UserBanStatus,
     /// Whether the ban currently blocks the user's scopes.
     pub effective: bool,
-    /// Internal justification recorded when the ban was created or updated.
+    /// Reason recorded when the ban was created or updated, shown to the affected user.
     pub reason: String,
-    /// Reason surfaced to the affected user, if any.
-    pub public_reason: Option<String>,
     /// Administrator-only note, if any.
     pub admin_note: Option<String>,
     /// Administrator who created the ban, when known.
@@ -308,12 +302,6 @@ where
         AsterErrorCode::UserBanReasonInvalid,
         "ban reason",
     )?;
-    let public_reason = normalize_optional_text(
-        input.public_reason,
-        NOTE_MAX_CHARS,
-        AsterErrorCode::UserBanReasonInvalid,
-        "public ban reason",
-    )?;
     let admin_note = normalize_optional_text(
         input.admin_note,
         NOTE_MAX_CHARS,
@@ -380,7 +368,6 @@ where
                     user_id: input.target_user_id,
                     scopes: UserBanScopes::new(scopes.clone()).map_err(scope_error)?,
                     reason,
-                    public_reason,
                     admin_note,
                     created_by_user_id: actor_user_id,
                     starts_at,
@@ -498,12 +485,6 @@ where
                     )
                 })
                 .transpose()?;
-            let public_reason = normalize_nullable_text_patch(
-                input.public_reason,
-                NOTE_MAX_CHARS,
-                AsterErrorCode::UserBanReasonInvalid,
-                "public ban reason",
-            )?;
             let admin_note = normalize_nullable_text_patch(
                 input.admin_note,
                 NOTE_MAX_CHARS,
@@ -520,7 +501,6 @@ where
                 user_ban_repo::UpdateUserBan {
                     scopes: (next_scopes != previous_scopes).then_some(next_scopes_value),
                     reason,
-                    public_reason,
                     admin_note,
                     starts_at: input.starts_at,
                     expires_at: (next_expires_at != previous_expires_at).then_some(next_expires_at),
@@ -798,7 +778,6 @@ fn ban_info_at(ban: &user_ban::Model, now: DateTime<Utc>) -> UserBanInfo {
         effective_status,
         effective,
         reason: ban.reason.clone(),
-        public_reason: ban.public_reason.clone(),
         admin_note: ban.admin_note.clone(),
         created_by_user_id: ban.created_by_user_id,
         starts_at: ban.starts_at,

@@ -165,18 +165,17 @@ fn profile_properties_group(profile_id: i64) -> CacheGroup {
     CacheGroup::new(PROFILE_PROPERTIES_GROUP).child(profile_id)
 }
 
-/// The entry within the profile's group: the profile's version, the signing choice, its
-/// uploadable textures and the policy that shapes the properties.
+/// The entry within the profile's group: the profile's version, the signing choice and the
+/// policy that shapes the properties (including its upload switches).
 fn profile_properties_leaf<S>(state: &S, profile: &minecraft_profile::Model, signed: bool) -> String
 where
     S: RuntimeConfigRuntimeState,
 {
     let policy = state.runtime_config().yggdrasil();
     format!(
-        "{}:{}:{}:{}",
+        "{}:{}:{}",
         profile.updated_at.timestamp_millis(),
         signed,
-        aster_forge_crypto::sha256_hex(profile.uploadable_textures.as_bytes()),
         yggdrasil_policy_fingerprint(&policy)
     )
 }
@@ -184,6 +183,8 @@ where
 fn yggdrasil_policy_fingerprint(policy: &RuntimeYggdrasilPolicy) -> String {
     #[derive(Serialize)]
     struct Fingerprint<'a> {
+        allow_skin_upload: bool,
+        allow_cape_upload: bool,
         public_base_urls: &'a [String],
         texture_public_base_url: &'a Option<String>,
         signature_public_key_hash: String,
@@ -191,6 +192,8 @@ fn yggdrasil_policy_fingerprint(policy: &RuntimeYggdrasilPolicy) -> String {
     }
 
     let payload = serde_json::to_vec(&Fingerprint {
+        allow_skin_upload: policy.allow_skin_upload,
+        allow_cape_upload: policy.allow_cape_upload,
         public_base_urls: &policy.public_base_urls,
         texture_public_base_url: &policy.texture_public_base_url,
         signature_public_key_hash: aster_forge_crypto::sha256_hex(

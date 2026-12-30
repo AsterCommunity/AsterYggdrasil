@@ -51,7 +51,6 @@ type BanDialogState =
 type BanFormState = {
 	adminNote: string;
 	expiresAt: string;
-	publicReason: string;
 	reason: string;
 	scopes: PermissionId[];
 	startsAt: string;
@@ -67,7 +66,6 @@ function createBanFormState(ban?: UserBanInfo): BanFormState {
 	return {
 		adminNote: ban?.admin_note ?? "",
 		expiresAt: toDateTimeLocal(ban?.expires_at),
-		publicReason: ban?.public_reason ?? "",
 		reason: ban?.reason ?? "",
 		scopes: ban?.scopes?.length
 			? [...ban.scopes]
@@ -172,7 +170,6 @@ export function UserDetailBanSection({ userId }: { userId: number }) {
 				const payload: CreateUserBanRequest = {
 					admin_note: normalizeOptionalText(form.adminNote),
 					expires_at: expiresAt,
-					public_reason: normalizeOptionalText(form.publicReason),
 					reason,
 					scopes: form.scopes,
 					starts_at: startsAt,
@@ -183,7 +180,6 @@ export function UserDetailBanSection({ userId }: { userId: number }) {
 				const payload: UpdateUserBanRequest = {
 					admin_note: normalizeOptionalText(form.adminNote),
 					expires_at: expiresAt,
-					public_reason: normalizeOptionalText(form.publicReason),
 					reason,
 					scopes: form.scopes,
 					starts_at: startsAt ?? undefined,
@@ -349,11 +345,6 @@ function BanRow({
 			</div>
 			<div className="min-w-0">
 				<p className="truncate text-sm">{ban.reason}</p>
-				{ban.public_reason ? (
-					<p className="mt-1 line-clamp-2 text-muted-foreground text-xs">
-						{ban.public_reason}
-					</p>
-				) : null}
 			</div>
 			<div className="grid gap-1 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-1">
 				<div>
@@ -498,10 +489,10 @@ function BanFormDialog({
 							<Label htmlFor="user-ban-reason">
 								{t("admin.users.bans.reasonLabel")}
 							</Label>
-							<Input
+							<Textarea
 								id="user-ban-reason"
 								value={form.reason}
-								maxLength={128}
+								maxLength={1000}
 								disabled={submitting}
 								onChange={(event) =>
 									onFormChange({ ...form, reason: event.currentTarget.value })
@@ -542,23 +533,6 @@ function BanFormDialog({
 								}
 							/>
 						</div>
-					</div>
-					<div className="grid gap-2">
-						<Label htmlFor="user-ban-public-reason">
-							{t("admin.users.bans.publicReasonLabel")}
-						</Label>
-						<Textarea
-							id="user-ban-public-reason"
-							value={form.publicReason}
-							maxLength={1000}
-							disabled={submitting}
-							onChange={(event) =>
-								onFormChange({
-									...form,
-									publicReason: event.currentTarget.value,
-								})
-							}
-						/>
 					</div>
 					<div className="grid gap-2">
 						<Label htmlFor="user-ban-admin-note">

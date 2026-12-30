@@ -50,7 +50,6 @@ export function CapabilityRestrictionAlert({
 					</p>
 					<div className="mt-3 grid gap-2">
 						{bans.map((ban) => {
-							const reason = ban.public_reason || ban.reason;
 							return (
 								<div key={ban.id} className="rounded-xl bg-card/80 px-3 py-2.5">
 									<div className="flex flex-wrap items-center gap-1.5">
@@ -72,7 +71,7 @@ export function CapabilityRestrictionAlert({
 										})}
 									</div>
 									<div className="mt-1.5 text-xs leading-5 text-muted-foreground">
-										{reason}
+										{ban.reason}
 									</div>
 									<DateTimeText
 										value={ban.starts_at}

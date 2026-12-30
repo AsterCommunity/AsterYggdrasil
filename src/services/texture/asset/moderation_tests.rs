@@ -414,8 +414,6 @@ async fn accepting_inherited_report_without_round_releases_bindings() {
         owner,
         "33333333333333333333333333333333",
         "Roundless",
-        MinecraftTextureModel::Default,
-        "skin,cape",
         now,
     )
     .await

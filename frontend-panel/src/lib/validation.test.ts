@@ -147,5 +147,22 @@ describe("validation schemas", () => {
 			scopes: [],
 		});
 		expect(emptyScopes.success).toBe(false);
+
+		const maxReason = banFormSchema.safeParse({
+			reason: "a".repeat(1000),
+			scopes: ["scope.a"],
+		});
+		expect(maxReason.success).toBe(true);
+
+		const tooLong = banFormSchema.safeParse({
+			reason: "a".repeat(1001),
+			scopes: ["scope.a"],
+		});
+		expect(tooLong.success).toBe(false);
+		if (!tooLong.success) {
+			expect(tooLong.error.issues[0]?.message).toBe(
+				"admin.users.bans.reasonTooLong",
+			);
+		}
 	});
 });

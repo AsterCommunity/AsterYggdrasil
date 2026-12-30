@@ -546,17 +546,55 @@ async fn yggdrasil_texture_upload_rejects_auth_profile_and_multipart_edges() {
 #[actix_web::test]
 async fn yggdrasil_texture_upload_obeys_runtime_upload_switches() {
     let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let access = setup_admin!(app);
+    let profile_id = create_profile!(&app, &access, "NoUpload");
+    let login = ygg_login!(&app, "admin@example.com", "no-upload-client");
+
+    async fn uploadable_property<S, B>(app: &S, profile_id: &str) -> Option<String>
+    where
+        S: actix_web::dev::Service<
+                actix_http::Request,
+                Response = actix_web::dev::ServiceResponse<B>,
+                Error = actix_web::Error,
+            >,
+        B: actix_web::body::MessageBody,
+    {
+        let req = crate::common::request::get()
+            .uri(&format!(
+                "/api/yggdrasil/sessionserver/session/minecraft/profile/{profile_id}"
+            ))
+            .to_request();
+        let resp = test::call_service(app, req).await;
+        assert_eq!(resp.status(), 200);
+        let body: Value = test::read_body_json(resp).await;
+        body["properties"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|property| property["name"] == "uploadableTextures")
+            .and_then(|property| property["value"].as_str())
+            .map(str::to_owned)
+    }
+
+    assert_eq!(
+        uploadable_property(&app, profile_id.as_str())
+            .await
+            .as_deref(),
+        Some("skin,cape")
+    );
     common::store_setting(
         &state,
         aster_yggdrasil::config::yggdrasil::YGGDRASIL_ALLOW_SKIN_UPLOAD.key(),
         "false",
     )
     .await;
-
-    let app = create_test_app!(state);
-    let access = setup_admin!(app);
-    let profile_id = create_profile!(&app, &access, "NoUpload");
-    let login = ygg_login!(&app, "admin@example.com", "no-upload-client");
+    assert_eq!(
+        uploadable_property(&app, profile_id.as_str())
+            .await
+            .as_deref(),
+        Some("cape")
+    );
 
     let (content_type, body) = texture_multipart_body(None, &png_texture(64, 64));
     let req = crate::common::request::put()
@@ -575,6 +613,14 @@ async fn yggdrasil_texture_upload_obeys_runtime_upload_switches() {
         "Texture upload is disabled",
     )
     .await;
+
+    common::store_setting(
+        &state,
+        aster_yggdrasil::config::yggdrasil::YGGDRASIL_ALLOW_CAPE_UPLOAD.key(),
+        "false",
+    )
+    .await;
+    assert_eq!(uploadable_property(&app, profile_id.as_str()).await, None);
 }
 
 #[actix_web::test]

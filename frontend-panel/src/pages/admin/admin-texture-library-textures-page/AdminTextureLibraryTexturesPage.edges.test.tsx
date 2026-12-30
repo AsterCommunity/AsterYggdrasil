@@ -709,6 +709,60 @@ describe("AdminTextureLibraryTexturesPage edge flows", () => {
 			expect(adminTextureLibraryServiceMock.getTexture).not.toHaveBeenCalled();
 		});
 
+		it("keeps the detail reveal mounted while refreshing the same texture", async () => {
+			const refresh = deferred<ReturnType<typeof texture>>();
+			adminTextureLibraryServiceMock.getTexture
+				.mockResolvedValueOnce(texture({ display_name: "Detail Skin" }))
+				.mockReturnValueOnce(refresh.promise);
+			const { container } = renderDetailPage("12");
+			expect(
+				await screen.findByRole("heading", { level: 1, name: "Detail Skin" }),
+			).toBeInTheDocument();
+			const aside = container.querySelector("aside");
+			expect(aside).toHaveClass("animate-in");
+
+			fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
+
+			expect(
+				screen.getByRole("heading", { level: 1, name: "Detail Skin" }),
+			).toBeInTheDocument();
+			expect(container.querySelector("aside")).toBe(aside);
+
+			await act(async () => {
+				refresh.resolve(texture({ display_name: "Refreshed Skin" }));
+				await refresh.promise;
+			});
+			expect(
+				await screen.findByRole("heading", {
+					level: 1,
+					name: "Refreshed Skin",
+				}),
+			).toBeInTheDocument();
+			expect(container.querySelector("aside")).toBe(aside);
+		});
+
+		it("keeps the loaded detail when a refresh fails", async () => {
+			adminTextureLibraryServiceMock.getTexture
+				.mockResolvedValueOnce(texture({ display_name: "Detail Skin" }))
+				.mockRejectedValueOnce(new Error("refresh failed"));
+			renderDetailPage("12");
+			expect(
+				await screen.findByRole("heading", { level: 1, name: "Detail Skin" }),
+			).toBeInTheDocument();
+
+			fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
+
+			await waitFor(() => {
+				expect(toastMock.error).toHaveBeenCalledWith("refresh failed");
+			});
+			expect(
+				screen.getByRole("heading", { level: 1, name: "Detail Skin" }),
+			).toBeInTheDocument();
+			expect(
+				screen.queryByText("admin.textureLibraryDetailPage.notFoundTitle"),
+			).not.toBeInTheDocument();
+		});
+
 		it("shows the unavailable state on a load error and retries on refresh", async () => {
 			adminTextureLibraryServiceMock.getTexture.mockRejectedValueOnce(
 				new Error("detail failed"),
@@ -767,6 +821,56 @@ describe("AdminTextureLibraryTexturesPage edge flows", () => {
 				await pending.promise;
 			});
 			expect(toastMock.error).not.toHaveBeenCalled();
+		});
+
+		it("shows the loading skeleton instead of the previous texture when switching ids", async () => {
+			const second = deferred<ReturnType<typeof texture>>();
+			adminTextureLibraryServiceMock.getTexture.mockImplementation(
+				(id: number) =>
+					id === 12
+						? Promise.resolve(texture({ display_name: "Old Skin", id: 12 }))
+						: second.promise,
+			);
+			render(
+				<MemoryRouter initialEntries={["/app/admin/texture-library/12"]}>
+					<DetailNavProbe />
+					<Routes>
+						<Route
+							path="/app/admin/texture-library/:textureId"
+							element={<AdminTextureLibraryTexturesPage mode="detail" />}
+						/>
+					</Routes>
+				</MemoryRouter>,
+			);
+
+			expect(
+				await screen.findByRole("heading", { level: 1, name: "Old Skin" }),
+			).toBeInTheDocument();
+			fireEvent.click(screen.getByRole("button", { name: "go to 13" }));
+			await waitFor(() => {
+				expect(adminTextureLibraryServiceMock.getTexture).toHaveBeenCalledWith(
+					13,
+					expect.any(AbortSignal),
+				);
+			});
+
+			expect(
+				screen.queryByRole("heading", { level: 1, name: "Old Skin" }),
+			).not.toBeInTheDocument();
+			expect(
+				screen.queryByRole("heading", {
+					level: 1,
+					name: "admin.textureLibraryDetailPage.title",
+				}),
+			).toBeInTheDocument();
+
+			await act(async () => {
+				second.resolve(texture({ display_name: "New Skin", id: 13 }));
+				await second.promise;
+			});
+			expect(
+				await screen.findByRole("heading", { level: 1, name: "New Skin" }),
+			).toBeInTheDocument();
 		});
 
 		it("discards a stale detail response after navigating to another texture", async () => {

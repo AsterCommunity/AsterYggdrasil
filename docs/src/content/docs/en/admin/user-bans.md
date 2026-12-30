@@ -54,8 +54,8 @@ To create a ban:
 
 1. Open the user's detail page and go to the capability ban section
 2. Create a ban and select one or more scopes
-3. Fill the internal reason
-4. Optionally set a user-visible reason, start time, expiration time, and internal note
+3. Fill the ban reason (shown to the user, up to 1000 characters)
+4. Optionally set a start time, expiration time, and internal note
 5. Save
 
 An empty start time means the ban starts immediately. An empty expiration time means no scheduled expiration. Expiration must be later than the start time.
@@ -66,7 +66,7 @@ The same user cannot have two currently effective bans covering the same scope. 
 
 Only currently effective bans can be updated or revoked. Expired and revoked records remain as history and should not be edited.
 
-Updating can change scopes, reason, user-visible reason, internal note, and time range. Revoking can include a revoke note. Create, update, and revoke actions are audited, and the event list keeps previous and next scopes, status, and expiration values.
+Updating can change scopes, reason, internal note, and time range. Revoking can include a revoke note. Create, update, and revoke actions are audited, and the event list keeps previous and next scopes, status, and expiration values.
 
 ## What Users See
 
@@ -77,7 +77,7 @@ Users can see:
 - Restricted scopes.
 - Current status.
 - Start and expiration time.
-- User-visible reason; if it is empty, the ban reason is shown.
+- The ban reason.
 
 Users cannot see internal admin notes, operator ids, revoke notes, or other internal fields.
 
@@ -93,7 +93,7 @@ Common troubleshooting order:
 
 1. Whether the ban's current status is effective, revoked, or expired
 2. The previous and next scopes, status, and expiration values in the ban history
-3. Whether a user-visible reason was filled in — without one, users see the internal ban reason
+3. Whether the ban reason is accurate — that is what the user sees
 4. Where the failure is reported: site APIs blocked by a ban answer `403`, while Yggdrasil endpoints answer with the protocol error body only
 
 When a user says "I cannot upload textures" but the ban list is empty, first confirm they are signed into the same account, then check whether the failing action falls under a restricted scope — wardrobe uploads and direct Yggdrasil uploads are both governed by `texture_upload`.
@@ -130,7 +130,7 @@ Yggdrasil protocol endpoints still return protocol-compatible error bodies and d
 ## Before Production
 
 - Operators need the `users` scope to manage capability bans.
-- Fill a user-visible reason when the user should know what to fix.
+- Fill a clear reason when the user should know what to fix.
 - Do not use capability bans as a replacement for account disabling.
 - When testing `texture_upload`, confirm the request fails before uploaded files are written.
 - Confirm the user account page does not show revoked records by default.

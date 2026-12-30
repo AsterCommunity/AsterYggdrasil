@@ -11,7 +11,6 @@ use crate::{
 use actix_web::{http::header, test};
 use aster_forge_crypto::sha256_hex;
 use aster_yggdrasil::db::repository::minecraft_profile_repo;
-use aster_yggdrasil::types::yggdrasil::MinecraftTextureModel;
 use serde_json::Value;
 
 #[actix_web::test]
@@ -30,8 +29,6 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
         admin.id(),
         "00000000000000000000000000000000",
         "DefaultSteve",
-        MinecraftTextureModel::Default,
-        "skin,cape",
         now,
     )
     .await
@@ -41,8 +38,6 @@ async fn yggdrasil_profile_without_skin_gets_embedded_default_skin_property() {
         admin.id(),
         "00000000000000000000000000000001",
         "DefaultAlex",
-        MinecraftTextureModel::Default,
-        "skin,cape",
         now,
     )
     .await

@@ -497,7 +497,6 @@
 			"searchPlaceholder": "搜索玩家名或 UUID",
 			"owner": "所属用户",
 			"model": "皮肤模型",
-			"uploadableTextures": "可上传材质",
 			"updated": "更新时间",
 			"emptyTitle": "暂无 Minecraft 玩家身份",
 			"emptyDescription": "账户创建的玩家身份会显示在这里。",

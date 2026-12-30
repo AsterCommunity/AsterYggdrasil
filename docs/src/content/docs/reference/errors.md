@@ -241,7 +241,7 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `user_ban.not_active` | 目标封禁不在生效状态 | 只更新或撤销当前有效的封禁 |
 | `user_ban.duration_invalid` | 过期时间不晚于开始时间 | 修正时间范围 |
 | `user_ban.reason_invalid` | 原因、备注或 scope 列表不合法 | 按表单要求补全 |
-| `user_ban.forbidden` | 被能力封禁拦截（HTTP 403） | 用户看封禁的可见原因；管理员在用户详情里核对记录 |
+| `user_ban.forbidden` | 被能力封禁拦截（HTTP 403） | 用户看封禁原因；管理员在用户详情里核对记录 |
 | `user_group.not_found` | 用户组不存在 | 核对组 ID |
 | `user_group.name_invalid` | 组名不合法 | 换一个组名 |
 | `user_group.name_taken` | 组名已被使用 | 换一个组名 |

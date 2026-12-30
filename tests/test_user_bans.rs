@@ -70,7 +70,6 @@ where
         .set_json(json!({
             "scopes": [scope],
             "reason": reason,
-            "public_reason": "visible policy reason",
             "admin_note": "internal note",
             "starts_at": starts_at,
             "expires_at": expires_at,
@@ -102,7 +101,6 @@ where
         .set_json(json!({
             "scopes": scopes,
             "reason": reason,
-            "public_reason": "visible policy reason",
         }))
         .to_request();
     let resp = test::call_service(app, req).await;
@@ -175,10 +173,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
     assert_eq!(create_body["data"]["reason"], "repeated invalid uploads");
     assert_eq!(create_body["data"]["effective"], true);
     assert_eq!(create_body["data"]["effective_status"], "active");
-    assert_eq!(
-        create_body["data"]["public_reason"],
-        "visible policy reason"
-    );
+    assert!(create_body["data"].get("public_reason").is_none());
     assert_eq!(create_body["data"]["admin_note"], "internal note");
 
     let req = crate::common::request::post()
@@ -270,7 +265,6 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
         .set_json(json!({
             "scopes": ["com.astercosm.yggdrasil.capability.profile.manage"],
             "reason": "profile abuse",
-            "public_reason": null,
             "admin_note": "updated note",
             "expires_at": update_expires
         }))
@@ -283,7 +277,7 @@ async fn admin_user_ban_flow_lists_updates_revokes_events_and_audit() {
         json!(["com.astercosm.yggdrasil.capability.profile.manage"])
     );
     assert_eq!(update_body["data"]["reason"], "profile abuse");
-    assert_eq!(update_body["data"]["public_reason"], Value::Null);
+    assert!(update_body["data"].get("public_reason").is_none());
     assert_eq!(update_body["data"]["admin_note"], "updated note");
     assert!(update_body["data"]["expires_at"].is_string());
 
@@ -550,12 +544,7 @@ async fn user_ban_admin_api_rejects_invalid_edges_without_writing_events() {
         json!({ "scopes": [], "reason": "valid" }),
         json!({
             "scopes": ["com.astercosm.yggdrasil.capability.texture.upload"],
-            "reason": "x".repeat(129)
-        }),
-        json!({
-            "scopes": ["com.astercosm.yggdrasil.capability.texture.upload"],
-            "reason": "valid",
-            "public_reason": "x".repeat(1001)
+            "reason": "x".repeat(1001)
         }),
         json!({
             "scopes": ["com.astercosm.yggdrasil.capability.texture.upload"],
@@ -676,6 +665,76 @@ async fn user_ban_admin_api_rejects_invalid_edges_without_writing_events() {
 }
 
 #[actix_web::test]
+async fn user_ban_reason_boundary_and_removed_public_reason_field() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let admin_access = setup_admin!(app);
+    let target_user_id = admin_create_user!(
+        app,
+        admin_access,
+        "banreason",
+        "banreason@example.com",
+        "password1234"
+    );
+    let scope = "com.astercosm.yggdrasil.capability.texture.upload";
+
+    let too_long = "r".repeat(1001);
+    let req = crate::common::request::post()
+        .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(json!({"scopes": [scope], "reason": too_long}))
+        .to_request();
+    let (status, body) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "user_ban.reason_invalid", "{body}");
+
+    let req = crate::common::request::post()
+        .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(json!({
+            "scopes": [scope],
+            "reason": "valid",
+            "public_reason": "removed field"
+        }))
+        .to_request();
+    let (status, body) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let max_reason = "a".repeat(1000);
+    let req = crate::common::request::post()
+        .uri(&format!("/api/v1/admin/users/{target_user_id}/bans"))
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(json!({"scopes": [scope], "reason": max_reason}))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let created: Value = test::read_body_json(resp).await;
+    let ban_id = created["data"]["id"].as_i64().unwrap();
+    assert_eq!(created["data"]["reason"].as_str().unwrap().len(), 1000);
+    assert_eq!(created["data"]["reason"], max_reason);
+    assert_eq!(created["data"].get("public_reason"), None);
+
+    let req = crate::common::request::patch()
+        .uri(&format!("/api/v1/admin/user-bans/{ban_id}"))
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(json!({"reason": "b".repeat(1001)}))
+        .to_request();
+    let (status, body) = crate::common::request::answer(&app, req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "user_ban.reason_invalid", "{body}");
+
+    let req = crate::common::request::patch()
+        .uri(&format!("/api/v1/admin/user-bans/{ban_id}"))
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(json!({"reason": "b".repeat(1000)}))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let updated: Value = test::read_body_json(resp).await;
+    assert_eq!(updated["data"]["reason"], "b".repeat(1000));
+}
+
+#[actix_web::test]
 async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
@@ -766,10 +825,7 @@ async fn account_user_bans_list_only_current_user_and_hide_admin_fields() {
     assert_eq!(first_item.get("revoked_by_user_id"), None);
     assert_eq!(first_item.get("revoke_note"), None);
     assert!(first_item.get("reason").and_then(Value::as_str).is_some());
-    assert_eq!(
-        first_item.get("public_reason").unwrap(),
-        "visible policy reason"
-    );
+    assert_eq!(first_item.get("public_reason"), None);
 
     let next_cursor = first_page["data"]["next_cursor"].as_object().unwrap();
     let req = crate::common::request::get()
