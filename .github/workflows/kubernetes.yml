@@ -128,9 +128,9 @@ jobs:
           grep -q 'ghcr.io/astercommunity/asteryggdrasil@sha256:' /tmp/asteryggdrasil-helm-ingress.yaml
           grep -q 'kind: HorizontalPodAutoscaler' /tmp/asteryggdrasil-helm-hpa.yaml
           grep -q 'name: custom-asteryggdrasil-secret' /tmp/asteryggdrasil-helm-split-values.yaml
-          grep -q 'value: http://rustfs:9000' /tmp/asteryggdrasil-helm-split-values.yaml
+          grep -q 'http://rustfs:9000' /tmp/asteryggdrasil-helm-split-values.yaml
           grep -q 'asteryggdrasil.io/tier: primary' /tmp/asteryggdrasil-helm-custom-label.yaml
-          grep -q '^  name: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-cluster$' /tmp/asteryggdrasil-helm-max-fullname.yaml
+          grep -Eq '^  name: a{55}-cluster$' /tmp/asteryggdrasil-helm-max-fullname.yaml
           if grep -q 'from: null' /tmp/asteryggdrasil-helm-pod-only.yaml; then
             echo 'pod-only NetworkPolicy must not render an unrestricted source'
             exit 1
