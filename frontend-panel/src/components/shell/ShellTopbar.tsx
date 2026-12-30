@@ -4,6 +4,7 @@ import { AuthUserMenu } from "@/components/common/AuthUserMenu";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
+import { adminPaths } from "@/router/routePaths";
 import type { AuthUserInfo } from "@/types/api";
 
 export function ShellTopbar({
@@ -91,8 +92,7 @@ export function ShellTopbar({
 				</Button>
 				{isAdminScope ? (
 					<Link
-						reloadDocument
-						to="/"
+						to={adminPaths.home}
 						className="min-w-0 rounded-sm text-sm font-semibold text-foreground hover:text-primary focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none sm:text-base"
 					>
 						<span className="block truncate">{t("shell.sections.admin")}</span>

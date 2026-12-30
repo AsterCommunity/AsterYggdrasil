@@ -401,37 +401,40 @@ function HomeCommunityWall({
 									key={texture.id}
 									to={publicTexturePath(texture.id)}
 									className={cn(
-										"group min-w-0 overflow-hidden rounded-2xl bg-card p-1.5 transition-transform duration-200 ease-out hover:-translate-y-1 motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+										"group block min-w-0",
 										index % 3 === 0 && "sm:translate-y-3",
 										index % 3 === 2 && "sm:-translate-y-1",
 									)}
 								>
-									<div className="grid aspect-[4/5] place-items-center overflow-hidden rounded-xl bg-secondary/50 p-3">
-										{texture.texture_type === "cape" ? (
-											<MinecraftCapeFace
-												src={imageUrlFor(texture)}
-												alt={texture.name}
-												draggable={false}
-												className="h-full max-h-full max-w-full transition-transform duration-200 group-hover:scale-[1.03] motion-reduce:transition-none"
-											/>
-										) : (
-											<img
-												src={imageUrlFor(texture)}
-												alt={texture.name}
-												crossOrigin="anonymous"
-												draggable={false}
-												className="max-h-full max-w-full object-contain transition-transform duration-200 [image-rendering:pixelated] group-hover:scale-[1.03] motion-reduce:transition-none"
-											/>
-										)}
-									</div>
-									<div className="flex items-center justify-between gap-2 px-2 pt-2 pb-1.5">
-										<span className="min-w-0 truncate text-xs font-semibold text-foreground">
-											{texture.name}
-										</span>
-										<span className="shrink-0 text-[10px] text-muted-foreground">
-											{texture.uploader?.name ?? t("library.unknownUploader")}
-										</span>
-									</div>
+									{/* 抬升动画放在内层，链接命中区保持不动，鼠标贴在卡片下沿时不会反复失焦回弹 */}
+									<span className="block overflow-hidden rounded-2xl bg-card p-1.5 transition-transform duration-200 ease-out group-hover:-translate-y-1 motion-reduce:transition-none motion-reduce:group-hover:translate-y-0">
+										<div className="grid aspect-[4/5] place-items-center overflow-hidden rounded-xl bg-secondary/50 p-3">
+											{texture.texture_type === "cape" ? (
+												<MinecraftCapeFace
+													src={imageUrlFor(texture)}
+													alt={texture.name}
+													draggable={false}
+													className="h-full max-h-full max-w-full transition-transform duration-200 group-hover:scale-[1.03] motion-reduce:transition-none"
+												/>
+											) : (
+												<img
+													src={imageUrlFor(texture)}
+													alt={texture.name}
+													crossOrigin="anonymous"
+													draggable={false}
+													className="max-h-full max-w-full object-contain transition-transform duration-200 [image-rendering:pixelated] group-hover:scale-[1.03] motion-reduce:transition-none"
+												/>
+											)}
+										</div>
+										<div className="flex items-center justify-between gap-2 px-2 pt-2 pb-1.5">
+											<span className="min-w-0 truncate text-xs font-semibold text-foreground">
+												{texture.name}
+											</span>
+											<span className="shrink-0 text-[10px] text-muted-foreground">
+												{texture.uploader?.name ?? t("library.unknownUploader")}
+											</span>
+										</div>
+									</span>
 								</Link>
 							))}
 						</div>

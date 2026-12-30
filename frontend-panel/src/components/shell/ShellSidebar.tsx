@@ -540,7 +540,8 @@ export function ShellSidebarNavLink({
 			<TooltipTrigger render={link} />
 			<TooltipContent
 				side="right"
-				className="hidden border-border bg-popover text-popover-foreground shadow-lg lg:block"
+				sideOffset={8}
+				className="hidden rounded-lg font-medium lg:block"
 			>
 				{label}
 			</TooltipContent>
