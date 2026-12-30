@@ -169,7 +169,7 @@ export default function PublicConnectPage() {
 												"linear-gradient(to top, transparent 0%, transparent 8%, rgba(0, 0, 0, 0.3) 32%, black 58%)",
 										}}
 									/>
-									<div className="relative mt-auto min-w-0 p-5">
+									<div className="relative mt-auto min-w-0 p-6">
 										<h3 className="text-base font-semibold text-foreground">
 											{t(card.title)}
 										</h3>
@@ -214,7 +214,7 @@ function HomeHero({
 				<img
 					src={`${import.meta.env.BASE_URL}static/images/home-hero.webp`}
 					alt=""
-					className="size-full object-cover object-center dark:brightness-[.72] dark:saturate-[.9]"
+					className="size-full object-cover object-[68%_30%] dark:brightness-[.82] dark:saturate-[.95]"
 					style={{
 						WebkitMaskImage:
 							"linear-gradient(to bottom, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0) 100%)",
@@ -222,10 +222,12 @@ function HomeHero({
 							"linear-gradient(to bottom, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0) 100%)",
 					}}
 				/>
-				<div className="absolute inset-0 bg-gradient-to-r from-background from-10% via-background/65 via-42% to-transparent to-68% dark:via-background/70 dark:to-background/15" />
+				<div className="absolute inset-0 bg-gradient-to-r from-background from-10% via-background/65 via-42% to-transparent to-68% dark:via-background/55 dark:to-transparent" />
+				{/* 移动端文字区叠在图上：加一层很淡的纵向遮罩托住标题和副标题 */}
+				<div className="absolute inset-0 bg-gradient-to-b from-background/85 from-8% via-background/55 via-42% to-transparent to-72% xl:hidden" />
 			</div>
 
-			<div className="relative mx-auto grid min-h-[34rem] w-full max-w-[92rem] items-center gap-10 px-4 pt-28 pb-12 sm:px-8 lg:min-h-[40rem] lg:grid-cols-[minmax(0,1fr)] lg:px-12 lg:pt-36 lg:pb-16">
+			<div className="relative mx-auto grid min-h-[34rem] w-full max-w-[92rem] items-center gap-10 px-4 pt-28 pb-12 sm:px-8 lg:min-h-[46rem] lg:grid-cols-[minmax(0,1fr)] lg:px-12 lg:pt-36 lg:pb-16">
 				<div className="public-home-enter min-w-0">
 					<h1 className="max-w-2xl text-balance text-4xl font-semibold leading-[1.08] tracking-normal text-foreground sm:text-6xl">
 						{t("home.heroTitlePrefix")}

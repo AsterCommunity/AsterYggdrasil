@@ -335,9 +335,9 @@ async fn invalid_name_fails_before_reading_the_upload_file() {
 }
 
 #[tokio::test]
-async fn old_report_and_stale_review_cannot_mutate_a_new_round() {
+async fn resubmitted_round_inherits_pending_report_while_stale_review_is_refused() {
     use aster_yggdrasil_model::types::yggdrasil::{
-        MinecraftTextureLibraryStatus, MinecraftTextureReportReason,
+        MinecraftTextureLibraryStatus, MinecraftTextureReportReason, MinecraftTextureReportStatus,
     };
     let (state, owner, root) = state_and_owner().await;
     let reporter = crate::runtime::test_support::create_account(
@@ -382,6 +382,11 @@ async fn old_report_and_stale_review_cannot_mutate_a_new_round() {
         .unwrap();
     let second_round = second.library_round_id.unwrap();
     assert_ne!(first_round, second_round);
+    let inherited = get_admin_texture_library_report(&state, report.id)
+        .await
+        .unwrap();
+    assert_eq!(inherited.round_id, Some(second_round));
+    assert_eq!(inherited.status, MinecraftTextureReportStatus::Pending);
     assert!(
         approve_texture_library_texture(&state, owner, first_round, None, None)
             .await
@@ -390,7 +395,7 @@ async fn old_report_and_stale_review_cannot_mutate_a_new_round() {
     approve_texture_library_texture(&state, owner, second_round, None, None)
         .await
         .unwrap();
-    accept_texture_library_report(&state, owner, report.id, Some("old publication".into()))
+    accept_texture_library_report(&state, owner, report.id, Some("inherited report".into()))
         .await
         .unwrap();
     let current = get_admin_texture_library_texture(&state, stored.texture.id)
@@ -399,13 +404,13 @@ async fn old_report_and_stale_review_cannot_mutate_a_new_round() {
     assert_eq!(current.library_round_id, Some(second_round));
     assert_eq!(
         current.library_status,
-        MinecraftTextureLibraryStatus::Published
+        MinecraftTextureLibraryStatus::Private
     );
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
 
 #[tokio::test]
-async fn unpublishing_a_round_decides_only_its_own_reports() {
+async fn unpublishing_a_round_decides_inherited_and_current_reports() {
     use aster_yggdrasil_model::types::yggdrasil::{
         MinecraftTextureReportReason, MinecraftTextureReportStatus,
     };
@@ -462,6 +467,10 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
     approve_texture_library_texture(&state, owner, second_round, None, None)
         .await
         .unwrap();
+    let inherited = get_admin_texture_library_report(&state, old_report.id)
+        .await
+        .unwrap();
+    assert_eq!(inherited.round_id, Some(second_round));
     let current_report = create_texture_library_report(
         &state,
         second_reporter.id(),
@@ -484,7 +493,7 @@ async fn unpublishing_a_round_decides_only_its_own_reports() {
     let old = get_admin_texture_library_report(&state, old_report.id)
         .await
         .unwrap();
-    assert_eq!(old.status, MinecraftTextureReportStatus::Pending);
+    assert_eq!(old.status, MinecraftTextureReportStatus::Accepted);
     tokio::fs::remove_dir_all(root).await.unwrap();
 }
 

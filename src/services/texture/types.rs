@@ -321,13 +321,39 @@ pub struct TextureReportUserInfo {
     pub name: String,
 }
 
+/// Content evidence captured when a texture report was filed; survives
+/// deletion of the texture asset and its stored blob.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
+pub struct TextureEvidenceSnapshot {
+    /// Current texture asset the report targets; re-pointed to the new asset
+    /// when an unresolved report inherits re-uploaded content.
+    pub texture_id: i64,
+    /// Account id that owned the reported texture.
+    pub owner_user_id: i64,
+    /// Owner identity when the account still exists.
+    pub owner: Option<TextureReportUserInfo>,
+    /// SHA-256 hash of the texture PNG, lowercase hex (64 chars).
+    pub hash: String,
+    /// Which body slot the texture fills (skin or cape).
+    pub texture_type: MinecraftTextureType,
+    /// Skin arm model (`default`/`slim`); irrelevant for capes.
+    pub texture_model: MinecraftTextureModel,
+    /// Wardrobe display name at filing time, when one existed.
+    pub display_name: Option<String>,
+    /// Admin-scoped evidence image URL when the moderation bytes may be
+    /// retained (Admin audience only); absent for public/reporter responses.
+    pub image_url: Option<String>,
+}
+
 /// A public-library texture report with its moderation state and participants.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(utoipa::ToSchema))]
 pub struct TextureReportInfo {
     /// Report row id.
     pub id: i64,
-    /// Reported wardrobe texture asset id.
+    /// Current target texture asset id; pending reports re-point this when
+    /// they inherit re-uploaded or resubmitted content.
     pub texture_id: i64,
     /// Publication round this report targets, absent on unresolvable legacy rows.
     pub round_id: Option<i64>,
@@ -340,8 +366,10 @@ pub struct TextureReportInfo {
     /// Note left by the handling admin; hidden from the reporter unless the
     /// API chooses to expose it.
     pub admin_note: Option<String>,
-    /// Snapshot of the reported texture, if it still exists.
+    /// Reported texture metadata, when the live texture still exists.
     pub texture: Option<PublicTextureLibraryTextureMetadata>,
+    /// Content evidence captured at filing time; present after texture deletion.
+    pub texture_snapshot: TextureEvidenceSnapshot,
     /// Who filed the report, when resolvable.
     pub reporter: Option<TextureReportUserInfo>,
     /// Admin who handled the report, once handled.

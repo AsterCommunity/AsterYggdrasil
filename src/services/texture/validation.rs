@@ -72,20 +72,37 @@ where
         })
 }
 
+/// Asks the report state machine whether `event` applies to a report in
+/// `status`, returning the transition or the API refusal it maps to.
+pub(in crate::services::texture) fn require_report_transition(
+    status: MinecraftTextureReportStatus,
+    event: ReportEvent,
+) -> Result<ReportTransition> {
+    match report_state::next(ReportState::from_status(status), event) {
+        ReportDecision::Next(transition) => Ok(transition),
+        ReportDecision::Refused(ReportRefusal::NotPending) => {
+            Err(AsterError::validation_error_code(
+                crate::api::error_code::AsterErrorCode::TextureReportNotPending,
+                "only pending texture reports can be handled",
+            ))
+        }
+        ReportDecision::Refused(ReportRefusal::Exists) => Err(AsterError::validation_error_code(
+            crate::api::error_code::AsterErrorCode::TextureReportPendingExists,
+            "a pending report already exists for this texture",
+        )),
+    }
+}
+
 pub(in crate::services::texture) async fn pending_admin_texture_report<S>(
     state: &S,
     report_id: i64,
+    event: ReportEvent,
 ) -> Result<minecraft_texture_report::Model>
 where
     S: DatabaseRuntimeState,
 {
     let report = admin_texture_report(state, report_id).await?;
-    if report.status != MinecraftTextureReportStatus::Pending {
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::TextureReportNotPending,
-            "only pending texture reports can be handled",
-        ));
-    }
+    require_report_transition(report.status, event)?;
     Ok(report)
 }
 
@@ -152,6 +169,7 @@ where
     let mut user_ids = BTreeSet::new();
     for report in reports {
         user_ids.insert(report.reporter_user_id);
+        user_ids.insert(report.texture_owner_user_id);
         if let Some(handler_user_id) = report.handled_by_user_id {
             user_ids.insert(handler_user_id);
         }
@@ -221,6 +239,19 @@ where
             status: report.status,
             admin_note: report.admin_note.clone(),
             texture: texture_metadata_by_id.get(&report.texture_id).cloned(),
+            texture_snapshot: TextureEvidenceSnapshot {
+                texture_id: report.texture_id,
+                owner_user_id: report.texture_owner_user_id,
+                owner: users_by_id
+                    .get(&report.texture_owner_user_id)
+                    .map(texture_report_user_info),
+                hash: report.texture_hash.clone(),
+                texture_type: report.texture_type,
+                texture_model: report.texture_model,
+                display_name: report.texture_display_name.clone(),
+                image_url: matches!(url_audience, TextureImageUrlAudience::Admin)
+                    .then(|| format!("/api/v1/admin/textures/{}/image", report.texture_id)),
+            },
             reporter: users_by_id
                 .get(&report.reporter_user_id)
                 .map(texture_report_user_info),

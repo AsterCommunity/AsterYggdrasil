@@ -617,3 +617,113 @@ async fn accepted_report_releases_bindings_of_self_withdrawn_texture() {
     assert_eq!(resp.status(), 404);
     assert!(resp.headers().get(header::CACHE_CONTROL).is_none());
 }
+
+#[actix_web::test]
+async fn report_evidence_image_survives_texture_deletion_until_reports_resolve() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let admin_access = setup_admin!(app);
+    let publisher_access = register_user!(
+        app,
+        "evpublisher",
+        "evidence-publisher@example.com",
+        "password1234"
+    );
+    let reporter_access = register_user!(
+        app,
+        "evreporter",
+        "evidence-reporter@example.com",
+        "password1234"
+    );
+    let (texture_id, _) = publish_test_library_texture(
+        &app,
+        &admin_access,
+        &publisher_access,
+        "Evidence Target",
+        image::Rgba([211, 51, 92, 255]),
+    )
+    .await;
+    let resp = post_texture_report_req!(
+        app,
+        &reporter_access,
+        texture_id,
+        "copyright",
+        "stolen work"
+    );
+    assert_eq!(resp.status(), 200);
+    let report_body: Value = test::read_body_json(resp).await;
+    let report_id = report_body["data"]["id"].as_i64().unwrap();
+
+    let req = crate::common::request::delete()
+        .uri(&format!("/api/v1/me/wardrobe/textures/{texture_id}"))
+        .insert_header(common::bearer_header(&publisher_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+
+    let req = crate::common::request::get()
+        .uri(&format!(
+            "/api/v1/admin/texture-library/reports/{report_id}"
+        ))
+        .insert_header(common::bearer_header(&admin_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert!(body["data"]["texture"].is_null());
+    let image_url = body["data"]["texture_snapshot"]["image_url"]
+        .as_str()
+        .expect("admin report snapshot carries the evidence image URL")
+        .to_string();
+    assert_eq!(
+        image_url,
+        format!("/api/v1/admin/textures/{texture_id}/image")
+    );
+
+    let req = crate::common::request::get()
+        .uri(&image_url)
+        .insert_header(common::bearer_header(&admin_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(
+        resp.status(),
+        200,
+        "the retained moderation evidence image stays viewable"
+    );
+    assert!(
+        !test::read_body(resp).await.is_empty(),
+        "the retained evidence image has PNG bytes"
+    );
+
+    let req = crate::common::request::post()
+        .uri(&format!(
+            "/api/v1/admin/texture-library/reports/{report_id}/accept"
+        ))
+        .insert_header(common::bearer_header(&admin_access))
+        .set_json(serde_json::json!({ "admin_note": "confirmed" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    let req = crate::common::request::get()
+        .uri(&image_url)
+        .insert_header(common::bearer_header(&admin_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(
+        resp.status(),
+        404,
+        "resolving the last pending report releases the retained blob"
+    );
+    let req = crate::common::request::get()
+        .uri(&format!(
+            "/api/v1/admin/texture-library/reports/{report_id}"
+        ))
+        .insert_header(common::bearer_header(&admin_access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["data"]["status"], "accepted");
+    assert!(!body["data"]["texture_snapshot"]["hash"].is_null());
+}

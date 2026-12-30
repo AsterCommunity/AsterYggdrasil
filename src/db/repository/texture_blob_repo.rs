@@ -1,8 +1,11 @@
 //! Repository for first-class texture object generations.
 
 use crate::errors::{AsterError, MapAsterErr, Result};
+use aster_yggdrasil_model::entities::minecraft_texture_report;
 use aster_yggdrasil_model::entities::texture_blob::{self, Entity as TextureBlob};
-use aster_yggdrasil_model::types::yggdrasil::MinecraftTextureBlobState;
+use aster_yggdrasil_model::types::yggdrasil::{
+    MinecraftTextureBlobState, MinecraftTextureReportStatus,
+};
 use chrono::Utc;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, ExprTrait, QueryFilter,
@@ -214,6 +217,10 @@ pub async fn decrement_ref_count<C: ConnectionTrait>(
 
 /// Claims an unreferenced blob generation for physical cleanup and releases
 /// the active-hash slot so a new generation can be uploaded concurrently.
+/// The claim is refused while any pending moderation report names the blob's
+/// hash: the single atomic statement checks both `ref_count = 0` and the
+/// absence of pending reports, so a report filed between a caller's check and
+/// this write cannot lose its evidence bytes.
 pub async fn claim_cleanup<C: ConnectionTrait>(
     db: &C,
     id: i64,
@@ -247,6 +254,18 @@ pub async fn claim_cleanup<C: ConnectionTrait>(
             MinecraftTextureBlobState::Uploading,
         ]))
         .filter(texture_blob::Column::RefCount.eq(0))
+        .filter(
+            texture_blob::Column::Hash.not_in_subquery(
+                sea_orm::sea_query::Query::select()
+                    .column(minecraft_texture_report::Column::TextureHash)
+                    .from(minecraft_texture_report::Entity)
+                    .and_where(
+                        minecraft_texture_report::Column::Status
+                            .eq(MinecraftTextureReportStatus::Pending),
+                    )
+                    .to_owned(),
+            ),
+        )
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;

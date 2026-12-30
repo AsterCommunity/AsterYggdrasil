@@ -81,6 +81,15 @@
 				"ok": "Normal",
 				"warning": "Attention"
 			},
+			"serviceMetric": {
+				"users": "{{count}} users",
+				"activeTokens": "{{count}} active tokens",
+				"activeSessions": "{{count}} active sessions",
+				"textureRecords": "{{count}} texture records",
+				"tasks": "{{processing}} processing / {{queued}} queued",
+				"storageLocal": "local",
+				"storageS3": "S3"
+			},
 			"quickTitle": "Quick actions",
 			"quick": {
 				"users": "Manage users",
@@ -319,6 +328,8 @@
 			"actions": "Actions",
 			"unknownUser": "Unknown user",
 			"missingTexture": "Texture unavailable",
+			"snapshotHash": "Hash",
+			"snapshotOwner": "Owner",
 			"emptyTitle": "No texture reports",
 			"emptyDescription": "Reports submitted by signed-in users will appear here.",
 			"filteredEmptyTitle": "No matching reports",

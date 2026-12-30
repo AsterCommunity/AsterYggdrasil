@@ -189,6 +189,30 @@ async fn exercise_upgrade(url: &str) {
         .await,
         1
     );
+    // Moderation evidence snapshots were backfilled onto rounds and reports.
+    assert_eq!(
+        scalar(
+            &db,
+            "SELECT COUNT(*) FROM texture_library_rounds \
+             WHERE texture_hash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
+               AND texture_owner_user_id = 1 AND texture_type = 'skin' \
+               AND texture_model = 'default' AND texture_display_name IS NULL"
+        )
+        .await,
+        3
+    );
+    assert_eq!(
+        scalar(
+            &db,
+            "SELECT COUNT(*) FROM minecraft_texture_reports \
+             WHERE texture_hash = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
+               AND texture_owner_user_id = 1 AND texture_type = 'skin' \
+               AND texture_model = 'default' AND texture_display_name IS NULL \
+               AND round_id IS NOT NULL"
+        )
+        .await,
+        1
+    );
     let manager = SchemaManager::new(&db);
     for column in [
         "hash",
@@ -238,6 +262,22 @@ async fn exercise_upgrade(url: &str) {
     );
     assert_eq!(scalar(&db, "SELECT COUNT(*) FROM seaql_migrations WHERE version='m20261129_000001_texture_assets_and_blobs'").await, 1);
     assert_wardrobe_fingerprints(&db).await;
+    // Moderation evidence no longer cascades with the texture row: deleting
+    // texture 1 leaves its round(s) and report row in place.
+    db.execute_unprepared_sql("DELETE FROM wardrobe_items WHERE texture_id = 1", None)
+        .await
+        .unwrap();
+    db.execute_unprepared_sql("DELETE FROM minecraft_textures WHERE id = 1", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        scalar(&db, "SELECT COUNT(*) FROM texture_library_rounds").await,
+        3
+    );
+    assert_eq!(
+        scalar(&db, "SELECT COUNT(*) FROM minecraft_texture_reports").await,
+        1
+    );
     if db.get_database_backend() == DbBackend::Sqlite {
         assert_eq!(scalar(&db, "PRAGMA foreign_keys").await, 1);
         assert!(

@@ -12,7 +12,7 @@ export function OverviewHero({ displayName }: { displayName: string }) {
 				aria-hidden="true"
 				src={`${import.meta.env.BASE_URL}static/images/home-hero.webp`}
 				alt=""
-				className="absolute inset-y-0 right-0 hidden h-full w-[66%] object-cover object-center opacity-80 sm:block dark:opacity-35"
+				className="absolute inset-y-0 right-0 hidden h-full w-[66%] object-cover object-center opacity-95 sm:block dark:opacity-60"
 				style={{
 					WebkitMaskImage:
 						"linear-gradient(to right, transparent 0%, black 40%)",

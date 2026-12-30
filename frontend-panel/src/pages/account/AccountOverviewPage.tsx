@@ -27,16 +27,26 @@ export default function AccountOverviewPage() {
 		<AppPageShell>
 			<CapabilityRestrictionAlert bans={data.activeBans} />
 			<OverviewHero displayName={accountName} />
-			<div className="grid items-stretch gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-				<IdentityCard data={data} />
-				<QuickActionsCard />
-			</div>
-			<div className="grid items-stretch gap-6 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-				<RecentLooksCard
-					loading={data.recentLoading}
-					textures={data.recentTextures}
-				/>
-				<HelpPromptCard />
+			<div className="flex flex-col gap-6">
+				<div className="contents xl:grid xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] xl:gap-6">
+					<div className="order-1 grid min-w-0 xl:order-none">
+						<IdentityCard data={data} />
+					</div>
+					<div className="order-3 grid min-w-0 xl:order-none">
+						<QuickActionsCard />
+					</div>
+				</div>
+				<div className="contents xl:grid xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] xl:gap-6">
+					<div className="order-2 grid min-w-0 xl:order-none">
+						<RecentLooksCard
+							loading={data.recentLoading}
+							textures={data.recentTextures}
+						/>
+					</div>
+					<div className="order-4 grid min-w-0 xl:order-none">
+						<HelpPromptCard />
+					</div>
+				</div>
 			</div>
 		</AppPageShell>
 	);

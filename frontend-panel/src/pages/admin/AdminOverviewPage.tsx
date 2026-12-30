@@ -74,6 +74,7 @@ export default function AdminOverviewPage() {
 					<ServiceStatusPanel
 						services={overview?.services ?? []}
 						loading={loading}
+						summary={overview?.summary}
 					/>
 					<SystemInfoPanel overview={overview} loading={loading} />
 				</aside>
@@ -400,9 +401,11 @@ function RecentActivityPanel({
 function ServiceStatusPanel({
 	loading,
 	services,
+	summary,
 }: {
 	loading: boolean;
 	services: AdminOverviewServiceStatus[];
+	summary?: AdminOverviewSummary;
 }) {
 	const { t } = useTranslation();
 
@@ -436,11 +439,9 @@ function ServiceStatusPanel({
 										{t(`admin.overview.serviceStatus.${service.status}`)}
 									</div>
 								</div>
-								{service.metric || service.detail ? (
+								{serviceMetricText(t, service, summary) ? (
 									<div className="mt-1 truncate text-xs text-muted-foreground">
-										{[service.metric, service.detail]
-											.filter(Boolean)
-											.join(" · ")}
+										{serviceMetricText(t, service, summary)}
 									</div>
 								) : null}
 							</div>
@@ -456,6 +457,80 @@ function ServiceStatusPanel({
 			</div>
 		</AdminSurface>
 	);
+}
+
+type OverviewTranslate = ReturnType<typeof useTranslation>["t"];
+
+/**
+ * The overview API ships English metric phrases; localize the fixed service
+ * keys from the structured summary counters and fall back to the payload text
+ * for any key the panel does not know.
+ */
+function serviceMetricText(
+	t: OverviewTranslate,
+	service: AdminOverviewServiceStatus,
+	summary: AdminOverviewSummary | undefined,
+): string {
+	let parts: string[];
+	if (!summary) {
+		parts = [service.metric ?? "", service.detail ?? ""];
+	} else {
+		switch (service.key) {
+			case "database":
+				parts = [
+					t("admin.overview.serviceMetric.users", {
+						count: summary.total_users,
+					}),
+				];
+				break;
+			case "yggdrasil":
+				parts = [
+					t("admin.overview.serviceMetric.activeTokens", {
+						count: summary.active_yggdrasil_token_count,
+					}),
+				];
+				break;
+			case "session":
+				parts = [
+					t("admin.overview.serviceMetric.activeSessions", {
+						count: summary.active_session_count,
+					}),
+				];
+				break;
+			case "object_storage":
+				parts = [
+					storageBackendLabel(t, service.metric ?? null),
+					t("admin.overview.serviceMetric.textureRecords", {
+						count: summary.texture_count,
+					}),
+				];
+				break;
+			case "background_tasks":
+				parts = [
+					t("admin.overview.serviceMetric.tasks", {
+						processing: summary.processing_task_count,
+						queued: summary.pending_task_count,
+					}),
+				];
+				break;
+			default:
+				parts = [service.metric ?? "", service.detail ?? ""];
+		}
+	}
+	return parts.filter(Boolean).join(" · ");
+}
+
+function storageBackendLabel(
+	t: OverviewTranslate,
+	backend: string | null,
+): string {
+	if (backend === "local") {
+		return t("admin.overview.serviceMetric.storageLocal");
+	}
+	if (backend === "s3") {
+		return t("admin.overview.serviceMetric.storageS3");
+	}
+	return backend ?? "";
 }
 
 /**

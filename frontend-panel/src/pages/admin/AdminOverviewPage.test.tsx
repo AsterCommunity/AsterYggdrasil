@@ -629,7 +629,7 @@ describe("AdminOverviewPage", () => {
 
 		expect(await screen.findByText("Object storage")).toBeInTheDocument();
 		expect(
-			screen.getByText("12 objects · object store reachable"),
+			screen.getByText("12 objects · 7 texture records"),
 		).toBeInTheDocument();
 		expect(screen.getByText("Texture storage")).toBeInTheDocument();
 		expect(screen.getByText("texture storage degraded")).toBeInTheDocument();

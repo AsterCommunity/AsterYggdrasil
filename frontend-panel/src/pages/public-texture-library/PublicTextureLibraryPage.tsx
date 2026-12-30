@@ -137,7 +137,7 @@ export default function PublicTextureLibraryPage() {
 
 							<div className="min-h-[24rem] p-3">
 								{loading ? (
-									<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+									<div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-4">
 										{Array.from(
 											{ length: 8 },
 											(_, index) => `texture-library-skeleton-${index}`,
@@ -157,7 +157,7 @@ export default function PublicTextureLibraryPage() {
 										</div>
 									</div>
 								) : (
-									<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+									<div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-4">
 										{textures.map((texture) => (
 											<PublicTextureCard key={texture.id} texture={texture} />
 										))}

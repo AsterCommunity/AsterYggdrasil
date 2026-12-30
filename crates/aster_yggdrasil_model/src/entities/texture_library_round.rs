@@ -1,7 +1,8 @@
 //! Public texture library review round entity.
 
 use crate::types::yggdrasil::{
-    MinecraftTextureLibraryRoundOrigin, MinecraftTextureLibraryRoundStatus,
+    MinecraftTextureLibraryRoundOrigin, MinecraftTextureLibraryRoundStatus, MinecraftTextureModel,
+    MinecraftTextureType,
 };
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,16 @@ pub struct Model {
     pub id: i64,
     /// Texture asset this round reviews.
     pub texture_id: i64,
+    /// Content hash captured when the round opened; survives texture deletion.
+    pub texture_hash: String,
+    /// Owning account id at round creation; plain evidence, not a foreign key.
+    pub texture_owner_user_id: i64,
+    /// Texture slot type at round creation.
+    pub texture_type: MinecraftTextureType,
+    /// Texture model at round creation.
+    pub texture_model: MinecraftTextureModel,
+    /// Wardrobe display name at round creation, when one existed.
+    pub texture_display_name: Option<String>,
     /// How this round was initiated (`user_submission` or an
     /// administrative/report takedown backfill).
     pub origin: MinecraftTextureLibraryRoundOrigin,

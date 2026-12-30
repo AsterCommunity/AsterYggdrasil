@@ -53,6 +53,8 @@ Upholding a report unpublishes the texture from the library, releases all of its
 
 If an admin unpublishes a published texture directly from the texture management page instead of through the report queue, the system also marks that texture's pending reports as `accepted`, reusing the unpublish note as the report handling note. This keeps the report queue free of pending records that were already handled directly.
 
+Report rows and review rounds keep a content snapshot (hash, owner, name, type and model) captured when they were created. Deleting the texture does not erase the moderation evidence: the report queue still shows the snapshot, and while a report is still pending the stored image is retained so the report view can still show what was reported. Once the last pending report for that content is resolved, the unreferenced image is cleaned up. Unresolved (`pending`) reports also follow the content: when the reported asset is deleted and the same owner re-uploads the same hash — or the same asset is resubmitted for review — the pending reports move to the new texture/round instead of the content starting clean. A report still targeting another live asset with the same hash (for example the other skin model) stays on that asset. Resolved reports stay as historical records.
+
 ## Tag management
 
 Creating, editing (name, color and ordering) and deleting tags happens under `Admin Console -> Texture Library -> Tag management`.

@@ -81,6 +81,15 @@
 				"ok": "正常",
 				"warning": "注意"
 			},
+			"serviceMetric": {
+				"users": "{{count}} 个用户",
+				"activeTokens": "{{count}} 个活跃令牌",
+				"activeSessions": "{{count}} 个活跃会话",
+				"textureRecords": "{{count}} 条材质记录",
+				"tasks": "{{processing}} 个执行中 / {{queued}} 个排队",
+				"storageLocal": "本地存储",
+				"storageS3": "S3 对象存储"
+			},
 			"quickTitle": "快速操作",
 			"quick": {
 				"users": "管理用户",
@@ -319,6 +328,8 @@
 			"actions": "操作",
 			"unknownUser": "未知用户",
 			"missingTexture": "材质不可用",
+			"snapshotHash": "哈希",
+			"snapshotOwner": "所有者",
 			"emptyTitle": "暂无材质举报",
 			"emptyDescription": "登录用户提交举报后，会出现在这里",
 			"filteredEmptyTitle": "没有匹配的举报",

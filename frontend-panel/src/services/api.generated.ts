@@ -5428,9 +5428,12 @@ export interface components {
                 texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;
                 /**
                  * Format: int64
-                 * @description Reported wardrobe texture asset id.
+                 * @description Current target texture asset id; pending reports re-point this when
+                 *     they inherit re-uploaded or resubmitted content.
                  */
                 texture_id: number;
+                /** @description Content evidence captured at filing time; present after texture deletion. */
+                texture_snapshot: components["schemas"]["TextureEvidenceSnapshot"];
                 /** @description When the report was last updated (UTC). */
                 updated_at: string;
             }[];
@@ -7385,6 +7388,37 @@ export interface components {
             token: string;
         };
         /**
+         * @description Content evidence captured when a texture report was filed; survives
+         *     deletion of the texture asset and its stored blob.
+         */
+        TextureEvidenceSnapshot: {
+            /** @description Wardrobe display name at filing time, when one existed. */
+            display_name?: string | null;
+            /** @description SHA-256 hash of the texture PNG, lowercase hex (64 chars). */
+            hash: string;
+            /**
+             * @description Admin-scoped evidence image URL when the moderation bytes may be
+             *     retained (Admin audience only); absent for public/reporter responses.
+             */
+            image_url?: string | null;
+            owner?: components["schemas"]["TextureReportUserInfo"] | null;
+            /**
+             * Format: int64
+             * @description Account id that owned the reported texture.
+             */
+            owner_user_id: number;
+            /**
+             * Format: int64
+             * @description Current texture asset the report targets; re-pointed to the new asset
+             *     when an unresolved report inherits re-uploaded content.
+             */
+            texture_id: number;
+            /** @description Skin arm model (`default`/`slim`); irrelevant for capes. */
+            texture_model: components["schemas"]["MinecraftTextureModel"];
+            /** @description Which body slot the texture fills (skin or cape). */
+            texture_type: components["schemas"]["MinecraftTextureType"];
+        };
+        /**
          * @description Cursor of texture listings and searches: the last item of the previous
          *     page. Send `value`, `id` and (for searches) `rank` back as
          *     `after_updated_at`, `after_id` and `after_rank`.
@@ -7463,9 +7497,12 @@ export interface components {
             texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;
             /**
              * Format: int64
-             * @description Reported wardrobe texture asset id.
+             * @description Current target texture asset id; pending reports re-point this when
+             *     they inherit re-uploaded or resubmitted content.
              */
             texture_id: number;
+            /** @description Content evidence captured at filing time; present after texture deletion. */
+            texture_snapshot: components["schemas"]["TextureEvidenceSnapshot"];
             /** @description When the report was last updated (UTC). */
             updated_at: string;
         };
@@ -10629,9 +10666,12 @@ export interface operations {
                             texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;
                             /**
                              * Format: int64
-                             * @description Reported wardrobe texture asset id.
+                             * @description Current target texture asset id; pending reports re-point this when
+                             *     they inherit re-uploaded or resubmitted content.
                              */
                             texture_id: number;
+                            /** @description Content evidence captured at filing time; present after texture deletion. */
+                            texture_snapshot: components["schemas"]["TextureEvidenceSnapshot"];
                             /** @description When the report was last updated (UTC). */
                             updated_at: string;
                         };
@@ -10719,9 +10759,12 @@ export interface operations {
                             texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;
                             /**
                              * Format: int64
-                             * @description Reported wardrobe texture asset id.
+                             * @description Current target texture asset id; pending reports re-point this when
+                             *     they inherit re-uploaded or resubmitted content.
                              */
                             texture_id: number;
+                            /** @description Content evidence captured at filing time; present after texture deletion. */
+                            texture_snapshot: components["schemas"]["TextureEvidenceSnapshot"];
                             /** @description When the report was last updated (UTC). */
                             updated_at: string;
                         };
@@ -10816,9 +10859,12 @@ export interface operations {
                             texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;
                             /**
                              * Format: int64
-                             * @description Reported wardrobe texture asset id.
+                             * @description Current target texture asset id; pending reports re-point this when
+                             *     they inherit re-uploaded or resubmitted content.
                              */
                             texture_id: number;
+                            /** @description Content evidence captured at filing time; present after texture deletion. */
+                            texture_snapshot: components["schemas"]["TextureEvidenceSnapshot"];
                             /** @description When the report was last updated (UTC). */
                             updated_at: string;
                         };
@@ -17980,9 +18026,12 @@ export interface operations {
                             texture?: components["schemas"]["PublicTextureLibraryTextureMetadata"] | null;
                             /**
                              * Format: int64
-                             * @description Reported wardrobe texture asset id.
+                             * @description Current target texture asset id; pending reports re-point this when
+                             *     they inherit re-uploaded or resubmitted content.
                              */
                             texture_id: number;
+                            /** @description Content evidence captured at filing time; present after texture deletion. */
+                            texture_snapshot: components["schemas"]["TextureEvidenceSnapshot"];
                             /** @description When the report was last updated (UTC). */
                             updated_at: string;
                         };

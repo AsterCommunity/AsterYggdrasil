@@ -112,8 +112,37 @@ reviewer rendered.
   idempotent for a texture with no active round.
 - Metadata and filters both use the latest round: missing/withdrawn maps
   to `Private`, while rejected remains `Rejected`.
-- Reports retain the reported `round_id`; accepting an old report cannot
-  take down a newer reviewed publication.
+- Reports and review rounds carry a content evidence snapshot
+  (`texture_hash`, `texture_owner_user_id`, `texture_type`,
+  `texture_model`, `texture_display_name`) captured when the round opened or
+  the report was filed. Hard-deleting a texture keeps both rows as moderation
+  evidence (#114). The blob is released once its last asset reference goes,
+  except that a pending report for its content pins the blob and preview
+  object until the last pending report is resolved; the admin image route
+  falls back to the snapshot hash and retained blob after texture deletion.
+- Pending reports follow the content: when a report's target asset is gone,
+  re-uploading the same hash by the same owner re-targets it to the new
+  texture row; resubmitting the same asset opens a new round that inherits
+  its pending reports (including any orphaned reports for that owner/hash).
+  A report still targeting another live asset with the same hash and owner
+  (for example the other skin model) stays on that asset so accepting it can
+  still take that published asset down. Resolved reports stay historical and
+  never follow later content.
+
+### Report lifecycle
+
+Reports use an explicit state machine in
+`services::texture::library::report_state` (`State`, `Event`, `Effect`,
+`next`); the report services read the stored status, ask `next`, and apply
+the returned effects, while repository conditional updates still arbitrate
+concurrent resolutions.
+
+| Event | From → to | Effects | Refused |
+| --- | --- | --- | --- |
+| `File` | `Absent` → `Pending` | `Insert` | `Exists` |
+| `Accept` | `Pending` → `Accepted` | `RecordDecision` | `Exists`, `NotPending` |
+| `Reject` | `Pending` → `Rejected` | `RecordDecision` | `Exists`, `NotPending` |
+| `Inherit` | `Pending` → `Pending` (re-targets content) | `RebindContent` | `Exists`, `NotPending` |
 
 ## Combined-state decision rules
 
@@ -138,11 +167,16 @@ Account deletion routes **every** asset the account owns through the gateway,
 including retained historical rows outside the wardrobe: the users FK cascade
 would otherwise remove them without releasing their blob references. Profile
 unbind locks the asset before the binding, the same order as the gateway. The
-deletion gateways also drop the explicit rows (wardrobe entry, all rounds
-of the texture) so the restrictive FKs on `texture_id` cannot fail the
-asset row deletion; the hash-level cleanup locks every asset row before
-snapshotting bindings. Moderation reject is **not** a deletion route: it
-only flips the round status to `Rejected` and leaves the asset untouched.
+deletion gateways drop the rows that cannot outlive the asset (wardrobe
+entry, profile bindings, tag bindings) and release its blob reference;
+review rounds and reports are **not** deleted — they remain as moderation
+evidence with their content snapshot and loose historical `texture_id`.
+Blob and preview sweeps skip a generation while any pending report names its
+hash; resolving the last pending report schedules the unreferenced blob's
+post-commit cleanup. The
+hash-level cleanup locks every asset row before snapshotting bindings.
+Moderation reject is **not** a deletion route: it only flips the round
+status to `Rejected` and leaves the asset untouched.
 The preview endpoint returns 404 only when the hash no longer resolves to
 any texture row *and* does not match a built-in default skin — rows
 sharing the same hash (library copies) keep previews alive, as does the

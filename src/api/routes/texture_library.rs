@@ -314,13 +314,19 @@ async fn log_texture_report_audit(
     report: &texture::TextureReportInfo,
 ) {
     let ctx = audit::AuditContext::from_request(req, actor_user_id);
+    let texture_name = report
+        .texture
+        .as_ref()
+        .map(|texture| texture.name.as_str())
+        .or(report.texture_snapshot.display_name.as_deref())
+        .or(Some(report.texture_snapshot.hash.as_str()));
     audit::log_with_details(
         state,
         &ctx,
         action,
         audit::AuditEntityType::MinecraftTexture,
         Some(report.texture_id),
-        report.texture.as_ref().map(|texture| texture.name.as_str()),
+        texture_name,
         || {
             audit::details(audit::MinecraftTextureReportAuditDetails {
                 texture_id: report.texture_id,

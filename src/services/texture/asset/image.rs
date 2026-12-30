@@ -7,7 +7,10 @@
 //! or Rejected submission, and a Withdrawn round; a reviewer must see what
 //! they review.
 
-use crate::db::repository::minecraft_texture_repo;
+use crate::db::repository::{
+    minecraft_texture_repo, minecraft_texture_report_repo, texture_blob_repo,
+    texture_library_round_repo,
+};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState, MetricsRuntimeState,
@@ -18,11 +21,13 @@ use crate::services::texture::{
     texture_preview_for_texture,
 };
 
-/// A texture asset together with the bytes read for serving, and the object
-/// content type reported by storage.
+/// A texture asset (live or retained moderation evidence) together with the
+/// bytes read for serving, and the object content type reported by storage.
 pub struct TextureImage {
-    /// The asset row the bytes belong to (the ETag derives from its hash).
-    pub texture: minecraft_texture_repo::TextureAsset,
+    /// The texture asset id the bytes belong to.
+    pub texture_id: i64,
+    /// Content hash the response ETag derives from.
+    pub hash: String,
     /// PNG payload and object-storage content type.
     pub bytes: TextureBlobBytes,
 }
@@ -52,11 +57,18 @@ where
         bytes = bytes.bytes.len(),
         "wardrobe texture image read"
     );
-    Ok(TextureImage { texture, bytes })
+    Ok(TextureImage {
+        texture_id: texture.id,
+        hash: texture.hash,
+        bytes,
+    })
 }
 
 /// Reads any texture's bytes for an administrator reviewing the texture
-/// library, whatever its review state.
+/// library, whatever its review state. When the texture asset was hard-deleted
+/// but a pending report retained its blob, the moderation evidence snapshot
+/// and the retained blob still serve the image so the reviewer can see what
+/// was reported.
 pub async fn admin_texture_image<S>(state: &S, texture_id: i64) -> Result<TextureImage>
 where
     S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState + MetricsRuntimeState,
@@ -64,9 +76,10 @@ where
     if texture_id <= 0 {
         return Err(admin_texture_not_found(texture_id));
     }
-    let texture = minecraft_texture_repo::find_by_id(state.reader_db(), texture_id)
-        .await?
-        .ok_or_else(|| admin_texture_not_found(texture_id))?;
+    let Some(texture) = minecraft_texture_repo::find_by_id(state.reader_db(), texture_id).await?
+    else {
+        return admin_evidence_texture_image(state, texture_id).await;
+    };
     let bytes = read_texture_blob_bytes(
         state,
         &texture.hash,
@@ -80,7 +93,53 @@ where
         bytes = bytes.bytes.len(),
         "admin texture image read"
     );
-    Ok(TextureImage { texture, bytes })
+    Ok(TextureImage {
+        texture_id: texture.id,
+        hash: texture.hash,
+        bytes,
+    })
+}
+
+/// Serves bytes retained for a deleted texture's moderation evidence.
+async fn admin_evidence_texture_image<S>(state: &S, texture_id: i64) -> Result<TextureImage>
+where
+    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState + MetricsRuntimeState,
+{
+    let evidence = match minecraft_texture_report_repo::latest_evidence_for_texture(
+        state.reader_db(),
+        texture_id,
+    )
+    .await?
+    {
+        Some(evidence) => evidence,
+        None => {
+            texture_library_round_repo::latest_evidence_for_texture(state.reader_db(), texture_id)
+                .await?
+                .ok_or_else(|| admin_texture_not_found(texture_id))?
+        }
+    };
+    let blob = texture_blob_repo::find_active_by_hash(state.reader_db(), &evidence.hash)
+        .await?
+        .ok_or_else(|| admin_texture_not_found(texture_id))?;
+    let bytes = read_texture_blob_bytes(
+        state,
+        &evidence.hash,
+        &TextureBlob {
+            storage_key: blob.storage_key,
+        },
+    )
+    .await?;
+    tracing::debug!(
+        texture_id,
+        hash = %evidence.hash,
+        bytes = bytes.bytes.len(),
+        "admin moderation evidence texture image read"
+    );
+    Ok(TextureImage {
+        texture_id,
+        hash: evidence.hash,
+        bytes,
+    })
 }
 
 fn wardrobe_texture_not_found(texture_id: i64) -> AsterError {

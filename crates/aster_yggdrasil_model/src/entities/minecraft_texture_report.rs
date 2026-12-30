@@ -1,7 +1,8 @@
 //! User-submitted reports for public texture library entries.
 
 use crate::types::{
-    yggdrasil::MinecraftTextureReportReason, yggdrasil::MinecraftTextureReportStatus,
+    yggdrasil::MinecraftTextureModel, yggdrasil::MinecraftTextureReportReason,
+    yggdrasil::MinecraftTextureReportStatus, yggdrasil::MinecraftTextureType,
 };
 use sea_orm::entity::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,16 @@ pub struct Model {
     pub texture_id: i64,
     /// Exact publication round being reported; NULL for unresolvable legacy reports.
     pub round_id: Option<i64>,
+    /// Content hash captured when the report was filed; survives texture deletion.
+    pub texture_hash: String,
+    /// Owning account id at filing time; plain evidence, not a foreign key.
+    pub texture_owner_user_id: i64,
+    /// Texture slot type at filing time.
+    pub texture_type: MinecraftTextureType,
+    /// Texture model at filing time.
+    pub texture_model: MinecraftTextureModel,
+    /// Wardrobe display name at filing time, when one existed.
+    pub texture_display_name: Option<String>,
     /// Account that filed the report.
     pub reporter_user_id: i64,
     /// Reported problem category (`inappropriate`, `offensive`, `copyright`,

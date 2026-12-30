@@ -48,7 +48,19 @@
 - 下架与举报处置将轮次移到 `Withdrawn`;对外协议映射为 `Private`。
 - 用户撤回同样把活跃轮次标记为 `Withdrawn`(保留为历史——与管理员下架同一语义);对没有活跃轮次的纹理是幂等 no-op。
 - 列表与响应均以最新轮次投影：无轮次或最新轮次 `Withdrawn` 映射为 `Private`；`Rejected` 保留为拒绝状态，不能一边显示拒绝一边落进私有筛选。
-- 举报保存实际被举报的 `round_id`；接受旧举报只能处置原发布轮次，不得下架之后重新审核发布的轮次。
+- 轮次与举报都携带内容证据快照(`texture_hash`、`texture_owner_user_id`、`texture_type`、`texture_model`、`texture_display_name`)，在轮次打开或举报提交时抓取。硬删除材质时两类行都保留为审核证据(#114)。最后一个资产引用消失后才释放 blob，但只要该内容仍有 pending 举报，blob 与预览对象会一直保留到最后一条 pending 举报处理完成；材质删除后管理端图片路由会按快照 hash 与保留的 blob 回退提供图片。
+- 未决举报跟随内容：当举报目标资产已被删除、同一拥有者重新上传同一 hash 时，pending 举报改指向新的纹理行；同一资产重新提交打开的轮次会继承其 pending 举报（以及该拥有者/hash 下已失去目标资产的孤儿举报）。仍指向同一拥有者、同 hash 的另一存活资产（例如另一种皮肤模型）的举报会留在原资产上，确保接受它时仍能下架那个已发布资产。已处理举报保持历史记录，不跟随之后的内容。
+
+### 举报生命周期
+
+举报使用显式状态机(`services::texture::library::report_state` 中的 `State`、`Event`、`Effect`、`next`)：举报服务读取存储状态、询问 `next` 并执行返回的 effect；repository 的条件更新仍负责并发决议仲裁。
+
+| 事件 | 从 → 到 | 效果 | 拒绝 |
+| --- | --- | --- | --- |
+| `File` | `Absent` → `Pending` | `Insert` | `Exists` |
+| `Accept` | `Pending` → `Accepted` | `RecordDecision` | `Exists`, `NotPending` |
+| `Reject` | `Pending` → `Rejected` | `RecordDecision` | `Exists`, `NotPending` |
+| `Inherit` | `Pending` → `Pending`（改绑到新内容） | `RebindContent` | `Exists`, `NotPending` |
 
 ## 组合状态判定规则
 
@@ -61,7 +73,7 @@
 
 ## 与删除和缓存的关系
 
-每条移除路由(profile 解绑、衣柜删除、公开库管理删除、unreferenced 清理、管理端 hash 清理、档案删除、账号删除)都汇入 `services::texture::asset::deletion`,它负责存储清理(按 blob 引用计数与物理代次认领)与缓存失效(blob 反查 + 字节 LRU)。每个操作都有 `*_on(txn, effects, ..)` 形式:档案删除与账号删除把它组合进自己的事务,任何一步失败都不会留下部分删除;blob 只在确认提交后释放(见 [数据库句柄与事务](index.md#数据库句柄与事务))。账号删除会让该账号拥有的**全部**资产经过网关,包括衣柜之外保留的历史行:否则 users 外键级联会直接删掉它们而不释放 blob 引用。profile 解绑先锁资产再删绑定,与网关的加锁顺序一致。删除网关同时移除显式行(衣柜条目、该纹理的全部轮次),使 `texture_id` 上的 restrictive FK 不会导致资产行删除失败;hash 级清理在快照绑定前锁定每一行资产行。moderation 拒绝**不是**删除路由:它只把轮次状态改为 `Rejected`,资产不动。preview 端点仅在 hash 不再解析到任何纹理行**且**不匹配内置默认皮肤时返回 404——同 hash 的其它行(公开库副本)会让预览继续存活,默认皮肤回退同样如此。完整失效清单见 [caching.md](caching.md)。
+每条移除路由(profile 解绑、衣柜删除、公开库管理删除、unreferenced 清理、管理端 hash 清理、档案删除、账号删除)都汇入 `services::texture::asset::deletion`,它负责存储清理(按 blob 引用计数与物理代次认领)与缓存失效(blob 反查 + 字节 LRU)。每个操作都有 `*_on(txn, effects, ..)` 形式:档案删除与账号删除把它组合进自己的事务,任何一步失败都不会留下部分删除;blob 只在确认提交后释放(见 [数据库句柄与事务](index.md#数据库句柄与事务))。账号删除会让该账号拥有的**全部**资产经过网关,包括衣柜之外保留的历史行:否则 users 外键级联会直接删掉它们而不释放 blob 引用。profile 解绑先锁资产再删绑定,与网关的加锁顺序一致。删除网关只移除不能随资产存活的行(衣柜条目、profile 绑定、标签绑定)并释放 blob 引用；审核轮次与举报**不会**随纹理删除——它们携带内容快照与宽松的历史 `texture_id` 保留为审核证据。blob 与预览清扫在任一 pending 举报指向该 hash 时跳过该代次；最后一条 pending 举报处理完成后会登记无引用 blob 的提交后清理。hash 级清理在快照绑定前锁定每一行资产行。moderation 拒绝**不是**删除路由:它只把轮次状态改为 `Rejected`,资产不动。preview 端点仅在 hash 不再解析到任何纹理行**且**不匹配内置默认皮肤时返回 404——同 hash 的其它行(公开库副本)会让预览继续存活,默认皮肤回退同样如此。完整失效清单见 [caching.md](caching.md)。
 
 ## 为什么用行而不是列
 

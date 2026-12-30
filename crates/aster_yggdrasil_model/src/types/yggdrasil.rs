@@ -288,6 +288,24 @@ pub enum MinecraftTextureReportReason {
     Other,
 }
 
+/// Content identity and display metadata captured on moderation evidence
+/// rows (review rounds and reports). The snapshot survives deletion of the
+/// referenced texture asset and its blob, so hash, owner and key metadata
+/// remain available for moderation history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MinecraftTextureEvidence {
+    /// SHA-256 hash of the texture PNG, lowercase hex (64 chars).
+    pub hash: String,
+    /// Owning account id at the time the evidence was recorded.
+    pub owner_user_id: i64,
+    /// Which body slot the texture fills (skin or cape).
+    pub texture_type: MinecraftTextureType,
+    /// Skin arm model (`default`/`slim`); irrelevant for capes.
+    pub texture_model: MinecraftTextureModel,
+    /// Wardrobe display name at the time the evidence was recorded.
+    pub display_name: Option<String>,
+}
+
 /// Moderator outcome for a submitted library texture report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter, DeriveActiveEnum, Serialize, Deserialize)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]

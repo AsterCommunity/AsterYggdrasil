@@ -2,17 +2,21 @@
 
 use crate::errors::{AsterError, MapAsterErr, Result};
 use aster_forge_api::{CursorPage, DateTimeIdCursor, PageLimit, SortOrder};
+use aster_forge_db::lock::{Locked, LockedOne, LockingSelect};
 use aster_forge_db::sort::{after_value, order_by_column_with_id};
+use aster_forge_db::transaction::InTransaction;
+use aster_yggdrasil_model::entities::minecraft_texture;
 use aster_yggdrasil_model::entities::minecraft_texture_report::{
     self, Entity as MinecraftTextureReport,
 };
 use aster_yggdrasil_model::types::{
-    yggdrasil::MinecraftTextureReportReason, yggdrasil::MinecraftTextureReportStatus,
+    yggdrasil::MinecraftTextureEvidence, yggdrasil::MinecraftTextureReportReason,
+    yggdrasil::MinecraftTextureReportStatus,
 };
 use chrono::{DateTime, Utc};
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter,
-    QuerySelect, Set,
+    QueryOrder, QuerySelect, Set,
 };
 
 /// Input for submitting a report against a public texture library entry.
@@ -54,15 +58,27 @@ pub struct HandleTextureReport {
     pub handled_at: DateTime<Utc>,
 }
 
-/// Inserts a new texture report in `Pending` status.
+/// Inserts a new texture report in `Pending` status, capturing the texture's
+/// moderation evidence snapshot so the report survives texture deletion.
 pub async fn create<C: ConnectionTrait>(
     db: &C,
     input: CreateTextureReport,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<minecraft_texture_report::Model> {
+    let evidence =
+        crate::db::repository::minecraft_texture_repo::evidence_snapshot(db, input.texture_id)
+            .await?
+            .ok_or_else(|| {
+                AsterError::record_not_found(format!("texture #{}", input.texture_id))
+            })?;
     minecraft_texture_report::ActiveModel {
         texture_id: Set(input.texture_id),
         round_id: Set(Some(input.round_id)),
+        texture_hash: Set(evidence.hash),
+        texture_owner_user_id: Set(evidence.owner_user_id),
+        texture_type: Set(evidence.texture_type),
+        texture_model: Set(evidence.texture_model),
+        texture_display_name: Set(evidence.display_name),
         reporter_user_id: Set(input.reporter_user_id),
         reason: Set(input.reason),
         message: Set(input.message),
@@ -89,22 +105,117 @@ pub async fn find_by_id<C: ConnectionTrait>(
         .map_aster_err(AsterError::database_operation)
 }
 
-/// Finds the reporter's still-pending report against a texture.
-///
-/// Used to prevent duplicate open reports; returns `None` when the reporter has no pending
-/// report for that texture.
-pub async fn find_pending_for_reporter_and_texture<C: ConnectionTrait>(
+/// Finds the reporter's still-pending report against one content identity
+/// (owner + content hash), so a re-upload or resubmission cannot escape an
+/// open report through a new texture row.
+pub async fn find_pending_for_reporter_and_content<C: InTransaction>(
     db: &C,
     reporter_user_id: i64,
-    texture_id: i64,
+    owner_user_id: i64,
+    texture_hash: &str,
 ) -> Result<Option<minecraft_texture_report::Model>> {
     MinecraftTextureReport::find()
         .filter(minecraft_texture_report::Column::ReporterUserId.eq(reporter_user_id))
-        .filter(minecraft_texture_report::Column::TextureId.eq(texture_id))
+        .filter(minecraft_texture_report::Column::TextureOwnerUserId.eq(owner_user_id))
+        .filter(minecraft_texture_report::Column::TextureHash.eq(texture_hash))
         .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
+        .one_for_update(db)
+        .await
+        .map(LockedOne::into_option)
+        .map(|locked| locked.map(Locked::into_row))
+        .map_aster_err(AsterError::database_operation)
+}
+
+/// Whether any pending report still needs the bytes of `texture_hash`.
+/// Blob and preview cleanup keep the stored object while this holds so
+/// moderators can view the reported image after the uploader (or an admin)
+/// deletes the texture.
+pub async fn hash_has_pending_report<C: ConnectionTrait>(
+    db: &C,
+    texture_hash: &str,
+) -> Result<bool> {
+    let pending = MinecraftTextureReport::find()
+        .filter(minecraft_texture_report::Column::TextureHash.eq(texture_hash))
+        .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
+        .count(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(pending > 0)
+}
+
+/// Latest report evidence snapshot recorded for `texture_id`, if one exists.
+pub async fn latest_evidence_for_texture<C: ConnectionTrait>(
+    db: &C,
+    texture_id: i64,
+) -> Result<Option<MinecraftTextureEvidence>> {
+    let report = MinecraftTextureReport::find()
+        .filter(minecraft_texture_report::Column::TextureId.eq(texture_id))
+        .order_by_desc(minecraft_texture_report::Column::Id)
         .one(db)
         .await
-        .map_aster_err(AsterError::database_operation)
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(report.map(|report| MinecraftTextureEvidence {
+        hash: report.texture_hash,
+        owner_user_id: report.texture_owner_user_id,
+        texture_type: report.texture_type,
+        texture_model: report.texture_model,
+        display_name: report.texture_display_name,
+    }))
+}
+
+/// Re-targets pending reports for one content identity (owner + hash) to the
+/// given texture asset and optional publication round. Only reports already
+/// targeting `texture_id` (a resubmission of the same asset) or orphaned by a
+/// hard-deleted texture follow; a report still targeting another live asset
+/// with the same hash and owner (for example the other skin model) stays there
+/// so accepting it can still take that published asset down. Resolved reports
+/// stay historical evidence on their original target. The conditional UPDATE
+/// only moves pending rows, so a concurrent admin decision keeps its verdict.
+pub async fn inherit_pending_for_content<C: ConnectionTrait>(
+    db: &C,
+    owner_user_id: i64,
+    texture_hash: &str,
+    texture_id: i64,
+    round_id: Option<i64>,
+    now: chrono::DateTime<chrono::Utc>,
+) -> Result<u64> {
+    use sea_orm::sea_query::Expr;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "one conditional UPDATE moves unresolved reports to the new content target while a concurrent admin decision keeps its verdict (AsterForge #543)"
+    )]
+    let outcome = MinecraftTextureReport::update_many()
+        .col_expr(
+            minecraft_texture_report::Column::TextureId,
+            Expr::value(texture_id),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::RoundId,
+            Expr::value(round_id),
+        )
+        .col_expr(
+            minecraft_texture_report::Column::UpdatedAt,
+            Expr::value(now),
+        )
+        .filter(minecraft_texture_report::Column::TextureOwnerUserId.eq(owner_user_id))
+        .filter(minecraft_texture_report::Column::TextureHash.eq(texture_hash))
+        .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
+        .filter(
+            sea_orm::Condition::any()
+                .add(minecraft_texture_report::Column::TextureId.eq(texture_id))
+                .add(
+                    minecraft_texture_report::Column::TextureId.not_in_subquery(
+                        sea_orm::sea_query::Query::select()
+                            .column(minecraft_texture::Column::Id)
+                            .from(minecraft_texture::Entity)
+                            .to_owned(),
+                    ),
+                ),
+        )
+        .exec(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(outcome.rows_affected)
 }
 
 /// Paginates reports using a keyset cursor over `(created_at, id)`, newest first, with the
@@ -155,14 +266,15 @@ pub async fn list_cursor<C: ConnectionTrait>(
 
 /// Applies an admin resolution to a single report row and returns the updated model.
 /// Resolves one report, recording the decision, handler, and timestamp.
-/// The `UPDATE` is conditional (`status = pending`) so a decision made on a
-/// stale pending snapshot cannot overwrite a concurrent resolution (e.g. a
-/// rejection being flipped to accepted, with its audit fields lost).
-/// Returns `None` when zero rows matched (the report was resolved
-/// concurrently or is no longer pending).
+/// The `UPDATE` is conditional (`status = pending` and the expected content
+/// target) so a decision made on a stale snapshot cannot close a report that
+/// was resolved or re-targeted concurrently. Returns `None` when zero rows
+/// matched.
 pub async fn handle<C: ConnectionTrait>(
     db: &C,
     report: minecraft_texture_report::Model,
+    expected_texture_id: i64,
+    expected_round_id: Option<i64>,
     input: HandleTextureReport,
 ) -> Result<Option<minecraft_texture_report::Model>> {
     use sea_orm::sea_query::Expr;
@@ -193,6 +305,11 @@ pub async fn handle<C: ConnectionTrait>(
         )
         .filter(minecraft_texture_report::Column::Id.eq(report.id))
         .filter(minecraft_texture_report::Column::Status.eq(MinecraftTextureReportStatus::Pending))
+        .filter(minecraft_texture_report::Column::TextureId.eq(expected_texture_id))
+        .filter(match expected_round_id {
+            Some(round_id) => minecraft_texture_report::Column::RoundId.eq(round_id),
+            None => minecraft_texture_report::Column::RoundId.is_null(),
+        })
         .exec(db)
         .await
         .map_aster_err(AsterError::database_operation)?;
