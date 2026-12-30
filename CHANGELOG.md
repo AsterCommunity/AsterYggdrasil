@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.0-beta.6] - 2026-12-30
+
 ### Added
 
 - **Texture moderation evidence survives deletion and reports follow content** — Review rounds and texture reports now snapshot the content hash, owner and key metadata (`texture_hash`, `texture_owner_user_id`, `texture_type`, `texture_model`, `texture_display_name`) and no longer cascade-delete with the texture asset; hard delete still releases the stored blob when its last reference goes, except that pending reports pin the blob and its preview until the last pending report for that content is resolved, so the admin report view can still render the reported image. The report lifecycle is an explicit state machine (`Absent`/`Pending`/`Accepted`/`Rejected`, events `File`/`Accept`/`Reject`/`Inherit`), and pending reports follow the same owner and hash across re-uploads/resubmissions of orphaned or resubmitted assets (a report targeting another live asset with the same hash stays there) while resolved reports stay historical. Report responses expose `texture_snapshot` (including the admin evidence `image_url`), and the admin report queue renders the snapshot and retained image when the live texture is gone. (#114)
@@ -851,7 +853,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 189 frontend TS/TSX files
 - Rust Edition 2024, MSRV 1.94.0
 
-[Unreleased]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.5...HEAD
+[Unreleased]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.6...HEAD
+[v0.1.0-beta.6]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.5...v0.1.0-beta.6
 [v0.1.0-beta.5]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.4...v0.1.0-beta.5
 [v0.1.0-beta.4]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.3...v0.1.0-beta.4
 [v0.1.0-beta.3]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.2...v0.1.0-beta.3

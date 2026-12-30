@@ -58,7 +58,7 @@ Common values:
 | Value | Default | Meaning |
 | --- | --- | --- |
 | `replicaCount` | `2` | Single-Deployment replicas; HPA owns it when `autoscaling.enabled=true` |
-| `image.repository` / `tag` / `digest` | `ghcr.io/astercommunity/asteryggdrasil` / `v0.1.0-beta.5` / empty | Pin a digest in production; `tag` uses the `v`-prefixed release tag; for metrics use `v0.1.0-beta.5-metrics` or a self-built tag |
+| `image.repository` / `tag` / `digest` | `ghcr.io/astercommunity/asteryggdrasil` / `v0.1.0-beta.6` / empty | Pin a digest in production; `tag` uses the `v`-prefixed release tag; for metrics use `v0.1.0-beta.6-metrics` or a self-built tag |
 | `existingSecret` | `asteryggdrasil-cluster` | External Secret name |
 | `objectStorage.backend` | `s3` | `s3` or `minio`; `minio` requires an endpoint |
 | `objectStorage.s3.*` | `bucket: asteryggdrasil`, `region: us-east-1`, empty endpoint/basePath, `forcePathStyle: false` | Non-sensitive S3 coordinates rendered into the ConfigMap; keys stay in the Secret |

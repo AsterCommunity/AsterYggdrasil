@@ -58,7 +58,7 @@ helm upgrade --install asteryggdrasil deploy/helm/asteryggdrasil \
 | values | 默认 | 说明 |
 | --- | --- | --- |
 | `replicaCount` | `2` | 单 Deployment 模式副本数；`autoscaling.enabled=true` 时被 HPA 接管 |
-| `image.repository` / `tag` / `digest` | `ghcr.io/astercommunity/asteryggdrasil` / `v0.1.0-beta.5` / 空 | 生产建议固定 digest；`tag` 使用带 `v` 的发布 tag；metrics 变体可用 `v0.1.0-beta.5-metrics` 或自行构建的 tag |
+| `image.repository` / `tag` / `digest` | `ghcr.io/astercommunity/asteryggdrasil` / `v0.1.0-beta.6` / 空 | 生产建议固定 digest；`tag` 使用带 `v` 的发布 tag；metrics 变体可用 `v0.1.0-beta.6-metrics` 或自行构建的 tag |
 | `existingSecret` | `asteryggdrasil-cluster` | 外部 Secret 名 |
 | `objectStorage.backend` | `s3` | `s3` 或 `minio`；`minio` 必须设置 endpoint |
 | `objectStorage.s3.*` | `bucket: asteryggdrasil`、`region: us-east-1`、空 endpoint/basePath、`forcePathStyle: false` | 非敏感 S3 坐标，渲染进 ConfigMap；access key 与 secret 只在 Secret |
