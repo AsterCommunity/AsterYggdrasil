@@ -38,7 +38,6 @@ export default function AdminUserDetailPage() {
 		reload: reloadUser,
 		setData: setUser,
 	} = useResourceQuery<AdminUserInfo>({
-		clearOnError: true,
 		deps: [userId],
 		enabled: userId != null,
 		load: ({ signal }) => adminUserService.get(userId as number, signal),

@@ -1,10 +1,4 @@
-import {
-	type FormEvent,
-	useCallback,
-	useEffect,
-	useReducer,
-	useRef,
-} from "react";
+import { type FormEvent, useReducer } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -38,6 +32,7 @@ import { CopyField } from "@/components/yggdrasil/CopyField";
 import { MinecraftPreviewPanel } from "@/components/yggdrasil/MinecraftPreviewPanel";
 import { handleApiError } from "@/hooks/useApiError";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { logger } from "@/lib/logger";
 import { getUserDisplayName } from "@/lib/user";
 import {
@@ -57,10 +52,6 @@ function parseUuid(value: string | undefined) {
 }
 
 type PageState = {
-	ownerUser: AdminUserInfo | null;
-	profile: AdminMinecraftProfileInfo | null;
-	textures: MinecraftTextureMetadata[];
-	loading: boolean;
 	deleteDialogOpen: boolean;
 	textureToDelete: MinecraftTextureMetadata | null;
 	deletingProfile: boolean;
@@ -71,15 +62,6 @@ type PageState = {
 };
 
 type PageAction =
-	| { type: "loadStart" }
-	| {
-			type: "loadSuccess";
-			ownerUser: AdminUserInfo | null;
-			profile: AdminMinecraftProfileInfo;
-			textures: MinecraftTextureMetadata[];
-	  }
-	| { type: "loadError" }
-	| { type: "setLoading"; value: boolean }
 	| { type: "deleteDialogOpen"; value: boolean }
 	| { type: "textureToDelete"; value: MinecraftTextureMetadata | null }
 	| { type: "deletingProfile"; value: boolean }
@@ -88,11 +70,13 @@ type PageAction =
 	| { type: "renameName"; value: string }
 	| { type: "renamingProfile"; value: boolean };
 
+type MinecraftProfileDetail = {
+	ownerUser: AdminUserInfo | null;
+	profile: AdminMinecraftProfileInfo;
+	textures: MinecraftTextureMetadata[];
+};
+
 const initialPageState: PageState = {
-	ownerUser: null,
-	profile: null,
-	textures: [],
-	loading: true,
 	deleteDialogOpen: false,
 	textureToDelete: null,
 	deletingProfile: false,
@@ -104,26 +88,6 @@ const initialPageState: PageState = {
 
 function pageReducer(state: PageState, action: PageAction): PageState {
 	switch (action.type) {
-		case "loadStart":
-			return { ...state, loading: true };
-		case "loadSuccess":
-			return {
-				...state,
-				ownerUser: action.ownerUser,
-				profile: action.profile,
-				textures: action.textures,
-				loading: false,
-			};
-		case "loadError":
-			return {
-				...state,
-				ownerUser: null,
-				profile: null,
-				textures: [],
-				loading: false,
-			};
-		case "setLoading":
-			return { ...state, loading: action.value };
 		case "deleteDialogOpen":
 			return { ...state, deleteDialogOpen: action.value };
 		case "textureToDelete":
@@ -151,74 +115,48 @@ export default function AdminMinecraftProfilePage() {
 		fallback: adminPaths.users,
 	});
 	const [state, dispatch] = useReducer(pageReducer, initialPageState);
+	const { data, loading, reload, setData } =
+		useResourceQuery<MinecraftProfileDetail>({
+			deps: [uuid],
+			enabled: uuid != null,
+			load: async ({ force, signal }) => {
+				const pathUuid = uuid as string;
+				const nextProfile = (await adminMinecraftProfileService.get(
+					pathUuid,
+					signal,
+				)) as AdminMinecraftProfileInfo;
+				const [nextTextures, nextOwnerUser] = await Promise.all([
+					adminMinecraftProfileService.listTextures(pathUuid, signal),
+					adminLookupResource
+						.getUser(nextProfile.user_id, { force, signal })
+						.catch((error) => {
+							if (isRequestCanceled(error)) throw error;
+							logger.warn("Failed to load Minecraft profile owner user", error);
+							return null;
+						}),
+				]);
+				return {
+					ownerUser: nextOwnerUser as AdminUserInfo | null,
+					profile: nextProfile,
+					textures: nextTextures as MinecraftTextureMetadata[],
+				};
+			},
+			onError: handleApiError,
+		});
 	const {
 		deleteDialogOpen,
 		deletingProfile,
 		deletingTexture,
-		loading,
-		ownerUser,
-		profile,
 		renameDialogOpen,
 		renameName,
 		renamingProfile,
 		textureToDelete,
-		textures,
 	} = state;
+	const ownerUser = data?.ownerUser ?? null;
+	const profile = data?.profile ?? null;
+	const textures = data?.textures ?? [];
 
 	usePageTitle(profile?.name ?? t("admin.minecraftProfilePage.title"));
-
-	const loadAbortRef = useRef<AbortController | null>(null);
-	const load = useCallback(async () => {
-		loadAbortRef.current?.abort();
-		if (!uuid) {
-			loadAbortRef.current = null;
-			dispatch({ type: "setLoading", value: false });
-			return;
-		}
-		const controller = new AbortController();
-		loadAbortRef.current = controller;
-		try {
-			dispatch({ type: "loadStart" });
-			const nextProfile = (await adminMinecraftProfileService.get(
-				uuid,
-				controller.signal,
-			)) as AdminMinecraftProfileInfo;
-			if (controller.signal.aborted) return;
-			const [nextTextures, nextOwnerUser] = await Promise.all([
-				adminMinecraftProfileService.listTextures(uuid, controller.signal),
-				adminLookupResource
-					.getUser(nextProfile.user_id, { signal: controller.signal })
-					.catch((error) => {
-						if (isRequestCanceled(error)) throw error;
-						logger.warn("Failed to load Minecraft profile owner user", error);
-						return null;
-					}),
-			]);
-			if (controller.signal.aborted) return;
-			dispatch({
-				type: "loadSuccess",
-				ownerUser: nextOwnerUser as AdminUserInfo | null,
-				profile: nextProfile,
-				textures: nextTextures as MinecraftTextureMetadata[],
-			});
-		} catch (error) {
-			if (controller.signal.aborted || isRequestCanceled(error)) return;
-			handleApiError(error);
-			dispatch({ type: "loadError" });
-		} finally {
-			if (loadAbortRef.current === controller) {
-				loadAbortRef.current = null;
-			}
-		}
-	}, [uuid]);
-
-	useEffect(() => {
-		void load();
-		return () => {
-			loadAbortRef.current?.abort();
-			loadAbortRef.current = null;
-		};
-	}, [load]);
 
 	const skinTexture =
 		textures.find((texture) => texture.texture_type === "skin") ?? null;
@@ -254,12 +192,14 @@ export default function AdminMinecraftProfilePage() {
 			const renamed = await adminMinecraftProfileService.rename(uuid, {
 				name: renameName.trim(),
 			});
-			dispatch({
-				type: "loadSuccess",
-				ownerUser,
-				profile: renamed as AdminMinecraftProfileInfo,
-				textures,
-			});
+			setData((current) =>
+				current
+					? {
+							...current,
+							profile: renamed as AdminMinecraftProfileInfo,
+						}
+					: current,
+			);
 			dispatch({ type: "renameDialogOpen", value: false });
 			dispatch({ type: "renameName", value: "" });
 			toast.success(t("admin.minecraftProfilePage.renameSuccess"));
@@ -284,7 +224,7 @@ export default function AdminMinecraftProfilePage() {
 				}),
 			);
 			dispatch({ type: "textureToDelete", value: null });
-			await load();
+			await reload();
 		} catch (error) {
 			handleApiError(error);
 		} finally {
@@ -324,7 +264,7 @@ export default function AdminMinecraftProfilePage() {
 				description={t("admin.minecraftProfilePage.description")}
 				onBack={() => void navigate(backPath)}
 				actions={
-					<RefreshButton loading={loading} onClick={() => void load()} />
+					<RefreshButton loading={loading} onClick={() => void reload()} />
 				}
 			>
 				<div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,0.72fr)]">
@@ -345,7 +285,7 @@ export default function AdminMinecraftProfilePage() {
 									deletingTexture={deletingTexture}
 									loading={loading}
 									textures={textures}
-									onRefresh={() => void load()}
+									onRefresh={() => void reload()}
 									onSelectDelete={(texture) =>
 										dispatch({ type: "textureToDelete", value: texture })
 									}

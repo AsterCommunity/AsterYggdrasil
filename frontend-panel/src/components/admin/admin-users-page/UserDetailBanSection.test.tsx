@@ -1,4 +1,5 @@
 import {
+	act,
 	fireEvent,
 	render,
 	screen,
@@ -9,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { UserDetailBanSection } from "@/components/admin/admin-users-page/UserDetailBanSection";
 import { i18next } from "@/i18n";
+import { deferred } from "@/test/deferred";
 import {
 	createUserBan,
 	createUserBanEvent,
@@ -109,10 +111,13 @@ describe("UserDetailBanSection", () => {
 		// both the selector and the summary, so they cannot be awaited with
 		// a single-element query.
 		expect(await screen.findByText("upload abuse")).toBeInTheDocument();
-		expect(adminUserServiceMock.listBans).toHaveBeenCalledWith({
-			limit: 50,
-			user_id: 7,
-		});
+		expect(adminUserServiceMock.listBans).toHaveBeenCalledWith(
+			{
+				limit: 50,
+				user_id: 7,
+			},
+			expect.any(AbortSignal),
+		);
 		expect(screen.getByText("1 active")).toBeInTheDocument();
 	});
 
@@ -253,7 +258,10 @@ describe("UserDetailBanSection", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "History" }));
 		dialog = topDialog();
-		expect(adminUserServiceMock.listBanEvents).toHaveBeenCalledWith(11);
+		expect(adminUserServiceMock.listBanEvents).toHaveBeenCalledWith(
+			11,
+			expect.any(AbortSignal),
+		);
 		expect(
 			await within(dialog).findByText("appeal accepted"),
 		).toBeInTheDocument();
@@ -277,5 +285,28 @@ describe("UserDetailBanSection", () => {
 		expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
 		expect(screen.getByRole("button", { name: "Revoke" })).toBeDisabled();
 		expect(screen.getByRole("button", { name: "History" })).not.toBeDisabled();
+	});
+
+	it("keeps existing rows visible while refreshing ban data", async () => {
+		const refresh = deferred<ReturnType<typeof createUserBanPage>>();
+		adminUserServiceMock.listBans
+			.mockResolvedValueOnce(createUserBanPage())
+			.mockReturnValueOnce(refresh.promise);
+		renderSection();
+		await screen.findByText("upload abuse");
+
+		fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+		await waitFor(() => {
+			expect(adminUserServiceMock.listBans).toHaveBeenCalledTimes(2);
+		});
+		expect(screen.getByText("upload abuse")).toBeInTheDocument();
+
+		await act(async () => {
+			refresh.resolve(
+				createUserBanPage([createUserBan({ reason: "fresh reason" })]),
+			);
+			await refresh.promise;
+		});
+		expect(await screen.findByText("fresh reason")).toBeInTheDocument();
 	});
 });

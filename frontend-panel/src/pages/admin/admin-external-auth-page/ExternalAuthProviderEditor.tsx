@@ -19,10 +19,10 @@ import { Icon } from "@/components/ui/icon";
 import { handleApiError } from "@/hooks/useApiError";
 import { useClipboard } from "@/hooks/useClipboard";
 import { usePageTitle } from "@/hooks/usePageTitle";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { adminReturnPathGuards, useAdminReturnTo } from "@/router/returnTo";
 import { adminPaths } from "@/router/routePaths";
 import { adminExternalAuthService } from "@/services/adminService";
-import { isRequestCanceled } from "@/services/http";
 import type {
 	AdminExternalAuthProviderInfo,
 	ExternalAuthKind,
@@ -51,6 +51,13 @@ import {
 } from "./shared";
 
 type StepDirection = "idle" | "forward" | "backward";
+
+type ExternalAuthEditorBootstrap = {
+	provider: AdminExternalAuthProviderInfo | null;
+	providerKinds: ExternalAuthProviderKindInfo[];
+};
+
+const EMPTY_PROVIDER_KINDS: ExternalAuthProviderKindInfo[] = [];
 
 function formForKind(kind: ExternalAuthProviderKindInfo | undefined) {
 	return {
@@ -93,17 +100,36 @@ export function ExternalAuthProviderEditor({
 		fallback: adminPaths.externalAuth,
 	});
 	const { copy } = useClipboard();
-	const [providerKinds, setProviderKinds] = useState<
-		ExternalAuthProviderKindInfo[]
-	>([]);
-	const [provider, setProvider] =
-		useState<AdminExternalAuthProviderInfo | null>(null);
+	const bootstrap = useResourceQuery<ExternalAuthEditorBootstrap>({
+		deps: [mode, providerId],
+		load: async ({ signal }) => {
+			const sortedKinds = sortExternalAuthProviderKinds(
+				await adminExternalAuthService.kinds(signal),
+			);
+			const item =
+				mode === "edit" && providerId != null
+					? await adminExternalAuthService.get(providerId, signal)
+					: null;
+			if (signal.aborted) {
+				throw new DOMException("Aborted", "AbortError");
+			}
+			const nextForm = item
+				? formFromProvider(item)
+				: formForKind(sortedKinds[0]);
+			setForm(nextForm);
+			setInitialFormJson(JSON.stringify(nextForm));
+			return { provider: item, providerKinds: sortedKinds };
+		},
+		onError: handleApiError,
+	});
+	const providerKinds = bootstrap.data?.providerKinds ?? EMPTY_PROVIDER_KINDS;
+	const provider = bootstrap.data?.provider ?? null;
 	const [form, setForm] = useState<ExternalAuthProviderFormData>(
 		emptyExternalAuthForm,
 	);
 	const [initialFormJson, setInitialFormJson] = useState<string | null>(null);
-	const [loading, setLoading] = useState(true);
-	const [notFound, setNotFound] = useState(false);
+	const loading = bootstrap.loading;
+	const notFound = bootstrap.error !== null;
 	const [submitting, setSubmitting] = useState(false);
 	const [testing, setTesting] = useState(false);
 	const [testResult, setTestResult] = useState<string | null>(null);
@@ -120,53 +146,13 @@ export function ExternalAuthProviderEditor({
 			: (provider?.display_name ?? t("admin.externalAuth.dialog.editTitle")),
 	);
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: reset local editor state when the editing target changes
 	useEffect(() => {
-		let cancelled = false;
-		const controller = new AbortController();
-		setLoading(true);
-		setNotFound(false);
 		setTestResult(null);
 		setCreateStep(0);
 		setCreateStepTouched(false);
 		setFormTouched(false);
 		setCreateStepDirection("idle");
-		async function load() {
-			try {
-				if (mode === "edit" && providerId != null) {
-					const [kinds, item] = await Promise.all([
-						adminExternalAuthService.kinds(controller.signal),
-						adminExternalAuthService.get(providerId, controller.signal),
-					]);
-					if (cancelled) return;
-					setProviderKinds(sortExternalAuthProviderKinds(kinds));
-					setProvider(item);
-					const nextForm = formFromProvider(item);
-					setForm(nextForm);
-					setInitialFormJson(JSON.stringify(nextForm));
-				} else {
-					const kinds = sortExternalAuthProviderKinds(
-						await adminExternalAuthService.kinds(controller.signal),
-					);
-					if (cancelled) return;
-					setProviderKinds(kinds);
-					setProvider(null);
-					const nextForm = formForKind(kinds[0]);
-					setForm(nextForm);
-					setInitialFormJson(JSON.stringify(nextForm));
-				}
-			} catch (error) {
-				if (cancelled || isRequestCanceled(error)) return;
-				handleApiError(error);
-				setNotFound(true);
-			} finally {
-				if (!cancelled) setLoading(false);
-			}
-		}
-		void load();
-		return () => {
-			cancelled = true;
-			controller.abort();
-		};
 	}, [mode, providerId]);
 
 	const selectedKind = useMemo(
@@ -321,7 +307,9 @@ export function ExternalAuthProviderEditor({
 				provider.id,
 				updatePayload(form, selectedKind),
 			);
-			setProvider(updated);
+			bootstrap.setData((current) =>
+				current ? { ...current, provider: updated } : current,
+			);
 			const nextForm = formFromProvider(updated);
 			setForm(nextForm);
 			setInitialFormJson(JSON.stringify(nextForm));

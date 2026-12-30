@@ -43,8 +43,11 @@ export function AdminTableList<T>({
 	tableClassName?: string;
 }) {
 	return (
-		<div className={cn("flex min-h-0 flex-col gap-3", className)}>
-			{loading ? (
+		<div
+			className={cn("flex min-h-0 flex-col gap-3", className)}
+			aria-busy={loading}
+		>
+			{loading && items.length === 0 ? (
 				<AdminTableShell>
 					<SkeletonTable columns={columns} rows={rows} />
 				</AdminTableShell>

@@ -37,7 +37,7 @@ export function ProfileTextureList({
 				</div>
 				<RefreshButton
 					className="w-full sm:w-auto"
-					loading={false}
+					loading={loading}
 					onClick={onRefresh}
 				/>
 			</div>

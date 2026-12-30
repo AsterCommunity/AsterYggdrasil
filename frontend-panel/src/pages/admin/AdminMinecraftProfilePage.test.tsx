@@ -33,6 +33,8 @@ vi.mock("sonner", () => ({
 }));
 
 vi.mock("@/hooks/useApiError", () => ({
+	getApiErrorMessage: (error: unknown) =>
+		error instanceof Error ? error.message : String(error),
 	handleApiError: (error: unknown) => {
 		const message = error instanceof Error ? error.message : String(error);
 		toastMock.error(message);
@@ -719,5 +721,40 @@ describe("AdminMinecraftProfilePage rename workflow", () => {
 		expect(
 			adminMinecraftProfileServiceMock.deleteTexture,
 		).not.toHaveBeenCalled();
+	});
+
+	it("refreshes the owner lookup with force when the page is refreshed", async () => {
+		renderPage();
+		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
+		expect(adminUserServiceMock.get).toHaveBeenCalledTimes(1);
+
+		fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0]);
+
+		await waitFor(() => {
+			expect(adminMinecraftProfileServiceMock.get).toHaveBeenCalledTimes(2);
+		});
+		await waitFor(() => {
+			expect(adminUserServiceMock.get).toHaveBeenCalledTimes(2);
+		});
+	});
+
+	it("keeps the loaded identity when a refresh fails", async () => {
+		renderPage();
+		await screen.findByRole("heading", { level: 1, name: "AdminOld" });
+		adminMinecraftProfileServiceMock.get.mockRejectedValueOnce(
+			new Error("refresh failed"),
+		);
+
+		fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0]);
+
+		await waitFor(() => {
+			expect(toastMock.error).toHaveBeenCalledWith("refresh failed");
+		});
+		expect(
+			screen.getByRole("heading", { level: 1, name: "AdminOld" }),
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole("button", { name: "Rename identity" }),
+		).toBeEnabled();
 	});
 });
