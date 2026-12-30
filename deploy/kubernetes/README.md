@@ -65,7 +65,7 @@ helm upgrade --install asteryggdrasil deploy/helm/asteryggdrasil \
 - `/health` 用于 startup/liveness，`/health/ready` 用于 readiness；cluster profile 下 readiness 要求数据库和 Redis cache 健康，worker 还要求任务消费者与 leased 周期任务组健康。
 - 容器以 UID/GID 10001、只读根文件系统、丢弃全部 capability、`automountServiceAccountToken: false` 运行；`/data` 和 `/tmp` 是每 Pod `emptyDir`，不放权威业务数据，因此没有 PVC。配置由环境变量注入，进程在 `/data` 里生成默认 `config.toml` 后再由环境变量覆盖。
 - Pod 终止前先等待 10 秒让 endpoint 摘流量，总 `terminationGracePeriodSeconds` 为 45 秒，必须覆盖默认 20 秒排空 + 5 秒取消 + 收尾余量；不要调低于 35 秒。
-- 生产示例 Deployment 使用 `DoNotSchedule` 拓扑分散，单节点集群可能让第二个副本保持 Pending，这是故障域保护；本地 fixture 使用 `ScheduleAnyway`。
+- 生产示例 Deployment 使用 `DoNotSchedule` 拓扑分散，在多个可用节点间限制副本偏斜；单节点不保证副本隔离（`minDomains` 未设置时默认为 1，两个副本仍可调度到同一节点）。本地 fixture 使用 `ScheduleAnyway`。
 - NetworkPolicy 默认关闭；启用后只限制入站，保留到外部数据库、Redis、S3、DNS、SMTP 和外部登录提供方的出站流量。生产 overlay 的示例允许带 `asteryggdrasil.io/ingress-access=true` 标签的 Namespace 访问 3000 端口；请给真实 Ingress controller Namespace 加标签或修改策略。
 - 应用内限流按实例/共享 GCRA 计数；严格全局配额可在 Ingress、gateway 或 LB 上执行。
 - 本地 fixture 的固定凭据和内存卷只用于 smoke，不用于生产。
@@ -76,4 +76,4 @@ helm upgrade --install asteryggdrasil deploy/helm/asteryggdrasil \
 
 ## API / worker 分离
 
-默认单 Deployment 运行 `serve all`。Helm 设置 `split.enabled=true` 或 Kustomize `kubectl apply -k deploy/kubernetes/overlays/split` 后使用两个 Deployment：API 提供业务 Service 与所有 HTTP API，worker 消费后台任务并只暴露健康探针/metrics。worker 可缩到 0；缩容前给足 `preStop + drain + cancel`。完整部署、values、升级和验证步骤见 `docs/src/content/docs/deploy/kubernetes.md`。
+默认单 Deployment 运行 `serve all`。Helm 设置 `split.enabled=true` 或 Kustomize `kubectl apply -k deploy/kubernetes/overlays/split` 后使用两个 Deployment：API 提供业务 Service 与所有 HTTP API，worker 消费后台任务并只暴露健康探针/metrics。关闭 worker HPA 后可把 `split.worker.replicaCount` 设为 0（或直接 `kubectl scale`）；HPA 当前只支持 minReplicas ≥ 1 的 CPU 扩缩。缩容前给足 `preStop + drain + cancel`。完整部署、values、升级和验证步骤见 `docs/src/content/docs/deploy/kubernetes.md`。

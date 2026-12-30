@@ -52,6 +52,9 @@ spec:
           labelSelector:
             matchLabels:
               {{- include "asteryggdrasil.selectorLabels" . | nindent 14 }}
+              {{- with .Values.runtimeRole }}
+              app.kubernetes.io/component: {{ . }}
+              {{- end }}
       {{- end }}
       {{- with .Values.affinity }}
       affinity:

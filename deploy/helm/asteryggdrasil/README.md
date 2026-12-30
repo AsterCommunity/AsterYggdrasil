@@ -30,7 +30,7 @@ helm upgrade --install asteryggdrasil deploy/helm/asteryggdrasil \
 
 ## 关键边界
 
-- 默认单 Deployment 以 `serve all` 运行；设置 `split.enabled=true` 后创建独立 `Deployment`：`<fullname>-api` 运行 `serve api`，`<fullname>-worker` 运行 `serve worker`。业务 Service 只选择 API；worker 的 HTTP 只用于 `/health`、`/health/ready` 和 metrics。worker 可缩到 0，API 保持同步服务。
+- 默认单 Deployment 以 `serve all` 运行；设置 `split.enabled=true` 后创建独立 `Deployment`：`<fullname>-api` 运行 `serve api`，`<fullname>-worker` 运行 `serve worker`。业务 Service 只选择 API；worker 的 HTTP 只用于 `/health`、`/health/ready` 和 metrics。关闭 worker HPA 后可把 `split.worker.replicaCount` 设为 0（HPA 当前只支持 minReplicas ≥ 1 的 CPU 扩缩），API 保持同步服务。
 - `autoscaling.enabled=true`（单 Deployment）或 `split.{api,worker}.autoscaling.enabled=true`（拆分模式）创建 HPA 并省略 Deployment 的固定 `replicas`；`minReplicas` 不得大于 `maxReplicas`。
 - `/health` 作为 startup/liveness probe，`/health/ready` 作为 readiness probe。cluster profile 下 readiness 同时要求数据库、Redis cache 与进程角色就绪；worker 还要求队列消费者和 leased 周期任务组正常。
 - `/data` 与 `/tmp` 是 Pod 本地 `emptyDir`，只放配置生成文件和临时上传/预览 staging；业务数据在外部 PostgreSQL/MySQL 与 S3-compatible 对象存储里，不需要 PVC。容器以非 root UID/GID 10001 和只读根文件系统运行。
@@ -58,4 +58,4 @@ helm template asteryggdrasil deploy/helm/asteryggdrasil \
 
 ## API / worker 分离
 
-Helm 设置 `split.enabled=true`；Kustomize 使用 `kubectl apply -k deploy/kubernetes/overlays/split`。两个角色共享同一份 ConfigMap/Secret 与外部数据库/Redis/S3，迁移由应用在跨进程锁内协调，不需要先启动某一个角色。独立调节 `split.api` / `split.worker` 的 replicas、resources、nodeSelector、affinity、tolerations、terminationGracePeriodSeconds、PDB 和 autoscaling。worker 缩到 0 时任务留在持久队列，API 继续服务。完整部署与升级说明见 `docs/src/content/docs/deploy/kubernetes.md`。
+Helm 设置 `split.enabled=true`；Kustomize 使用 `kubectl apply -k deploy/kubernetes/overlays/split`。两个角色共享同一份 ConfigMap/Secret 与外部数据库/Redis/S3，迁移由应用在跨进程锁内协调，不需要先启动某一个角色。独立调节 `split.api` / `split.worker` 的 replicas、resources、nodeSelector、affinity、tolerations、terminationGracePeriodSeconds、PDB 和 autoscaling。关闭 worker HPA 并把 `split.worker.replicaCount` 设为 0 时任务留在持久队列，API 继续服务；恢复时重新设置副本数或重新启用 HPA。完整部署与升级说明见 `docs/src/content/docs/deploy/kubernetes.md`。

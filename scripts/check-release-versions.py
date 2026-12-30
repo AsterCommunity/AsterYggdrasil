@@ -9,78 +9,82 @@ Individually versioned publishable crates (`aster_yggdrasil_protocol`,
 `aster_yggdrasil_render`) and floating image tags are independent of the
 workspace version.
 
+Requires PyYAML 6.0.3.
+
     python3 scripts/check-release-versions.py [--root <repository>] [--self-test]
 """
 
 import argparse
 import json
-import re
 import sys
 import tempfile
 import tomllib
 import unittest
 from pathlib import Path
 
+try:
+    import yaml
+except ModuleNotFoundError as exc:
+    raise SystemExit(
+        "PyYAML is required for check-release-versions.py; install PyYAML==6.0.3"
+    ) from exc
+
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_MANIFEST = "frontend-panel/package.json"
 CHART_FILE = "deploy/helm/asteryggdrasil/Chart.yaml"
 VALUES_FILE = "deploy/helm/asteryggdrasil/values.yaml"
 PRODUCTION_OVERLAY = "deploy/kubernetes/overlays/production-example/kustomization.yaml"
+IMAGE_REPOSITORY = "ghcr.io/astercommunity/asteryggdrasil"
+IMAGE_TAG_FIELDS = {f"{VALUES_FILE}: image.tag", f"{PRODUCTION_OVERLAY}: newTag"}
 
 
-def normalize_version(value):
+def normalize_image_tag(value):
     if isinstance(value, str) and value.startswith("v"):
         return value[1:]
     return value
 
 
-def chart_app_version(text):
-    match = re.search(r'^appVersion:\s*["\']?([^"\'\s#]+)["\']?\s*(?:#.*)?$', text, re.M)
-    return match.group(1) if match else None
-
-
-def values_image_tag(text):
-    image = re.search(r"^image:\s*\n((?:[ \t]+.*\n?)*)", text, re.M)
-    if not image:
+def load_yaml(path):
+    if not path.exists():
         return None
-    match = re.search(r'^\s+tag:\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s#]*))', image.group(1), re.M)
-    if not match:
-        return None
-    return next(group for group in match.groups() if group is not None)
-
-
-def production_image_tag(text):
-    match = re.search(r'^\s*(?:-\s*)?newTag:\s*["\']?([^"\'\s#]+)', text, re.M)
-    return match.group(1) if match else None
+    loaded = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return loaded if isinstance(loaded, dict) else None
 
 
 def version_references(root):
     workspace = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     expected = workspace["workspace"]["package"]["version"]
     frontend = json.loads((root / FRONTEND_MANIFEST).read_text(encoding="utf-8"))
-    versions = {f"{FRONTEND_MANIFEST}: version": frontend.get("version")}
-    for path, extractor in [
-        (CHART_FILE, chart_app_version),
-        (VALUES_FILE, values_image_tag),
-        (PRODUCTION_OVERLAY, production_image_tag),
-    ]:
-        file = root / path
-        value = extractor(file.read_text(encoding="utf-8")) if file.exists() else None
-        field = {
-            CHART_FILE: "appVersion",
-            VALUES_FILE: "image.tag",
-            PRODUCTION_OVERLAY: "newTag",
-        }[path]
-        versions[f"{path}: {field}"] = value
-    return expected, versions
+    chart = load_yaml(root / CHART_FILE)
+    values = load_yaml(root / VALUES_FILE)
+    overlay = load_yaml(root / PRODUCTION_OVERLAY)
+
+    image = values.get("image") if values else None
+    images = overlay.get("images") if overlay else None
+    app_images = [
+        entry
+        for entry in (images if isinstance(images, list) else [])
+        if isinstance(entry, dict) and entry.get("name") == IMAGE_REPOSITORY
+    ]
+    app_image = app_images[0] if app_images else None
+
+    return expected, {
+        f"{FRONTEND_MANIFEST}: version": frontend.get("version"),
+        f"{CHART_FILE}: appVersion": chart.get("appVersion") if chart else None,
+        f"{VALUES_FILE}: image.tag": image.get("tag") if isinstance(image, dict) else None,
+        f"{PRODUCTION_OVERLAY}: newTag": app_image.get("newTag") if isinstance(app_image, dict) else None,
+    }
 
 
 def mismatches(expected, versions):
-    return [
-        f"{field}: found {actual!r}, expected {expected!r} from Cargo.toml"
-        for field, actual in versions.items()
-        if normalize_version(actual) != expected
-    ]
+    problems = []
+    for field, actual in versions.items():
+        compared = normalize_image_tag(actual) if field in IMAGE_TAG_FIELDS else actual
+        if compared != expected:
+            problems.append(
+                f"{field}: found {actual!r}, expected {expected!r} from Cargo.toml"
+            )
+    return problems
 
 
 def check(root):
@@ -98,7 +102,7 @@ def run(root):
     return 0
 
 
-def fixture(tmp, workspace, frontend, chart=None, image_tag=None, new_tag=None):
+def fixture(tmp, workspace, frontend, chart=None, image_tag=None, new_tag=None, values_text=None, overlay_text=None):
     root = Path(tmp)
     (root / "frontend-panel").mkdir()
     (root / "deploy/helm/asteryggdrasil").mkdir(parents=True)
@@ -115,11 +119,14 @@ def fixture(tmp, workspace, frontend, chart=None, image_tag=None, new_tag=None):
     )
     tag = f"v{workspace}" if image_tag is None else image_tag
     (root / VALUES_FILE).write_text(
-        f'image:\n  repository: ghcr.io/astercommunity/asteryggdrasil\n  tag: "{tag}"\n', encoding="utf-8"
+        values_text if values_text is not None else
+        f'image:\n  repository: {IMAGE_REPOSITORY}\n  tag: "{tag}"\n',
+        encoding="utf-8",
     )
     overlay_tag = f"v{workspace}" if new_tag is None else new_tag
     (root / PRODUCTION_OVERLAY).write_text(
-        f"images:\n  - name: ghcr.io/astercommunity/asteryggdrasil\n    newTag: {overlay_tag}\n",
+        overlay_text if overlay_text is not None else
+        f"images:\n  - name: {IMAGE_REPOSITORY}\n    newTag: {overlay_tag}\n",
         encoding="utf-8",
     )
     return root
@@ -155,6 +162,17 @@ class ReleaseVersionGuard(unittest.TestCase):
                 ],
             )
 
+    def test_frontend_version_requires_exact_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _expected, _versions, problems = check(fixture(tmp, "0.1.0-beta.5", "v0.1.0-beta.5"))
+            self.assertEqual(
+                problems,
+                [
+                    "frontend-panel/package.json: version: found 'v0.1.0-beta.5', "
+                    "expected '0.1.0-beta.5' from Cargo.toml"
+                ],
+            )
+
     def test_stale_helm_and_kustomize_versions_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = fixture(
@@ -175,6 +193,36 @@ class ReleaseVersionGuard(unittest.TestCase):
                     "expected '0.1.0-beta.5' from Cargo.toml",
                     "deploy/kubernetes/overlays/production-example/kustomization.yaml: newTag: "
                     "found '0.1.0-beta.4', expected '0.1.0-beta.5' from Cargo.toml",
+                ],
+            )
+
+    def test_inline_yaml_image_mapping_is_supported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = fixture(
+                tmp,
+                "0.1.0-beta.5",
+                "0.1.0-beta.5",
+                values_text=f'image: {{repository: {IMAGE_REPOSITORY}, tag: "v0.1.0-beta.5"}}\n',
+            )
+            _expected, _versions, problems = check(root)
+            self.assertEqual(problems, [])
+
+    def test_production_tag_is_selected_by_application_image_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            overlay = (
+                "images:\n"
+                "  - name: registry.example/support-service\n"
+                "    newTag: v0.1.0-beta.5\n"
+                f"  - name: {IMAGE_REPOSITORY}\n"
+                "    newTag: v0.1.0-beta.4\n"
+            )
+            root = fixture(tmp, "0.1.0-beta.5", "0.1.0-beta.5", overlay_text=overlay)
+            _expected, _versions, problems = check(root)
+            self.assertEqual(
+                problems,
+                [
+                    "deploy/kubernetes/overlays/production-example/kustomization.yaml: newTag: "
+                    "found 'v0.1.0-beta.4', expected '0.1.0-beta.5' from Cargo.toml"
                 ],
             )
 

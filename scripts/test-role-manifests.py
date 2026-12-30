@@ -39,6 +39,8 @@ def check_split(test, docs):
         test.assertEqual(workload["spec"]["selector"]["matchLabels"]["app.kubernetes.io/component"], role)
         test.assertEqual(pod["spec"]["containers"][0]["readinessProbe"]["httpGet"]["path"], "/health/ready")
         test.assertEqual(pod["spec"]["containers"][0]["livenessProbe"]["httpGet"]["path"], "/health")
+        spread = pod["spec"]["topologySpreadConstraints"][0]["labelSelector"]["matchLabels"]
+        test.assertEqual(spread["app.kubernetes.io/component"], role)
     test.assertEqual(set(roles), {"api", "worker"})
     business = next(doc for doc in docs if doc["kind"] == "Service" and doc["metadata"]["name"] == "asteryggdrasil")
     test.assertEqual(business["spec"]["selector"]["app.kubernetes.io/component"], "api")

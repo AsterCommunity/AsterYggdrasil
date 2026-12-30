@@ -34,7 +34,7 @@ AsterYggdrasil 的 `serve` 角色不依赖 Pod 身份或本地持久状态：HTT
 
 - **默认单 Deployment（`serve all`）**：一个进程同时服务产品 HTTP 和消费后台任务，适合不需要独立扩缩 worker 的集群。Helm 默认 `split.enabled=false`，Kustomize 默认 `base/`。
 - **API / worker 分离**：Helm 设置 `split.enabled=true` 后生成 `<fullname>-api` 与 `<fullname>-worker` 两个 Deployment；Kustomize 使用 `deploy/kubernetes/overlays/split`。业务 Service 只选择 `app.kubernetes.io/component=api`；worker 的 HTTP 只暴露 `/health`、`/health/ready` 和（启用时的）`/health/metrics`，不要把用户流量或反代 upstream 指向 worker。
-- **HPA**：Helm 单 Deployment 用 `autoscaling.enabled`，拆分后用 `split.api.autoscaling` / `split.worker.autoscaling`；启用后 HPA 接管副本数，Deployment 不再写固定 `replicas`。worker 可以缩到 0，任务留在持久队列，API 继续服务；缩容前必须留足 `preStopDelaySeconds + drain_timeout_secs + cancellation_timeout_secs`。
+- **HPA**：Helm 单 Deployment 用 `autoscaling.enabled`，拆分后用 `split.api.autoscaling` / `split.worker.autoscaling`；启用后 HPA 接管副本数，Deployment 不再写固定 `replicas`。worker 可以手动缩到 0：先关闭 worker HPA（`split.worker.autoscaling.enabled=false`，Kustomize 则可直接缩 Deployment/使用副本配置），再把 `split.worker.replicaCount` 设为 0；任务留在持久队列，API 继续服务。HPA 模板只配置 CPU 指标且 schema 要求 `minReplicas >= 1`，不支持自动缩到 0；恢复时重新设置副本数或重新启用 HPA。缩容前必须留足 `preStopDelaySeconds + drain_timeout_secs + cancellation_timeout_secs`。
 - **探针**：startup 与 liveness 使用 `/health`，readiness 使用 `/health/ready`。cluster profile 下 readiness 要求数据库与 Redis cache 健康；worker 还要求队列消费者和 leased 周期任务组正常。初始化完成前所有探针返回 503；优雅关闭开始后 readiness 转 503、liveness 保持 200。
 - **优雅终止**：容器收到 SIGTERM 前先执行 `preStop` 等待（默认 10 秒）让 endpoint 摘流量，`terminationGracePeriodSeconds` 默认 45 秒，必须覆盖应用 `[worker]` 的 `drain_timeout_secs`（默认 20）+ `cancellation_timeout_secs`（默认 5）+ 收尾余量；schema 拒绝低于 35 秒的值。
 - **安全上下文**：Pod 默认非 root UID/GID 10001、`seccompProfile: RuntimeDefault`；容器只读根文件系统、禁止提权、丢弃全部 capability；`automountServiceAccountToken: false`。
@@ -104,7 +104,7 @@ Ingress 只负责把流量送到 AsterYggdrasil 的 Service；客户端可达的
 ## 升级、配置与运维边界
 
 - **升级前**：所有角色使用同一个版本的二进制一起滚动；应用启动时数据库迁移在跨进程锁内串行执行，不需要手工指定某个角色先迁移。新迁移锁定期间可能拉长 startup（默认 startupProbe 每 2 秒、60 次失败，约 120 秒），大库升级要给足这个窗口或临时调大 `probes.startup.failureThreshold`。
-- **滚动更新**：API/worker 都是无状态进程，应用不要求 sticky session；更新期间 `Service` 只把 readiness 成功的 Pod 放进 endpoints。worker 滚动受 PDB 与 `terminationGracePeriodSeconds` 约束；不要用 `kubectl delete pod --force` 跳过排空。
+- **滚动更新**：API/worker 都是无状态进程，应用不要求 sticky session；更新期间 `Service` 只把 readiness 成功的 Pod 放进 endpoints。Deployment 滚动由 `strategy` 的滚动更新策略控制，不受 PDB 限制；PDB 约束的是通过 Eviction API 发起的自愿驱逐（例如节点 drain）。不论滚动还是驱逐，都要给 `terminationGracePeriodSeconds` 留足排空时间，不要用 `kubectl delete pod --force` 跳过排空。
 - **配置变更**：`config.extra` 与 Chart 管理的 ConfigMap 值变化会通过 `checksum/config` 触发 Pod 滚动；Secret 变化不会自动滚动既有 Pod，更新 Secret 后执行 `kubectl rollout restart deployment/...` 让所有副本重新读取。
 - **Secret 轮换**：更换 `secrets.master_key` 会让数据库内已密封 secret 无法打开；不要直接轮换。更换 `auth.jwt_secret` 会使所有现有会话/token 失效；确认所有副本同步更换并重启。
 - **对象存储**：所有材质/头像都在 S3-compatible bucket 中，数据库与 bucket 必须成组备份恢复，见[备份与恢复](/ops/backup/)和[对象存储](/admin/object-storage/)。
