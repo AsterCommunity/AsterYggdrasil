@@ -250,7 +250,7 @@ async fn test_sqlite_transactions_are_serialized_by_single_connection_pool() {
         retry_count: 0,
     };
     let writer =
-        aster_yggdrasil::db::connection::open(&cfg, &aster_forge_metrics::NoopMetrics::arc())
+        aster_yggdrasil::db::connection::open(&cfg, &aster_yggdrasil_metrics::NoopMetrics::arc())
             .await
             .expect("sqlite lock smoke database should connect");
     let db = writer.writer().clone();

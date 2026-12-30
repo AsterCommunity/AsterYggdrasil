@@ -161,9 +161,21 @@ pub async fn finish_login<S: SharedRuntimeState>(
         super::providers::find_provider_row(state.writer_db(), callback.provider().get()).await?;
     let driver = default_registry().get_driver(provider.provider_kind.into())?;
     let config = driver_config(state.config(), &provider)?;
-    let profile = driver
+    let started = std::time::Instant::now();
+    let exchange = driver
         .exchange_callback(&config, callback.exchange(code.to_owned()))
-        .await?;
+        .await;
+    state.metrics().record_external_operation(
+        "external_auth",
+        "exchange_callback",
+        if exchange.is_ok() {
+            "success"
+        } else {
+            "failure"
+        },
+        started.elapsed().as_secs_f64(),
+    );
+    let profile = exchange?;
     let info = AuditRequestInfo::from_request(req);
     let decided = external.finish_callback(callback, &profile, &info).await?;
     cleared.extend(decided.cookies);

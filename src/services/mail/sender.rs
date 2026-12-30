@@ -38,9 +38,17 @@ pub async fn send_rendered(
     rendered: RenderedMail,
 ) -> Result<()> {
     let settings = state.runtime_config().mail_settings();
-    match aster_forge_mail::send_rendered_with(state.mail_sender(), settings.sender(), to, rendered)
-        .await
-    {
+    let started = std::time::Instant::now();
+    let result =
+        aster_forge_mail::send_rendered_with(state.mail_sender(), settings.sender(), to, rendered)
+            .await;
+    state.metrics().record_external_operation(
+        "smtp",
+        "send",
+        if result.is_ok() { "success" } else { "failure" },
+        started.elapsed().as_secs_f64(),
+    );
+    match result {
         Ok(()) => {
             tracing::debug!("rendered mail sent");
             Ok(())

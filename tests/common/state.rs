@@ -210,6 +210,7 @@ async fn build_state_inner(
             mail_sender: Arc::clone(&mail_sender),
             audit_writer: Arc::clone(&audit_writer),
             audit_store: audit_store.clone(),
+            metrics: aster_yggdrasil_metrics::NoopMetrics::arc(),
         }),
     );
     let rate_limiter =
@@ -219,9 +220,11 @@ async fn build_state_inner(
             .expect("the test task store should connect"),
         PRODUCT_NAMESPACE,
     );
-    let texture_storage =
-        aster_yggdrasil::texture_storage::create_texture_store(&config.texture_storage)
-            .expect("test object storage should initialize");
+    let texture_storage = aster_yggdrasil::texture_storage::create_texture_store(
+        &config.texture_storage,
+        &aster_yggdrasil_metrics::NoopMetrics::arc(),
+    )
+    .expect("test object storage should initialize");
     let (accounts, flow_worker) = AccountKernel::connect(
         &ready,
         AccountKernelInputs {
@@ -255,7 +258,7 @@ async fn build_state_inner(
         texture_storage,
         mail_sender,
         config_sync: ConfigSyncRuntime::disabled_for(PRODUCT_NAMESPACE),
-        metrics: aster_forge_metrics::NoopMetrics::arc(),
+        metrics: aster_yggdrasil_metrics::NoopMetrics::arc(),
         audit_writer,
         audit_store,
         system_config,

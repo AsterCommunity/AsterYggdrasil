@@ -114,6 +114,7 @@ async fn the_dispatcher_pauses_while_smtp_is_not_configured() {
         mail_sender: Arc::clone(state.mail_sender()),
         audit_writer: Arc::clone(state.audit_writer()),
         audit_store: state.audit_store().clone(),
+        metrics: aster_yggdrasil_metrics::NoopMetrics::arc(),
     });
     assert_eq!(handler.concurrency(), 0);
 

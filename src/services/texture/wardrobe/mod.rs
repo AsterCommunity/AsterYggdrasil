@@ -45,7 +45,8 @@ where
         + crate::runtime::AccountRuntimeState
         + DatabaseRuntimeState
         + RuntimeConfigRuntimeState
-        + TextureStorageRuntimeState,
+        + TextureStorageRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     user::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD).await?;
     if texture_id <= 0 {
@@ -175,7 +176,10 @@ pub async fn replace_wardrobe_texture_tags<S>(
     tag_ids: &[i64],
 ) -> Result<MinecraftWardrobeTextureMetadata>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::AccountRuntimeState,
+    S: DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
+        + crate::runtime::AccountRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     user::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD).await?;
     if texture_id <= 0 {
@@ -275,7 +279,10 @@ pub async fn delete_wardrobe_texture<S>(
     wardrobe_texture_id: i64,
 ) -> std::result::Result<minecraft_texture_repo::TextureAsset, TextureError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: CacheRuntimeState
+        + DatabaseRuntimeState
+        + TextureStorageRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     user::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD)
         .await
@@ -357,7 +364,10 @@ pub async fn bind_wardrobe_texture_to_profile<S>(
     texture_type: MinecraftTextureType,
 ) -> std::result::Result<StoredTexture, TextureError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: CacheRuntimeState
+        + DatabaseRuntimeState
+        + TextureStorageRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     user::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD)
         .await

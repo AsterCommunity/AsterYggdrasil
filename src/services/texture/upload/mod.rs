@@ -169,7 +169,8 @@ where
     S: CacheRuntimeState
         + DatabaseRuntimeState
         + RuntimeConfigRuntimeState
-        + TextureStorageRuntimeState,
+        + TextureStorageRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     user_services::ban::ensure_user_not_banned(state, profile.user_id, capability::texture::UPLOAD)
         .await
@@ -326,7 +327,10 @@ pub async fn store_wardrobe_texture<S>(
     source_path: PathBuf,
 ) -> std::result::Result<StoredWardrobeTexture, TextureError>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + TextureStorageRuntimeState,
+    S: DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
+        + TextureStorageRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     user_services::ban::ensure_user_not_banned(state, user_id, capability::texture::UPLOAD)
         .await

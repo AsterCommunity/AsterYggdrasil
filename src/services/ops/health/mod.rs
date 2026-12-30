@@ -134,12 +134,14 @@ where
 }
 
 fn record_health_metrics(
-    metrics: &aster_forge_metrics::SharedMetricsRecorder,
+    metrics: &aster_yggdrasil_metrics::SharedMetricsRecorder,
     scope: HealthCheckScope,
     report: &SystemHealthReport,
 ) {
     #[cfg(any(feature = "metrics", feature = "otlp-metrics"))]
-    metrics.record_health(scope.as_str(), report);
+    metrics
+        .forge_recorder()
+        .record_health(scope.as_str(), report);
 
     #[cfg(not(any(feature = "metrics", feature = "otlp-metrics")))]
     let _ = (metrics, scope, report);
@@ -190,7 +192,7 @@ mod tests {
         clock: aster_forge_db::clock::Clock,
         config: Arc<Config>,
         cache: Arc<dyn CacheBackend>,
-        metrics: aster_forge_metrics::SharedMetricsRecorder,
+        metrics: aster_yggdrasil_metrics::SharedMetricsRecorder,
         audit_store: aster_forge_audit::AuditLogStore,
         audit_writer: Arc<aster_forge_audit::AuditWriter>,
         logging_health: LoggingHealth,
@@ -225,7 +227,7 @@ mod tests {
     }
 
     impl MetricsRuntimeState for HealthState {
-        fn metrics(&self) -> &aster_forge_metrics::SharedMetricsRecorder {
+        fn metrics(&self) -> &aster_yggdrasil_metrics::SharedMetricsRecorder {
             &self.metrics
         }
     }
@@ -328,7 +330,7 @@ mod tests {
             clock: crate::runtime::clock::system_clock(),
             config,
             cache,
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
+            metrics: aster_yggdrasil_metrics::NoopMetrics::arc(),
         };
         let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
 
@@ -371,7 +373,7 @@ mod tests {
             clock: crate::runtime::clock::system_clock(),
             config: Arc::new(Config::default()),
             cache: redis_on_local_fallback().await,
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
+            metrics: aster_yggdrasil_metrics::NoopMetrics::arc(),
         };
 
         super::check_ready(&state)
@@ -402,7 +404,7 @@ mod tests {
             clock: crate::runtime::clock::system_clock(),
             config: Arc::new(config),
             cache: redis_on_local_fallback().await,
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
+            metrics: aster_yggdrasil_metrics::NoopMetrics::arc(),
         };
 
         let error = super::check_ready(&state)
@@ -443,7 +445,7 @@ mod tests {
             clock: crate::runtime::clock::system_clock(),
             config: Arc::new(Config::default()),
             cache,
-            metrics: aster_forge_metrics::NoopMetrics::arc(),
+            metrics: aster_yggdrasil_metrics::NoopMetrics::arc(),
         };
         let mut registry = aster_forge_runtime::RuntimeComponentRegistry::new();
         registry.register_bundle(core_health_component(&state));

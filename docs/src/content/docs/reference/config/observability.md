@@ -67,7 +67,7 @@ enabled = true
 GET /health/metrics
 ```
 
-和 `/health`、`/health/ready` 一样走服务监听端口，不需要单独端口。该路径不做浏览器会话认证——把它当作基础设施端点对待。
+和 `/health`、`/health/ready` 一样走服务监听端口，不需要单独端口。该路径不做浏览器会话认证——把它当作基础设施端点对待。官方 Grafana dashboard、Prometheus 抓取配置和最小 Docker Compose 示例见[监控](/ops/monitoring/)。
 
 ### 保护抓取路径
 

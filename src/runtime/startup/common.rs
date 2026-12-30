@@ -29,6 +29,7 @@ pub struct PreparedState {
 pub async fn prepare_common_state(
     config: Arc<Config>,
     logging_health: LoggingHealth,
+    role: crate::runtime::role::ServeRole,
 ) -> Result<PreparedState> {
     aster_forge_runtime::ensure_runtime_temp_dir(&config.server.temp_dir)
         .await
@@ -57,6 +58,7 @@ pub async fn prepare_common_state(
     let metrics = crate::runtime::metrics::create_metrics_recorder(
         &config.observability,
         &config_sync.runtime_id().to_string(),
+        role.as_str(),
     )?;
     let result = prepare_state(config, &metrics, config_sync, logging_health).await;
     if result.is_err() {
@@ -68,7 +70,7 @@ pub async fn prepare_common_state(
 
 async fn prepare_state(
     config: Arc<Config>,
-    metrics: &aster_forge_metrics::SharedMetricsRecorder,
+    metrics: &aster_yggdrasil_metrics::SharedMetricsRecorder,
     config_sync: aster_forge_config::system::ConfigSyncRuntime,
     logging_health: LoggingHealth,
 ) -> Result<PreparedState> {
@@ -138,7 +140,7 @@ async fn prepare_state(
         clock.time_source(),
     )
     .await?;
-    let texture_storage = texture_storage::create_texture_store(&config.texture_storage)?;
+    let texture_storage = texture_storage::create_texture_store(&config.texture_storage, metrics)?;
 
     let audit_writer = Arc::new(aster_forge_audit::AuditWriter::new(audit_store.clone()));
     let mail_sender = crate::services::mail::sender::runtime_sender(
@@ -153,6 +155,7 @@ async fn prepare_state(
             mail_sender: Arc::clone(&mail_sender),
             audit_writer: Arc::clone(&audit_writer),
             audit_store: audit_store.clone(),
+            metrics: metrics.clone(),
         }),
     );
     let (accounts, flow_worker) = AccountKernel::connect(
@@ -211,7 +214,7 @@ async fn prepare_state(
 
 async fn create_runtime_cache(
     config: &Config,
-    metrics: &aster_forge_metrics::SharedMetricsRecorder,
+    metrics: &aster_yggdrasil_metrics::SharedMetricsRecorder,
 ) -> Result<std::sync::Arc<dyn aster_forge_cache::CacheBackend>> {
     let failure_policy = if config.deployment.requires_shared_runtime() {
         aster_forge_cache::CacheBackendFailurePolicy::ReturnError
@@ -219,7 +222,7 @@ async fn create_runtime_cache(
         aster_forge_cache::CacheBackendFailurePolicy::FallbackToMemory
     };
 
-    let cache_metrics = match metrics.provider() {
+    let cache_metrics = match metrics.forge_recorder().provider() {
         Some(provider) => aster_forge_cache::CacheMetrics::new(std::sync::Arc::new(
             aster_forge_metrics::CacheClientMetrics::new(&provider)
                 .map_err(|error| AsterError::config_error(error.to_string()))?,
@@ -292,20 +295,25 @@ mod observability_startup_tests {
         let mut config = isolated_config(root.path());
         config.observability.prometheus.enabled = cfg!(feature = "metrics");
 
-        let state = prepare_common_state(Arc::new(config), default_logging_health())
-            .await
-            .expect("runtime state should prepare with an isolated SQLite database")
-            .state;
+        let state = prepare_common_state(
+            Arc::new(config),
+            default_logging_health(),
+            crate::runtime::role::ServeRole::All,
+        )
+        .await
+        .expect("runtime state should prepare with an isolated SQLite database")
+        .state;
 
         #[cfg(feature = "metrics")]
         assert!(
             state
                 .metrics()
+                .forge_recorder()
                 .provider()
                 .is_some_and(|provider| provider.enabled())
         );
         #[cfg(not(feature = "metrics"))]
-        assert!(state.metrics().provider().is_none());
+        assert!(state.metrics().forge_recorder().provider().is_none());
 
         crate::runtime::shutdown::shutdown_metrics(state.metrics())
             .await
@@ -322,7 +330,13 @@ mod observability_startup_tests {
         config.worker.drain_timeout_secs = 86_400;
         config.worker.cancellation_timeout_secs = 1;
 
-        let error = match prepare_common_state(Arc::new(config), default_logging_health()).await {
+        let error = match prepare_common_state(
+            Arc::new(config),
+            default_logging_health(),
+            crate::runtime::role::ServeRole::All,
+        )
+        .await
+        {
             Ok(_) => panic!("section validation should reject the oversized shutdown budget"),
             Err(error) => error,
         };
@@ -337,7 +351,13 @@ mod observability_startup_tests {
         let mut config = isolated_config(root.path());
         config.deployment.profile = crate::config::DeploymentProfile::Cluster;
 
-        let error = match prepare_common_state(Arc::new(config), default_logging_health()).await {
+        let error = match prepare_common_state(
+            Arc::new(config),
+            default_logging_health(),
+            crate::runtime::role::ServeRole::All,
+        )
+        .await
+        {
             Ok(_) => {
                 panic!(
                     "cross-section validation should reject a cluster profile with local dependencies"
@@ -398,7 +418,13 @@ mod observability_startup_tests {
         config.observability.otlp_metrics.endpoint = endpoint;
         config.observability.otlp_metrics.interval_seconds = 300;
 
-        let error = match prepare_common_state(Arc::new(config), default_logging_health()).await {
+        let error = match prepare_common_state(
+            Arc::new(config),
+            default_logging_health(),
+            crate::runtime::role::ServeRole::All,
+        )
+        .await
+        {
             Ok(_) => panic!("database connection should fail for a missing parent directory"),
             Err(error) => error,
         };
@@ -433,7 +459,7 @@ mod tests {
     async fn single_profile_starts_on_the_redis_fallback_when_redis_is_unavailable() {
         let cache = create_runtime_cache(
             &redis_config(DeploymentProfile::Single),
-            &aster_forge_metrics::NoopMetrics::arc(),
+            &aster_yggdrasil_metrics::NoopMetrics::arc(),
         )
         .await
         .expect("single profile should start on the local fallback");
@@ -445,7 +471,7 @@ mod tests {
     async fn cluster_profile_returns_error_when_redis_is_unavailable() {
         let error = match create_runtime_cache(
             &redis_config(DeploymentProfile::Cluster),
-            &aster_forge_metrics::NoopMetrics::arc(),
+            &aster_yggdrasil_metrics::NoopMetrics::arc(),
         )
         .await
         {

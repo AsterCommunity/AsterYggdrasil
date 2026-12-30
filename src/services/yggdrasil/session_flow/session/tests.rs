@@ -3,7 +3,11 @@
 //! the instance JWT secret — a ticket under the raw secret or another
 //! derivation label never resolves.
 
-use super::{FORWARD_TEXTURE_TICKET_TTL_SECS, forwarded_texture_url};
+use super::forwarded_texture_url;
+use super::texture_ticket::{
+    FORWARD_TEXTURE_TICKET_KEY_LABEL, FORWARD_TEXTURE_TICKET_TTL_SECS,
+    encode_forwarded_texture_ticket, forwarded_texture_ticket_key,
+};
 use crate::runtime::AppState;
 use crate::runtime::test_support;
 use aster_forge_crypto::{HmacAlgorithm, hmac_sign};
@@ -19,9 +23,8 @@ const TEXTURE_URL: &str = "https://upstream.example.test/textures/skin.png";
 #[tokio::test]
 async fn forwarded_texture_url_accepts_a_fresh_ticket_and_returns_the_recorded_url() {
     let state = test_support::setup_state().await;
-    let ticket =
-        super::encode_forwarded_texture_ticket(&state, UPSTREAM_ID, TEXTURE_HASH, TEXTURE_URL)
-            .expect("a fresh ticket should sign");
+    let ticket = encode_forwarded_texture_ticket(&state, UPSTREAM_ID, TEXTURE_HASH, TEXTURE_URL)
+        .expect("a fresh ticket should sign");
 
     let url = forwarded_texture_url(&state, UPSTREAM_ID, TEXTURE_HASH, &ticket)
         .await
@@ -34,7 +37,7 @@ async fn forwarded_texture_url_accepts_a_fresh_ticket_and_returns_the_recorded_u
     // same secret produces a ticket the lookup accepts again (the second
     // ticket differs only by its JWT nonce header, so compare resolutions).
     let ticket_again =
-        super::encode_forwarded_texture_ticket(&state, UPSTREAM_ID, TEXTURE_HASH, TEXTURE_URL)
+        encode_forwarded_texture_ticket(&state, UPSTREAM_ID, TEXTURE_HASH, TEXTURE_URL)
             .expect("a re-signed ticket should sign");
     let url_again = forwarded_texture_url(&state, UPSTREAM_ID, TEXTURE_HASH, &ticket_again)
         .await
@@ -59,7 +62,7 @@ async fn a_ticket_signed_with_the_raw_jwt_secret_is_rejected() {
 
     // Fixture sanity check: the same claims under the purpose-bound derived
     // key resolve, so the negative fixture below fails on the key alone.
-    let derived = super::forwarded_texture_ticket_key(&state).expect("the key should derive");
+    let derived = forwarded_texture_ticket_key(&state).expect("the key should derive");
     let derived_ticket = encode(
         &Header::new(Algorithm::HS256),
         &ticket_claims(now),
@@ -98,8 +101,7 @@ async fn a_ticket_signed_with_the_raw_jwt_secret_is_rejected() {
 #[tokio::test]
 async fn a_ticket_signed_under_another_derivation_label_is_rejected() {
     assert_eq!(
-        super::FORWARD_TEXTURE_TICKET_KEY_LABEL,
-        b"forwarded-texture-ticket-v1",
+        FORWARD_TEXTURE_TICKET_KEY_LABEL, b"forwarded-texture-ticket-v1",
         "the derivation label is part of the wire contract: bump it only as a rotation"
     );
     let state = test_support::setup_state().await;
@@ -150,7 +152,7 @@ async fn forwarded_texture_url_rejects_an_expired_ticket() {
     let state = test_support::setup_state().await;
     let now = epoch_now(&state);
     // Fixtures are signed under the derived ticket key, as production signs.
-    let derived = super::forwarded_texture_ticket_key(&state).expect("the key should derive");
+    let derived = forwarded_texture_ticket_key(&state).expect("the key should derive");
     let encoding_key = EncodingKey::from_secret(&derived).expect("the ticket key should build");
     let expired = encode(
         &Header::new(Algorithm::HS256),

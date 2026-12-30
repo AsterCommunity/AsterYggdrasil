@@ -19,8 +19,8 @@ use crate::config::texture_preview::TexturePreviewSpec;
 use crate::db::repository::minecraft_texture_repo;
 use crate::errors::{AsterError, MapAsterErr, Result};
 use crate::runtime::{
-    AppConfigRuntimeState, AppState, DatabaseRuntimeState, RuntimeConfigRuntimeState,
-    TaskQueueRuntimeState, TextureStorageRuntimeState,
+    AppConfigRuntimeState, AppState, DatabaseRuntimeState, MetricsRuntimeState,
+    RuntimeConfigRuntimeState, TaskQueueRuntimeState, TextureStorageRuntimeState,
 };
 use crate::services::ops::task::types::TexturePreviewGenerateTaskPayload;
 use crate::services::texture::{builtin as default_skin, is_valid_texture_hash};
@@ -109,7 +109,8 @@ where
         + RuntimeConfigRuntimeState
         + TextureStorageRuntimeState
         + AppConfigRuntimeState
-        + TaskQueueRuntimeState,
+        + TaskQueueRuntimeState
+        + MetricsRuntimeState,
 {
     if !is_valid_texture_hash(hash) {
         return Err(texture_preview_not_found("invalid texture hash"));
@@ -130,7 +131,8 @@ where
     S: RuntimeConfigRuntimeState
         + TextureStorageRuntimeState
         + AppConfigRuntimeState
-        + TaskQueueRuntimeState,
+        + TaskQueueRuntimeState
+        + MetricsRuntimeState,
 {
     if texture.texture_type != MinecraftTextureType::Skin {
         return Err(texture_preview_not_found("non-skin texture"));
@@ -150,12 +152,16 @@ where
     S: RuntimeConfigRuntimeState
         + TextureStorageRuntimeState
         + AppConfigRuntimeState
-        + TaskQueueRuntimeState,
+        + TaskQueueRuntimeState
+        + MetricsRuntimeState,
 {
     let policy = state.runtime_config().texture_preview();
     let expected_file_name = preview_file_name(&policy.spec, texture_model);
     let storage_key = preview_storage_key(hash, &expected_file_name);
     if let Some(cached_bytes) = preview_cache::get_preview_bytes(&storage_key) {
+        state
+            .metrics()
+            .record_cache_event("texture_preview_bytes", "hit");
         tracing::debug!(
             hash,
             storage_key,
@@ -166,6 +172,9 @@ where
             storage_key,
         }));
     }
+    state
+        .metrics()
+        .record_cache_event("texture_preview_bytes", "miss");
     if state.texture_storage().exists(&storage_key).await? {
         let bytes = Bytes::from(read_object_storage_key(state, &storage_key).await?);
         preview_cache::store_preview_bytes(&storage_key, bytes.clone());

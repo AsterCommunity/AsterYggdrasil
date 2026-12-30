@@ -35,6 +35,7 @@ fn effective_config(config: ObservabilityConfig) -> ObservabilityConfig {
 pub fn create_provider(
     config: &ObservabilityConfig,
     instance_id: &str,
+    role: &str,
 ) -> Result<aster_forge_metrics::MetricsProvider> {
     effective_config(config.clone())
         .create_provider(
@@ -42,7 +43,7 @@ pub fn create_provider(
                 service_name: "asteryggdrasil".into(),
                 service_version: env!("CARGO_PKG_VERSION").into(),
                 profile_namespace: crate::config::PRODUCT_NAMESPACE,
-                role: "server".into(),
+                role: role.to_owned(),
                 node_mode: None,
                 instance_id: instance_id.to_owned(),
             },

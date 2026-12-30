@@ -1,9 +1,6 @@
 use actix_web::{HttpMessage, HttpRequest};
 use aster_forge_db::clock::WaitBound;
 use base64::Engine;
-use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
-use rand::RngExt;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::Duration;
 use validator::Validate;
@@ -14,7 +11,7 @@ use crate::runtime::{
     RuntimeConfigRuntimeState, SharedRuntimeState, YggdrasilSessionForwardRuntimeState,
 };
 use crate::services::{ops::audit, user, yggdrasil::signature};
-use aster_forge_crypto::{HmacAlgorithm, hmac_sign, sha256_hex};
+use aster_forge_crypto::sha256_hex;
 use aster_forge_utils::net::ClientAddress;
 use aster_yggdrasil_model::entities::yggdrasil_session_forward_server;
 use aster_yggdrasil_model::types::permission::capability;
@@ -22,30 +19,25 @@ use aster_yggdrasil_model::types::{
     yggdrasil::YggdrasilSessionForwardEndpointKind, yggdrasil::YggdrasilSessionForwardProviderKind,
 };
 use aster_yggdrasil_protocol::{YggdrasilJoinReq, YggdrasilProfile, YggdrasilProfileProperty};
-use secrecy::ExposeSecret;
 
-use super::error::{YggdrasilError, YggdrasilErrorKind};
+use super::error::{YggdrasilError, YggdrasilErrorKind, protocol_error_outcome};
 use super::forward_body::read_forwarded_body;
 use super::properties;
 use super::token::{TokenUse, live};
 
-const DEFAULT_FORWARD_TIMEOUT_MS: u64 = 1500;
-const MIN_FORWARD_TIMEOUT_MS: u64 = 100;
-const MAX_FORWARD_TIMEOUT_MS: u64 = 10_000;
+mod texture_ticket;
 
-/// How long a forwarded-texture ticket stays valid, in seconds. A launcher
-/// fetches the texture shortly after the profile response hands it the URL,
-/// and the fetched PNG response is itself cached long-term, so the ticket only
-/// has to cover the first fetch; one day keeps a leaked ticket from being
-/// valid forever without breaking clients that fetch late.
-const FORWARD_TEXTURE_TICKET_TTL_SECS: u64 = 24 * 60 * 60;
+use texture_ticket::{
+    decode_forwarded_texture_ticket, encode_forwarded_texture_ticket, forwarded_texture_hash,
+    is_forwarded_texture_hash, normalize_forward_timeout_ms, weighted_forward_order,
+};
 
 /// Yggdrasil `POST /sessionserver/session/minecraft/join`: binds the token's
 /// selected profile to the server id for the subsequent `hasJoined` check.
 /// Rejects tokens without a selected profile, users banned from joining, and
 /// profiles that do not match the token; stores the join session in cache and
 /// writes an audit entry.
-pub async fn join<S>(
+async fn join_inner<S>(
     state: &S,
     body: YggdrasilJoinReq,
     req: &HttpRequest,
@@ -145,7 +137,7 @@ where
 /// servers are configured the check is orchestrated across them (own cache
 /// first, then upstreams); otherwise the local join-session cache decides.
 /// Returns the profile, or `None` when no matching join session exists.
-pub async fn has_joined<S>(
+async fn has_joined_inner<S>(
     state: &S,
     username: &str,
     server_id: &str,
@@ -173,15 +165,21 @@ async fn enabled_session_forward_servers<S>(
     state: &S,
 ) -> std::result::Result<Vec<yggdrasil_session_forward_server::Model>, YggdrasilError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + crate::runtime::MetricsRuntimeState,
 {
     if let Some(servers) = super::cache::get_enabled_session_forward_servers(state).await {
+        state
+            .metrics()
+            .record_cache_event("session_forward_servers", "hit");
         tracing::debug!(
             count = servers.len(),
             "yggdrasil session forward server cache hit"
         );
         return Ok(servers);
     }
+    state
+        .metrics()
+        .record_cache_event("session_forward_servers", "miss");
 
     let servers = yggdrasil_session_forward_server_repo::list_enabled_ordered(state.reader_db())
         .await
@@ -329,6 +327,7 @@ where
             has_ip = ip.is_some(),
             "checking yggdrasil hasJoined upstream"
         );
+        let started = std::time::Instant::now();
         let result = match upstream.provider_kind {
             YggdrasilSessionForwardProviderKind::Local => {
                 local_has_joined(state, username, server_id, ip)
@@ -336,14 +335,26 @@ where
                     .map_err(|error| error.protocol_message())
             }
             YggdrasilSessionForwardProviderKind::Remote => {
-                query_forward_server(
+                let result = query_forward_server(
                     state.yggdrasil_session_forward_http_client(),
                     &upstream,
                     username,
                     server_id,
                     ip,
                 )
-                .await
+                .await;
+                let status = match &result {
+                    Ok(Some(_)) => "matched",
+                    Ok(None) => "no_match",
+                    Err(_) => "error",
+                };
+                state.metrics().record_external_operation(
+                    "yggdrasil_session_forward",
+                    "has_joined",
+                    status,
+                    started.elapsed().as_secs_f64(),
+                );
+                result
             }
         };
         // A matched profile from an upstream with texture forwarding is only
@@ -818,168 +829,44 @@ where
     Ok(Some(parsed_url.to_string()))
 }
 
-/// The HMAC-SHA256 label the forwarded-texture ticket key derives under: the
-/// instance JWT secret must not do double duty as the ticket key, so the
-/// ticket key is a domain-separated derivation of it (review 2026-12-21 m1).
-/// Changing the label invalidates every issued ticket at once — bump it only
-/// as part of a rotation.
-const FORWARD_TEXTURE_TICKET_KEY_LABEL: &[u8] = b"forwarded-texture-ticket-v1";
-
-/// Derives the purpose-bound forwarded-texture ticket key from the instance
-/// JWT secret. Both signing and verification derive it through this one
-/// function, so a ticket can only ever be read back under the same key.
-fn forwarded_texture_ticket_key<S>(state: &S) -> crate::errors::Result<Vec<u8>>
-where
-    S: AppConfigRuntimeState,
-{
-    hmac_sign(
-        HmacAlgorithm::Sha256,
-        state.config().auth.jwt_secret.expose_secret().as_bytes(),
-        FORWARD_TEXTURE_TICKET_KEY_LABEL,
-    )
-    .map(|tag| tag.as_bytes().to_vec())
-    .map_err(|error| {
-        crate::errors::AsterError::internal_error(format!(
-            "forwarded texture ticket key derivation failed: {error}"
-        ))
-    })
-}
-
-fn encode_forwarded_texture_ticket<S>(
-    state: &S,
-    upstream_id: i64,
-    texture_hash: &str,
-    texture_url: &str,
-) -> crate::errors::Result<String>
-where
-    S: AppConfigRuntimeState + DatabaseRuntimeState,
-{
-    // The exp claim is a persisted timestamp, so it comes from the wall clock.
-    let now = state
-        .clock()
-        .now_unlocked(WaitBound::NoLock)
-        .map_err(|error| {
-            crate::errors::AsterError::internal_error(format!("ticket clock read: {error}"))
-        })?;
-    let ticket = ForwardedTextureTicket {
-        s: upstream_id,
-        h: texture_hash.to_owned(),
-        u: texture_url.to_owned(),
-        exp: aster_forge_utils::numbers::i64_to_u64(now.timestamp(), "ticket exp")?
-            .saturating_add(FORWARD_TEXTURE_TICKET_TTL_SECS),
-    };
-    let encoding_key =
-        EncodingKey::from_secret(&forwarded_texture_ticket_key(state)?).map_err(|error| {
-            crate::errors::AsterError::internal_error(format!("jwt encoding key: {error}"))
-        })?;
-    encode(&Header::new(Algorithm::HS256), &ticket, &encoding_key).map_err(|error| {
-        crate::errors::AsterError::internal_error(format!(
-            "failed to sign forwarded texture ticket: {error}"
-        ))
-    })
-}
-
-fn decode_forwarded_texture_ticket<S>(
-    state: &S,
-    ticket: &str,
-) -> crate::errors::Result<ForwardedTextureTicket>
-where
-    S: AppConfigRuntimeState,
-{
-    // `exp` is validated and required: a ticket is a time-boxed proxy grant
-    // (the window is `FORWARD_TEXTURE_TICKET_TTL_SECS`), so an expired or
-    // exp-less ticket is rejected.
-    let validation = Validation::new(Algorithm::HS256);
-    let decoding_key =
-        DecodingKey::from_secret(&forwarded_texture_ticket_key(state)?).map_err(|error| {
-            crate::errors::AsterError::internal_error(format!("jwt decoding key: {error}"))
-        })?;
-    decode::<ForwardedTextureTicket>(ticket, &decoding_key, &validation)
-        .map(|data| data.claims)
-        .map_err(|error| {
-            crate::errors::AsterError::internal_error(format!(
-                "forwarded texture ticket was invalid: {error}"
-            ))
-        })
-}
-
-fn forwarded_texture_hash(url: &str) -> String {
-    reqwest::Url::parse(url)
-        .ok()
-        .and_then(|url| {
-            url.path_segments()
-                .and_then(|segments| {
-                    segments
-                        .rev()
-                        .find(|segment| is_forwarded_texture_hash(segment))
-                })
-                .map(ToOwned::to_owned)
-        })
-        .unwrap_or_else(|| sha256_hex(url.as_bytes()))
-}
-
-fn is_forwarded_texture_hash(value: &str) -> bool {
-    matches!(value.len(), 32 | 40 | 64) && value.chars().all(|ch| ch.is_ascii_hexdigit())
-}
-
-fn normalize_forward_timeout_ms(timeout_ms: i32) -> u64 {
-    let Ok(timeout_ms) = u64::try_from(timeout_ms) else {
-        return DEFAULT_FORWARD_TIMEOUT_MS;
-    };
-    timeout_ms.clamp(MIN_FORWARD_TIMEOUT_MS, MAX_FORWARD_TIMEOUT_MS)
-}
-
-fn weighted_forward_order(
-    servers: Vec<yggdrasil_session_forward_server::Model>,
-) -> Vec<yggdrasil_session_forward_server::Model> {
-    let mut ordered = Vec::with_capacity(servers.len());
-    let mut servers = servers;
-    servers.sort_by_key(|server| (server.priority, server.id));
-
-    // Priority groups are contiguous runs after the sort, so walk them
-    // without index arithmetic.
-    for group in servers.chunk_by(|left, right| left.priority == right.priority) {
-        ordered.extend(weighted_group_order(group.to_vec()));
-    }
-
-    ordered
-}
-
-fn weighted_group_order(
-    mut servers: Vec<yggdrasil_session_forward_server::Model>,
-) -> Vec<yggdrasil_session_forward_server::Model> {
-    let mut ordered = Vec::with_capacity(servers.len());
-    let mut rng = rand::rng();
-
-    while !servers.is_empty() {
-        let total_weight: i64 = servers
-            .iter()
-            .map(|server| i64::from(server.weight.max(1)))
-            .sum();
-        let mut ticket = rng.random_range(0..total_weight);
-        let mut selected_index = 0;
-        for (index, server) in servers.iter().enumerate() {
-            ticket = ticket.saturating_sub(i64::from(server.weight.max(1)));
-            if ticket < 0 {
-                selected_index = index;
-                break;
-            }
-        }
-        ordered.push(servers.remove(selected_index));
-    }
-
-    ordered
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ForwardedTextureTicket {
-    s: i64,
-    h: String,
-    u: String,
-    /// Expiry as seconds since the Unix epoch, stamped at signing and
-    /// enforced by the JWT validation.
-    exp: u64,
-}
-
 #[cfg(test)]
 mod tests;
+
+/// Records the `join` protocol outcome and returns the service result.
+pub async fn join<S>(
+    state: &S,
+    body: YggdrasilJoinReq,
+    req: &HttpRequest,
+) -> std::result::Result<(), YggdrasilError>
+where
+    S: SharedRuntimeState,
+{
+    let result = join_inner(state, body, req).await;
+    let outcome = match &result {
+        Ok(()) => "success",
+        Err(error) => protocol_error_outcome(error.kind()),
+    };
+    state.metrics().record_protocol_event("join", outcome);
+    result
+}
+
+/// Records the `has_joined` protocol outcome and returns the service result.
+pub async fn has_joined<S>(
+    state: &S,
+    username: &str,
+    server_id: &str,
+    ip: Option<&str>,
+    request_info: audit::AuditRequestInfo,
+) -> std::result::Result<Option<YggdrasilProfile>, YggdrasilError>
+where
+    S: YggdrasilSessionForwardRuntimeState,
+{
+    let result = has_joined_inner(state, username, server_id, ip, request_info).await;
+    let outcome = match &result {
+        Ok(Some(_)) => "matched",
+        Ok(None) => "no_match",
+        Err(error) => protocol_error_outcome(error.kind()),
+    };
+    state.metrics().record_protocol_event("has_joined", outcome);
+    result
+}

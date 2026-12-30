@@ -67,7 +67,7 @@ When enabled (on a `--features metrics` build), the service exposes this on its 
 GET /health/metrics
 ```
 
-It shares the listener with `/health` and `/health/ready`; no separate port is needed. The route has no browser-session authentication — treat it as an infrastructure endpoint.
+It shares the listener with `/health` and `/health/ready`; no separate port is needed. The route has no browser-session authentication — treat it as an infrastructure endpoint. See [Monitoring](/en/ops/monitoring/) for the official Grafana dashboard, Prometheus scrape configuration, and minimal Docker Compose example.
 
 ### Protecting the scrape path
 

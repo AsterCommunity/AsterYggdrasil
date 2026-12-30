@@ -45,7 +45,7 @@ pub async fn run(
 
     let state = web::Data::new(state);
     let metrics_data: web::Data<dyn aster_forge_metrics::MetricsRecorder> =
-        web::Data::from(state.get_ref().metrics.clone());
+        web::Data::from(state.get_ref().metrics.forge_recorder());
     let app_state = state.get_ref();
     let components = RoleComponents::new(&state, flow_worker, role).map_err(io::Error::other)?;
 

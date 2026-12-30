@@ -130,7 +130,7 @@ pub async fn create_profile<S>(
     name: &str,
 ) -> Result<minecraft_profile::Model>
 where
-    S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::MetricsRuntimeState,
 {
     tracing::debug!(user_id, name_len = name.len(), "creating minecraft profile");
     user::ban::ensure_user_not_banned(state, user_id, capability::profile::MANAGE).await?;
@@ -211,7 +211,10 @@ pub async fn delete_profile_for_user<S>(
     uuid: &str,
 ) -> Result<Option<DeleteMinecraftProfileResult>>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: CacheRuntimeState
+        + DatabaseRuntimeState
+        + TextureStorageRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     tracing::debug!(
         user_id,
@@ -233,7 +236,10 @@ pub async fn delete_profile_as_admin<S>(
     uuid: &str,
 ) -> Result<Option<DeleteMinecraftProfileResult>>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: CacheRuntimeState
+        + DatabaseRuntimeState
+        + TextureStorageRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     tracing::debug!(
         user_id,
@@ -321,7 +327,10 @@ pub async fn rename_profile_for_user<S>(
     new_name: &str,
 ) -> Result<Option<RenameMinecraftProfileResult>>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: CacheRuntimeState
+        + DatabaseRuntimeState
+        + TextureStorageRuntimeState
+        + crate::runtime::MetricsRuntimeState,
 {
     tracing::debug!(
         user_id,

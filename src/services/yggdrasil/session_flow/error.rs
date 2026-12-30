@@ -2,6 +2,23 @@ use crate::errors::AsterError;
 
 pub use aster_yggdrasil_protocol::{YggdrasilError, YggdrasilErrorKind};
 
+/// Static outcome classification for protocol metrics.
+pub(crate) const fn protocol_error_outcome(kind: YggdrasilErrorKind) -> &'static str {
+    match kind {
+        YggdrasilErrorKind::InvalidToken => "invalid_token",
+        YggdrasilErrorKind::InvalidCredentials => "invalid_credentials",
+        YggdrasilErrorKind::AccessReviewPending => "access_review_pending",
+        YggdrasilErrorKind::PasswordChangeRequired => "password_change_required",
+        YggdrasilErrorKind::AccessTokenAlreadyHasProfile => "access_token_has_profile",
+        YggdrasilErrorKind::ForbiddenProfile => "forbidden_profile",
+        YggdrasilErrorKind::BadRequest => "bad_request",
+        YggdrasilErrorKind::UnsupportedAgent => "unsupported_agent",
+        YggdrasilErrorKind::TooManyProfilesRequested => "too_many_profiles_requested",
+        YggdrasilErrorKind::ProfileNotFound => "profile_not_found",
+        YggdrasilErrorKind::Internal => "internal_error",
+    }
+}
+
 impl From<AsterError> for YggdrasilError {
     fn from(value: AsterError) -> Self {
         // The full detail goes to the server log here; launchers only ever see
@@ -16,6 +33,41 @@ impl From<AsterError> for YggdrasilError {
 mod tests {
     use super::YggdrasilError;
     use crate::errors::AsterError;
+
+    #[test]
+    fn protocol_error_outcomes_cover_every_kind_with_stable_labels() {
+        use super::{YggdrasilErrorKind, protocol_error_outcome};
+        for (kind, expected) in [
+            (YggdrasilErrorKind::InvalidToken, "invalid_token"),
+            (
+                YggdrasilErrorKind::InvalidCredentials,
+                "invalid_credentials",
+            ),
+            (
+                YggdrasilErrorKind::AccessReviewPending,
+                "access_review_pending",
+            ),
+            (
+                YggdrasilErrorKind::PasswordChangeRequired,
+                "password_change_required",
+            ),
+            (
+                YggdrasilErrorKind::AccessTokenAlreadyHasProfile,
+                "access_token_has_profile",
+            ),
+            (YggdrasilErrorKind::ForbiddenProfile, "forbidden_profile"),
+            (YggdrasilErrorKind::BadRequest, "bad_request"),
+            (YggdrasilErrorKind::UnsupportedAgent, "unsupported_agent"),
+            (
+                YggdrasilErrorKind::TooManyProfilesRequested,
+                "too_many_profiles_requested",
+            ),
+            (YggdrasilErrorKind::ProfileNotFound, "profile_not_found"),
+            (YggdrasilErrorKind::Internal, "internal_error"),
+        ] {
+            assert_eq!(protocol_error_outcome(kind), expected);
+        }
+    }
 
     #[test]
     fn internal_errors_are_redacted_from_protocol_messages() {

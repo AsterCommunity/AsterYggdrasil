@@ -7,6 +7,7 @@ pub mod bootstrap;
 pub mod clock;
 pub mod entrypoint;
 pub mod metrics;
+pub(crate) mod metrics_sampler;
 pub mod role;
 pub mod shutdown;
 pub mod startup;

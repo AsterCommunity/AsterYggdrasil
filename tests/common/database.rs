@@ -93,7 +93,7 @@ pub(super) fn test_database_config(url: &str) -> aster_forge_db::DatabaseConfig 
 pub async fn open_writer(url: &str) -> aster_forge_db::DbWriter {
     aster_yggdrasil::db::connection::open(
         &test_database_config(url),
-        &aster_forge_metrics::NoopMetrics::arc(),
+        &aster_yggdrasil_metrics::NoopMetrics::arc(),
     )
     .await
     .expect("the test database should open")

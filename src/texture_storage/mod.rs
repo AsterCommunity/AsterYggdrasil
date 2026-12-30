@@ -6,29 +6,36 @@
 //! local/S3 implementations, SDK wiring, and application error mapping.
 
 mod local;
+mod metrics;
 mod s3;
 
+use aster_yggdrasil_metrics::SharedMetricsRecorder;
 use aster_yggdrasil_texture_storage::{TextureStorageConfig, TextureStoreError};
+use metrics::MetricsTextureStore;
 use std::sync::Arc;
 
 pub use aster_yggdrasil_texture_storage::{TextureStore, TextureStoreResult};
 pub use local::LocalTextureStore;
 pub use s3::S3TextureStore;
 
-/// Builds the texture store configured by `config`.
+/// Builds the texture store configured by `config`, wrapped with storage operation metrics.
 ///
 /// Accepts `""`/`"local"` (filesystem backend) and `"s3"`/`"minio"`; any other backend name is
 /// a configuration error.
 pub fn create_texture_store(
     config: &TextureStorageConfig,
+    metrics: &SharedMetricsRecorder,
 ) -> crate::errors::Result<Arc<dyn TextureStore>> {
-    match config.backend.trim() {
-        "" | "local" => Ok(Arc::new(LocalTextureStore::new(&config.local_root))),
-        "s3" | "minio" => Ok(Arc::new(S3TextureStore::new(&config.s3)?)),
-        backend => Err(crate::errors::AsterError::config_error(format!(
-            "unsupported object_storage backend '{backend}'"
-        ))),
-    }
+    let store: Arc<dyn TextureStore> = match config.backend.trim() {
+        "" | "local" => Arc::new(LocalTextureStore::new(&config.local_root)),
+        "s3" | "minio" => Arc::new(S3TextureStore::new(&config.s3)?),
+        backend => {
+            return Err(crate::errors::AsterError::config_error(format!(
+                "unsupported object_storage backend '{backend}'"
+            )));
+        }
+    };
+    Ok(Arc::new(MetricsTextureStore::new(store, metrics.clone())))
 }
 
 /// Maps contract errors onto the application error type; store call sites
@@ -46,6 +53,7 @@ impl From<TextureStoreError> for crate::errors::AsterError {
 #[cfg(test)]
 mod tests {
     use super::create_texture_store;
+    use aster_yggdrasil_metrics::NoopMetrics;
     use aster_yggdrasil_texture_storage::TextureStorageConfig;
 
     #[test]
@@ -56,7 +64,8 @@ mod tests {
             ..TextureStorageConfig::default()
         };
 
-        let storage = create_texture_store(&config).expect("local object storage should init");
+        let storage = create_texture_store(&config, &NoopMetrics::arc())
+            .expect("local object storage should init");
 
         assert_eq!(storage.backend_name(), "local");
     }
@@ -68,7 +77,7 @@ mod tests {
             ..TextureStorageConfig::default()
         };
 
-        let error = match create_texture_store(&config) {
+        let error = match create_texture_store(&config, &NoopMetrics::arc()) {
             Ok(_) => panic!("s3 object storage should reject incomplete config"),
             Err(error) => error,
         };
@@ -83,7 +92,7 @@ mod tests {
             ..TextureStorageConfig::default()
         };
 
-        let error = match create_texture_store(&config) {
+        let error = match create_texture_store(&config, &NoopMetrics::arc()) {
             Ok(_) => panic!("unknown object storage backend should be rejected"),
             Err(error) => error,
         };

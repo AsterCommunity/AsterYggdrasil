@@ -13,7 +13,7 @@ use std::time::Duration;
 pub async fn finish_runtime(
     result: io::Result<()>,
     audit_writer: &aster_forge_audit::AuditWriter,
-    metrics: &aster_forge_metrics::SharedMetricsRecorder,
+    metrics: &aster_yggdrasil_metrics::SharedMetricsRecorder,
 ) -> io::Result<()> {
     finish_runtime_with_recovery(
         result,
@@ -28,7 +28,7 @@ pub async fn finish_runtime(
 async fn finish_runtime_with_recovery(
     result: io::Result<()>,
     audit_writer: &aster_forge_audit::AuditWriter,
-    metrics: &aster_forge_metrics::SharedMetricsRecorder,
+    metrics: &aster_yggdrasil_metrics::SharedMetricsRecorder,
     recovery_directory: &std::path::Path,
 ) -> io::Result<()> {
     // Audit recovery comes first: the writer may still hold unconfirmed records,
@@ -41,9 +41,9 @@ async fn finish_runtime_with_recovery(
 }
 
 pub(super) async fn shutdown_metrics(
-    metrics: &aster_forge_metrics::SharedMetricsRecorder,
+    metrics: &aster_yggdrasil_metrics::SharedMetricsRecorder,
 ) -> aster_forge_metrics::MetricResult<()> {
-    if let Some(provider) = metrics.provider() {
+    if let Some(provider) = metrics.forge_recorder().provider() {
         // Fixed 10-second budget, deliberately independent of `[worker]`
         // drain_timeout_secs (matching AsterDrive): the worker budgets bound
         // in-flight *product work* (HTTP requests, background tasks), while
@@ -80,9 +80,13 @@ mod tests {
     #[tokio::test]
     async fn no_op_metrics_shutdown_preserves_a_successful_runtime() {
         let writer = test_writer().await;
-        finish_runtime(Ok(()), &writer, &aster_forge_metrics::NoopMetrics::arc())
-            .await
-            .expect("no-op metrics shutdown should preserve success");
+        finish_runtime(
+            Ok(()),
+            &writer,
+            &aster_yggdrasil_metrics::NoopMetrics::arc(),
+        )
+        .await
+        .expect("no-op metrics shutdown should preserve success");
     }
 
     #[tokio::test]
@@ -91,7 +95,7 @@ mod tests {
         let error = finish_runtime(
             Err(io::Error::other("original runtime failure")),
             &writer,
-            &aster_forge_metrics::NoopMetrics::arc(),
+            &aster_yggdrasil_metrics::NoopMetrics::arc(),
         )
         .await
         .expect_err("the original runtime error should be returned");
@@ -104,14 +108,22 @@ mod tests {
         let writer = test_writer().await;
         let mut config = aster_forge_metrics::ObservabilityConfig::default();
         config.prometheus.enabled = true;
-        let recorder = crate::runtime::metrics::create_metrics_recorder(&config, "test-instance")
-            .expect("Prometheus recorder should initialize");
+        let recorder =
+            crate::runtime::metrics::create_metrics_recorder(&config, "test-instance", "all")
+                .expect("Prometheus recorder should initialize");
 
         finish_runtime(Ok(()), &writer, &recorder)
             .await
             .expect("configured metrics provider should shut down cleanly");
 
-        assert!(recorder.provider().unwrap().shutdown_result().is_some());
+        assert!(
+            recorder
+                .forge_recorder()
+                .provider()
+                .unwrap()
+                .shutdown_result()
+                .is_some()
+        );
     }
 
     /// The audit tail's typed error inside the `io::Error` the shutdown tail returns.
@@ -124,10 +136,10 @@ mod tests {
     }
 
     #[cfg(feature = "metrics")]
-    fn prometheus_recorder() -> aster_forge_metrics::SharedMetricsRecorder {
+    fn prometheus_recorder() -> aster_yggdrasil_metrics::SharedMetricsRecorder {
         let mut config = aster_forge_metrics::ObservabilityConfig::default();
         config.prometheus.enabled = true;
-        crate::runtime::metrics::create_metrics_recorder(&config, "test-instance")
+        crate::runtime::metrics::create_metrics_recorder(&config, "test-instance", "all")
             .expect("Prometheus recorder should initialize")
     }
 
@@ -153,7 +165,12 @@ mod tests {
             "{error:?}"
         );
         assert!(
-            recorder.provider().unwrap().shutdown_result().is_some(),
+            recorder
+                .forge_recorder()
+                .provider()
+                .unwrap()
+                .shutdown_result()
+                .is_some(),
             "the metrics drain must still run after the audit tail fails"
         );
     }
@@ -232,9 +249,12 @@ mod tests {
         config.otlp_metrics.enabled = true;
         config.otlp_metrics.endpoint = endpoint;
         config.otlp_metrics.interval_seconds = 300;
-        let recorder = crate::runtime::metrics::create_metrics_recorder(&config, "test-instance")
-            .expect("OTLP recorder should initialize before the collector responds");
-        recorder.record_http_request("GET", "http", "/health", 200, 0.01);
+        let recorder =
+            crate::runtime::metrics::create_metrics_recorder(&config, "test-instance", "all")
+                .expect("OTLP recorder should initialize before the collector responds");
+        recorder
+            .forge_recorder()
+            .record_http_request("GET", "http", "/health", 200, 0.01);
 
         let error = finish_runtime(
             Err(io::Error::other("original runtime failure")),
@@ -246,6 +266,7 @@ mod tests {
         assert_eq!(error.to_string(), "original runtime failure");
         assert!(
             recorder
+                .forge_recorder()
                 .provider()
                 .unwrap()
                 .shutdown_result()
