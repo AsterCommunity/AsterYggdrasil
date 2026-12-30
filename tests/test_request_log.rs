@@ -232,8 +232,11 @@ async fn a_cors_preflight_on_an_api_path_emits_one_completion_event() {
     let app = create_test_app!(state);
     let admin_token = setup_admin!(&app);
     for (key, value) in [
-        ("cors_enabled", "true"),
-        ("cors_allowed_origins", "https://panel.example.com"),
+        ("cors_enabled", serde_json::json!("true")),
+        (
+            "cors_allowed_origins",
+            serde_json::json!(["https://panel.example.com"]),
+        ),
     ] {
         let req = common::request::put()
             .uri(&format!("/api/v1/admin/config/{key}"))
