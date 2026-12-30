@@ -438,7 +438,7 @@ export function UserDetailPanel({
 			<div>
 				<div className="grid gap-8 lg:grid-cols-[300px_minmax(0,1fr)]">
 					<UserDetailSidebar user={user} />
-					<div className="min-w-0 space-y-8">
+					<div className="flex min-w-0 flex-col gap-8">
 						{/* An account the signed-in staff may not administer is shown read-only. */}
 						<fieldset
 							disabled={!manageable}

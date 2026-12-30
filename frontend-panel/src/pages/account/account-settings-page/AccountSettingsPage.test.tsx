@@ -8,10 +8,15 @@ import { useFrontendConfigStore } from "@/stores/frontendConfigStore";
 import { setRecentSignIn } from "@/test/authState";
 import { createAuthUser } from "@/test/fixtures";
 import type {
+	AccountUserBanInfo,
 	AuthSessionPage,
 	AuthUserInfo,
 	ExternalAuthLinkPage,
 } from "@/types/api";
+
+const accountServiceMock = vi.hoisted(() => ({
+	listBans: vi.fn(),
+}));
 
 const authServiceMock = vi.hoisted(() => ({
 	cancelEmailChange: vi.fn(),
@@ -42,6 +47,25 @@ const toastMock = vi.hoisted(() => ({
 
 vi.mock("@/services/authService", () => ({
 	authService: authServiceMock,
+}));
+
+vi.mock("@/services/accountService", () => ({
+	accountService: accountServiceMock,
+}));
+
+vi.mock("@/services/permissionService", () => ({
+	permissionService: {
+		list: vi.fn().mockImplementation(async () => {
+			const { REGISTRY_PERMISSIONS } = await import("@/test/permissions");
+			return { permissions: REGISTRY_PERMISSIONS };
+		}),
+		localizations: vi.fn().mockImplementation(async (locale: string) => {
+			const { permissionLocalizationBundle } = await import(
+				"@/test/permissions"
+			);
+			return permissionLocalizationBundle(locale);
+		}),
+	},
 }));
 
 vi.mock("@/services/externalAuthService", () => ({
@@ -141,6 +165,12 @@ describe("AccountSettingsPage", () => {
 		authServiceMock.updateProfile.mockResolvedValue(baseUser.profile);
 		authServiceMock.setAvatarSource.mockResolvedValue(baseUser.profile);
 		authServiceMock.uploadAvatar.mockResolvedValue(baseUser.profile);
+		accountServiceMock.listBans.mockResolvedValue({
+			items: [],
+			limit: 8,
+			next_cursor: null,
+			total: 0,
+		});
 		externalAuthServiceMock.deleteLink.mockResolvedValue(undefined);
 		externalAuthServiceMock.listLinksPage.mockResolvedValue(
 			emptyExternalAuthLinkPage,
@@ -492,5 +522,65 @@ describe("AccountSettingsPage", () => {
 		expect(
 			await screen.findByRole("heading", { name: "Login devices" }),
 		).toBeInTheDocument();
+	});
+
+	it("shows the clear capability status on the settings page", async () => {
+		renderPage();
+
+		expect(
+			await screen.findByText("Capability ban status"),
+		).toBeInTheDocument();
+		expect(
+			screen.getByText("No capability restrictions are currently active."),
+		).toBeInTheDocument();
+	});
+
+	it("lists active capability bans on the settings page", async () => {
+		const activeBan: AccountUserBanInfo = {
+			created_at: "2026-06-18T00:00:00.000Z",
+			effective: true,
+			effective_status: "active",
+			expires_at: null,
+			id: 11,
+			reason: "Visible policy reason",
+			revoked_at: null,
+			scopes: ["com.astercosm.yggdrasil.capability.texture.upload"],
+			starts_at: "2026-06-18T00:00:00.000Z",
+			status: "active",
+			updated_at: "2026-06-18T00:00:00.000Z",
+		};
+		accountServiceMock.listBans.mockResolvedValue({
+			items: [activeBan],
+			limit: 8,
+			next_cursor: null,
+			total: 1,
+		});
+		renderPage();
+
+		expect(
+			await screen.findByText("1 capability is currently restricted."),
+		).toBeInTheDocument();
+		expect(
+			await screen.findByText("Texture upload and wardrobe"),
+		).toBeInTheDocument();
+		expect(screen.getByText("Visible policy reason")).toBeInTheDocument();
+		expect(accountServiceMock.listBans).toHaveBeenCalledWith(
+			{ effective_only: true, limit: 8 },
+			expect.any(AbortSignal),
+		);
+	});
+
+	it("reports an unavailable capability status instead of claiming it is clear", async () => {
+		accountServiceMock.listBans.mockRejectedValue(new Error("blocked"));
+		renderPage();
+
+		expect(
+			await screen.findByText(
+				"Capability ban status is temporarily unavailable.",
+			),
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText("No capability restrictions are currently active."),
+		).not.toBeInTheDocument();
 	});
 });

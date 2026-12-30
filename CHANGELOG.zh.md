@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **用户侧能力封禁状态改到概览 Hero 与账户与安全页** —— 生效中的能力封禁不再占用概览页顶部独立提示卡，而是并入个人概览 Hero：受限摘要放在欢迎语下方，每条生效封禁（范围标签、原因、开始/结束时间）列在右侧面板。账户与安全页在安全摘要卡下方新增能力状态卡，展示生效封禁或正常状态，并带加载骨架与读取失败时的不可用提示。
 - **破坏性：能力封禁原因简化** —— 管理端创建/更新请求、管理端与用户自查响应、审计详情和 `user_bans` 表移除 `public_reason`；`reason` 现在是唯一对用户可见的封禁原因，长度上限从 128 放宽到 1000 字符，`admin_note` 仍仅管理员可见。迁移 `m20261230_000003_user_ban_reason_text` 删除 `public_reason` 并把 `reason` 扩到 1000 字符（不可逆）。封禁弹窗只保留原因和管理备注，用户端直接展示 `reason`。
 - **破坏性：profile 行不再保存材质上传元数据** —— `minecraft_profiles.texture_model` 与 `minecraft_profiles.uploadable_textures` 从表、实体和管理端 profile API 中移除。Yggdrasil `uploadableTextures` 与材质上传校验现在实时读取全局 `yggdrasil_allow_skin_upload` / `yggdrasil_allow_cape_upload` 开关，profile properties 缓存指纹包含这两个开关，切换后已有 profile 立即生效。迁移 `m20261230_000004_drop_profile_texture_model` 删除两列（可按旧默认值恢复）。管理端玩家身份列表移除皮肤模型和可上传材质列，并新增操作列。
 - **管理端列表操作列统一** —— 用户组列表改用与用户列表一致的图标操作按钮加 tooltip，Minecraft 玩家身份列表新增同样的右对齐操作列打开详情。材质库的快速操作保留带文字按钮，因为这些操作没有可互换的图标。
@@ -39,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **管理端用户详情区块保持垂直间距** —— 详情右栏从 `space-y-8` 改为 flex gap，避免 fieldset 的 `m-0` 重置把能力封禁和 Minecraft 资产区块之间的间距取消。
 - **管理端详情页的进入动画只在打开页面时播放** —— 在 `/app/admin/users/:id` 保存资料或注销会话，以及刷新 `/app/admin/texture-library/:textureId` 时，不再重新挂载已显示的区块并重播进入动画；原地刷新会保留当前内容，材质详情刷新失败时也保留已加载的详情，不再退回到“不可用”状态。
 - **验证码预览首帧进入加载状态** —— `CaptchaPreviewPanel` 不再在挂载 effect 发起请求前的首帧渲染“验证码不可用”兜底；初始状态改为加载中，请求完成前始终显示骨架。 (#392)
 - **外部登录绑定列表使用安全归一化后的 provider 图标** —— 账户安全区现在通过共享的 `normalizeExternalAuthIconUrl` 校验 `provider_icon_url`，URL 非法或图片加载失败时回退到 provider kind 默认图标，与登录页和管理端保持一致。 (#392)
