@@ -129,8 +129,28 @@ describe("PublicConnectPage", () => {
 			screen.getByText("More than just a skin server"),
 		).toBeInTheDocument();
 		expect(screen.getByText("Your Identity")).toBeInTheDocument();
+		const identityCard = screen.getByText("Your Identity").closest("article");
+		expect(identityCard).not.toBeNull();
+		expect(identityCard?.querySelector("img")?.getAttribute("src")).toMatch(
+			/static\/images\/home-value-identity\.webp$/,
+		);
+		expect(
+			within(identityCard as HTMLElement).getByText(
+				"Manage the Minecraft player identities that belong to you.",
+			),
+		).toBeInTheDocument();
 		expect(screen.getByText("Your Appearance")).toBeInTheDocument();
+		const appearanceCard = screen
+			.getByText("Your Appearance")
+			.closest("article");
+		expect(appearanceCard?.querySelector("img")?.getAttribute("src")).toMatch(
+			/static\/images\/home-value-appearance\.webp$/,
+		);
 		expect(screen.getByText("Your Community")).toBeInTheDocument();
+		const communityCard = screen.getByText("Your Community").closest("article");
+		expect(communityCard?.querySelector("img")?.getAttribute("src")).toMatch(
+			/static\/images\/home-value-community\.webp$/,
+		);
 		expect(
 			screen.getByRole("heading", {
 				name: "Your identity, everywhere you play",

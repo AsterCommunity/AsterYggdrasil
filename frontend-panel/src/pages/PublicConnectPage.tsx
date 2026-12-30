@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { buttonVariants } from "@/components/ui/buttonVariants";
-import { Icon, type IconName } from "@/components/ui/icon";
+import { Icon } from "@/components/ui/icon";
 import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
@@ -20,27 +20,29 @@ import type { PublicTextureLibraryTextureMetadata } from "@/types/api";
 
 const PLAYER_DOCS_URL = "https://yggdrasil.docs.astercosm.com/players/";
 
-const VALUE_CARDS: ReadonlyArray<{
+type ValueCard = {
 	id: string;
-	icon: IconName;
+	image: string;
 	title: string;
 	description: string;
-}> = [
+};
+
+const VALUE_CARDS: ReadonlyArray<ValueCard> = [
 	{
 		id: "identity",
-		icon: "User",
+		image: "home-value-identity.webp",
 		title: "home.valueIdentityTitle",
 		description: "home.valueIdentityDescription",
 	},
 	{
 		id: "appearance",
-		icon: "TShirt",
+		image: "home-value-appearance.webp",
 		title: "home.valueAppearanceTitle",
 		description: "home.valueAppearanceDescription",
 	},
 	{
 		id: "community",
-		icon: "Images",
+		image: "home-value-community.webp",
 		title: "home.valueCommunityTitle",
 		description: "home.valueCommunityDescription",
 	},
@@ -150,19 +152,28 @@ export default function PublicConnectPage() {
 							{VALUE_CARDS.map((card) => (
 								<article
 									key={card.id}
-									className="min-w-0 rounded-2xl bg-card p-5"
+									className="relative flex min-h-70 min-w-0 flex-col overflow-hidden rounded-2xl bg-background"
 								>
-									<div className="mb-5 flex h-36 items-center justify-center overflow-hidden rounded-xl bg-secondary/45">
-										<span className="grid size-12 place-items-center rounded-xl bg-card text-primary">
-											<Icon name={card.icon} className="size-6" />
-										</span>
+									<img
+										src={`${import.meta.env.BASE_URL}static/images/${card.image}`}
+										alt=""
+										aria-hidden="true"
+										className="absolute inset-0 size-full object-cover object-center dark:brightness-[.72] dark:saturate-[.9]"
+										style={{
+											WebkitMaskImage:
+												"linear-gradient(to top, transparent 0%, transparent 8%, rgba(0, 0, 0, 0.3) 32%, black 58%)",
+											maskImage:
+												"linear-gradient(to top, transparent 0%, transparent 8%, rgba(0, 0, 0, 0.3) 32%, black 58%)",
+										}}
+									/>
+									<div className="relative mt-auto min-w-0 p-5">
+										<h3 className="text-base font-semibold text-foreground">
+											{t(card.title)}
+										</h3>
+										<p className="mt-1.5 text-sm leading-6 text-foreground/80">
+											{t(card.description)}
+										</p>
 									</div>
-									<h3 className="text-base font-semibold text-foreground">
-										{t(card.title)}
-									</h3>
-									<p className="mt-1.5 text-sm leading-6 text-muted-foreground">
-										{t(card.description)}
-									</p>
 								</article>
 							))}
 						</div>
