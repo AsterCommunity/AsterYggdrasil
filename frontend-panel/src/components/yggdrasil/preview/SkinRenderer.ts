@@ -7,10 +7,17 @@ import {
 	perspective,
 	rotationAround,
 	rotationX,
+	rotationY,
 	rotationZ,
 	type Vec3,
 } from "./math";
-import { computeIdlePose } from "./pose";
+import {
+	computeActionPose,
+	type PreviewActionName,
+	type PreviewPose,
+	SKIN_POSE_PRESETS,
+	type SkinPoseName,
+} from "./pose";
 import {
 	buildCapeMesh,
 	buildPlayerMeshes,
@@ -79,6 +86,9 @@ const FIELD_OF_VIEW = (32 * Math.PI) / 180;
 const CAMERA_TARGET: Vec3 = [0, 4, 0];
 const FRAME_HALF_HEIGHT = 17.5;
 const FRAME_HALF_WIDTH = 10;
+// The raised wave arm swings outside the normal standing silhouette.
+const WAVE_FRAME_HALF_HEIGHT = 17.5;
+const WAVE_FRAME_HALF_WIDTH = 18.5;
 const CAMERA_MARGIN = 4;
 const CAMERA_DEPTH_PADDING = 24;
 const INITIAL_YAW = -Math.PI / 6;
@@ -111,7 +121,11 @@ type DrawMesh = {
 };
 
 export type SkinRendererOptions = {
+	action?: PreviewActionName;
 	model: SkinArmModel;
+	pose?: SkinPoseName;
+	animated?: boolean;
+	yaw?: number;
 	onContextLost?: () => void;
 };
 
@@ -175,8 +189,14 @@ export class SkinRenderer {
 		| ((event: MediaQueryListEvent) => void)
 		| null;
 	private readonly onContextLost: (() => void) | null;
+	private readonly animated: boolean;
 
 	private model: SkinArmModel;
+	private pose: SkinPoseName;
+	private action: PreviewActionName;
+	private paused = false;
+	private rotating = true;
+	private readonly initialYaw: number;
 	private vertexBuffer: WebGLBuffer | null = null;
 	private indexBuffer: WebGLBuffer | null = null;
 	private draws: DrawMesh[] = [];
@@ -190,11 +210,17 @@ export class SkinRenderer {
 	private frameId: number | null = null;
 	private dragging = false;
 	private reducedMotion = false;
+	private started = false;
 	private disposed = false;
 
 	constructor(canvas: HTMLCanvasElement, options: SkinRendererOptions) {
 		this.canvas = canvas;
 		this.model = options.model;
+		this.pose = options.pose ?? "stand";
+		this.action = options.action ?? "idle";
+		this.initialYaw = options.yaw ?? INITIAL_YAW;
+		this.yaw = this.initialYaw;
+		this.animated = options.animated ?? true;
 		this.onContextLost = options.onContextLost ?? null;
 		const gl = canvas.getContext("webgl", {
 			alpha: true,
@@ -230,14 +256,17 @@ export class SkinRenderer {
 				: null;
 		this.reducedMotion = this.motionQuery?.matches ?? false;
 		this.onMotionChange = (event) => {
+			if (!this.animated) return;
 			this.reducedMotion = event.matches;
 			if (event.matches) {
 				this.elapsed = 0;
-				this.yaw = INITIAL_YAW;
+				this.yaw = this.initialYaw;
 				this.pitch = INITIAL_PITCH;
 			}
 		};
-		this.motionQuery?.addEventListener("change", this.onMotionChange);
+		if (this.animated) {
+			this.motionQuery?.addEventListener("change", this.onMotionChange);
+		}
 
 		canvas.addEventListener("webglcontextlost", this.handleContextLost);
 		this.rebuildGeometry();
@@ -254,6 +283,30 @@ export class SkinRenderer {
 		if (this.disposed || model === this.model) return;
 		this.model = model;
 		this.rebuildGeometry();
+		this.redrawIfStatic();
+	}
+
+	setPose(pose: SkinPoseName) {
+		if (this.disposed || pose === this.pose) return;
+		this.pose = pose;
+		this.redrawIfStatic();
+	}
+
+	setAction(action: PreviewActionName) {
+		if (this.disposed || action === this.action) return;
+		this.action = action;
+		this.redrawIfStatic();
+	}
+
+	setPaused(paused: boolean) {
+		if (this.disposed || paused === this.paused) return;
+		this.paused = paused;
+		this.redrawIfStatic();
+	}
+
+	setRotating(rotating: boolean) {
+		if (this.disposed || rotating === this.rotating) return;
+		this.rotating = rotating;
 	}
 
 	setSkinTexture(source: PreviewTextureSource) {
@@ -265,24 +318,28 @@ export class SkinRenderer {
 			this.legacySkin = legacy;
 			this.rebuildGeometry();
 		}
+		this.redrawIfStatic();
 	}
 
 	clearSkinTexture() {
 		if (this.disposed) return;
 		this.deleteTexture(this.skinTexture);
 		this.skinTexture = null;
+		this.redrawIfStatic();
 	}
 
 	setCapeTexture(source: PreviewTextureSource) {
 		if (this.disposed) return;
 		this.deleteTexture(this.capeTexture);
 		this.capeTexture = this.uploadTexture(source.image);
+		this.redrawIfStatic();
 	}
 
 	clearCapeTexture() {
 		if (this.disposed) return;
 		this.deleteTexture(this.capeTexture);
 		this.capeTexture = null;
+		this.redrawIfStatic();
 	}
 
 	resize() {
@@ -299,13 +356,16 @@ export class SkinRenderer {
 			this.canvas.width = width;
 			this.canvas.height = height;
 		}
+		this.redrawIfStatic();
 	}
 
 	setDragging(dragging: boolean) {
+		if (!this.animated) return;
 		this.dragging = dragging;
 	}
 
 	orbitBy(deltaX: number, deltaY: number) {
+		if (!this.animated) return;
 		this.yaw -= deltaX * YAW_PER_PIXEL;
 		this.pitch = clamp(
 			this.pitch + deltaY * PITCH_PER_PIXEL,
@@ -315,15 +375,20 @@ export class SkinRenderer {
 	}
 
 	start() {
-		if (this.disposed || this.frameId !== null) return;
+		if (this.disposed || this.started) return;
+		this.started = true;
+		if (!this.animated) {
+			this.draw();
+			return;
+		}
 		this.lastFrame = performance.now();
 		const tick = (now: number) => {
 			if (this.disposed) return;
 			const delta = Math.min(0.05, Math.max(0, (now - this.lastFrame) / 1000));
 			this.lastFrame = now;
-			if (!this.reducedMotion) {
+			if (!this.reducedMotion && !this.paused) {
 				this.elapsed += delta;
-				if (!this.dragging) {
+				if (!this.dragging && this.rotating) {
 					this.yaw += delta * AUTO_ROTATE_SPEED;
 				}
 			}
@@ -331,6 +396,12 @@ export class SkinRenderer {
 			this.frameId = requestAnimationFrame(tick);
 		};
 		this.frameId = requestAnimationFrame(tick);
+	}
+
+	private redrawIfStatic() {
+		if (this.started && !this.animated) {
+			this.draw();
+		}
 	}
 
 	dispose() {
@@ -341,7 +412,7 @@ export class SkinRenderer {
 			this.frameId = null;
 		}
 		this.canvas.removeEventListener("webglcontextlost", this.handleContextLost);
-		if (this.motionQuery && this.onMotionChange) {
+		if (this.animated && this.motionQuery && this.onMotionChange) {
 			this.motionQuery.removeEventListener("change", this.onMotionChange);
 		}
 		this.deleteTexture(this.skinTexture);
@@ -485,10 +556,17 @@ export class SkinRenderer {
 
 		const aspect = width / height;
 		const tanHalfFov = Math.tan(FIELD_OF_VIEW / 2);
+		const waveFraming = this.animated && this.action === "wave";
+		const frameHalfHeight = waveFraming
+			? WAVE_FRAME_HALF_HEIGHT
+			: FRAME_HALF_HEIGHT;
+		const frameHalfWidth = waveFraming
+			? WAVE_FRAME_HALF_WIDTH
+			: FRAME_HALF_WIDTH;
 		const distance =
 			Math.max(
-				FRAME_HALF_HEIGHT / tanHalfFov,
-				FRAME_HALF_WIDTH / (tanHalfFov * aspect),
+				frameHalfHeight / tanHalfFov,
+				frameHalfWidth / (tanHalfFov * aspect),
 			) + CAMERA_MARGIN;
 		// Keep the depth range tight around the model so inflated outer
 		// layers stay clearly in front of the base layer.
@@ -508,7 +586,9 @@ export class SkinRenderer {
 		gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexBuffer);
 		gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.indexBuffer);
 
-		const pose = computeIdlePose(this.elapsed, this.reducedMotion);
+		const pose = this.animated
+			? computeActionPose(this.action, this.elapsed, this.reducedMotion)
+			: SKIN_POSE_PRESETS[this.pose];
 		for (const mesh of this.draws) {
 			const activeTexture =
 				mesh.texture === "cape" ? this.capeTexture : this.skinTexture;
@@ -547,16 +627,36 @@ export function createSkinRenderer(
 	}
 }
 
-function partMatrix(
-	part: PreviewPart,
-	pivot: Vec3,
-	pose: ReturnType<typeof computeIdlePose>,
-): Mat4 {
+function partMatrix(part: PreviewPart, pivot: Vec3, pose: PreviewPose): Mat4 {
 	switch (part) {
+		case "head":
+			return rotationAround(
+				pivot,
+				multiply(
+					rotationY(pose.head.y),
+					multiply(rotationZ(pose.head.z), rotationX(pose.head.x)),
+				),
+			);
 		case "leftArm":
-			return rotationAround(pivot, rotationZ(pose.leftArm.z));
+			return rotationAround(
+				pivot,
+				multiply(rotationZ(pose.leftArm.z), rotationX(pose.leftArm.x)),
+			);
 		case "rightArm":
-			return rotationAround(pivot, rotationZ(pose.rightArm.z));
+			return rotationAround(
+				pivot,
+				multiply(rotationZ(pose.rightArm.z), rotationX(pose.rightArm.x)),
+			);
+		case "leftLeg":
+			return rotationAround(
+				pivot,
+				multiply(rotationZ(pose.leftLeg.z), rotationX(pose.leftLeg.x)),
+			);
+		case "rightLeg":
+			return rotationAround(
+				pivot,
+				multiply(rotationZ(pose.rightLeg.z), rotationX(pose.rightLeg.x)),
+			);
 		case "cape":
 			return rotationAround(pivot, rotationX(pose.cape.x));
 		default:

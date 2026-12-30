@@ -175,6 +175,16 @@
 		"defaultModel": "default",
 		"slimModel": "slim",
 		"previewControls": "Preview controls",
+		"previewPause": "Pause preview",
+		"previewResume": "Resume preview",
+		"previewActionSwitch": "Switch action",
+		"previewRotationStop": "Stop rotation",
+		"previewRotationStart": "Start rotation",
+		"previewActions": {
+			"idle": "Idle",
+			"wave": "Wave",
+			"walk": "Walk"
+		},
 		"previewEmptyTitle": "Upload a skin to preview",
 		"previewEmptyDescription": "Bind a skin to display the identity preview.",
 		"previewFailedTitle": "Preview failed",

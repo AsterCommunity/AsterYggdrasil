@@ -56,4 +56,21 @@ describe("MinecraftPreview", () => {
 		expect(screen.getByText("Broken")).toBeInTheDocument();
 		expect(screen.getByText("Could not load")).toBeInTheDocument();
 	});
+
+	it("renders the decorative showcase backdrop only in showcase variant", () => {
+		const { unmount } = render(
+			<MinecraftPreview
+				label="Preview"
+				skinUrl="/textures/skin.png"
+				variant="showcase"
+			/>,
+		);
+		expect(screen.getByTestId("preview-showcase-backdrop")).toBeInTheDocument();
+		unmount();
+
+		render(<MinecraftPreview label="Preview" skinUrl="/textures/skin.png" />);
+		expect(
+			screen.queryByTestId("preview-showcase-backdrop"),
+		).not.toBeInTheDocument();
+	});
 });

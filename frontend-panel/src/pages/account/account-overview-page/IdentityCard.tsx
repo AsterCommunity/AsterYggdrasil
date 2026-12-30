@@ -30,7 +30,7 @@ export function IdentityCard({ data }: { data: AccountOverviewData }) {
 
 			{loading ? (
 				<div
-					className="mt-5 grid flex-1 gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]"
+					className="mt-5 grid flex-1 gap-4 sm:grid-cols-[minmax(0,1fr)_18rem]"
 					role="status"
 				>
 					<span className="sr-only">
@@ -40,10 +40,10 @@ export function IdentityCard({ data }: { data: AccountOverviewData }) {
 						<Skeleton className="h-9 w-40" />
 						<Skeleton className="h-10 w-32 rounded-full" />
 					</div>
-					<Skeleton className="h-[11.5rem] w-full rounded-2xl sm:h-[12.5rem]" />
+					<Skeleton className="h-[12rem] w-full rounded-2xl" />
 				</div>
 			) : primary ? (
-				<div className="mt-4 grid flex-1 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)]">
+				<div className="mt-4 grid flex-1 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)]">
 					<div className="min-w-0">
 						<h3 className="truncate text-3xl font-semibold tracking-normal text-foreground">
 							{primary.name}
@@ -65,7 +65,7 @@ export function IdentityCard({ data }: { data: AccountOverviewData }) {
 
 					<div className="min-w-0">
 						{data.primaryTexturesLoading ? (
-							<Skeleton className="h-[11.5rem] w-full rounded-2xl sm:h-[12.5rem]" />
+							<Skeleton className="h-[12rem] w-full rounded-2xl" />
 						) : (
 							<MinecraftPreviewPanel
 								label={primary.name}
@@ -82,8 +82,11 @@ export function IdentityCard({ data }: { data: AccountOverviewData }) {
 								failedDescription={t("profiles.previewFailedDescription")}
 								noSkinLabel={t("profiles.noSkinTexture")}
 								className="rounded-2xl border-border/50 bg-transparent shadow-none"
-								frameClassName="h-[11.5rem] sm:h-[12.5rem]"
-								skeletonClassName="h-[11.5rem] sm:h-[12.5rem]"
+								frameClassName="h-[12rem]"
+								skeletonClassName="h-[12rem]"
+								variant="showcase"
+								motion="static"
+								pose="hero"
 							/>
 						)}
 					</div>

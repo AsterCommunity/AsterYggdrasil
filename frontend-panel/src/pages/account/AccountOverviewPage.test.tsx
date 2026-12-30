@@ -66,11 +66,13 @@ vi.mock("@/components/yggdrasil/MinecraftPreviewPanel", () => ({
 	MinecraftPreviewPanel: ({
 		label,
 		playerName,
+		variant,
 	}: {
 		label: string;
 		playerName?: string | null;
+		variant?: string;
 	}) => (
-		<div data-testid="overview-preview">
+		<div data-testid="overview-preview" data-variant={variant ?? ""}>
 			<span>{label}</span>
 			<span>{playerName}</span>
 		</div>
@@ -205,6 +207,10 @@ describe("AccountOverviewPage", () => {
 				"OldName",
 			);
 		});
+		expect(screen.getByTestId("overview-preview")).toHaveAttribute(
+			"data-variant",
+			"showcase",
+		);
 		expect(yggdrasilServiceMock.listProfiles).toHaveBeenCalledWith(
 			{ limit: 1 },
 			expect.any(AbortSignal),

@@ -172,6 +172,16 @@
 		"defaultModel": "默认",
 		"slimModel": "细胳膊",
 		"previewControls": "预览控制",
+		"previewPause": "暂停预览",
+		"previewResume": "继续预览",
+		"previewActionSwitch": "切换动作",
+		"previewRotationStop": "停止旋转",
+		"previewRotationStart": "开始旋转",
+		"previewActions": {
+			"idle": "待机",
+			"wave": "挥手",
+			"walk": "行走"
+		},
 		"previewEmptyTitle": "上传皮肤后预览",
 		"previewEmptyDescription": "绑定皮肤后将在这里显示身份预览",
 		"previewFailedTitle": "预览加载失败",

@@ -43,6 +43,12 @@ export type PreviewMesh = {
 export const SKIN_TEXTURE_UNITS = 64;
 export const CAPE_TEXTURE_UNITS = { x: 64, y: 32 } as const;
 
+// Shoulder joint placement shared by every arm mesh (base + overlay):
+// X is the inward pull from the arm's top center toward the torso, Y is the
+// joint height below the shoulder top. Tune these once and both layers follow.
+const ARM_PIVOT_INWARD = 4;
+const ARM_PIVOT_Y = 10.4;
+
 export function isLegacySkinDimensions(width: number, height: number): boolean {
 	return height * 2 === width;
 }
@@ -352,13 +358,23 @@ export function buildPlayerMeshes(
 		max: [4, 0, 2] as Vec3,
 	};
 
+	// One pivot per body part; base and overlay meshes always share it.
+	const pivots = {
+		body: [0, 0, 0] as Vec3,
+		head: [0, 12, 0] as Vec3,
+		leftArm: [ARM_PIVOT_INWARD + arm / 2, ARM_PIVOT_Y, 0] as Vec3,
+		leftLeg: [2, 0, 0] as Vec3,
+		rightArm: [-ARM_PIVOT_INWARD - arm / 2, ARM_PIVOT_Y, 0] as Vec3,
+		rightLeg: [-2, 0, 0] as Vec3,
+	};
+
 	const base: MeshSpec[] = [
 		{
 			id: "head",
 			part: "head",
 			layer: "base",
 			texture: "skin",
-			pivot: [0, 12, 0],
+			pivot: pivots.head,
 			box: head,
 			uv: headUv(false),
 			uvScaleX,
@@ -369,7 +385,7 @@ export function buildPlayerMeshes(
 			part: "body",
 			layer: "base",
 			texture: "skin",
-			pivot: [0, 0, 0],
+			pivot: pivots.body,
 			box: body,
 			uv: bodyUv(false),
 			uvScaleX,
@@ -380,7 +396,7 @@ export function buildPlayerMeshes(
 			part: "rightArm",
 			layer: "base",
 			texture: "skin",
-			pivot: [-4 - arm / 2, 12, 0],
+			pivot: pivots.rightArm,
 			box: rightArm,
 			uv: rightArmUv(false, arm),
 			uvScaleX,
@@ -391,7 +407,7 @@ export function buildPlayerMeshes(
 			part: "leftArm",
 			layer: "base",
 			texture: "skin",
-			pivot: [4 + arm / 2, 12, 0],
+			pivot: pivots.leftArm,
 			box: leftArm,
 			uv: leftArmUv(false, legacy, arm),
 			mirrorU: legacy,
@@ -403,7 +419,7 @@ export function buildPlayerMeshes(
 			part: "rightLeg",
 			layer: "base",
 			texture: "skin",
-			pivot: [-2, 0, 0],
+			pivot: pivots.rightLeg,
 			box: rightLeg,
 			uv: rightLegUv(false),
 			uvScaleX,
@@ -414,7 +430,7 @@ export function buildPlayerMeshes(
 			part: "leftLeg",
 			layer: "base",
 			texture: "skin",
-			pivot: [2, 0, 0],
+			pivot: pivots.leftLeg,
 			box: leftLeg,
 			uv: leftLegUv(false, legacy),
 			mirrorU: legacy,
@@ -431,7 +447,7 @@ export function buildPlayerMeshes(
 			part: "head",
 			layer: "overlay",
 			texture: "skin",
-			pivot: [0, 12, 0],
+			pivot: pivots.head,
 			box: inflate(head, 0.5),
 			uv: headUv(true),
 			uvScaleX,
@@ -442,7 +458,7 @@ export function buildPlayerMeshes(
 			part: "body",
 			layer: "overlay",
 			texture: "skin",
-			pivot: [0, 0, 0],
+			pivot: pivots.body,
 			box: inflate(body, 0.25),
 			uv: bodyUv(true),
 			uvScaleX,
@@ -453,7 +469,7 @@ export function buildPlayerMeshes(
 			part: "rightArm",
 			layer: "overlay",
 			texture: "skin",
-			pivot: [-4 - arm / 2, 12, 0],
+			pivot: pivots.rightArm,
 			box: inflate(rightArm, 0.25),
 			uv: rightArmUv(true, arm),
 			uvScaleX,
@@ -464,7 +480,7 @@ export function buildPlayerMeshes(
 			part: "leftArm",
 			layer: "overlay",
 			texture: "skin",
-			pivot: [4 + arm / 2, 12, 0],
+			pivot: pivots.leftArm,
 			box: inflate(leftArm, 0.25),
 			uv: leftArmUv(true, false, arm),
 			uvScaleX,
@@ -475,7 +491,7 @@ export function buildPlayerMeshes(
 			part: "rightLeg",
 			layer: "overlay",
 			texture: "skin",
-			pivot: [-2, 0, 0],
+			pivot: pivots.rightLeg,
 			box: inflate(rightLeg, 0.25),
 			uv: rightLegUv(true),
 			uvScaleX,
@@ -486,7 +502,7 @@ export function buildPlayerMeshes(
 			part: "leftLeg",
 			layer: "overlay",
 			texture: "skin",
-			pivot: [2, 0, 0],
+			pivot: pivots.leftLeg,
 			box: inflate(leftLeg, 0.25),
 			uv: leftLegUv(true, false),
 			uvScaleX,
