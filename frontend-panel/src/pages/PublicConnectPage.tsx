@@ -74,7 +74,7 @@ export default function PublicConnectPage() {
 		load: async ({ signal }) =>
 			(
 				await yggdrasilService.listPublicTextureLibraryTextures(
-					{ limit: 9 },
+					{ limit: 6 },
 					signal,
 				)
 			).items,
