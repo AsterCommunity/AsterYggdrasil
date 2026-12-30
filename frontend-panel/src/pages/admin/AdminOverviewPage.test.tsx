@@ -549,4 +549,157 @@ describe("AdminOverviewPage", () => {
 			vi.useRealTimers();
 		}
 	});
+
+	it("reloads overview data from the header refresh button without doubling a v prefix", async () => {
+		vi.mocked(adminOverviewService.get)
+			.mockResolvedValueOnce(
+				overview({
+					system_info: {
+						build_time: "2026-06-15T08:30:00.000Z",
+						uptime_seconds: 60,
+						version: "v1.2.3",
+					},
+				}),
+			)
+			.mockResolvedValueOnce(
+				overview({
+					system_info: {
+						build_time: "2026-06-15T08:30:00.000Z",
+						uptime_seconds: 61,
+						version: "1.2.4",
+					},
+				}),
+			);
+
+		renderPage();
+
+		expect(await screen.findByText("v1.2.3")).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+		expect(await screen.findByText("v1.2.4")).toBeInTheDocument();
+		expect(adminOverviewService.get).toHaveBeenCalledTimes(2);
+	});
+
+	it("explains a degraded health status without component details", async () => {
+		vi.mocked(adminOverviewService.get).mockResolvedValue(
+			overview({
+				system_health: {
+					checked_at: null,
+					components: [],
+					status: "degraded",
+					summary: null,
+				},
+			}),
+		);
+
+		renderPage();
+
+		expect(await screen.findAllByText("System health degraded")).toHaveLength(
+			1,
+		);
+		expect(
+			screen.getByText(
+				"The latest health check reported an issue without component details.",
+			),
+		).toBeInTheDocument();
+		expect(screen.getByText("Not checked")).toBeInTheDocument();
+	});
+
+	it("renders service detail rows and joins metric with detail", async () => {
+		vi.mocked(adminOverviewService.get).mockResolvedValue(
+			overview({
+				services: [
+					{
+						detail: "object store reachable",
+						key: "object_storage",
+						metric: "12 objects",
+						status: "ok",
+					},
+					{
+						detail: "texture storage degraded",
+						key: "texture_storage",
+						metric: null,
+						status: "warning",
+					},
+				],
+			}),
+		);
+
+		renderPage();
+
+		expect(await screen.findByText("Object storage")).toBeInTheDocument();
+		expect(
+			screen.getByText("12 objects · object store reachable"),
+		).toBeInTheDocument();
+		expect(screen.getByText("Texture storage")).toBeInTheDocument();
+		expect(screen.getByText("texture storage degraded")).toBeInTheDocument();
+	});
+
+	it("renders audit detail lines when the entry carries presentation detail", async () => {
+		vi.mocked(adminOverviewService.get).mockResolvedValue(
+			overview({
+				recent_activity: [
+					{
+						...auditEntry(2),
+						presentation: {
+							detail: {
+								code: "tasks_cleanup_finished",
+								params: { removed: 3 },
+							},
+						},
+					},
+				],
+			}),
+		);
+
+		renderPage();
+
+		expect(
+			await screen.findByText("Cleaned 3 task records"),
+		).toBeInTheDocument();
+	});
+
+	it("shows an unknown uptime for invalid values and keeps valid uptime ticking", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			vi.mocked(adminOverviewService.get).mockResolvedValue(
+				overview({
+					system_info: {
+						build_time: "2026-06-15T08:30:00.000Z",
+						uptime_seconds: -5,
+						version: "unknown",
+					},
+				}),
+			);
+
+			const { unmount } = renderPage();
+			expect(await screen.findByText("Unknown")).toBeInTheDocument();
+			expect(screen.getByText("unknown")).toBeInTheDocument();
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(3000);
+			});
+			expect(screen.getByText("Unknown")).toBeInTheDocument();
+			unmount();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("advances uptime across multiple ticks", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			renderPage();
+			expect(
+				await screen.findByText("1 hour 2 minutes 3 seconds"),
+			).toBeInTheDocument();
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(3000);
+			});
+			expect(
+				screen.getByText("1 hour 2 minutes 6 seconds"),
+			).toBeInTheDocument();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

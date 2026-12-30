@@ -8,9 +8,10 @@ import type {
 	CheckResp,
 	MinecraftWardrobeTextureMetadata,
 	PublicFrontendConfig,
+	PublicTextureLibraryTextureMetadata,
 } from "@/types/api";
 import { E2E_API_SUCCESS_CODE, type E2eApiResponse } from "./api-response";
-import { ADMIN } from "./fixtures";
+import { ADMIN, uniqueUsername } from "./fixtures";
 
 export const CSRF_HEADER_NAME = "X-CSRF-Token";
 /** The session's access cookie: `ygg-access`, `__Host-ygg-access` over HTTPS. */
@@ -349,10 +350,32 @@ export async function submitLibraryReviewViaApi(
 	request: APIRequestContext,
 	textureId: number,
 ) {
-	await expectOk(
-		await apiPost(
+	return expectOk<MinecraftWardrobeTextureMetadata>(
+		await apiPost<MinecraftWardrobeTextureMetadata>(
 			request,
 			`/api/v1/me/wardrobe/textures/${textureId}/library-submission`,
+		),
+	);
+}
+
+/** Approves a pending public-library review round as the admin. */
+export async function approveLibraryTextureViaApi(
+	adminRequest: APIRequestContext,
+	roundId: number,
+	options?: { reviewNote?: string; tagIds?: number[] },
+) {
+	const body: Record<string, unknown> = {};
+	if (options?.reviewNote !== undefined) {
+		body.review_note = options.reviewNote;
+	}
+	if (options?.tagIds !== undefined) {
+		body.tag_ids = options.tagIds;
+	}
+	return expectOk<PublicTextureLibraryTextureMetadata>(
+		await apiPost<PublicTextureLibraryTextureMetadata>(
+			adminRequest,
+			`/api/v1/admin/texture-library/rounds/${roundId}/approve`,
+			body,
 		),
 	);
 }
@@ -400,6 +423,49 @@ export async function deleteUserViaApi(
 	await expectOk(
 		await apiDelete(adminRequest, `/api/v1/admin/users/${userId}`),
 	);
+}
+
+export interface DedicatedUserSession {
+	password: string;
+	/** Path to the API session storageState for browser or request reuse. */
+	stateFile: string;
+	user: AdminUserInfo;
+	username: string;
+}
+
+/**
+ * Creates a uniquely named plain account and persists a signed-in API session
+ * for it. Specs that mutate account-scoped data use this instead of the shared
+ * seeded player so parallel workers never race on the same rows.
+ */
+export async function createDedicatedUserSession(
+	baseURL: string,
+	prefix: string,
+): Promise<DedicatedUserSession> {
+	const username = uniqueUsername(prefix);
+	const password = `Ux7-${uniqueUsername("pw")}!x`;
+	const admin = await adminApiSession(baseURL);
+	let user: AdminUserInfo;
+	try {
+		const created = await createUserViaApi(admin, {
+			email: `${username}@example.test`,
+			password,
+			role: "user",
+			username,
+		});
+		user = created.user;
+	} finally {
+		await admin.dispose();
+	}
+	const stateFile = `test-results/.auth/${prefix}-${username}.json`;
+	const context = await apiSession(baseURL);
+	try {
+		await loginViaApi(context, username, password);
+		await saveStorageState(context, stateFile);
+	} finally {
+		await context.dispose();
+	}
+	return { password, stateFile, user, username };
 }
 
 /**
