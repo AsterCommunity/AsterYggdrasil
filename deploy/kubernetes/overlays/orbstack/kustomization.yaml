@@ -1,0 +1,60 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: asteryggdrasil
+resources:
+  - ../../base
+  - postgres.yaml
+  - redis.yaml
+  - rustfs.yaml
+images:
+  - name: ghcr.io/astercommunity/asteryggdrasil
+    newName: asteryggdrasil
+    newTag: local
+generatorOptions:
+  disableNameSuffixHash: true
+secretGenerator:
+  - name: postgres-local
+    literals:
+      - username=asteryggdrasil
+      - password=orbstack-postgres-password
+      - database=asteryggdrasil
+  - name: redis-local
+    literals:
+      - password=orbstack-redis-password
+  - name: rustfs-local
+    literals:
+      - access-key=orbstack-rustfs-access-key
+      - secret-key=orbstack-rustfs-secret-key
+  - name: asteryggdrasil-cluster
+    literals:
+      - ASTER__DATABASE__URL=postgres://asteryggdrasil:orbstack-postgres-password@postgres:5432/asteryggdrasil
+      - ASTER__CACHE__ENDPOINT=redis://:orbstack-redis-password@redis:6379/0
+      - ASTER__CONFIG_SYNC__ENDPOINT=redis://:orbstack-redis-password@redis:6379/0
+      - ASTER__AUTH__JWT_SECRET=orbstack-local-jwt-secret-9f4c2a7d1e6b8a30
+      - ASTER__SECRETS__MASTER_KEY=7b6bf1b5dba9650fc7811276dd6aa3fb042ed618daabe56015b2950775568d45
+      - ASTER__OBJECT_STORAGE__S3__ACCESS_KEY_ID=orbstack-rustfs-access-key
+      - ASTER__OBJECT_STORAGE__S3__SECRET_ACCESS_KEY=orbstack-rustfs-secret-key
+patches:
+  - target:
+      kind: ConfigMap
+      name: asteryggdrasil-cluster
+    patch: |-
+      - op: replace
+        path: /data/ASTER__OBJECT_STORAGE__S3__ENDPOINT
+        value: http://rustfs:9000
+      - op: replace
+        path: /data/ASTER__OBJECT_STORAGE__S3__FORCE_PATH_STYLE
+        value: "true"
+      - op: add
+        path: /data/ASTER__DATABASE__POOL_SIZE
+        value: "5"
+      - op: add
+        path: /data/ASTER__DATABASE__RETRY_COUNT
+        value: "30"
+  - target:
+      kind: Deployment
+      name: asteryggdrasil
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: Never

@@ -1,0 +1,15 @@
+AsterYggdrasil has been rendered for namespace {{ .Release.Namespace }}.
+
+The chart expects Secret {{ include "asteryggdrasil.secretName" . }} to exist before the Pods start. It does not install PostgreSQL/MySQL, Redis, object storage, an Ingress controller, or a certificate controller.
+
+Check the rollout with:
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "asteryggdrasil.fullname" . }}
+{{- if .Values.split.enabled }}
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "asteryggdrasil.fullnameWithSuffix" (dict "context" . "suffix" "api") }}
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "asteryggdrasil.fullnameWithSuffix" (dict "context" . "suffix" "worker") }}
+{{- end }}
+  kubectl -n {{ .Release.Namespace }} get pods,svc,pdb
+
+Readiness endpoint:
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "asteryggdrasil.fullname" . }} 3000:{{ .Values.service.port }}
+  curl http://127.0.0.1:3000/health/ready

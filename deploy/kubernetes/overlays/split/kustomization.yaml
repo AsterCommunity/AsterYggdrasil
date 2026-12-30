@@ -1,0 +1,40 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: asteryggdrasil
+resources:
+  - ../../base
+  - worker.yaml
+  - worker-pdb.yaml
+patches:
+  - target:
+      kind: Deployment
+      name: asteryggdrasil
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: asteryggdrasil-api
+      - op: add
+        path: /spec/selector/matchLabels/app.kubernetes.io~1component
+        value: api
+      - op: replace
+        path: /spec/template/metadata/labels/app.kubernetes.io~1component
+        value: api
+      - op: replace
+        path: /spec/template/spec/containers/0/args
+        value:
+          - serve
+          - api
+  - target:
+      kind: Service
+      name: asteryggdrasil
+    patch: |-
+      - op: add
+        path: /spec/selector/app.kubernetes.io~1component
+        value: api
+  - target:
+      kind: PodDisruptionBudget
+      name: asteryggdrasil
+    patch: |-
+      - op: add
+        path: /spec/selector/matchLabels/app.kubernetes.io~1component
+        value: api

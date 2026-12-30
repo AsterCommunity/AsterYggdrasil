@@ -1,0 +1,22 @@
+image:
+  tag: ""
+  digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+topologySpread:
+  whenUnsatisfiable: DoNotSchedule
+
+ingress:
+  enabled: true
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+  tls:
+    - hosts:
+        - skin.example.com
+      secretName: asteryggdrasil-tls
+
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          asteryggdrasil.io/ingress-access: "true"

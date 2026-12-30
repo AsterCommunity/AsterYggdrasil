@@ -1,0 +1,33 @@
+{{- define "asteryggdrasil.pdb" -}}
+{{- if .Values.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "asteryggdrasil.workloadName" . }}
+  labels:
+    {{- include "asteryggdrasil.labels" . | nindent 4 }}
+spec:
+  {{- if ne (toString .Values.podDisruptionBudget.maxUnavailable) "" }}
+  maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}
+  {{- else }}
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- with .Values.runtimeRole }}
+      app.kubernetes.io/component: {{ . }}
+      {{- end }}
+      {{- include "asteryggdrasil.selectorLabels" . | nindent 6 }}
+{{- end }}
+{{- end }}
+{{- if .Values.split.enabled }}
+{{- range $role := list "api" "worker" }}
+{{- $ctx := deepCopy $ }}
+{{- $_ := set $ctx.Values "runtimeRole" $role }}
+{{- $_ := set $ctx.Values "podDisruptionBudget" (index $.Values.split $role).podDisruptionBudget }}
+---
+{{ include "asteryggdrasil.pdb" $ctx }}
+{{- end }}
+{{- else }}
+{{ include "asteryggdrasil.pdb" . }}
+{{- end }}

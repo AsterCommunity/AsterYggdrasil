@@ -1,0 +1,174 @@
+# Single-workload mode (serve all) replica count. Ignored when autoscaling.enabled is true.
+replicaCount: 2
+
+image:
+  repository: ghcr.io/astercommunity/asteryggdrasil
+  tag: "v0.1.0-beta.5"
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# Must reference a pre-created Secret with the keys listed in
+# deploy/kubernetes/secret.example.yaml. The chart never creates application secrets.
+existingSecret: asteryggdrasil-cluster
+
+# External cluster dependencies are declared here and in existingSecret; the chart does not
+# install PostgreSQL/MySQL, Redis, or object storage. Cluster profile requires a shared
+# PostgreSQL/MySQL URL, Redis cache endpoint, Redis config-sync endpoint, and S3-compatible
+# object storage. Database/Redis URLs and S3 credentials come from existingSecret keys:
+#   ASTER__DATABASE__URL
+#   ASTER__CACHE__ENDPOINT
+#   ASTER__CONFIG_SYNC__ENDPOINT
+#   ASTER__AUTH__JWT_SECRET
+#   ASTER__SECRETS__MASTER_KEY
+#   ASTER__OBJECT_STORAGE__S3__ACCESS_KEY_ID
+#   ASTER__OBJECT_STORAGE__S3__SECRET_ACCESS_KEY
+objectStorage:
+  # s3 or minio
+  backend: s3
+  s3:
+    # Empty uses the AWS default endpoint; non-AWS S3-compatible stores must set it.
+    endpoint: ""
+    region: us-east-1
+    bucket: asteryggdrasil
+    basePath: ""
+    forcePathStyle: false
+
+config:
+  # Non-managed static configuration overrides rendered into the ConfigMap as ASTER__* keys.
+  # Chart-managed keys and sensitive keys are rejected at template time.
+  extra: {}
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "120"
+  hosts:
+    - host: skin.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+  maxUnavailable: ""
+
+networkPolicy:
+  enabled: false
+  allowSameNamespace: true
+  ingressFrom: []
+
+podAnnotations: {}
+podLabels: {}
+
+automountServiceAccountToken: false
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "2"
+    memory: 2Gi
+
+topologySpread:
+  enabled: true
+  maxSkew: 1
+  topologyKey: kubernetes.io/hostname
+  whenUnsatisfiable: ScheduleAnyway
+
+# HorizontalPodAutoscaler for single-workload mode (serve all). When enabled, upstream HPA owns
+# the replica count and the Deployment omits a fixed replicas field.
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 80
+
+affinity: {}
+nodeSelector: {}
+tolerations: []
+priorityClassName: ""
+
+minReadySeconds: 10
+revisionHistoryLimit: 3
+terminationGracePeriodSeconds: 45
+preStopDelaySeconds: 10
+
+probes:
+  startup:
+    periodSeconds: 2
+    timeoutSeconds: 2
+    failureThreshold: 60
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+dataVolume:
+  sizeLimit: ""
+
+tmpVolume:
+  sizeLimit: ""
+
+extraEnv: []
+extraEnvFrom: []
+
+# Enable independent API and worker Deployments using the same image and shared state.
+# API publishes the business Service; worker HTTP exposes only health probes and metrics.
+split:
+  enabled: false
+  api:
+    replicaCount: 2
+    resources:
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {cpu: "2", memory: 2Gi}
+    nodeSelector: {}
+    affinity: {}
+    tolerations: []
+    terminationGracePeriodSeconds: 45
+    podDisruptionBudget: {enabled: true, minAvailable: 1, maxUnavailable: ""}
+    autoscaling: {enabled: false, minReplicas: 1, maxReplicas: 10, targetCPUUtilizationPercentage: 80}
+  worker:
+    replicaCount: 2
+    resources:
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {cpu: "4", memory: 4Gi}
+    nodeSelector: {}
+    affinity: {}
+    tolerations: []
+    terminationGracePeriodSeconds: 45
+    podDisruptionBudget: {enabled: true, minAvailable: 1, maxUnavailable: ""}
+    autoscaling: {enabled: false, minReplicas: 1, maxReplicas: 10, targetCPUUtilizationPercentage: 80}
