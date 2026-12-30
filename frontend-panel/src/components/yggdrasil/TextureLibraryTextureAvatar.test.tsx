@@ -72,7 +72,7 @@ describe("TextureLibraryTextureAvatar", () => {
 		});
 	});
 
-	it("renders cape textures through the top-left cape crop from the raw texture", async () => {
+	it("renders cape textures through the front-face crop from the raw texture", async () => {
 		render(
 			<TextureLibraryTextureAvatar
 				texture={{
@@ -93,9 +93,14 @@ describe("TextureLibraryTextureAvatar", () => {
 		const image = screen.getByTestId("texture-avatar-image");
 		expect(image).toHaveAttribute("src", "/textures/cape.png");
 		expect(image).toHaveClass(
-			"object-cover",
-			"object-left-top",
+			"h-[200%]",
+			"w-[640%]",
 			"[image-rendering:pixelated]",
+		);
+		expect(image.style.transform).toBe("translate(-1.5625%, -3.125%)");
+		expect(image.parentElement).toHaveAttribute(
+			"data-slot",
+			"minecraft-cape-face",
 		);
 		expect(globalThis.fetch).not.toHaveBeenCalled();
 	});

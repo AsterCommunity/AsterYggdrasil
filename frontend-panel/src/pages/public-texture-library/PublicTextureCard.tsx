@@ -25,6 +25,7 @@ export function PublicTextureCard({
 				})}
 				draggable={false}
 				previewUrl={texture.preview_url}
+				textureType={texture.texture_type}
 				textureUrl={texture.url}
 			/>
 			<div className="flex min-w-0 gap-3 border-t border-border/70 bg-muted/25 p-3">

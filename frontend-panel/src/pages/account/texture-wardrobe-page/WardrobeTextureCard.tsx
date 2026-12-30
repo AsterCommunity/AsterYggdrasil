@@ -132,6 +132,7 @@ export function WardrobeTexturePreview({
 			alt={alt}
 			aspect={compact ? "wide" : "portrait"}
 			previewUrl={texture.preview_url}
+			textureType={texture.texture_type}
 			textureUrl={texture.url}
 		/>
 	);

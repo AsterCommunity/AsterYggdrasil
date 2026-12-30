@@ -68,6 +68,28 @@ describe("MinecraftTextureImagePreview", () => {
 		});
 	});
 
+	it("shows the cropped cape front face without polling a preview", async () => {
+		render(
+			<MinecraftTextureImagePreview
+				alt="Cape front"
+				previewUrl="/texture-previews/cape.png"
+				textureType="cape"
+				textureUrl="/textures/cape.png"
+			/>,
+		);
+
+		const image = screen.getByRole("img", { name: "Cape front" });
+		expect(image).toHaveAttribute("src", "/textures/cape.png");
+		expect(image.parentElement).toHaveAttribute(
+			"data-slot",
+			"minecraft-cape-face",
+		);
+		expect(image.parentElement).toHaveClass("aspect-[10/16]");
+		await waitFor(() => {
+			expect(globalThis.fetch).not.toHaveBeenCalled();
+		});
+	});
+
 	it("fetches the generated preview and swaps it in over the source texture", async () => {
 		render(
 			<MinecraftTextureImagePreview

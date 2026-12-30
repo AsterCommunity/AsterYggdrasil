@@ -4,6 +4,7 @@ import { PublicEntryShell } from "@/components/layout/PublicEntryShell";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { buttonVariants } from "@/components/ui/buttonVariants";
 import { Icon } from "@/components/ui/icon";
+import { MinecraftCapeFace } from "@/components/yggdrasil/MinecraftCapeFace";
 import { PublicHeaderActions } from "@/components/yggdrasil/PublicHeaderActions";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePublicSession } from "@/hooks/usePublicSession";
@@ -406,13 +407,22 @@ function HomeCommunityWall({
 									)}
 								>
 									<div className="grid aspect-[4/5] place-items-center overflow-hidden rounded-xl bg-secondary/50 p-3">
-										<img
-											src={imageUrlFor(texture)}
-											alt={texture.name}
-											crossOrigin="anonymous"
-											draggable={false}
-											className="max-h-full max-w-full object-contain transition-transform duration-200 [image-rendering:pixelated] group-hover:scale-[1.03] motion-reduce:transition-none"
-										/>
+										{texture.texture_type === "cape" ? (
+											<MinecraftCapeFace
+												src={imageUrlFor(texture)}
+												alt={texture.name}
+												draggable={false}
+												className="h-full max-h-full max-w-full transition-transform duration-200 group-hover:scale-[1.03] motion-reduce:transition-none"
+											/>
+										) : (
+											<img
+												src={imageUrlFor(texture)}
+												alt={texture.name}
+												crossOrigin="anonymous"
+												draggable={false}
+												className="max-h-full max-w-full object-contain transition-transform duration-200 [image-rendering:pixelated] group-hover:scale-[1.03] motion-reduce:transition-none"
+											/>
+										)}
 									</div>
 									<div className="flex items-center justify-between gap-2 px-2 pt-2 pb-1.5">
 										<span className="min-w-0 truncate text-xs font-semibold text-foreground">

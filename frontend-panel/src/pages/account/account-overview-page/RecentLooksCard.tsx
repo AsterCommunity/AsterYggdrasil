@@ -91,6 +91,7 @@ export function RecentLooksCard({
 									aspect="portrait"
 									className="aspect-auto h-40"
 									previewUrl={texture.preview_url}
+									textureType={texture.texture_type}
 									textureUrl={texture.url}
 								/>
 							</div>

@@ -52,8 +52,6 @@ exceptions = [
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
     # 仅在 UEFI target 下被 getrandom 引用，实际分发目标（容器/服务器二进制）不编译
     { allow = ["LGPL-2.1-or-later"], crate = "r-efi" },
-    # 仅 fuzz 工具链（libfuzzer）使用，不进入产品二进制；NCSA 为 OSI 批准宽松许可
-    { allow = ["NCSA"], crate = "libfuzzer-sys" },
 ]
 
 [licenses.private]
@@ -72,7 +70,7 @@ wildcards = "allow"
 # the check (aster-automation#53).
 [[bans.deny]]
 name = "dotenvy"
-wrappers = ["sea-orm-cli", "sea-orm-migration", "sqlx-macros-core", "sqlx-mysql", "sqlx-postgres"]
+wrappers = ["sqlx-mysql", "sqlx-postgres"]
 
 [sources]
 unknown-registry = "warn"

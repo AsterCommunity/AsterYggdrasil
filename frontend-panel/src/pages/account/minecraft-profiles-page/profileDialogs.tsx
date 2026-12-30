@@ -239,6 +239,7 @@ export function ProfileTextureDialogs({
 														aspect="wide"
 														className="pointer-events-none p-1.5"
 														previewUrl={texture.preview_url}
+														textureType={texture.texture_type}
 														textureUrl={texture.url}
 													/>
 												</span>
@@ -383,6 +384,7 @@ function TextureDeleteSummary({
 					aspect="wide"
 					className="pointer-events-none p-1.5"
 					previewUrl={texture.preview_url}
+					textureType={texture.texture_type}
 					textureUrl={texture.url}
 				/>
 			</span>

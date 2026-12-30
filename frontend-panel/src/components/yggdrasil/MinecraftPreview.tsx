@@ -10,6 +10,7 @@ import { Icon } from "@/components/ui/icon";
 import { resolveRootUrl } from "@/config/app";
 import { cn } from "@/lib/utils";
 import type { MinecraftTextureModel } from "@/types/api";
+import { MinecraftCapeFace } from "./MinecraftCapeFace";
 import {
 	PREVIEW_ACTION_NAMES,
 	type PreviewActionName,
@@ -377,14 +378,24 @@ export function MinecraftPreview({
 					? showStage &&
 						previewUrl && (
 							<div className="relative grid size-full place-items-center p-6">
-								<img
-									src={previewUrl}
-									alt={playerName || label}
-									crossOrigin="anonymous"
-									draggable={false}
-									className="max-h-full max-w-full object-contain [image-rendering:pixelated]"
-									onError={() => setFailedUrl(previewUrl)}
-								/>
+								{resolvedSkinUrl ? (
+									<img
+										src={previewUrl}
+										alt={playerName || label}
+										crossOrigin="anonymous"
+										draggable={false}
+										className="max-h-full max-w-full object-contain [image-rendering:pixelated]"
+										onError={() => setFailedUrl(previewUrl)}
+									/>
+								) : (
+									<MinecraftCapeFace
+										src={previewUrl}
+										alt={playerName || label}
+										draggable={false}
+										className="h-full max-h-full max-w-full"
+										onError={() => setFailedUrl(previewUrl)}
+									/>
+								)}
 							</div>
 						)
 					: showStage && (

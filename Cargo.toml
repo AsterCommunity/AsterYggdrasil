@@ -50,7 +50,7 @@ aster_forge_utils = { git = "https://github.com/AsterCommunity/AsterForge", rev 
 aster_forge_validation = { git = "https://github.com/AsterCommunity/AsterForge", rev = "d027001e5387a394b3f1e76c3119fb2bdc699b24" }
 # actix-web's defaults without `cookies` (cookie 0.16, RUSTSEC-2026-0594), `http2` (h2 0.3),
 # `compat` and `ws`. Cookies go through `cookies-0_18`, the version Forge reads.
-actix-web = { version = "4.25.0", default-features = false, features = [
+actix-web = { version = "4.25.2", default-features = false, features = [
     "compress-brotli",
     "compress-gzip",
     "compress-zstd",
@@ -62,7 +62,7 @@ actix-multipart = "0.8.12"
 actix-http = "3"
 async-trait = "0.1"
 aws-credential-types = { version = "1.4.0", features = ["hardcoded-credentials"] }
-aws-sdk-s3 = { version = "1.167.0", default-features = false, features = ["sigv4a", "http-1x", "default-https-client", "rt-tokio"] }
+aws-sdk-s3 = { version = "1.168.0", default-features = false, features = ["sigv4a", "http-1x", "default-https-client", "rt-tokio"] }
 base64 = "0.23"
 criterion = "0.8"
 # Only the text renderer with JPEG output: the 1.x `token` (stateless HMAC) and
@@ -82,7 +82,7 @@ num_cpus = "1.17.0"
 parking_lot = "0.13"
 rand = { version = "0.10.5", default-features = false, features = ["std", "std_rng", "thread_rng"] }
 rand_08 = { package = "rand", version = "0.8" }
-reqwest = { version = "0.13.5", features = ["stream", "json"] }
+reqwest = { version = "0.13.6", features = ["stream", "json"] }
 ring = "0.17"
 # rsa 0.10.0 stable is resolvable again since crypto-glue 0.2.3 (via webauthn-rs 0.6.3) dropped
 # the `sha2` feature requirement the rc pin worked around; 0.10.0 also carries the

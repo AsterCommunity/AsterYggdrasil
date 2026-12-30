@@ -1,5 +1,7 @@
 import { usePollingTexturePreview } from "@/hooks/usePollingTexturePreview";
 import { cn } from "@/lib/utils";
+import type { MinecraftTextureType } from "@/types/api";
+import { MinecraftCapeFace } from "./MinecraftCapeFace";
 
 type MinecraftTextureImagePreviewAspect = "wide" | "portrait";
 
@@ -9,6 +11,7 @@ type MinecraftTextureImagePreviewProps = {
 	className?: string;
 	draggable?: boolean;
 	previewUrl?: string | null;
+	textureType?: MinecraftTextureType;
 	textureUrl: string;
 };
 
@@ -27,9 +30,15 @@ export function MinecraftTextureImagePreview({
 	className,
 	draggable,
 	previewUrl,
+	textureType = "skin",
 	textureUrl,
 }: MinecraftTextureImagePreviewProps) {
-	const { src } = usePollingTexturePreview(previewUrl, textureUrl);
+	// Capes never get a generated preview; show the cropped front face of the
+	// raw sheet instead of polling a preview that will not exist.
+	const { src } = usePollingTexturePreview(
+		textureType === "cape" ? null : previewUrl,
+		textureUrl,
+	);
 
 	return (
 		<div
@@ -40,13 +49,22 @@ export function MinecraftTextureImagePreview({
 				className,
 			)}
 		>
-			<img
-				src={src}
-				alt={alt}
-				crossOrigin="anonymous"
-				draggable={draggable}
-				className="size-full object-contain [image-rendering:pixelated]"
-			/>
+			{textureType === "cape" ? (
+				<MinecraftCapeFace
+					src={src}
+					alt={alt}
+					draggable={draggable}
+					className="h-full max-h-full max-w-full"
+				/>
+			) : (
+				<img
+					src={src}
+					alt={alt}
+					crossOrigin="anonymous"
+					draggable={draggable}
+					className="size-full object-contain [image-rendering:pixelated]"
+				/>
+			)}
 		</div>
 	);
 }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { resolveRootUrl } from "@/config/app";
 import { cn } from "@/lib/utils";
+import { MinecraftCapeFace } from "./MinecraftCapeFace";
 
 type MinecraftCapeAvatarProps = {
 	className?: string;
@@ -12,9 +13,9 @@ type MinecraftCapeAvatarProps = {
 };
 
 /**
- * Cape avatar cropped from the texture's top-left 22×17 cape region, the
- * same slot convention MinecraftSkinAvatar uses for the 8×8 head. A square
- * outer slot keeps list rows aligned while the cape keeps its 22:17 shape.
+ * Cape avatar cropped to only the cape's front face (10×16), the same idea as
+ * MinecraftSkinAvatar cropping the 8×8 head out of the skin sheet. A square
+ * outer slot keeps list rows aligned while the cape keeps its 10:16 shape.
  */
 export function MinecraftCapeAvatar({
 	className,
@@ -39,17 +40,14 @@ export function MinecraftCapeAvatar({
 			title={name}
 		>
 			{resolvedCapeUrl ? (
-				<span className="relative block aspect-[22/17] max-h-full w-full overflow-hidden">
-					<img
-						src={resolvedCapeUrl}
-						alt=""
-						crossOrigin="anonymous"
-						draggable={false}
-						className="absolute inset-0 size-full object-cover object-left-top [image-rendering:pixelated]"
-						data-testid={imageTestId}
-						onError={() => setFailedUrl(resolvedCapeUrl)}
-					/>
-				</span>
+				<MinecraftCapeFace
+					src={resolvedCapeUrl}
+					alt=""
+					className="h-full max-h-full max-w-full"
+					draggable={false}
+					imageTestId={imageTestId}
+					onError={() => setFailedUrl(resolvedCapeUrl)}
+				/>
 			) : (
 				<span
 					data-slot="minecraft-cape-avatar-fallback"

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { MinecraftCapeAvatar } from "./MinecraftCapeAvatar";
 
 describe("MinecraftCapeAvatar", () => {
-	it("renders the top-left cape crop from the given cape URL", () => {
+	it("crops only the cape front face from the given cape URL", () => {
 		render(
 			<MinecraftCapeAvatar
 				capeUrl="/textures/cape.png"
@@ -22,11 +22,16 @@ describe("MinecraftCapeAvatar", () => {
 		expect(image).toHaveAttribute("crossorigin", "anonymous");
 		expect(image).toHaveAttribute("draggable", "false");
 		expect(image).toHaveClass(
-			"object-cover",
-			"object-left-top",
+			"h-[200%]",
+			"w-[640%]",
 			"[image-rendering:pixelated]",
 		);
-		expect(image.parentElement).toHaveClass("aspect-[22/17]");
+		expect(image.style.transform).toBe("translate(-1.5625%, -3.125%)");
+		expect(image.parentElement).toHaveAttribute(
+			"data-slot",
+			"minecraft-cape-face",
+		);
+		expect(image.parentElement).toHaveClass("aspect-[10/16]");
 	});
 
 	it("renders the cape fallback when no URL is available", () => {

@@ -333,7 +333,11 @@ describe("AdminTextureLibraryTexturesPage", () => {
 			"admin-texture-preview-image-13",
 		);
 		expect(capeImage).toHaveAttribute("src", "/textures/cape.png");
-		expect(capeImage).toHaveClass("object-cover", "object-left-top");
+		expect(capeImage).toHaveClass("h-[200%]", "w-[640%]");
+		expect(capeImage.parentElement).toHaveAttribute(
+			"data-slot",
+			"minecraft-cape-face",
+		);
 		expect(
 			document.querySelector(
 				'img[src="/api/v1/admin/avatars/users/1/512?v=2"]',
