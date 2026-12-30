@@ -16,6 +16,7 @@ Full deployment steps live in the [Deployment Overview](/en/deploy/). This page 
 | Development or evaluation on your machine | Local single instance | [Quick Start](/en/start/quick-start/) (`cargo run`, SQLite + in-memory cache) |
 | Production on one server | Single-instance Docker | [Docker Deployment](/en/deploy/docker/) |
 | Multiple instances sharing state, high availability | Cluster | Read [cluster prerequisites](#cluster-prerequisites) first, then [Multi-Instance and Load Balancing](/en/deploy/multi-instance/) |
+| Already running a Kubernetes cluster | Cluster + Helm/Kustomize | [Kubernetes Deployment](/en/deploy/kubernetes/) |
 
 For a first production deployment, prefer single-instance Docker. For development or evaluation, just run locally; the default SQLite + in-memory cache needs nothing extra installed. If SQLite plus local files is acceptable, stay single-instance; go cluster only when you need horizontal scaling or multi-instance resilience — cluster requires all four shared dependencies at once and refuses to start if any is missing, so there is no reason to take on those four dependencies without a real multi-instance need. If you would rather not manage a server, take the Railway template and still work through the pre-launch checks in the [Deployment Overview](/en/deploy/).
 

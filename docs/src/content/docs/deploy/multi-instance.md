@@ -71,4 +71,4 @@ description: "AsterYggdrasil 多实例（cluster）部署契约：四个共享�
 4. 停止 Redis，确认 `/health` 保持 200、`/health/ready` 变为 503；恢复 Redis 后确认 readiness 自动回到 200。
 5. 到`管理后台 -> 任务`观察周期任务，确认同一轮次只有一个实例产出执行记录，没有重复执行。
 
-完整生产检查清单见[生产上线检查](/ops/launch-checklist/)。
+完整生产检查清单见[生产上线检查](/ops/launch-checklist/)。Kubernetes 集群上的 Helm/Kustomize 部署形态见 [Kubernetes 部署](/deploy/kubernetes/)。

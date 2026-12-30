@@ -1,0 +1,33 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: asteryggdrasil
+resources:
+  - ../../base
+  - ingress.yaml
+  - network-policy.yaml
+images:
+  - name: ghcr.io/astercommunity/asteryggdrasil
+    newTag: v0.1.0-beta.5
+patches:
+  - target:
+      kind: Namespace
+      name: asteryggdrasil
+    patch: |-
+      - op: add
+        path: /metadata/labels
+        value:
+          pod-security.kubernetes.io/audit: restricted
+          pod-security.kubernetes.io/enforce: restricted
+          pod-security.kubernetes.io/warn: restricted
+  - target:
+      kind: Deployment
+      name: asteryggdrasil
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/topologySpreadConstraints/0/whenUnsatisfiable
+        value: DoNotSchedule
+      - op: add
+        path: /spec/template/spec/containers/0/resources/limits
+        value:
+          cpu: "2"
+          memory: 2Gi

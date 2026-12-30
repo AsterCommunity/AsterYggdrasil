@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: asteryggdrasil
+  labels:
+    app.kubernetes.io/name: asteryggdrasil
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: asteryggdrasil
+  ports:
+    - name: http
+      appProtocol: http
+      port: 80
+      targetPort: http
+      protocol: TCP

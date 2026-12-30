@@ -41,7 +41,7 @@ description: "aster_yggdrasil serve all/api/worker 三种进程角色的职责�
 
 ## systemd 里怎么拆
 
-systemd 部署时为两种角色各写一个 unit，`ExecStart` 分别用 `serve api` 与 `serve worker`，`User`、`WorkingDirectory`、`TimeoutStopSec` 等其余字段相同。unit 写法和字段讲解见[单实例 systemd 部署](/deploy/systemd/)。
+systemd 部署时为两种角色各写一个 unit，`ExecStart` 分别用 `serve api` 与 `serve worker`，`User`、`WorkingDirectory`、`TimeoutStopSec` 等其余字段相同。unit 写法和字段讲解见[单实例 systemd 部署](/deploy/systemd/)。Kubernetes 部署使用 Helm `split.enabled=true` 或 Kustomize `overlays/split` 创建两个独立 Deployment，并可用 HPA 分别扩缩容，见 [Kubernetes 部署](/deploy/kubernetes/)。
 
 ## 验收
 

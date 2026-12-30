@@ -13,6 +13,7 @@ description: AsterYggdrasil 部署概览，按场景主路径选路、上线前�
 | 长期跑在 Linux 服务器上 | 不想在宿主机养容器运行时 | [单实例 systemd](/deploy/systemd/) |
 | 不想管服务器 | 交给托管平台 | [Railway 模板](https://railway.com/deploy/asteryggdrasil)（PostgreSQL + 持久卷预配好） |
 | 多实例共享状态、高可用 | 横向扩容或多实例容灾 | [多实例与负载均衡](/deploy/multi-instance/) |
+| 已经有 Kubernetes 集群 | Helm/Kustomize 多副本部署与 HPA | [Kubernetes 部署](/deploy/kubernetes/) |
 | 前端部署到 CDN 或静态托管 | 把静态资源和后端进程拆开 | [前端部署到 CDN](/deploy/frontend-cdn/) |
 | 已经部署完，准备上线 | 逐项过上线检查 | 本页的[上线前先确认](#上线前先确认) |
 | 要在 shell 里做运维操作 | 换数据库后端、把操作纳入脚本 | [运维 CLI](/ops/cli/) |

@@ -302,6 +302,8 @@
           "src/services/yggdrasil/**",
           "src/services/yggdrasil/signature.rs",
           "src/texture_storage/**",
+          "deploy/helm/**",
+          "deploy/kubernetes/**",
           ".github/workflows/**"
         ]
       }
@@ -373,6 +375,19 @@
         "**/Cargo.lock",
         "deny.toml",
         ".github/workflows/audit.yml"
+      ]
+    },
+    {
+      "name": "Kubernetes Manifests",
+      "paths": [
+        "deploy/kubernetes/**",
+        "deploy/helm/**",
+        ".github/workflows/kubernetes.yml",
+        "scripts/test-role-manifests.py",
+        "scripts/smoke-role-runtime.py",
+        "scripts/check-release-versions.py",
+        "Cargo.toml",
+        "frontend-panel/package.json"
       ]
     },
     {

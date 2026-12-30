@@ -1,0 +1,21 @@
+existingSecret: custom-asteryggdrasil-secret
+
+objectStorage:
+  backend: minio
+  s3:
+    endpoint: http://rustfs:9000
+    region: local
+    bucket: textures
+    basePath: production
+    forcePathStyle: true
+
+split:
+  enabled: true
+  api:
+    replicaCount: 3
+  worker:
+    replicaCount: 0
+    autoscaling:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 5

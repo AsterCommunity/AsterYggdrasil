@@ -1,0 +1,174 @@
+{{- define "asteryggdrasil.workload" -}}
+{{- include "asteryggdrasil.validateValues" . }}
+{{- $clusterConfigName := include "asteryggdrasil.clusterConfigName" . }}
+{{- $clusterSecretName := include "asteryggdrasil.secretName" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "asteryggdrasil.workloadName" . }}
+  labels:
+    {{- include "asteryggdrasil.labels" . | nindent 4 }}
+spec:
+  {{- if not (.Values.workloadAutoscaling | default false) }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  minReadySeconds: {{ .Values.minReadySeconds }}
+  revisionHistoryLimit: {{ .Values.revisionHistoryLimit }}
+  selector:
+    matchLabels:
+      {{- include "asteryggdrasil.selectorLabels" . | nindent 6 }}
+      {{- with .Values.runtimeRole }}
+      app.kubernetes.io/component: {{ . }}
+      {{- end }}
+  strategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "asteryggdrasil.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: {{ default "all" .Values.runtimeRole }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: {{ .Values.automountServiceAccountToken }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: {{ .Values.topologySpread.maxSkew }}
+          topologyKey: {{ .Values.topologySpread.topologyKey }}
+          whenUnsatisfiable: {{ .Values.topologySpread.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- include "asteryggdrasil.selectorLabels" . | nindent 14 }}
+              {{- with .Values.runtimeRole }}
+              app.kubernetes.io/component: {{ . }}
+              {{- end }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      containers:
+        - name: asteryggdrasil
+          image: {{ include "asteryggdrasil.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve", {{ default "all" .Values.runtimeRole | quote }}]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          env:
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            {{- range $name := list "ASTER__DEPLOYMENT__PROFILE" "ASTER__SERVER__HOST" "ASTER__SERVER__PORT" "ASTER__SERVER__TEMP_DIR" "ASTER__CACHE__BACKEND" "ASTER__CONFIG_SYNC__BACKEND" "ASTER__OBJECT_STORAGE__BACKEND" "ASTER__OBJECT_STORAGE__S3__ENDPOINT" "ASTER__OBJECT_STORAGE__S3__REGION" "ASTER__OBJECT_STORAGE__S3__BUCKET" "ASTER__OBJECT_STORAGE__S3__BASE_PATH" "ASTER__OBJECT_STORAGE__S3__FORCE_PATH_STYLE" }}
+            - name: {{ $name }}
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ $clusterConfigName }}
+                  key: {{ $name }}
+            {{- end }}
+            {{- range $name := list "ASTER__DATABASE__URL" "ASTER__CACHE__ENDPOINT" "ASTER__CONFIG_SYNC__ENDPOINT" "ASTER__AUTH__JWT_SECRET" "ASTER__SECRETS__MASTER_KEY" "ASTER__OBJECT_STORAGE__S3__ACCESS_KEY_ID" "ASTER__OBJECT_STORAGE__S3__SECRET_ACCESS_KEY" }}
+            - name: {{ $name }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $clusterSecretName }}
+                  key: {{ $name }}
+            {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ $clusterConfigName }}
+            - secretRef:
+                name: {{ $clusterSecretName }}
+            {{- with .Values.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            {{- toYaml .Values.probes.startup | nindent 12 }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            {{- toYaml .Values.probes.liveness | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            {{- toYaml .Values.probes.readiness | nindent 12 }}
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - sleep {{ .Values.preStopDelaySeconds }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          {{- if .Values.dataVolume.sizeLimit }}
+          emptyDir:
+            sizeLimit: {{ .Values.dataVolume.sizeLimit }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          {{- if .Values.tmpVolume.sizeLimit }}
+          emptyDir:
+            sizeLimit: {{ .Values.tmpVolume.sizeLimit }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+{{- end }}
+{{- if .Values.split.enabled }}
+{{- range $role := list "api" "worker" }}
+{{- $ctx := deepCopy $ }}
+{{- $_ := set $ctx.Values "runtimeRole" $role }}
+{{- $settings := index $.Values.split $role }}
+{{- $_ := set $ctx.Values "workloadAutoscaling" $settings.autoscaling.enabled }}
+{{- range $key, $value := $settings }}
+{{- if has $key (list "replicaCount" "resources" "nodeSelector" "affinity" "tolerations" "terminationGracePeriodSeconds" "podDisruptionBudget") }}
+{{- $_ := set $ctx.Values $key $value }}
+{{- end }}
+{{- end }}
+---
+{{ include "asteryggdrasil.workload" $ctx }}
+{{- end }}
+{{- else }}
+{{- $ctx := deepCopy $ }}
+{{- $_ := set $ctx.Values "workloadAutoscaling" $.Values.autoscaling.enabled }}
+{{ include "asteryggdrasil.workload" $ctx }}
+{{- end }}

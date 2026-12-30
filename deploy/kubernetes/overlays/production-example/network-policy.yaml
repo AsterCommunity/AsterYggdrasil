@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: asteryggdrasil
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: asteryggdrasil
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: asteryggdrasil
+        - namespaceSelector:
+            matchLabels:
+              asteryggdrasil.io/ingress-access: "true"
+      ports:
+        - protocol: TCP
+          port: 3000

@@ -41,7 +41,7 @@ Before pointing several processes at one database, confirm you actually need mul
 
 ## Splitting under systemd
 
-Under systemd, write one unit per role with `ExecStart` using `serve api` and `serve worker` respectively; `User`, `WorkingDirectory`, `TimeoutStopSec`, and the other fields stay the same. The unit walkthrough is in [Single-Instance systemd Deployment](/en/deploy/systemd/).
+Under systemd, write one unit per role with `ExecStart` using `serve api` and `serve worker` respectively; `User`, `WorkingDirectory`, `TimeoutStopSec`, and the other fields stay the same. The unit walkthrough is in [Single-Instance systemd Deployment](/en/deploy/systemd/). Kubernetes deployments use Helm `split.enabled=true` or Kustomize `overlays/split` to create two independent Deployments with independent HPA scaling; see [Kubernetes Deployment](/en/deploy/kubernetes/).
 
 ## Acceptance
 

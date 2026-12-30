@@ -1,0 +1,23 @@
+{{- include "asteryggdrasil.validateValues" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "asteryggdrasil.clusterConfigName" . }}
+  labels:
+    {{- include "asteryggdrasil.labels" . | nindent 4 }}
+data:
+  ASTER__DEPLOYMENT__PROFILE: cluster
+  ASTER__SERVER__HOST: 0.0.0.0
+  ASTER__SERVER__PORT: "3000"
+  ASTER__SERVER__TEMP_DIR: /data/.tmp
+  ASTER__CACHE__BACKEND: redis
+  ASTER__CONFIG_SYNC__BACKEND: redis
+  ASTER__OBJECT_STORAGE__BACKEND: {{ .Values.objectStorage.backend | quote }}
+  ASTER__OBJECT_STORAGE__S3__ENDPOINT: {{ .Values.objectStorage.s3.endpoint | quote }}
+  ASTER__OBJECT_STORAGE__S3__REGION: {{ .Values.objectStorage.s3.region | quote }}
+  ASTER__OBJECT_STORAGE__S3__BUCKET: {{ .Values.objectStorage.s3.bucket | quote }}
+  ASTER__OBJECT_STORAGE__S3__BASE_PATH: {{ .Values.objectStorage.s3.basePath | quote }}
+  ASTER__OBJECT_STORAGE__S3__FORCE_PATH_STYLE: {{ .Values.objectStorage.s3.forcePathStyle | toString | quote }}
+  {{- range $key, $value := .Values.config.extra }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
