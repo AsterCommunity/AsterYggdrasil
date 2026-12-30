@@ -12,7 +12,7 @@ description: AsterYggdrasil 文档贡献说明，说明页面放置、读者任�
 | 分区 | 前缀 | 读者 | 放什么 |
 | --- | --- | --- | --- |
 | 开始 | `/start/` | 新部署者 | 快速开始、部署方式选择、常用流程 |
-| 玩家 | `/players/` | 普通用户 | 玩家档案、材质与衣柜 |
+| 玩家 | `/players/` | 普通用户 | 玩家身份、材质与衣柜 |
 | 接入 | `/integration/` | 服主、启动器作者 | 启动器填写与登录、Yggdrasil API、session 转发、故障排查 |
 | 管理 | `/admin/` | 实例管理员 | 任务地图、外部登录、公共材质库、封禁、审计、对象存储 |
 | 部署 | `/deploy/` | 部署者 | Docker、systemd、反向代理、多实例与负载均衡、API / worker 分离 |
@@ -61,7 +61,7 @@ description: AsterYggdrasil 文档贡献说明，说明页面放置、读者任�
 
 - `站点账号`
 - `Minecraft profile`
-- `玩家档案`
+- `玩家身份`
 - `profile name`
 - `wardrobe`
 - `skin`

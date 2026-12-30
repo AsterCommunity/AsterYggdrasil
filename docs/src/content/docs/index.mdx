@@ -4,7 +4,7 @@ description: AsterYggdrasil 官方文档首页，按快速开始、玩家使用�
 template: splash
 hero:
   title: '<span class="sr-only">AsterYggdrasil</span><img class="hero-logo dark:sl-hidden" src="/asteryggdrasil/asteryggdrasil-banner-light.svg" alt="" aria-hidden="true" /><img class="hero-logo light:sl-hidden" src="/asteryggdrasil/asteryggdrasil-banner.svg" alt="" aria-hidden="true" />'
-  tagline: "官方文档中心。Rust + AsterForge 构建，一个二进制跑起站点账号、玩家档案、启动器登录、进服验证、皮肤披风托管和带审核的公共材质库。"
+  tagline: "官方文档中心。Rust + AsterForge 构建，一个二进制跑起站点账号、玩家身份、启动器登录、进服验证、皮肤披风托管和带审核的公共材质库。"
   actions:
     - text: 快速开始
       link: /start/quick-start/
@@ -22,9 +22,9 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 ## 先认识它
 
-AsterYggdrasil 是自托管的 Minecraft 皮肤站和 Yggdrasil/authlib-injector 认证服务器。部署在你自己的服务器上后，玩家的站点账号、Minecraft 档案、皮肤披风、启动器登录和服务端进服验证都由你自己的服务承载——不依赖第三方皮肤站，也不依赖 Mojang 在线模式。
+AsterYggdrasil 是自托管的 Minecraft 皮肤站和 Yggdrasil/authlib-injector 认证服务器。部署在你自己的服务器上后，玩家的站点账号、Minecraft 玩家身份、皮肤披风、启动器登录和服务端进服验证都由你自己的服务承载——不依赖第三方皮肤站，也不依赖 Mojang 在线模式。
 
-它专注 Minecraft/Yggdrasil 这一个域。它不是 Minecraft 服务器管理器，不是面向任意客户端的 Mojang 替身，也不是插件生态；账号内核、任务队列和邮件 outbox 来自 AsterForge，Yggdrasil 协议、档案生命周期和材质域是产品自己的实现。当前 beta 阶段的公开边界见 [关于页](/reference/about/)。
+它专注 Minecraft/Yggdrasil 这一个域。它不是 Minecraft 服务器管理器，不是面向任意客户端的 Mojang 替身，也不是插件生态；账号内核、任务队列和邮件 outbox 来自 AsterForge，Yggdrasil 协议、玩家身份生命周期和材质域是产品自己的实现。当前 beta 阶段的公开边界见 [关于页](/reference/about/)。
 
 ## 按目的走
 
@@ -34,7 +34,7 @@ AsterYggdrasil 是自托管的 Minecraft 皮肤站和 Yggdrasil/authlib-injector
 
 ### 我是玩家，想知道怎么用
 
-从 [玩家使用](/players/) 进入。先分清站点账号和 Minecraft profile 是两回事，再看[玩家档案](/players/profiles/)和[材质与衣柜](/players/textures/)。启动器登录协议的细节在[启动器登录](/integration/launcher-login/)，排障时才需要读。
+从 [玩家使用](/players/) 进入。先分清站点账号和 Minecraft profile 是两回事，再看[玩家身份](/players/profiles/)和[材质与衣柜](/players/textures/)。启动器登录协议的细节在[启动器登录](/integration/launcher-login/)，排障时才需要读。
 
 ### 我要接启动器或服务器
 
@@ -61,7 +61,7 @@ AsterYggdrasil 是自托管的 Minecraft 皮肤站和 Yggdrasil/authlib-injector
 ---
 
 <CardGrid>
-  <LinkCard title="第一次部署" href="/start/quick-start/" description="从快速开始到正式上线：先本地跑通账号、档案和材质，再处理公开 URL、反向代理和备份。" />
+  <LinkCard title="第一次部署" href="/start/quick-start/" description="从快速开始到正式上线：先本地跑通账号、玩家身份和材质，再处理公开 URL、反向代理和备份。" />
   <LinkCard title="玩家使用" href="/players/" description="站点账号与 Minecraft profile 的关系、两条材质路线、衣柜和公共材质库，按真实使用顺序组织。" />
   <LinkCard title="接入协议" href="/integration/" description="启动器填写、登录协议、Yggdrasil API、session 转发和故障排查，面向服主与启动器作者。" />
   <LinkCard title="管理员配置" href="/reference/config/" description="静态 config.toml 与运行时系统设置按节拆分：字段、默认值、取值范围，查键名不用翻长页。" />

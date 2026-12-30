@@ -8,7 +8,7 @@ import starlightLlmsTxt from "starlight-llms-txt";
 import starlightScrollToTop from "starlight-scroll-to-top";
 
 const chineseDescription =
-	"AsterYggdrasil 官方文档中心，覆盖 Minecraft 皮肤站、Yggdrasil/authlib-injector 接入、玩家档案、材质管理、管理员配置和部署维护。";
+	"AsterYggdrasil 官方文档中心，覆盖 Minecraft 皮肤站、Yggdrasil/authlib-injector 接入、玩家身份、材质管理、管理员配置和部署维护。";
 
 function assertUniqueSidebarLinks(sidebar) {
 	const seen = new Map();
@@ -70,7 +70,7 @@ const sidebar = assertUniqueSidebarLinks([
 		collapsed: true,
 		items: [
 			{ label: "玩家使用", translations: { en: "Player Usage" }, link: "/players/" },
-			{ label: "玩家档案", translations: { en: "Player Profiles" }, link: "/players/profiles/" },
+			{ label: "玩家身份", translations: { en: "Player Identities" }, link: "/players/profiles/" },
 			{
 				label: "材质与衣柜",
 				translations: { en: "Textures and Wardrobe" },

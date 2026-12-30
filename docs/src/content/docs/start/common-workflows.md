@@ -20,7 +20,7 @@ description: "AsterYggdrasil 常用流程速查：按使用顺序组织首次部
 
 | 场景 | 一句话 | 权威页 |
 | --- | --- | --- |
-| 建角色、传皮肤 | 玩家在账号中心创建 profile，衣柜上传并绑定；改名保留 UUID，改名和删除的边界在档案页 | [玩家档案](/players/profiles/) / [材质与衣柜](/players/textures/) |
+| 建角色、传皮肤 | 玩家在账号中心创建 profile，衣柜上传并绑定；改名保留 UUID，改名和删除的边界在玩家身份页 | [玩家身份](/players/profiles/) / [材质与衣柜](/players/textures/) |
 | 接入启动器进服 | 启动器填站点根地址（自动发现）或 `/api/yggdrasil`，再进一次测试服验证 | [启动器填写](/integration/launcher-setup/) |
 | 给玩家开公共材质库 | 打开材质库开关、决定是否要求审核，举报和标签在后台处理 | [公共材质库管理](/admin/texture-library/) / [材质库与预览](/reference/config/runtime/texture-library/) |
 | 配置外部登录 | 接入 OIDC / OAuth2 / GitHub / Google / Microsoft / QQ 提供方，并登记回调 URL | [外部登录提供方](/admin/external-auth/) |

@@ -18,7 +18,7 @@ On a fresh service there are no users, so the first account must be created firs
 - Public registration is enabled: new users can register themselves.
 - Registration activation or password reset is enabled: mail delivery must be configured and working.
 
-When debugging "why can't I see a certain profile / texture", the first step is always: confirm which account you are signed in with. Creating, renaming and deleting profiles is covered in [Player Profiles](/en/players/profiles/).
+When debugging "why can't I see a certain profile / texture", the first step is always: confirm which account you are signed in with. Creating, renaming and deleting profiles is covered in [Player Identities](/en/players/profiles/).
 
 ## Two texture routes
 
@@ -31,7 +31,7 @@ Textures have two routes, detailed in [Textures and Wardrobe](/en/players/textur
 
 | What you want to do | Where to go |
 | --- | --- |
-| Create, rename or delete a Minecraft profile | [Player Profiles](/en/players/profiles/) |
+| Create, rename or delete a Minecraft profile | [Player Identities](/en/players/profiles/) |
 | Upload skins and capes, manage the wardrobe, use the public library | [Textures and Wardrobe](/en/players/textures/) |
 | Sign in from a launcher, understand token behavior | [Launcher Login](/en/integration/launcher-login/) |
 | Fill in server addresses in a launcher | [Integration Overview](/en/integration/) |

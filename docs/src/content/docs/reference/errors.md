@@ -44,7 +44,7 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 ### 怎么定位一个错误
 
 1. 先看 HTTP 状态码，排除网关和代理层的错误（那类错误没有这个 envelope）。
-2. 再看 `code` 的点号前缀判断领域：`auth.` 是认证，`minecraft_profile.` 是玩家档案，`texture_library.` 是公共材质库。
+2. 再看 `code` 的点号前缀判断领域：`auth.` 是认证，`minecraft_profile.` 是玩家身份，`texture_library.` 是公共材质库。
 3. 按完整字符串在下面对照表里找处理方式。匹配完整码，不要按前缀猜行为。
 4. 要反馈就带上：`code`、`msg`、出错时间和你在做的操作。
 
@@ -211,7 +211,7 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `permission.not_registered` | 引用了未注册的权限标识 | 核对 scope 拼写；只使用后台展示的内置权限 |
 | `permission.not_admin_area` | 该权限标识不是管理后台权限，不能授予 operator | 只授予管理后台展示的 admin-area scope |
 
-### 玩家档案
+### 玩家身份
 
 | 错误码 | 含义 | 怎么处理 |
 | --- | --- | --- |
@@ -219,7 +219,7 @@ description: "AsterYggdrasil 错误码权威参考：站点 API envelope 错误�
 | `minecraft_profile.uuid_invalid` | UUID 格式不合法 | 核对 UUID 格式（带连字符的小写形式） |
 | `minecraft_profile.name_invalid` | 角色名不合法 | 按命名规则换名 |
 | `minecraft_profile.name_taken` | 角色名已被使用 | 换一个名字 |
-| `minecraft_profile.limit_exceeded` | 达到用户组允许的 profile 数量上限 | 删除不用的 profile，或让管理员调整[用户组上限](/admin/#用户和角色档案) |
+| `minecraft_profile.limit_exceeded` | 达到用户组允许的 profile 数量上限 | 删除不用的 profile，或让管理员调整[用户组上限](/admin/#用户和玩家身份) |
 | `minecraft_profile.delete_forbidden` | 该 profile 不允许删除 | 看返回说明；有疑问联系管理员 |
 
 ### 用户与用户组

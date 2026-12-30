@@ -97,7 +97,7 @@ ALI-capable launchers can take just the site address and discover the real Yggdr
 
 ## 4. Create Your First Character
 
-Sign in with the admin account and open the Minecraft profiles page in the account center to create a profile. The profile is the identity launchers and servers actually see: player name, UUID and texture properties all live on it.
+Sign in with the admin account and open the `Player identities` page in the account center to create a profile. The profile is the identity launchers and servers actually see: player name, UUID and texture properties all live on it.
 
 Naming a character takes no admin action — type a name on the page (3–16 ASCII letters, digits or `_`) and it exists.
 

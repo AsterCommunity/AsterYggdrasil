@@ -56,7 +56,7 @@
 | --- | --- |
 | 衣柜能删它吗? | owner + 该纹理存在 `wardrobe_items` 行 |
 | unreferenced 清理会删行吗? | 仅当纹理**没有**衣柜条目 且 profile 绑定为零 |
-| 存储对象能删吗? | 仅当 blob 的 `ref_count = 0` 且 CAS 成功认领该物理代次；已认领的对象永不重新采用 |
+| 存储对象能删吗? | 仅当 blob 的 `ref_count = 0` 且 CAS 成功认领该物理代次（同一内容的公开库副本会让 blob 保持存活）；已认领的对象永不重新采用 |
 | 删除需要缓存失效吗? | 总是——走删除网关(`services::texture::asset::deletion`),它把 blob 反查、字节 LRU 与 profile 失效登记为提交副作用,在提交确认成功或结果未知后执行 |
 
 ## 与删除和缓存的关系

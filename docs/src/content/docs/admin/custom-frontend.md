@@ -39,18 +39,18 @@ landing_csp = ""            # dir/redirect 模式首页的 Content-Security-Poli
 
 | 模式 | `/` | 其他首页路径 |
 | --- | --- | --- |
-| `builtin` | app 的 `index.html`，由 app 渲染公开入口页 | `/textures` 与 `/textures/{id}`：app 的 `index.html`，由 app 渲染公开材质库；其他页面 302 回 `/`；文件 404 |
+| `builtin` | app 的 `index.html`，由 app 渲染公开入口页 | `/textures`、`/textures/{id}`、`/tos`、`/privacy`：app 的 `index.html`，由 app 渲染公开材质库与法务页；其他页面 302 回 `/`；文件 404 |
 | `dir` | `landing_dir/index.html` | 先找同名文件，再找 `路径/index.html`（不带尾部斜杠时先 302 到 `路径/`）；否则同上 |
 | `disabled` | 302 到 `/app` | 302 到 `/app`；文件 404 |
 | `redirect` | 200 跳转页（`meta refresh` 到外部地址） | 302 到外部地址；文件 404 |
 
-公开材质库属于首页一侧。内置首页在 `/textures` 与 `/textures/{id}` 提供材质库，即以往版本发布过的地址。其他模式下，这两个路径和其他首页路径一样归该首页处理，app 里指向材质库的链接(导航、页脚，以及在材质页登录后的回跳)仍然整页跳到那里：
+公开材质库与法务页（`/tos`、`/privacy`，不再位于 `/app/tos` 与 `/app/privacy`）属于首页一侧。内置首页在 `/textures`、`/textures/{id}` 提供材质库（即以往版本发布过的地址），并在 `/tos`、`/privacy` 提供法务页。其他模式下，这些路径和其他首页路径一样归该首页处理，app 里指向材质库的链接(导航、页脚，以及在材质页登录后的回跳)仍然整页跳到那里：
 
-- `dir`:`/textures` 与 `/textures/{id}` 按上面的规则由 `landing_dir` 提供：先找同名文件，再找 `textures/index.html` 或 `textures/{id}/index.html`(先 302 补上尾部斜杠)。都没有时 302 回 `/`。因此静态站点要为想提供的每个地址准备页面，或者用自己的页面从查询参数读取 id。
+- `dir`:`/textures`、`/textures/{id}`、`/tos`、`/privacy` 按上面的规则由 `landing_dir` 提供：先找同名文件，再找 `textures/index.html`、`textures/{id}/index.html`、`tos/index.html` 或 `privacy/index.html`(先 302 补上尾部斜杠)。都没有时 302 回 `/`。因此静态站点要为想提供的每个地址准备页面，或者用自己的页面从查询参数读取 id。
 - `redirect`:302 到外部地址。
 - `disabled`:302 到 `/app`。
 
-自定义首页如果想提供材质库，需要基于下文的公开接口自己实现;没有提供时,app 里的材质库链接会落到该首页的首页(首页关闭时落到 app)。
+自定义首页如果想提供材质库，需要基于下文的公开接口自己实现;没有提供时,app 里的材质库链接会落到该首页的首页(首页关闭时落到 app)。法务页同理。
 
 `redirect` 模式下 `/` 不返回 3xx：HMCL、PCL 等启动器会跟随重定向，只读取**最终响应**上的 `X-Authlib-Injector-API-Location` 头，跳到外部站点后就再也找不到 Yggdrasil API。所以 `/` 返回一个带该头的 200 页面，浏览器再由页面跳转。
 
