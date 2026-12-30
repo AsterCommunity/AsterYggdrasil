@@ -1,9 +1,9 @@
 import {
 	type FormEvent,
 	type ReactNode,
-	useCallback,
 	useEffect,
 	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { handleApiError } from "@/hooks/useApiError";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import {
 	permissionLabel,
 	permissionLabels,
@@ -35,6 +36,7 @@ import {
 import { cn } from "@/lib/utils";
 import { banFormSchema } from "@/lib/validation";
 import { adminUserService } from "@/services/adminService";
+import { isRequestCanceled } from "@/services/http";
 import type {
 	AdminPermissionInfo,
 	CreateUserBanRequest,
@@ -96,8 +98,18 @@ function fromDateTimeLocal(value: string) {
 
 export function UserDetailBanSection({ userId }: { userId: number }) {
 	const { t } = useTranslation();
-	const [bans, setBans] = useState<UserBanInfo[]>([]);
-	const [loading, setLoading] = useState(true);
+	const {
+		data: bansData,
+		loading,
+		reload,
+	} = useResourceQuery<UserBanInfo[]>({
+		deps: [userId],
+		load: async ({ signal }) =>
+			(await adminUserService.listBans({ limit: 50, user_id: userId }, signal))
+				.items,
+		onError: handleApiError,
+	});
+	const bans = bansData ?? [];
 	const [dialog, setDialog] = useState<BanDialogState | null>(null);
 	const [form, setForm] = useState<BanFormState>(() => createBanFormState());
 	const [formError, setFormError] = useState<string | null>(null);
@@ -105,30 +117,19 @@ export function UserDetailBanSection({ userId }: { userId: number }) {
 	const [revokeBan, setRevokeBan] = useState<UserBanInfo | null>(null);
 	const [revokeNote, setRevokeNote] = useState("");
 	const [eventDialog, setEventDialog] = useState<EventDialogState | null>(null);
+	const eventAbortRef = useRef<AbortController | null>(null);
 
 	const activeBanCount = useMemo(
 		() => bans.filter((ban) => ban.effective).length,
 		[bans],
 	);
 
-	const reload = useCallback(async () => {
-		setLoading(true);
-		try {
-			const page = await adminUserService.listBans({
-				limit: 50,
-				user_id: userId,
-			});
-			setBans(page.items);
-		} catch (error) {
-			handleApiError(error);
-		} finally {
-			setLoading(false);
-		}
-	}, [userId]);
-
-	useEffect(() => {
-		void reload();
-	}, [reload]);
+	useEffect(
+		() => () => {
+			eventAbortRef.current?.abort();
+		},
+		[],
+	);
 
 	function openCreateDialog() {
 		setForm(createBanFormState());
@@ -215,13 +216,25 @@ export function UserDetailBanSection({ userId }: { userId: number }) {
 	}
 
 	async function openEventsDialog(ban: UserBanInfo) {
+		eventAbortRef.current?.abort();
+		const controller = new AbortController();
+		eventAbortRef.current = controller;
 		setEventDialog({ ban, events: [], loading: true });
 		try {
-			const events = await adminUserService.listBanEvents(ban.id);
+			const events = await adminUserService.listBanEvents(
+				ban.id,
+				controller.signal,
+			);
+			if (controller.signal.aborted) return;
 			setEventDialog({ ban, events, loading: false });
 		} catch (error) {
+			if (controller.signal.aborted || isRequestCanceled(error)) return;
 			handleApiError(error);
 			setEventDialog({ ban, events: [], loading: false });
+		} finally {
+			if (eventAbortRef.current === controller) {
+				eventAbortRef.current = null;
+			}
 		}
 	}
 
@@ -254,7 +267,7 @@ export function UserDetailBanSection({ userId }: { userId: number }) {
 			</div>
 
 			<div className="divide-y divide-border/70">
-				{loading ? (
+				{loading && bans.length === 0 ? (
 					<p className="p-4 text-sm text-muted-foreground">
 						{t("common.loading")}
 					</p>
@@ -304,7 +317,10 @@ export function UserDetailBanSection({ userId }: { userId: number }) {
 			<BanEventsDialog
 				state={eventDialog}
 				open={eventDialog !== null}
-				onClose={() => setEventDialog(null)}
+				onClose={() => {
+					eventAbortRef.current?.abort();
+					setEventDialog(null);
+				}}
 			/>
 		</section>
 	);

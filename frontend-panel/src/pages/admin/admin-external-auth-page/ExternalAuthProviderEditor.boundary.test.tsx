@@ -75,6 +75,8 @@ vi.mock("@/services/adminService", async (importOriginal) => {
 });
 
 vi.mock("@/hooks/useApiError", () => ({
+	getApiErrorMessage: (error: unknown) =>
+		error instanceof Error ? error.message : String(error),
 	handleApiError: (error: unknown) => {
 		toastMock.error(error instanceof Error ? error.message : String(error));
 	},

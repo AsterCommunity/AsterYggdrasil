@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
 	AdminTable,
@@ -34,6 +35,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { handleApiError } from "@/hooks/useApiError";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog";
 import { useCursorList } from "@/hooks/useCursorList";
+import {
+	managedPageSizeField,
+	useManagedListQueryState,
+} from "@/hooks/useManagedListQueryState";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingAction } from "@/hooks/usePendingAction";
 import { cn } from "@/lib/utils";
@@ -52,6 +57,10 @@ type TagCursor = NonNullable<TagListResponse["next_cursor"]>;
 
 const TAG_PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
 const DEFAULT_TAG_PAGE_SIZE = 20;
+type TagPageSize = (typeof TAG_PAGE_SIZE_OPTIONS)[number];
+const TAG_QUERY_SCHEMA = {
+	pageSize: managedPageSizeField(TAG_PAGE_SIZE_OPTIONS, DEFAULT_TAG_PAGE_SIZE),
+};
 const TAG_SKELETON_KEYS = [
 	"texture-tag-skeleton-0",
 	"texture-tag-skeleton-1",
@@ -84,7 +93,15 @@ function tagPayload(form: TagFormState): CreateMinecraftTextureTagRequest {
 
 export default function AdminTextureLibraryPage() {
 	const { t } = useTranslation();
-	const [pageSize, setPageSize] = useState(DEFAULT_TAG_PAGE_SIZE);
+	const [searchParams, setSearchParams] = useSearchParams();
+	const { query, setQuery } = useManagedListQueryState<{
+		pageSize: TagPageSize;
+	}>({
+		schema: TAG_QUERY_SCHEMA,
+		searchParams,
+		setSearchParams,
+	});
+	const pageSize = query.pageSize;
 	const { pending: submitting, runWithPending } = usePendingAction();
 	const [form, setForm] = useState<TagFormState>(emptyTagForm);
 	const [editingTag, setEditingTag] = useState<MinecraftTextureTagInfo | null>(
@@ -273,7 +290,7 @@ export default function AdminTextureLibraryPage() {
 			</AdminSurface>
 
 			<AdminTableShell>
-				{list.loading ? (
+				{list.loading && items.length === 0 ? (
 					<div className="grid gap-2 p-4">
 						{TAG_SKELETON_KEYS.map((key) => (
 							<Skeleton key={key} className="h-11" />
@@ -380,7 +397,7 @@ export default function AdminTextureLibraryPage() {
 				onNext={list.goNext}
 				onPageSizeChange={(next) => {
 					// pageSize is a list dep, so the cursor list resets itself.
-					setPageSize(next);
+					setQuery({ pageSize: next });
 				}}
 				onPrevious={list.goPrevious}
 				pageSize={pageSize}

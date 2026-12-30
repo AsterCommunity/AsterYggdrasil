@@ -1,9 +1,11 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { AdminDetailPageShell } from "@/components/layout/AdminDetailPageShell";
 import { AdminReveal } from "@/components/layout/AdminReveal";
 import { handleApiError } from "@/hooks/useApiError";
+import { useCursorList } from "@/hooks/useCursorList";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { canAdminister, canAssignRights } from "@/lib/adminActor";
 import { getUserDisplayName } from "@/lib/user";
 import { passwordSchema } from "@/lib/validation";
@@ -11,7 +13,6 @@ import {
 	adminMinecraftProfileService,
 	adminUserGroupService,
 } from "@/services/adminService";
-import { isRequestCanceled } from "@/services/http";
 import { useAuthStore } from "@/stores/authStore";
 import type {
 	AdminUserInfo,
@@ -78,7 +79,9 @@ type UserDetailDraftAction =
 	| { type: "set_role"; value: UserRole }
 	| { type: "set_operator_scopes"; value: PermissionId[] }
 	| { type: "set_status"; value: UserStatus }
-	| { type: "set_username"; value: string };
+	| { type: "set_username"; value: string }
+	| { type: "replace_from_server"; user: AdminUserInfo }
+	| { type: "sync_from_server"; previous: AdminUserInfo; user: AdminUserInfo };
 
 type UserDetailPanelProps = {
 	onBack: () => void;
@@ -175,6 +178,41 @@ function userDetailDraftReducer(
 				...state,
 				username: action.value,
 			};
+		case "replace_from_server":
+			return createUserDraftState(action.user);
+		case "sync_from_server": {
+			const keepDirty = <Value,>(
+				current: Value,
+				previous: Value,
+				next: Value,
+			) => (current === previous ? next : current);
+			const sameScopes =
+				state.operatorScopes.join(",") ===
+				(action.previous.operator_scopes ?? []).join(",");
+			return {
+				...state,
+				email: keepDirty(state.email, action.previous.email, action.user.email),
+				groupId: keepDirty(
+					state.groupId,
+					action.previous.group_id,
+					action.user.group_id,
+				),
+				operatorScopes: sameScopes
+					? (action.user.operator_scopes ?? [])
+					: state.operatorScopes,
+				role: keepDirty(state.role, action.previous.role, action.user.role),
+				status: keepDirty(
+					state.status,
+					action.previous.status,
+					action.user.status,
+				),
+				username: keepDirty(
+					state.username,
+					action.previous.username,
+					action.user.username,
+				),
+			};
+		}
 	}
 }
 
@@ -190,20 +228,57 @@ export function UserDetailPanel({
 		user,
 		createUserDraftState,
 	);
-	const [minecraftProfiles, setMinecraftProfiles] = useState<
-		UserMinecraftProfileItem[]
-	>([]);
-	const [minecraftProfileTotal, setMinecraftProfileTotal] = useState(0);
-	const [minecraftProfileCursorStack, setMinecraftProfileCursorStack] =
-		useState<IdCursor[]>([]);
-	const [minecraftProfileNextCursor, setMinecraftProfileNextCursor] =
-		useState<IdCursor | null>(null);
 	const [minecraftProfilePageSize, setMinecraftProfilePageSize] =
 		useState<number>(DEFAULT_MINECRAFT_PROFILE_PAGE_SIZE);
-	const previousMinecraftProfileUserIdRef = useRef(user.id);
 	const standingActionLockRef = useRef(false);
-	const [profilesLoading, setProfilesLoading] = useState(true);
-	const [groups, setGroups] = useState<UserGroupInfo[]>([]);
+	const previousUserRef = useRef(user);
+	const loadMinecraftProfilesPage = useCallback(
+		async ({
+			cursor,
+			signal,
+		}: {
+			cursor: IdCursor | null;
+			signal: AbortSignal;
+		}) => {
+			const page = await adminMinecraftProfileService.listByUserPage(
+				user.id,
+				{ limit: minecraftProfilePageSize, after_id: cursor?.id },
+				signal,
+			);
+			return {
+				items: page.items.map((item) => ({ id: item.id, name: item.name })),
+				nextCursor: page.next_cursor ?? null,
+				total: page.total,
+			};
+		},
+		[user.id, minecraftProfilePageSize],
+	);
+	const minecraftProfilesList = useCursorList<
+		UserMinecraftProfileItem,
+		IdCursor
+	>({
+		deps: [user.id, minecraftProfilePageSize],
+		loadPage: loadMinecraftProfilesPage,
+		onError: handleApiError,
+	});
+	const groupsQuery = useResourceQuery<UserGroupInfo[]>({
+		deps: [],
+		load: ({ signal }) => adminUserGroupService.list(signal),
+		onError: handleApiError,
+	});
+	const groups = groupsQuery.data ?? [];
+
+	useEffect(() => {
+		const previous = previousUserRef.current;
+		if (previous === user) return;
+		previousUserRef.current = user;
+		dispatch(
+			previous.id === user.id
+				? { type: "sync_from_server", previous, user }
+				: { type: "replace_from_server", user },
+		);
+	}, [user]);
+
 	const {
 		activating,
 		confirmPassword,
@@ -240,69 +315,6 @@ export function UserDetailPanel({
 		revokingSessions ||
 		savingForcePasswordChange ||
 		savingStanding;
-
-	useEffect(() => {
-		if (previousMinecraftProfileUserIdRef.current === user.id) return;
-		previousMinecraftProfileUserIdRef.current = user.id;
-		setMinecraftProfileCursorStack([]);
-		setMinecraftProfileNextCursor(null);
-	}, [user.id]);
-
-	useEffect(() => {
-		const controller = new AbortController();
-		async function loadProfiles() {
-			try {
-				setProfilesLoading(true);
-				const page = await adminMinecraftProfileService.listByUserPage(
-					user.id,
-					{
-						limit: minecraftProfilePageSize,
-						after_id: minecraftProfileCursorStack.at(-1)?.id,
-					},
-					controller.signal,
-				);
-				if (controller.signal.aborted) return;
-				if (
-					page.items.length === 0 &&
-					page.total > 0 &&
-					minecraftProfileCursorStack.length > 0
-				) {
-					setMinecraftProfileCursorStack((current) => current.slice(0, -1));
-					setMinecraftProfileNextCursor(null);
-					return;
-				}
-				setMinecraftProfiles(
-					page.items.map((item) => ({ id: item.id, name: item.name })),
-				);
-				setMinecraftProfileTotal(page.total);
-				setMinecraftProfileNextCursor(page.next_cursor ?? null);
-			} catch (error) {
-				if (!controller.signal.aborted && !isRequestCanceled(error)) {
-					handleApiError(error);
-				}
-			} finally {
-				if (!controller.signal.aborted) setProfilesLoading(false);
-			}
-		}
-		void loadProfiles();
-		return () => controller.abort();
-	}, [minecraftProfileCursorStack, minecraftProfilePageSize, user.id]);
-
-	useEffect(() => {
-		const controller = new AbortController();
-		async function loadGroups() {
-			try {
-				const list = await adminUserGroupService.list(controller.signal);
-				if (!controller.signal.aborted) setGroups(list);
-			} catch (error) {
-				if (!controller.signal.aborted && !isRequestCanceled(error)) {
-					handleApiError(error);
-				}
-			}
-		}
-		void loadGroups();
-		return () => controller.abort();
-	}, []);
 
 	const runPanelAction = async (
 		field: BusyField,
@@ -530,37 +542,19 @@ export function UserDetailPanel({
 						</fieldset>
 						<AdminReveal delay={150}>
 							<UserDetailMinecraftSection
-								currentPage={minecraftProfileCursorStack.length + 1}
-								loading={profilesLoading}
+								currentPage={minecraftProfilesList.currentPage}
+								loading={minecraftProfilesList.loading}
 								pageSize={minecraftProfilePageSize}
 								pageSizeOptions={MINECRAFT_PROFILE_PAGE_SIZE_OPTIONS}
-								profiles={minecraftProfiles}
-								total={minecraftProfileTotal}
-								totalPages={Math.max(
-									1,
-									minecraftProfileCursorStack.length +
-										(minecraftProfileNextCursor ? 2 : 1),
-								)}
+								profiles={minecraftProfilesList.items}
+								total={minecraftProfilesList.total}
+								totalPages={minecraftProfilesList.totalPages}
 								userId={user.id}
-								nextDisabled={minecraftProfileNextCursor == null}
-								prevDisabled={minecraftProfileCursorStack.length === 0}
-								onNext={() => {
-									if (!minecraftProfileNextCursor) return;
-									setMinecraftProfileCursorStack((current) => [
-										...current,
-										minecraftProfileNextCursor,
-									]);
-								}}
-								onPageSizeChange={(nextPageSize) => {
-									setMinecraftProfilePageSize(nextPageSize);
-									setMinecraftProfileCursorStack([]);
-									setMinecraftProfileNextCursor(null);
-								}}
-								onPrevious={() =>
-									setMinecraftProfileCursorStack((current) =>
-										current.slice(0, -1),
-									)
-								}
+								nextDisabled={minecraftProfilesList.nextPageDisabled}
+								prevDisabled={minecraftProfilesList.prevPageDisabled}
+								onNext={minecraftProfilesList.goNext}
+								onPageSizeChange={setMinecraftProfilePageSize}
+								onPrevious={minecraftProfilesList.goPrevious}
 							/>
 						</AdminReveal>
 					</div>

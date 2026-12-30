@@ -69,7 +69,7 @@ function renderPanel(overrides: Partial<AdminUserInfo> = {}) {
 	const onRevokeSessions = vi.fn().mockResolvedValue(undefined);
 	const onUpdate = vi.fn().mockResolvedValue(undefined);
 
-	const { container } = render(
+	const result = render(
 		<MemoryRouter>
 			<UserDetailPanel
 				user={{ ...user, ...overrides }}
@@ -81,10 +81,22 @@ function renderPanel(overrides: Partial<AdminUserInfo> = {}) {
 	);
 
 	return {
-		container,
+		container: result.container,
 		onBack,
 		onRevokeSessions,
 		onUpdate,
+		rerenderWith: (nextOverrides: Partial<AdminUserInfo>) => {
+			result.rerender(
+				<MemoryRouter>
+					<UserDetailPanel
+						user={{ ...user, ...nextOverrides }}
+						onBack={onBack}
+						onRevokeSessions={onRevokeSessions}
+						onUpdate={onUpdate}
+					/>
+				</MemoryRouter>,
+			);
+		},
 	};
 }
 
@@ -364,7 +376,9 @@ describe("UserDetailPanel", () => {
 			{ after_id: undefined, limit: 5 },
 			expect.any(AbortSignal),
 		);
-		expect(screen.getByText("共 5 条 · 第 1 / 1 页")).toBeInTheDocument();
+		expect(
+			await screen.findByText("共 5 条 · 第 1 / 1 页"),
+		).toBeInTheDocument();
 	});
 
 	it("moves the account to another user group and saves only that change", async () => {
@@ -593,5 +607,45 @@ describe("UserDetailPanel", () => {
 			.getAllByRole("combobox")
 			.find((element) => element.textContent?.includes("用户"));
 		expect(roleTrigger).toBeDisabled();
+	});
+
+	it("syncs server updates into the draft without overwriting unsaved edits", async () => {
+		const { onUpdate, rerenderWith } = renderPanel({ status: "disabled" });
+		fireEvent.change(screen.getByDisplayValue("alex"), {
+			target: { value: "alex_dirty" },
+		});
+
+		rerenderWith({
+			email: "server@example.com",
+			status: "active",
+		});
+
+		expect(
+			await screen.findByDisplayValue("server@example.com"),
+		).toBeInTheDocument();
+		expect(screen.getByDisplayValue("alex_dirty")).toBeInTheDocument();
+		expect(
+			within(screen.getByRole("combobox", { name: "状态" })).getByText("活跃"),
+		).toBeInTheDocument();
+
+		fireEvent.click(screen.getAllByRole("button", { name: "保存更改" })[0]);
+		expect(onUpdate).toHaveBeenCalledWith(7, { username: "alex_dirty" });
+	});
+
+	it("replaces the draft when the panel switches to another account", async () => {
+		const { rerenderWith } = renderPanel();
+		fireEvent.change(screen.getByDisplayValue("alex"), {
+			target: { value: "dirty_name" },
+		});
+
+		rerenderWith({
+			email: "sam@example.com",
+			id: 8,
+			username: "sam",
+		});
+
+		expect(await screen.findByDisplayValue("sam")).toBeInTheDocument();
+		expect(screen.getByDisplayValue("sam@example.com")).toBeInTheDocument();
+		expect(screen.queryByDisplayValue("dirty_name")).not.toBeInTheDocument();
 	});
 });

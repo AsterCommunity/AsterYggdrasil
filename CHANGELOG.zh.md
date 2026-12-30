@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.1.0-beta.6] - 2026-12-30
+
 ### Added
 
 - **材质审核证据不随删除消失，举报跟随内容**——审核轮次与材质举报现在保存内容 hash、所有者与关键元数据快照（`texture_hash`、`texture_owner_user_id`、`texture_type`、`texture_model`、`texture_display_name`），不再随材质资产级联删除；硬删除仍在最后一个引用消失后释放存储 blob，但存在 pending 举报时会保留该内容的 blob 与预览，直到该内容最后一条 pending 举报处理完成，确保管理端仍能查看被举报图片。举报生命周期改为显式状态机（`Absent`/`Pending`/`Accepted`/`Rejected`，事件 `File`/`Accept`/`Reject`/`Inherit`），pending 举报会在同所有者重新上传相同 hash（原资产已删除时）或同一资产重新提交审核时跟随内容（仍指向同 hash 另一存活资产的举报留在原资产上），已处理举报保持历史记录。举报响应新增 `texture_snapshot`（含管理端证据 `image_url`），管理端举报队列在材质不存在时展示该快照与保留的图片。(#114)
@@ -851,7 +853,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 前端 189 个 TS/TSX 文件
 - Rust Edition 2024, MSRV 1.94.0
 
-[Unreleased]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.5...HEAD
+[Unreleased]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.6...HEAD
+[v0.1.0-beta.6]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.5...v0.1.0-beta.6
 [v0.1.0-beta.5]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.4...v0.1.0-beta.5
 [v0.1.0-beta.4]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.3...v0.1.0-beta.4
 [v0.1.0-beta.3]: https://github.com/AsterCommunity/AsterYggdrasil/compare/v0.1.0-beta.2...v0.1.0-beta.3

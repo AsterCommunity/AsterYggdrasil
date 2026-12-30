@@ -1,4 +1,5 @@
 import {
+	act,
 	fireEvent,
 	render,
 	screen,
@@ -10,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminTextureLibraryPage, {
 	tagColorForName,
 } from "@/pages/admin/AdminTextureLibraryPage";
+import { deferred } from "@/test/deferred";
 
 const toastMock = vi.hoisted(() => ({
 	error: vi.fn(),
@@ -218,5 +220,25 @@ describe("AdminTextureLibraryPage", () => {
 		await waitFor(() => {
 			expect(adminTextureLibraryServiceMock.deleteTag).toHaveBeenCalledWith(3);
 		});
+	});
+
+	it("keeps existing tag rows visible while refreshing", async () => {
+		const refresh = deferred<ReturnType<typeof tagPage>>();
+		adminTextureLibraryServiceMock.listTags
+			.mockResolvedValueOnce(tagPage())
+			.mockReturnValueOnce(refresh.promise);
+		await renderPage();
+
+		fireEvent.click(screen.getByRole("button", { name: "common.refresh" }));
+		await waitFor(() => {
+			expect(adminTextureLibraryServiceMock.listTags).toHaveBeenCalledTimes(2);
+		});
+		expect(screen.getByText("Featured")).toBeInTheDocument();
+
+		await act(async () => {
+			refresh.resolve(tagPage([tag({ name: "Renamed Tag" })]));
+			await refresh.promise;
+		});
+		expect(await screen.findByText("Renamed Tag")).toBeInTheDocument();
 	});
 });

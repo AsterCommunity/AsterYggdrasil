@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
 	ADMIN_TABLE_MUTED_TEXT_CLASS,
@@ -37,6 +38,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { TextureLibraryTextureAvatar } from "@/components/yggdrasil/TextureLibraryTextureAvatar";
 import { handleApiError } from "@/hooks/useApiError";
 import { useCursorList } from "@/hooks/useCursorList";
+import {
+	managedEnumField,
+	managedPageSizeField,
+	useManagedListQueryState,
+} from "@/hooks/useManagedListQueryState";
 import { usePageTitle } from "@/hooks/usePageTitle";
 import { usePendingId } from "@/hooks/usePendingId";
 import { adminTextureLibraryService } from "@/services/adminService";
@@ -63,10 +69,31 @@ const REPORT_STATUSES = [
 	"accepted",
 	"rejected",
 ] as const satisfies readonly MinecraftTextureReportStatus[];
+const REPORT_QUERY_SCHEMA = {
+	pageSize: managedPageSizeField(
+		REPORT_PAGE_SIZE_OPTIONS,
+		DEFAULT_REPORT_PAGE_SIZE,
+	),
+	reason: managedEnumField<FilterValue<MinecraftTextureReportReason>>(
+		"reason",
+		[ALL_VALUE, ...REPORT_REASONS],
+		ALL_VALUE,
+	),
+	status: managedEnumField<FilterValue<MinecraftTextureReportStatus>>(
+		"status",
+		[ALL_VALUE, ...REPORT_STATUSES],
+		"pending",
+	),
+};
 
 type ReportPageSize = (typeof REPORT_PAGE_SIZE_OPTIONS)[number];
 type FilterValue<T extends string> = T | typeof ALL_VALUE;
 type ReportAction = "accept" | "reject";
+type ReportsQuery = {
+	pageSize: ReportPageSize;
+	reason: FilterValue<MinecraftTextureReportReason>;
+	status: FilterValue<MinecraftTextureReportStatus>;
+};
 type ReportCursor = { id: number; value: string };
 
 type ReportDialogState = {
@@ -76,13 +103,13 @@ type ReportDialogState = {
 
 export default function AdminTextureLibraryReportsPage() {
 	const { t } = useTranslation();
-	const [pageSize, setPageSize] = useState<ReportPageSize>(
-		DEFAULT_REPORT_PAGE_SIZE,
-	);
-	const [status, setStatus] =
-		useState<FilterValue<MinecraftTextureReportStatus>>("pending");
-	const [reason, setReason] =
-		useState<FilterValue<MinecraftTextureReportReason>>(ALL_VALUE);
+	const [searchParams, setSearchParams] = useSearchParams();
+	const { query, setQuery } = useManagedListQueryState<ReportsQuery>({
+		schema: REPORT_QUERY_SCHEMA,
+		searchParams,
+		setSearchParams,
+	});
+	const { pageSize, reason, status } = query;
 	const [dialog, setDialog] = useState<ReportDialogState | null>(null);
 	const [adminNote, setAdminNote] = useState("");
 	const { pendingId: submittingReportId, runWithPending: runReportAction } =
@@ -139,11 +166,11 @@ export default function AdminTextureLibraryReportsPage() {
 				onNext={list.goNext}
 				onPageSizeChange={(next) => {
 					// pageSize is a list dep, so the cursor list resets itself.
-					setPageSize(next);
+					setQuery({ pageSize: next });
 				}}
 			/>
 		),
-		[list, pageSize],
+		[list, pageSize, setQuery],
 	);
 
 	const openDialog = useCallback(
@@ -204,8 +231,7 @@ export default function AdminTextureLibraryReportsPage() {
 					<FilterToolbar
 						activeFilterCount={activeFilterCount}
 						onResetFilters={() => {
-							setStatus("pending");
-							setReason(ALL_VALUE);
+							setQuery({ reason: ALL_VALUE, status: "pending" });
 						}}
 					>
 						<div className="grid gap-1.5">
@@ -228,7 +254,9 @@ export default function AdminTextureLibraryReportsPage() {
 									})),
 								]}
 								onChange={(value) => {
-									setStatus(value as FilterValue<MinecraftTextureReportStatus>);
+									setQuery({
+										status: value as FilterValue<MinecraftTextureReportStatus>,
+									});
 								}}
 							/>
 						</div>
@@ -252,7 +280,9 @@ export default function AdminTextureLibraryReportsPage() {
 									})),
 								]}
 								onChange={(value) => {
-									setReason(value as FilterValue<MinecraftTextureReportReason>);
+									setQuery({
+										reason: value as FilterValue<MinecraftTextureReportReason>,
+									});
 								}}
 							/>
 						</div>

@@ -51,7 +51,7 @@ export function UserDetailMinecraftSection({
 					{t("admin.users.minecraftSectionDescription")}
 				</p>
 				<div className="mt-4 grid gap-2">
-					{loading ? (
+					{loading && profiles.length === 0 ? (
 						<p className="text-sm text-muted-foreground">
 							{t("common.loading")}
 						</p>

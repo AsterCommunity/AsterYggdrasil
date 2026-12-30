@@ -5,7 +5,7 @@ import {
 	waitFor,
 	within,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminTextureLibraryReportsPage from "@/pages/admin/AdminTextureLibraryReportsPage";
 import type { AdminTextureReportPage, TextureReportInfo } from "@/types/api";
@@ -136,9 +136,15 @@ function report(overrides: Partial<TextureReportInfo> = {}): TextureReportInfo {
 	};
 }
 
-function renderPage() {
+function LocationProbe() {
+	const location = useLocation();
+	return <span data-testid="location-search">{location.search}</span>;
+}
+
+function renderPage(initialEntry = "/app/admin/texture-library/reports") {
 	render(
-		<MemoryRouter>
+		<MemoryRouter initialEntries={[initialEntry]}>
+			<LocationProbe />
 			<AdminTextureLibraryReportsPage />
 		</MemoryRouter>,
 	);
@@ -599,5 +605,40 @@ describe("AdminTextureLibraryReportsPage", () => {
 				"admin.textureLibraryReportsPage.missingTexture",
 			),
 		).toBeInTheDocument();
+	});
+
+	it("restores report filters and page size from the URL", async () => {
+		renderPage(
+			"/app/admin/texture-library/reports?status=accepted&reason=copyright&pageSize=50",
+		);
+
+		await screen.findByText("Reported Skin");
+		expect(adminTextureLibraryServiceMock.listReports).toHaveBeenCalledWith(
+			{
+				after_created_at: undefined,
+				after_id: undefined,
+				limit: 50,
+				reason: "copyright",
+				status: "accepted",
+			},
+			expect.any(AbortSignal),
+		);
+	});
+
+	it("writes report filter changes to the URL", async () => {
+		renderPage();
+		await screen.findByText("Reported Skin");
+
+		fireEvent.click(screen.getByRole("button", { name: "admin.showFilters" }));
+		await chooseOption(
+			"admin.textureLibraryReportsPage.statusLabel",
+			"admin.textureLibraryReportsPage.status.accepted",
+		);
+
+		await waitFor(() => {
+			expect(screen.getByTestId("location-search")).toHaveTextContent(
+				"status=accepted",
+			);
+		});
 	});
 });

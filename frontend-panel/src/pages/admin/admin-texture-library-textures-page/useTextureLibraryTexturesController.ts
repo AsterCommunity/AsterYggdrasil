@@ -3,7 +3,6 @@ import {
 	useCallback,
 	useEffect,
 	useMemo,
-	useRef,
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,10 +23,10 @@ import {
 	useManagedListQueryState,
 } from "@/hooks/useManagedListQueryState";
 import { usePendingId } from "@/hooks/usePendingId";
+import { useResourceQuery } from "@/hooks/useResourceQuery";
 import { adminReturnPathGuards, readAdminReturnTo } from "@/router/returnTo";
 import { adminPaths } from "@/router/routePaths";
 import { adminTextureLibraryService } from "@/services/adminService";
-import { isRequestCanceled } from "@/services/http";
 import type {
 	MinecraftTextureLibraryStatus,
 	MinecraftTextureType,
@@ -61,10 +60,6 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 	const params = useParams();
 	const textureId = parseTextureId(params.textureId);
 	const detailMode = mode === "detail";
-	const [detailTexture, setDetailTexture] = useState<LibraryTexture | null>(
-		null,
-	);
-	const [detailLoading, setDetailLoading] = useState(detailMode);
 	const [reviewDialog, setReviewDialog] = useState<ReviewDialogState | null>(
 		null,
 	);
@@ -171,57 +166,17 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 	});
 	const reload = list.reload;
 
-	// Detail loads are numbered: when the URL switches from texture A to B and
-	// A's response lands after B's, A must not overwrite the displayed detail
-	// or its loading flag. Only the latest issued request may commit state.
-	const detailRequestGeneration = useRef(0);
-	const detailAbortRef = useRef<AbortController | null>(null);
-	const loadDetailTexture = useCallback(async () => {
-		const generation = ++detailRequestGeneration.current;
-		detailAbortRef.current?.abort();
-		if (!detailMode) return;
-		if (!textureId) {
-			detailAbortRef.current = null;
-			setDetailTexture(null);
-			setDetailLoading(false);
-			return;
-		}
-		const controller = new AbortController();
-		detailAbortRef.current = controller;
-		setDetailLoading(true);
-		try {
-			const texture = await adminTextureLibraryService.getTexture(
-				textureId,
-				controller.signal,
-			);
-			if (generation !== detailRequestGeneration.current) return;
-			setDetailTexture(texture);
-			setDetailLoading(false);
-		} catch (error) {
-			if (generation !== detailRequestGeneration.current) return;
-			if (isRequestCanceled(error)) {
-				setDetailLoading(false);
-				return;
-			}
-			setDetailTexture((current) =>
-				current?.id === textureId ? current : null,
-			);
-			setDetailLoading(false);
-			handleApiError(error);
-		} finally {
-			if (detailAbortRef.current === controller) {
-				detailAbortRef.current = null;
-			}
-		}
-	}, [detailMode, textureId]);
-
-	useEffect(() => {
-		void loadDetailTexture();
-		return () => {
-			detailAbortRef.current?.abort();
-			detailAbortRef.current = null;
-		};
-	}, [loadDetailTexture]);
+	const detailQuery = useResourceQuery<LibraryTexture>({
+		deps: [textureId],
+		enabled: detailMode && textureId != null,
+		load: ({ signal }) =>
+			adminTextureLibraryService.getTexture(textureId as number, signal),
+		onError: handleApiError,
+	});
+	const detailTexture =
+		detailQuery.data?.id === textureId ? detailQuery.data : null;
+	const detailLoading = detailQuery.loading;
+	const loadDetailTexture = detailQuery.reload;
 
 	const currentPage = list.currentPage;
 	const totalPages = Math.max(1, Math.ceil(list.total / pageSize));
@@ -354,7 +309,7 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 						texture.id === updated.id ? updated : texture,
 					),
 				);
-				setDetailTexture((current) =>
+				detailQuery.setData((current) =>
 					current?.id === updated.id ? updated : current,
 				);
 				toast.success(
@@ -378,7 +333,7 @@ export function useTextureLibraryTexturesController(mode: TexturePageMode) {
 				list.setItems((current) =>
 					current.filter((texture) => texture.id !== deletingTextureId),
 				);
-				setDetailTexture((current) =>
+				detailQuery.setData((current) =>
 					current?.id === deletingTextureId ? null : current,
 				);
 				toast.success(t("admin.textureLibraryTexturesPage.deleteSuccess"));

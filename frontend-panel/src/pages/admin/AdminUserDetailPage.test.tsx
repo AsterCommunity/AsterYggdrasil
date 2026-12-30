@@ -324,4 +324,28 @@ describe("AdminUserDetailPage", () => {
 		expect(screen.getByText("邮箱默认可信")).toBeInTheDocument();
 		expect(screen.queryByText("邮箱确认时间")).not.toBeInTheDocument();
 	});
+
+	it("keeps the loaded panel and draft when a session-revoke reload fails", async () => {
+		useAuthStore.setState({ user: createAuthUser({ role: "admin" }) });
+		adminUserServiceMock.get
+			.mockResolvedValueOnce(user)
+			.mockRejectedValueOnce(new Error("reload failed"));
+		const { container } = renderPage();
+		await screen.findByDisplayValue("esap");
+		const aside = container.querySelector("aside");
+		fireEvent.change(screen.getByDisplayValue("esap"), {
+			target: { value: "draft_name" },
+		});
+
+		fireEvent.click(screen.getByRole("button", { name: "注销会话" }));
+
+		await waitFor(() => {
+			expect(adminUserServiceMock.get).toHaveBeenCalledTimes(2);
+		});
+		await waitFor(() => {
+			expect(screen.getByRole("button", { name: "注销会话" })).toBeEnabled();
+		});
+		expect(container.querySelector("aside")).toBe(aside);
+		expect(screen.getByDisplayValue("draft_name")).toBeInTheDocument();
+	});
 });

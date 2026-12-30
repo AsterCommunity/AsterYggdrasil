@@ -237,7 +237,7 @@ class RoleManifests(unittest.TestCase):
     def test_kustomize_production_overlay_has_pinned_image_and_network_boundary(self):
         docs = kustomize("deploy/kubernetes/overlays/production-example")
         deployment = next(doc for doc in docs if doc["kind"] == "Deployment")
-        self.assertTrue(deployment["spec"]["template"]["spec"]["containers"][0]["image"].endswith(":v0.1.0-beta.5"))
+        self.assertTrue(deployment["spec"]["template"]["spec"]["containers"][0]["image"].endswith(":v0.1.0-beta.6"))
         self.assertEqual(
             deployment["spec"]["template"]["spec"]["topologySpreadConstraints"][0]["whenUnsatisfiable"],
             "DoNotSchedule",

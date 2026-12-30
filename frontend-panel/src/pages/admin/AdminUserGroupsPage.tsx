@@ -78,7 +78,6 @@ export default function AdminUserGroupsPage() {
 		reload: loadGroups,
 		setData: setGroups,
 	} = useResourceQuery<UserGroupInfo[]>({
-		clearOnError: true,
 		deps: [],
 		load: ({ signal }) => adminUserGroupService.list(signal),
 		onError: handleApiError,
