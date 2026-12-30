@@ -5,6 +5,7 @@ import {
 	screen,
 	waitFor,
 } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import { i18next } from "@/i18n";
@@ -61,6 +62,24 @@ describe("CaptchaPreviewPanel", () => {
 		vi.clearAllMocks();
 		previewCaptchaMock.mockReset();
 		await i18next.changeLanguage("en-US");
+	});
+
+	it("starts in the loading state before mount effects run", () => {
+		const html = renderToString(
+			<CaptchaPreviewPanel
+				configs={[
+					config({
+						key: "auth_captcha_enabled",
+						value: "true",
+						value_type: "boolean",
+					}),
+				]}
+				drafts={{}}
+			/>,
+		);
+
+		expect(html).toContain('data-slot="skeleton"');
+		expect(html).not.toContain("Verification image failed to load");
 	});
 
 	it("shows a skeleton while loading and then renders the preview image", async () => {

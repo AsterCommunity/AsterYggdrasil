@@ -327,6 +327,13 @@ export function AdminTaskTableHeader() {
 	);
 }
 
+function isInteractiveRowTarget(target: EventTarget | null) {
+	return (
+		target instanceof Element &&
+		Boolean(target.closest("button, a, input, select, textarea"))
+	);
+}
+
 export function AdminTaskTableRow({
 	formatTaskSource,
 	onCancel,
@@ -343,13 +350,14 @@ export function AdminTaskTableRow({
 		<TableRow
 			className={cn(expandable && "cursor-pointer")}
 			role={expandable ? "button" : undefined}
-			onClick={() => {
-				if (expandable) {
-					onOpenDetail(task.id);
+			onClick={(event) => {
+				if (!expandable || isInteractiveRowTarget(event.target)) {
+					return;
 				}
+				onOpenDetail(task.id);
 			}}
 			onKeyDown={(event) => {
-				if (!expandable) {
+				if (!expandable || isInteractiveRowTarget(event.target)) {
 					return;
 				}
 				if (event.key === "Enter" || event.key === " ") {

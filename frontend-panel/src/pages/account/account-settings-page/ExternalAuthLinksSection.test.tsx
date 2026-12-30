@@ -209,6 +209,48 @@ describe("ExternalAuthLinksSection", () => {
 		expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
 	});
 
+	it("normalizes provider icon URLs and falls back to the kind icon on image error", async () => {
+		const unsafe = link({
+			id: 1,
+			provider_display_name: "Unsafe",
+			provider_icon_url: "javascript:alert(1)",
+			provider_kind: "github",
+		});
+		const broken = link({
+			id: 2,
+			provider_display_name: "Broken",
+			provider_icon_url: "https://cdn.example.test/broken.svg",
+			provider_kind: "google",
+		});
+		externalAuthServiceMock.listLinksPage.mockResolvedValueOnce(
+			linkPage([unsafe, broken]),
+		);
+
+		const { container } = render(<ExternalAuthLinksSection />);
+
+		expect(await screen.findByText("Unsafe")).toBeInTheDocument();
+		const images = container.querySelectorAll("img");
+		expect(images).toHaveLength(2);
+		expect(images[0]).toHaveAttribute(
+			"src",
+			"/static/external-auth/github-logo.svg",
+		);
+		expect(images[1]).toHaveAttribute(
+			"src",
+			"https://cdn.example.test/broken.svg",
+		);
+
+		const brokenImage = images[1] as HTMLImageElement;
+		fireEvent.error(brokenImage);
+		expect(brokenImage.getAttribute("src")).toBe(
+			"/static/external-auth/google-logo.svg",
+		);
+		fireEvent.error(brokenImage);
+		expect(brokenImage.getAttribute("src")).toBe(
+			"/static/external-auth/google-logo.svg",
+		);
+	});
+
 	it("unlinks an identity with per-row busy state and reloads the list", async () => {
 		const github = link({ id: 1, provider_display_name: "GitHub" });
 		const google = link({

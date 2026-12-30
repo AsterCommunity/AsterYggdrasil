@@ -163,7 +163,7 @@ describe("AdminTaskTableRow boundary behavior", () => {
 	});
 
 	it("shows pending spinners and disables the active row action", () => {
-		const { onOpenDetail } = renderRow(
+		const { onCancel, onOpenDetail } = renderRow(
 			task({
 				id: 13,
 				can_retry: false,
@@ -178,7 +178,33 @@ describe("AdminTaskTableRow boundary behavior", () => {
 			name: "admin.tasks.cancel",
 		});
 		expect(cancel).toBeDisabled();
+		fireEvent.click(cancel);
+		expect(onCancel).not.toHaveBeenCalled();
 		expect(onOpenDetail).not.toHaveBeenCalled();
+	});
+
+	it("does not open the row detail from disabled or keyboard-activated row actions", () => {
+		const { onOpenDetail } = renderRow(
+			task({
+				id: 15,
+				can_retry: false,
+				status: "failed",
+				status_text: "Failed",
+			}),
+		);
+
+		const retry = screen.getByRole("button", {
+			exact: true,
+			name: "admin.tasks.retry",
+		});
+		expect(retry).toBeDisabled();
+		fireEvent.click(retry);
+		fireEvent.keyDown(retry, { key: "Enter" });
+		fireEvent.keyDown(retry, { key: " " });
+		expect(onOpenDetail).not.toHaveBeenCalled();
+
+		fireEvent.click(screen.getByText("source-15"));
+		expect(onOpenDetail).toHaveBeenCalledWith(15);
 	});
 
 	it("retries without opening the row detail", () => {

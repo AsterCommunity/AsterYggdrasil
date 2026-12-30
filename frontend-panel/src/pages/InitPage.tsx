@@ -33,9 +33,11 @@ function detectedPublicUrl() {
 }
 
 function isLocalHost(hostname: string) {
-	return (
-		hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1"
-	);
+	const host =
+		hostname.startsWith("[") && hostname.endsWith("]")
+			? hostname.slice(1, -1)
+			: hostname;
+	return host === "localhost" || host === "127.0.0.1" || host === "::1";
 }
 
 function validatePublicSiteUrl(value: string): PublicUrlStatus {

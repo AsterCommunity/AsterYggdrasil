@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **验证码预览首帧进入加载状态** —— `CaptchaPreviewPanel` 不再在挂载 effect 发起请求前的首帧渲染“验证码不可用”兜底；初始状态改为加载中，请求完成前始终显示骨架。 (#392)
+- **外部登录绑定列表使用安全归一化后的 provider 图标** —— 账户安全区现在通过共享的 `normalizeExternalAuthIconUrl` 校验 `provider_icon_url`，URL 非法或图片加载失败时回退到 provider kind 默认图标，与登录页和管理端保持一致。 (#392)
+- **带方括号的 IPv6 回环地址不再触发 HTTP 警告** —— `InitPage` 在处理 `URL.hostname` 返回的 `[::1]` 时去掉方括号，`http://[::1]:port` 现在按本地来源对待，不再误报为远程不安全 HTTP。 (#392)
+- **任务行操作按钮不再误开详情弹窗** —— 点击禁用的取消/重试按钮，或在聚焦的行内操作按钮上按 Enter/空格，不会再冒泡触发可展开任务行的详情处理；点击行内非交互内容仍会打开详情弹窗。 (#392)
 - **管理端任务列表识别 Forge 账号清理任务** — 删除账号排队的清理任务（kind `com.astercosm.forge.auth.account_purge`）此前在任务页显示为“无法读取的任务 #id”（`entry: "undecodable"`），因为 `BackgroundTaskKind` 只枚举了 `texture_preview_generate`。现在该类型为 `account_purge`，从 Forge 自己的 `AccountPurge` 类型解码 payload（`account_id`）、result（`batches`）、五次尝试上限和标题行（“账号清理 #id”），`kind=account_purge` 筛选也能匹配。重试或取消清理任务返回其任务信息，不再因行无法解码而失败。OpenAPI schema 与生成的 SDK 包含新的 kind、payload 和 result，管理端任务页的中英文文案覆盖类型、标题与状态。(#380)
 - **落地页上的 PWA 更新** —— Service Worker 现在从每个 bundle 路由注册（包括内置的 `/`、`/textures`、`/tos` 与 `/privacy` 页面），更新提示也在所有页面挂载，而不再仅限 `/app`；点击更新时按 Worker 的 scope 从注册信息解析等待中的 Worker，在 `skipWaiting` 之前挂上激活监听，直接向 Worker 发送消息，并在新 Worker 激活后重载一次（页面不在 Worker 控制范围内时带兜底定时器）。在落地页点击更新不再看起来毫无反应。(#369)
 - **日志不再记录个人数据** —— 此前有多处日志泄露个人数据：SMTP 测试邮件记录了收件人与触发人，Yggdrasil `hasJoined`/按名查档案/创建与改名记录了玩家名或 `server_id`/缓存档案名，配置邮件动作记录了管理员用户名与目标邮箱，不支持的 agent 记录了原始值，前端越界警告记录了请求路径，转发材质重写记录了带 ticket 的路径。这些位置改为记录数字 id、长度、存在性布尔值或闭集分类，并在 `tests/test_log_redaction.rs` 补上脱敏回归测试。(#379)
