@@ -34,14 +34,13 @@ pub fn name_key(name: &str) -> NameKey {
 
 /// The player name a lookup asks for, folded once; every lookup by name goes through here.
 ///
-/// Player names are 3 to 16 ASCII letters, digits and underscores
-/// (`minecraft_profile_name_is_valid`), for which Forge's folding is ASCII lowercase, so a lookup
-/// ignores ASCII letter case as Minecraft does. Any other spelling is no player's name and finds
-/// nothing (`None`): the folding goes beyond ASCII case (`ſ` folds to `s`), so `ſteve` would
-/// otherwise find `Steve`. [`find_by_name`] and [`list_by_names`] confirm a row found by key against
-/// its stored name.
-fn wanted_player_name(name: &str) -> Option<FoldedName> {
-    aster_yggdrasil_protocol::minecraft_profile_name_is_valid(name).then(|| FoldedName::new(name))
+/// The canonical Minecraft rule admits only ASCII, so a lookup ignores ASCII letter case as
+/// Minecraft does. Under the Unicode rule Forge's full case folding applies, and any spelling
+/// outside the effective rule finds nothing (`None`). [`find_by_name`] and [`list_by_names`]
+/// confirm a row found by key against its stored name.
+fn wanted_player_name(name: &str, allow_non_ascii: bool) -> Option<FoldedName> {
+    aster_yggdrasil_protocol::profile_name_is_valid(name, allow_non_ascii)
+        .then(|| FoldedName::new(name))
 }
 
 /// Inserts a new Minecraft profile row, with its name's key.
@@ -146,8 +145,9 @@ pub async fn find_by_uuid_for_user<C: ConnectionTrait>(
 pub async fn find_by_name<C: ConnectionTrait>(
     db: &C,
     name: &str,
+    allow_non_ascii: bool,
 ) -> Result<Option<minecraft_profile::Model>> {
-    let Some(wanted) = wanted_player_name(name) else {
+    let Some(wanted) = wanted_player_name(name, allow_non_ascii) else {
         return Ok(None);
     };
     Ok(MinecraftProfile::find()
@@ -264,8 +264,9 @@ pub async fn list_cursor<C: ConnectionTrait>(
     filters: MinecraftProfileFilters,
     limit: PageLimit,
     after_id: Option<i64>,
+    allow_non_ascii: bool,
 ) -> Result<CursorPage<minecraft_profile::Model, IdCursor>> {
-    let base = apply_filters(MinecraftProfile::find(), &filters);
+    let base = apply_filters(MinecraftProfile::find(), &filters, allow_non_ascii);
     let total = base
         .clone()
         .count(db)
@@ -291,6 +292,7 @@ pub async fn list_cursor<C: ConnectionTrait>(
 fn apply_filters(
     mut query: sea_orm::Select<MinecraftProfile>,
     filters: &MinecraftProfileFilters,
+    allow_non_ascii: bool,
 ) -> sea_orm::Select<MinecraftProfile> {
     if let Some(user_id) = filters.user_id {
         query = query.filter(minecraft_profile::Column::UserId.eq(user_id));
@@ -301,7 +303,7 @@ fn apply_filters(
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        query = query.filter(match wanted_player_name(name) {
+        query = query.filter(match wanted_player_name(name, allow_non_ascii) {
             Some(wanted) => minecraft_profile::Column::NameKey.eq(wanted.key()),
             None => Expr::value(false),
         });
@@ -336,10 +338,11 @@ fn apply_filters(
 pub async fn list_by_names<C: ConnectionTrait>(
     db: &C,
     names: &[String],
+    allow_non_ascii: bool,
 ) -> Result<Vec<minecraft_profile::Model>> {
     let wanted: Vec<FoldedName> = names
         .iter()
-        .filter_map(|name| wanted_player_name(name))
+        .filter_map(|name| wanted_player_name(name, allow_non_ascii))
         .collect();
     if wanted.is_empty() {
         return Ok(Vec::new());
@@ -355,6 +358,24 @@ pub async fn list_by_names<C: ConnectionTrait>(
         .into_iter()
         .filter(|profile| wanted.contains(&FoldedName::new(&profile.name)))
         .collect())
+}
+
+/// Counts live profiles whose stored names the effective policy would reject.
+pub async fn count_names_outside_policy<C: ConnectionTrait>(
+    db: &C,
+    allow_non_ascii: bool,
+) -> Result<usize> {
+    let names = MinecraftProfile::find()
+        .select_only()
+        .column(minecraft_profile::Column::Name)
+        .into_tuple::<String>()
+        .all(db)
+        .await
+        .map_aster_err(AsterError::database_operation)?;
+    Ok(names
+        .into_iter()
+        .filter(|name| !aster_yggdrasil_protocol::profile_name_is_valid(name, allow_non_ascii))
+        .count())
 }
 
 /// Counts Minecraft profiles per user in one grouped query.

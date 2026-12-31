@@ -57,6 +57,7 @@ Metadata includes:
 - `meta.implementationName`: implementation name, from `yggdrasil_implementation_name`, default `AsterYggdrasil`.
 - `meta.implementationVersion`: the fixed implementation identifier `1.0.0`; it does not represent the deployment version.
 - `meta.feature.non_email_login`: whether non-email login is allowed, controlled by `yggdrasil_allow_profile_name_login`.
+- `meta.feature.username_check`: whether authlib-injector should enforce username character checks, controlled by `yggdrasil_profile_name_policy` (`true` for `minecraft`, `false` for `unicode`).
 - `skinDomains`: texture URL domain allowlist.
 - `signaturePublickey`: RSA public key used to verify signed profile properties.
 

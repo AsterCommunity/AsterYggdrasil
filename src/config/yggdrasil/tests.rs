@@ -1,14 +1,14 @@
 use super::{
     DEFAULT_YGGDRASIL_IMPLEMENTATION_NAME, DEFAULT_YGGDRASIL_MAX_TEXTURE_PIXELS,
-    DEFAULT_YGGDRASIL_SERVER_NAME, PublicBaseUrls, RuntimeYggdrasilPolicy, SignaturePublicKeyPem,
-    SkinDomains, TexturePublicBaseUrl,
+    DEFAULT_YGGDRASIL_SERVER_NAME, ProfileNamePolicy, PublicBaseUrls, RuntimeYggdrasilPolicy,
+    SignaturePublicKeyPem, SkinDomains, TexturePublicBaseUrl,
 };
 use crate::config::site_url::PUBLIC_SITE_URL;
 use crate::config::test_support::snapshot;
 use crate::config::yggdrasil::{
-    YGGDRASIL_IMPLEMENTATION_NAME, YGGDRASIL_MAX_ACTIVE_TOKENS, YGGDRASIL_PUBLIC_BASE_URL,
-    YGGDRASIL_SERVER_NAME, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SKIN_DOMAINS,
-    YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
+    YGGDRASIL_IMPLEMENTATION_NAME, YGGDRASIL_MAX_ACTIVE_TOKENS, YGGDRASIL_PROFILE_NAME_POLICY,
+    YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SERVER_NAME, YGGDRASIL_SIGNATURE_PRIVATE_KEY,
+    YGGDRASIL_SKIN_DOMAINS, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
 };
 
 #[test]
@@ -20,6 +20,8 @@ fn the_policy_has_the_declared_defaults() {
         DEFAULT_YGGDRASIL_IMPLEMENTATION_NAME
     );
     assert!(policy.allow_profile_name_login && policy.allow_skin_upload);
+    assert_eq!(policy.profile_name_policy, ProfileNamePolicy::Minecraft);
+    assert!(policy.profile_name_policy.requires_username_check());
     assert_eq!(
         policy.max_texture_pixels,
         DEFAULT_YGGDRASIL_MAX_TEXTURE_PIXELS
@@ -151,4 +153,18 @@ fn the_token_budget_is_positive() {
         RuntimeYggdrasilPolicy::build(&snapshot(&[(YGGDRASIL_MAX_ACTIVE_TOKENS.key(), "0")]))
             .unwrap_err();
     assert_eq!(error.key(), YGGDRASIL_MAX_ACTIVE_TOKENS.key());
+}
+
+#[test]
+fn profile_name_policy_drives_validation_and_username_check() {
+    let policy = RuntimeYggdrasilPolicy::build(&snapshot(&[(
+        YGGDRASIL_PROFILE_NAME_POLICY.key(),
+        "unicode",
+    )]))
+    .unwrap();
+    assert_eq!(policy.profile_name_policy, ProfileNamePolicy::Unicode);
+    assert!(policy.profile_name_policy.is_valid("中文名"));
+    assert!(!policy.profile_name_policy.requires_username_check());
+    assert!("ascii".parse::<ProfileNamePolicy>().is_ok());
+    assert!("invalid".parse::<ProfileNamePolicy>().is_err());
 }

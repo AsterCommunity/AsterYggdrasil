@@ -6,9 +6,10 @@ use std::str::FromStr;
 
 use aster_forge_auth::sessions::BearerSessions;
 use aster_forge_auth::tokens::TokenLifetime;
+use aster_forge_config::ConfigValueProblem;
 use aster_forge_config::system::{
     ConfigReadError, ConfigValueLookup, ConfigValueType, SealedSecret, SettingValue, StringList,
-    SyncConfigSnapshot,
+    SyncConfigSnapshot, parse_single_string_enum_selection,
 };
 use aster_forge_utils::setting::{Bounded, Bounds, CountBounds, Positive, SettingError, Switch};
 use aster_forge_utils::url::HttpBaseUrlOptions;
@@ -42,6 +43,12 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_yggdrasil_allow_profile_name_login_label", "settings_item_yggdrasil_allow_profile_name_login_desc")
         .in_category(CONFIG_CATEGORY_YGGDRASIL_AUTH)
         .described("Allow launcher login using Minecraft profile names");
+    /// Profile name validation rule shared by profile writes, lookups, and
+    /// authlib-injector's `feature.username_check`.
+    pub const YGGDRASIL_PROFILE_NAME_POLICY: ProfileNamePolicy = ("yggdrasil_profile_name_policy", || ProfileNamePolicy::Minecraft)
+        .i18n("settings_item_yggdrasil_profile_name_policy_label", "settings_item_yggdrasil_profile_name_policy_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_AUTH)
+        .described("Profile name validation rule shared by profile endpoints and authlib-injector metadata");
     /// Allow Minecraft profiles to upload skin textures.
     pub const YGGDRASIL_ALLOW_SKIN_UPLOAD: Switch = ("yggdrasil_allow_skin_upload", || Switch::from(true))
         .i18n("settings_item_yggdrasil_allow_skin_upload_label", "settings_item_yggdrasil_allow_skin_upload_desc")
@@ -128,6 +135,78 @@ pub const DEFAULT_YGGDRASIL_TOKEN_TTL_DAYS: u64 = 15;
 /// Active launcher tokens kept per user by default; older tokens are pruned past this cap.
 pub const DEFAULT_YGGDRASIL_MAX_ACTIVE_TOKENS: u64 = 10;
 
+/// Effective Minecraft profile name validation rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileNamePolicy {
+    /// Canonical Minecraft rule: 3-16 ASCII letters, numbers, or underscores.
+    Minecraft,
+    /// Relaxed host rule: 3-16 Unicode letters, numbers, or underscores.
+    Unicode,
+}
+
+impl ProfileNamePolicy {
+    /// Every rule in canonical order, used for validation and schema docs.
+    pub const ALL: [Self; 2] = [Self::Minecraft, Self::Unicode];
+
+    /// Stable config value and schema option name.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Minecraft => "minecraft",
+            Self::Unicode => "unicode",
+        }
+    }
+
+    fn from_name(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "minecraft" | "ascii" => Some(Self::Minecraft),
+            "unicode" => Some(Self::Unicode),
+            _ => None,
+        }
+    }
+
+    /// Whether `name` is valid under this rule.
+    pub fn is_valid(self, name: &str) -> bool {
+        aster_yggdrasil_protocol::profile_name_is_valid(name, self.allows_non_ascii())
+    }
+
+    /// Whether this rule accepts non-ASCII letters and numbers.
+    pub const fn allows_non_ascii(self) -> bool {
+        matches!(self, Self::Unicode)
+    }
+
+    /// Client-facing validation message for this rule.
+    pub const fn invalid_message(self) -> &'static str {
+        match self {
+            Self::Minecraft => aster_yggdrasil_protocol::MINECRAFT_PROFILE_NAME_INVALID_MESSAGE,
+            Self::Unicode => aster_yggdrasil_protocol::PROFILE_NAME_INVALID_MESSAGE,
+        }
+    }
+
+    /// Whether authlib-injector must enforce its username character check:
+    /// enabled exactly when the effective rule rejects non-ASCII characters.
+    pub const fn requires_username_check(self) -> bool {
+        !self.allows_non_ascii()
+    }
+}
+
+impl FromStr for ProfileNamePolicy {
+    type Err = ConfigValueProblem;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        parse_single_string_enum_selection(value, "minecraft or unicode", Self::from_name)
+    }
+}
+
+impl fmt::Display for ProfileNamePolicy {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl SettingValue for ProfileNamePolicy {
+    const VALUE_TYPE: ConfigValueType = ConfigValueType::StringEnum;
+}
+
 /// A launcher session's lifetime in days: 1 day to 365 days, the longest session Forge issues.
 #[derive(Debug)]
 pub enum LauncherTokenDaysBounds {}
@@ -174,6 +253,9 @@ pub struct RuntimeYggdrasilPolicy {
     pub implementation_name: String,
     /// Whether launcher login by profile name is allowed.
     pub allow_profile_name_login: bool,
+    /// Profile name validation rule used by every profile endpoint and
+    /// authlib-injector metadata.
+    pub profile_name_policy: ProfileNamePolicy,
     /// Whether skin uploads are accepted.
     pub allow_skin_upload: bool,
     /// Whether cape uploads are accepted.
@@ -247,6 +329,7 @@ impl RuntimeYggdrasilPolicy {
             server_name: YGGDRASIL_SERVER_NAME.read(values)?,
             implementation_name: YGGDRASIL_IMPLEMENTATION_NAME.read(values)?,
             allow_profile_name_login: YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN.read(values)?.get(),
+            profile_name_policy: YGGDRASIL_PROFILE_NAME_POLICY.read(values)?,
             allow_skin_upload: YGGDRASIL_ALLOW_SKIN_UPLOAD.read(values)?.get(),
             allow_cape_upload: YGGDRASIL_ALLOW_CAPE_UPLOAD.read(values)?.get(),
             enable_profile_key: YGGDRASIL_ENABLE_PROFILE_KEY.read(values)?.get(),

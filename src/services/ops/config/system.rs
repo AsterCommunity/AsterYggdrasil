@@ -2,7 +2,10 @@ use crate::config::branding::{
     BRANDING_DESCRIPTION, DEFAULT_BRANDING_DESCRIPTION, LEGACY_TEMPLATE_DESCRIPTIONS,
 };
 use crate::config::definitions::CONFIG_REGISTRY;
-use crate::config::yggdrasil::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
+use crate::config::yggdrasil::{
+    ProfileNamePolicy, YGGDRASIL_PROFILE_NAME_POLICY, YGGDRASIL_SIGNATURE_PRIVATE_KEY,
+    YGGDRASIL_SIGNATURE_PUBLIC_KEY,
+};
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     CaptchaRuntimeState, ConfigSyncRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState,
@@ -384,6 +387,19 @@ async fn save_config(
             key,
             storage_value.as_str(),
         )?;
+        if key == YGGDRASIL_PROFILE_NAME_POLICY.key() {
+            let policy = storage_value
+                .as_str()
+                .parse::<ProfileNamePolicy>()
+                .map_err(|error| {
+                    AsterError::validation_error_code(
+                        crate::api::error_code::AsterErrorCode::ConfigValidationFailed,
+                        error.to_string(),
+                    )
+                })?;
+            crate::services::yggdrasil::ensure_profile_name_policy_compatible(state, policy)
+                .await?;
+        }
 
         let saved = state
             .system_config()

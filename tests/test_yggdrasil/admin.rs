@@ -240,6 +240,15 @@ async fn admin_minecraft_profiles_can_be_listed_filtered_and_deleted() {
     let resp = test::call_service(&app, req).await;
     assert_eq!(resp.status(), 400);
 
+    let req = crate::common::request::get()
+        .uri(&format!(
+            "/api/v1/admin/users/{user_id}/minecraft-profiles?name=bad-name"
+        ))
+        .insert_header(common::bearer_header(&access))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+
     let req = crate::common::request::delete()
         .uri(&format!("/api/v1/admin/minecraft-profiles/{beta}"))
         .insert_header(common::bearer_header(&access))

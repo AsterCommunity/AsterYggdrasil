@@ -3,7 +3,9 @@
 //! These rules describe the Yggdrasil/authlib-injector wire contract itself:
 //! blank-string rejection, unsigned (dash-less) UUID shape, the single valid
 //! agent name, and the canonical Minecraft profile name charset. Hosts may
-//! layer stricter product policy on top, but cannot relax these.
+//! layer stricter product policy on top; relaxing the profile name charset to
+//! Unicode is an explicit host policy that must advertise
+//! `feature.username_check = false`.
 
 use validator::ValidationError;
 
@@ -51,6 +53,10 @@ pub fn validate_yggdrasil_agent_name(value: &str) -> Result<(), ValidationError>
 pub const MINECRAFT_PROFILE_NAME_INVALID_MESSAGE: &str =
     "profile name must be 3-16 ASCII letters, numbers, or underscores";
 
+/// Client-facing message for a host that accepts non-ASCII profile names.
+pub const PROFILE_NAME_INVALID_MESSAGE: &str =
+    "profile name must be 3-16 letters, numbers, or underscores";
+
 /// Whether `name` matches the canonical Minecraft profile name rule:
 /// 3-16 ASCII letters, numbers, or underscores.
 pub fn minecraft_profile_name_is_valid(name: &str) -> bool {
@@ -58,6 +64,20 @@ pub fn minecraft_profile_name_is_valid(name: &str) -> bool {
         && name
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// Whether `name` matches the effective profile name rule. The canonical
+/// Minecraft rule rejects non-ASCII characters; hosts that advertise
+/// `feature.username_check = false` may opt into 3-16 Unicode letters,
+/// numbers, or underscores.
+pub fn profile_name_is_valid(name: &str, allow_non_ascii: bool) -> bool {
+    if !allow_non_ascii {
+        return minecraft_profile_name_is_valid(name);
+    }
+    (3..=16).contains(&name.chars().count())
+        && name
+            .chars()
+            .all(|character| character.is_alphanumeric() || character == '_')
 }
 
 /// Validator form of [`minecraft_profile_name_is_valid`].
@@ -85,8 +105,9 @@ pub fn message_validation_error(message: impl Into<String>) -> ValidationError {
 #[cfg(test)]
 mod tests {
     use super::{
-        minecraft_profile_name_is_valid, validate_minecraft_profile_name, validate_non_blank,
-        validate_optional_non_blank, validate_unsigned_uuid, validate_yggdrasil_agent_name,
+        minecraft_profile_name_is_valid, profile_name_is_valid, validate_minecraft_profile_name,
+        validate_non_blank, validate_optional_non_blank, validate_unsigned_uuid,
+        validate_yggdrasil_agent_name,
     };
 
     #[test]
@@ -129,5 +150,19 @@ mod tests {
             );
             assert!(validate_minecraft_profile_name(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn profile_name_rule_can_opt_into_unicode() {
+        for valid in ["中文名", "猫猫_1", "Notch"] {
+            assert!(profile_name_is_valid(valid, true), "{valid} should pass");
+        }
+        for invalid in ["a猫", "猫猫猫猫猫猫猫猫猫猫猫猫猫猫猫猫猫", "bad-name"] {
+            assert!(
+                !profile_name_is_valid(invalid, true),
+                "{invalid} should fail"
+            );
+        }
+        assert!(!profile_name_is_valid("中文名", false));
     }
 }

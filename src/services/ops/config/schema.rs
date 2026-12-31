@@ -5,6 +5,7 @@ use crate::config::auth_runtime::AUTH_CAPTCHA_PRESET;
 use crate::config::definitions::CONFIG_REGISTRY;
 use crate::config::texture_preview::{TEXTURE_PREVIEW_ENGINE, TEXTURE_PREVIEW_PROFILE};
 use crate::config::texture_preview::{TexturePreviewEngine, TexturePreviewQualityProfile};
+use crate::config::yggdrasil::{ProfileNamePolicy, YGGDRASIL_PROFILE_NAME_POLICY};
 use aster_forge_config::system::ConfigValueType;
 use aster_yggdrasil_model::types::audit::AuditAction;
 use serde::Serialize;
@@ -110,6 +111,17 @@ fn config_schema_options(key: &str) -> Vec<ConfigSchemaOption> {
                 group: "texture_preview".to_string(),
             })
             .collect(),
+        key if key == YGGDRASIL_PROFILE_NAME_POLICY.key() => ProfileNamePolicy::ALL
+            .iter()
+            .map(|policy| ConfigSchemaOption {
+                value: policy.as_str().to_string(),
+                label_i18n_key: format!(
+                    "settings_yggdrasil_profile_name_policy_{}",
+                    policy.as_str()
+                ),
+                group: "yggdrasil".to_string(),
+            })
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -198,6 +210,26 @@ mod tests {
                 format!("settings_texture_preview_profile_{}", profile.as_str())
             );
             assert_eq!(option.group, "texture_preview");
+        }
+    }
+
+    #[test]
+    fn profile_name_policy_schema_options_cover_supported_rules() {
+        let item = get_schema()
+            .into_iter()
+            .find(|item| item.key == YGGDRASIL_PROFILE_NAME_POLICY.key())
+            .expect("profile name policy config should be in schema");
+
+        assert_eq!(item.value_type, ConfigValueType::StringEnum);
+        assert_eq!(item.options.len(), ProfileNamePolicy::ALL.len());
+
+        for (option, policy) in item.options.iter().zip(ProfileNamePolicy::ALL) {
+            assert_eq!(option.value, policy.as_str());
+            assert_eq!(
+                option.label_i18n_key,
+                format!("settings_yggdrasil_profile_name_policy_{}", policy.as_str())
+            );
+            assert_eq!(option.group, "yggdrasil");
         }
     }
 }

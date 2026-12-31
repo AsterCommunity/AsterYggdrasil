@@ -53,7 +53,12 @@ pub(super) async fn resolve_login_target<S: SharedRuntimeState>(
     if !policy.allow_profile_name_login {
         return Ok(as_submitted());
     }
-    let Some(profile) = minecraft_profile_repo::find_by_name(state.writer_db(), submitted).await?
+    let Some(profile) = minecraft_profile_repo::find_by_name(
+        state.writer_db(),
+        submitted,
+        policy.profile_name_policy.allows_non_ascii(),
+    )
+    .await?
     else {
         return Ok(as_submitted());
     };

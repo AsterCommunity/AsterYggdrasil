@@ -13,6 +13,7 @@ description: "运行时配置的 yggdrasil 组：协议策略、上传开关、t
 yggdrasil_server_name
 yggdrasil_implementation_name
 yggdrasil_allow_profile_name_login
+yggdrasil_profile_name_policy
 yggdrasil_allow_skin_upload
 yggdrasil_allow_cape_upload
 yggdrasil_enable_profile_key
@@ -33,6 +34,7 @@ yggdrasil_signature_private_key
 | `yggdrasil_server_name` | `AsterYggdrasil` | authlib-injector metadata 中的服务器名 |
 | `yggdrasil_implementation_name` | `AsterYggdrasil` | authlib-injector metadata 中的 implementationName（`implementationVersion` 固定 `1.0.0`，不代表部署版本） |
 | `yggdrasil_allow_profile_name_login` | `true` | 允许用 Minecraft 档案名登录启动器 |
+| `yggdrasil_profile_name_policy` | `minecraft` | profile 名称校验规则，同时驱动 metadata 的 `meta.feature.username_check`：`minecraft` 为 3-16 位 ASCII 字母、数字、下划线（`username_check = true`）；`unicode` 为 3-16 位 Unicode 字母、数字、下划线（`username_check = false`）。存在非 ASCII 存量 profile 时拒绝切回 `minecraft`，需先改名 |
 | `yggdrasil_allow_skin_upload` | `true` | 允许档案上传皮肤 |
 | `yggdrasil_allow_cape_upload` | `true` | 允许档案上传披风 |
 | `yggdrasil_enable_profile_key` | `true` | 暴露 authlib-injector profile key 支持并提供玩家证书端点 |

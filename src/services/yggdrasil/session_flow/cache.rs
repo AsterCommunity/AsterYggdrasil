@@ -1,6 +1,7 @@
 use crate::config::yggdrasil::RuntimeYggdrasilPolicy;
 use crate::runtime::{CacheRuntimeState, RuntimeConfigRuntimeState};
 use aster_forge_cache::{CacheExt, CacheGroup, FillOutcome, GroupFill, GroupLookup};
+use aster_forge_validation::name_key::FoldedName;
 use aster_yggdrasil_model::entities::{minecraft_profile, yggdrasil_session_forward_server};
 use aster_yggdrasil_protocol::{YggdrasilProfile, YggdrasilProfileProperty};
 use serde::{Deserialize, Serialize};
@@ -158,7 +159,11 @@ where
 }
 
 fn profile_name_summary_key(name: &str) -> String {
-    format!("{PROFILE_NAME_SUMMARY_PREFIX}{}", name.to_ascii_lowercase())
+    let key = FoldedName::new(name).key();
+    format!(
+        "{PROFILE_NAME_SUMMARY_PREFIX}{}",
+        hex::encode(key.as_bytes())
+    )
 }
 
 fn profile_properties_group(profile_id: i64) -> CacheGroup {
@@ -335,6 +340,10 @@ mod tests {
         assert_ne!(
             profile_name_summary_key("Steve_1"),
             profile_name_summary_key("Steve_2")
+        );
+        assert_eq!(
+            profile_name_summary_key("Straße"),
+            profile_name_summary_key("STRASSE")
         );
     }
 }

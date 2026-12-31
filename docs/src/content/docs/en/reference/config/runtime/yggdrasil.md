@@ -13,6 +13,7 @@ Common keys:
 yggdrasil_server_name
 yggdrasil_implementation_name
 yggdrasil_allow_profile_name_login
+yggdrasil_profile_name_policy
 yggdrasil_allow_skin_upload
 yggdrasil_allow_cape_upload
 yggdrasil_enable_profile_key
@@ -33,6 +34,7 @@ yggdrasil_signature_private_key
 | `yggdrasil_server_name` | `AsterYggdrasil` | Server name in the authlib-injector metadata |
 | `yggdrasil_implementation_name` | `AsterYggdrasil` | authlib-injector metadata `implementationName` (`implementationVersion` is fixed at `1.0.0`, not the deployment version) |
 | `yggdrasil_allow_profile_name_login` | `true` | Allow signing into launchers with a Minecraft profile name |
+| `yggdrasil_profile_name_policy` | `minecraft` | Profile name validation rule and metadata `meta.feature.username_check`: `minecraft` allows 3-16 ASCII letters, digits, or underscores (`username_check = true`); `unicode` allows 3-16 Unicode letters, numbers, or underscores (`username_check = false`). Switching back to `minecraft` is refused while non-ASCII profiles exist; rename them first |
 | `yggdrasil_allow_skin_upload` | `true` | Allow skin uploads on profiles |
 | `yggdrasil_allow_cape_upload` | `true` | Allow cape uploads on profiles |
 | `yggdrasil_enable_profile_key` | `true` | Expose authlib-injector profile key support and the player certificate endpoint |

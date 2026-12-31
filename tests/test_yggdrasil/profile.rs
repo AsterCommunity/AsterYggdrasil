@@ -12,6 +12,7 @@ use crate::{
     texture_multipart_body,
 };
 use actix_web::{http::header, test};
+use aster_yggdrasil::config::yggdrasil::YGGDRASIL_PROFILE_NAME_POLICY;
 use aster_yggdrasil::services::ops::audit;
 use serde_json::Value;
 
@@ -217,6 +218,41 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     let body: Value = test::read_body_json(resp).await;
     let items = body["data"]["items"].as_array().unwrap();
     assert_eq!(items[0]["name"], "Xy1");
+}
+
+#[actix_web::test]
+async fn unicode_profile_name_policy_allows_creating_and_looking_up_player_names() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+    let access = setup_admin!(app);
+    common::store_setting(&state, YGGDRASIL_PROFILE_NAME_POLICY.key(), "unicode").await;
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/me/minecraft-profiles")
+        .insert_header(common::bearer_header(&access))
+        .set_json(serde_json::json!({ "name": "中文名" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let created: Value = test::read_body_json(resp).await;
+    assert_eq!(created["data"]["name"], "中文名");
+
+    let req = crate::common::request::post()
+        .uri("/api/yggdrasil/api/profiles/minecraft")
+        .set_json(serde_json::json!(["中文名"]))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let profiles: Value = test::read_body_json(resp).await;
+    assert_eq!(profiles[0]["name"], "中文名");
+
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let metadata: Value = test::read_body_json(resp).await;
+    assert_eq!(metadata["meta"]["feature.username_check"], false);
 }
 
 #[actix_web::test]

@@ -78,7 +78,7 @@ async fn changing_only_the_case_of_ones_own_name_is_allowed() {
 
     assert_eq!(renamed.profile.name, "NOTCH");
     assert_eq!(renamed.old_name, "Notch");
-    let found = minecraft_profile_repo::find_by_name(state.writer_db(), "notch")
+    let found = minecraft_profile_repo::find_by_name(state.writer_db(), "notch", false)
         .await
         .unwrap()
         .expect("the renamed profile is found in any case");
@@ -101,7 +101,7 @@ async fn lookups_ignore_ascii_case_only() {
         .unwrap();
 
     for name in ["Steve", "steve", "STEVE"] {
-        let found = minecraft_profile_repo::find_by_name(state.writer_db(), name)
+        let found = minecraft_profile_repo::find_by_name(state.writer_db(), name, false)
             .await
             .unwrap()
             .expect("found ignoring case");
@@ -112,14 +112,14 @@ async fn lookups_ignore_ascii_case_only() {
         );
     }
     assert!(
-        minecraft_profile_repo::find_by_name(state.writer_db(), "\u{17F}teve")
+        minecraft_profile_repo::find_by_name(state.writer_db(), "\u{17F}teve", false)
             .await
             .unwrap()
             .is_none()
     );
 
     let names = ["STEVE", "Alex_2", "\u{17F}teve", "nobody"].map(str::to_owned);
-    let ids: Vec<i64> = minecraft_profile_repo::list_by_names(state.writer_db(), &names)
+    let ids: Vec<i64> = minecraft_profile_repo::list_by_names(state.writer_db(), &names, false)
         .await
         .unwrap()
         .iter()
@@ -156,6 +156,7 @@ async fn the_admin_name_filter_ignores_ascii_case_only() {
             },
             PageLimit::new(10, 100),
             None,
+            false,
         )
         .await
         .unwrap()

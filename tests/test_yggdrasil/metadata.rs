@@ -11,7 +11,7 @@ use actix_web::{http::header, test};
 use aster_yggdrasil::config::auth_runtime::AUTH_ALLOW_USER_REGISTRATION;
 use aster_yggdrasil::config::yggdrasil::{
     YGGDRASIL_ENABLE_MOJANG_ANTI_FEATURES, YGGDRASIL_ENABLE_PROFILE_KEY,
-    YGGDRASIL_IMPLEMENTATION_NAME, YGGDRASIL_PUBLIC_BASE_URL,
+    YGGDRASIL_IMPLEMENTATION_NAME, YGGDRASIL_PROFILE_NAME_POLICY, YGGDRASIL_PUBLIC_BASE_URL,
 };
 use serde_json::Value;
 
@@ -109,6 +109,38 @@ async fn yggdrasil_metadata_implementation_version_is_fixed_and_name_is_configur
     let metadata: Value = test::read_body_json(resp).await;
     assert_eq!(metadata["meta"]["implementationName"], "Seed Auth");
     assert_eq!(metadata["meta"]["implementationVersion"], "1.0.0");
+}
+
+#[actix_web::test]
+async fn yggdrasil_metadata_username_check_follows_profile_name_policy() {
+    let state = setup_yggdrasil().await;
+    let app = create_test_app!(state.clone());
+
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let metadata: Value = test::read_body_json(resp).await;
+    assert_eq!(metadata["meta"]["feature.username_check"], true);
+
+    common::store_setting(&state, YGGDRASIL_PROFILE_NAME_POLICY.key(), "unicode").await;
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let metadata: Value = test::read_body_json(resp).await;
+    assert_eq!(metadata["meta"]["feature.username_check"], false);
+
+    common::store_setting(&state, YGGDRASIL_PROFILE_NAME_POLICY.key(), "minecraft").await;
+    let req = crate::common::request::get()
+        .uri("/api/yggdrasil/")
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let metadata: Value = test::read_body_json(resp).await;
+    assert_eq!(metadata["meta"]["feature.username_check"], true);
 }
 
 #[actix_web::test]

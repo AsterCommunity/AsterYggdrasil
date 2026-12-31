@@ -10,7 +10,7 @@ use crate::services::user::ResourceWriter;
 use crate::services::user::admin as user_admin;
 use crate::services::user::profile::{
     MinecraftProfileFilters, find_any_profile, list_profiles, list_profiles_for_user,
-    validate_profile_uuid,
+    validate_profile_name_filter, validate_profile_uuid,
 };
 use crate::services::{ops::audit, texture, yggdrasil::session_flow};
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
@@ -110,6 +110,7 @@ pub async fn list_user_minecraft_profiles(
     query: web::Query<AdminMinecraftProfileListQuery>,
 ) -> Result<HttpResponse> {
     validate_request(&*query)?;
+    validate_profile_name_filter(state.get_ref(), query.name.as_deref())?;
     let user_id = path.into_inner();
     let after_id = parse_id_cursor(query.after_id, "minecraft profile")?;
     let limit = page.limit_or(50, 100);

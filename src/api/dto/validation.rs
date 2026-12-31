@@ -8,17 +8,6 @@ pub(crate) fn validate_request<T: Validate>(value: &T) -> Result<()> {
     value.validate().map_err(validation_errors_to_aster)
 }
 
-/// Builds a validator error carrying a stable API error code in its `code`
-/// field; [`validate_request`] reads it back into the response code.
-pub(crate) fn coded_validation_error(
-    code: AsterErrorCode,
-    message: impl Into<String>,
-) -> ValidationError {
-    let mut error = ValidationError::new(code.as_str());
-    error.message = Some(Cow::Owned(message.into()));
-    error
-}
-
 pub(crate) fn validate_auth_username(value: &str) -> std::result::Result<(), ValidationError> {
     crate::services::auth::local::validate_username(value).map_err(aster_to_validation_error)
 }
@@ -31,27 +20,6 @@ pub(crate) fn validate_optional_auth_username(
 
 pub(crate) fn validate_auth_email(value: &str) -> std::result::Result<(), ValidationError> {
     crate::services::auth::local::validate_email(value).map_err(aster_to_validation_error)
-}
-
-// The protocol crate owns the profile-name rule and its message; these
-// wrappers carry the stable `minecraft_profile.name_invalid` code into the
-// validator error so `validate_request` answers it directly.
-pub(crate) fn validate_minecraft_profile_name(
-    value: &str,
-) -> std::result::Result<(), ValidationError> {
-    if aster_yggdrasil_protocol::minecraft_profile_name_is_valid(value) {
-        return Ok(());
-    }
-    Err(coded_validation_error(
-        AsterErrorCode::MinecraftProfileNameInvalid,
-        aster_yggdrasil_protocol::MINECRAFT_PROFILE_NAME_INVALID_MESSAGE,
-    ))
-}
-
-pub(crate) fn validate_optional_minecraft_profile_name(
-    value: &str,
-) -> std::result::Result<(), ValidationError> {
-    validate_minecraft_profile_name(value)
 }
 
 fn aster_to_validation_error(error: AsterError) -> ValidationError {
@@ -169,30 +137,6 @@ mod tests {
     struct SizeReq {
         #[validate(range(min = 1, message = "page_size must be positive"))]
         page_size: i64,
-    }
-
-    #[derive(validator::Validate)]
-    struct ProfileNameReq {
-        #[validate(custom(
-            function = "crate::api::dto::validation::validate_minecraft_profile_name"
-        ))]
-        name: String,
-    }
-
-    #[test]
-    fn profile_name_message_comes_from_the_protocol_rule() {
-        let err = validate_request(&ProfileNameReq {
-            name: "has space".to_string(),
-        })
-        .unwrap_err();
-        assert_eq!(
-            err.message(),
-            "profile name must be 3-16 ASCII letters, numbers, or underscores"
-        );
-        assert_eq!(
-            err.api_error_code(),
-            AsterErrorCode::MinecraftProfileNameInvalid
-        );
     }
 
     #[test]

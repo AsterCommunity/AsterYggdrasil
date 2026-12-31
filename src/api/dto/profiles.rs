@@ -28,9 +28,8 @@ pub struct CurrentMinecraftProfileListQuery {
 #[derive(Debug, Deserialize, Validate)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct CreateMinecraftProfileReq {
-    /// Desired profile name; 3-16 ASCII letters, digits or underscores, unique
-    /// among live profiles.
-    #[validate(custom(function = "crate::api::dto::validation::validate_minecraft_profile_name"))]
+    /// Desired profile name, validated against the effective runtime policy and
+    /// unique among live profiles.
     pub name: String,
 }
 
@@ -39,8 +38,7 @@ pub struct CreateMinecraftProfileReq {
 #[derive(Debug, Deserialize, Validate)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct RenameMinecraftProfileReq {
-    /// New profile name; 3-16 ASCII letters, digits or underscores, unique
-    /// among live profiles.
-    #[validate(custom(function = "crate::api::dto::validation::validate_minecraft_profile_name"))]
+    /// New profile name, validated against the effective runtime policy and
+    /// unique among live profiles.
     pub name: String,
 }

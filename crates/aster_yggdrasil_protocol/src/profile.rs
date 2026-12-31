@@ -33,8 +33,7 @@ pub struct YggdrasilProfile {
     /// Unsigned (dash-less) lowercase profile UUID, 32 hex characters.
     #[validate(custom(function = "crate::validation::validate_unsigned_uuid"))]
     pub id: String,
-    /// Player name, 3-16 ASCII letters, numbers, or underscores.
-    #[validate(custom(function = "crate::validation::validate_minecraft_profile_name"))]
+    /// Player name accepted by the server's effective profile name policy.
     pub name: String,
     /// Signed profile properties; omitted when the lookup was made unsigned.
     #[validate(nested)]

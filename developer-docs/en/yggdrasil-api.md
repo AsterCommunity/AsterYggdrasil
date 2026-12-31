@@ -59,7 +59,7 @@ Current fields:
 - `meta.feature.non_email_login`: from `yggdrasil_allow_profile_name_login`.
 - `meta.feature.enable_profile_key`: from `yggdrasil_enable_profile_key`.
 - `meta.feature.enable_mojang_anti_features`: from `yggdrasil_enable_mojang_anti_features`.
-- `meta.feature.username_check`: currently fixed to `true`, keeping authlib-injector username character checks enabled; Aster profile names are currently limited to 3-16 ASCII letters, digits, or underscores.
+- `meta.feature.username_check`: from `yggdrasil_profile_name_policy`; `true` for `minecraft` (default), keeping authlib-injector username character checks enabled, and `false` for `unicode`.
 - `skinDomains`: default Mojang domains, configured domains, and active public texture URL hosts.
 - `signaturePublickey`: RSA public key used to verify signed `textures` properties.
 
@@ -140,7 +140,7 @@ Trust boundary (maintainer decision, 2026-12-21): session-forward is not a user-
 | --- | --- | --- | --- | --- |
 | `POST` | `/api/yggdrasil/api/profiles/minecraft` | None | `200` + `YggdrasilProfile[]` | `400` + `YggdrasilErrorBody` |
 
-The request body is an array of profile names. The current limit is 100 names. Names must match Minecraft profile rules: 3-16 ASCII letters, digits, or underscores.
+The request body is an array of profile names. The current limit is 100 names. Names must match the effective `yggdrasil_profile_name_policy`: `minecraft` (default) allows 3-16 ASCII letters, digits, or underscores; `unicode` allows 3-16 Unicode letters, numbers, or underscores.
 
 Missing names are omitted from the response array.
 
@@ -238,7 +238,7 @@ Field meanings are split into three confidence levels:
 | DTO | Field | Type | Meaning |
 | --- | --- | --- | --- |
 | `YggdrasilProfile` | `id` | string | Unsigned Minecraft UUID. Current profile UUIDs are generated and persisted when profiles are created. |
-| `YggdrasilProfile` | `name` | string | Minecraft profile name: 3-16 ASCII letters, digits, or underscores. |
+| `YggdrasilProfile` | `name` | string | Profile name validated under the effective `yggdrasil_profile_name_policy`: `minecraft` (default) allows 3-16 ASCII letters, digits, or underscores; `unicode` allows 3-16 Unicode letters, numbers, or underscores. |
 | `YggdrasilProfile` | `properties` | array? | Additional profile properties. authenticate/refresh summaries usually omit textures; session profiles include texture properties. |
 | `YggdrasilProfileProperty` | `name` | string | Property name. Current values are mainly `textures` and `uploadableTextures`. |
 | `YggdrasilProfileProperty` | `value` | string | Property value. `textures` is base64(JSON); `uploadableTextures` is a comma-separated capability list. |
@@ -317,7 +317,7 @@ If a profile has no bound skin, the current implementation adds an embedded defa
 | `YggdrasilMeta` | `feature.non_email_login` | bool | Whether non-email identifiers are supported. Currently tied to profile-name login. |
 | `YggdrasilMeta` | `feature.enable_profile_key` | bool | Whether the server handles the Minecraft profile key certificate endpoint. |
 | `YggdrasilMeta` | `feature.enable_mojang_anti_features` | bool | Whether the server handles Mojang anti-features/policy endpoints. |
-| `YggdrasilMeta` | `feature.username_check` | bool | Whether authlib-injector should enforce username character checks. Currently fixed to true because Aster profile names are Mojang-valid; future custom naming rules must re-evaluate this flag. |
+| `YggdrasilMeta` | `feature.username_check` | bool | Whether authlib-injector should enforce username character checks. Driven by `yggdrasil_profile_name_policy`: `true` for `minecraft`, `false` for `unicode`. |
 | `YggdrasilMetaLinks` | `homepage` | string | Site home URL. |
 | `YggdrasilMetaLinks` | `register` | string? | Registration URL. Omitted when registration is disabled. |
 
@@ -389,6 +389,7 @@ All keys belong to the three yggdrasil categories (`yggdrasil.metadata`, `yggdra
 | `yggdrasil_server_name` | metadata `meta.serverName`. |
 | `yggdrasil_implementation_name` | metadata `meta.implementationName`, default `AsterYggdrasil`. |
 | `yggdrasil_allow_profile_name_login` | Enables profile-name login and drives `feature.non_email_login`. |
+| `yggdrasil_profile_name_policy` | Profile name validation rule and `feature.username_check`: `minecraft` (default, 3-16 ASCII letters, digits, or underscores) or `unicode` (3-16 Unicode letters, numbers, or underscores). Switching back to `minecraft` is refused while non-ASCII profiles exist; rename them first. |
 | `yggdrasil_allow_skin_upload` | Controls Yggdrasil skin upload and live-determines the `uploadableTextures` property. |
 | `yggdrasil_allow_cape_upload` | Controls Yggdrasil cape upload and live-determines the `uploadableTextures` property. |
 | `yggdrasil_enable_profile_key` | Enables `/minecraftservices/player/certificates` and declares `feature.enable_profile_key`. |

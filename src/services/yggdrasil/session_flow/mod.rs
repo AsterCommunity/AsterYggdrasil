@@ -23,6 +23,7 @@ pub use minecraft_services::{
     minecraft_services_privileges, minecraft_services_public_keys, profile_key_certificate,
 };
 pub(crate) use profile::delete_profile_on;
+pub(crate) use profile::ensure_profile_name_policy_compatible;
 pub use profile::{
     DeleteMinecraftProfileResult, MinecraftProfileInfo, RenameMinecraftProfileResult,
     create_profile, delete_profile_as_admin, delete_profile_for_user, profile_info,
@@ -46,7 +47,7 @@ pub async fn profiles_by_names<S>(
     names: &[String],
 ) -> std::result::Result<Vec<YggdrasilProfile>, YggdrasilError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     tracing::debug!(
         requested_count = names.len(),
@@ -60,6 +61,10 @@ where
         return Err(YggdrasilError::new(
             YggdrasilErrorKind::TooManyProfilesRequested,
         ));
+    }
+    let policy = state.runtime_config().yggdrasil().profile_name_policy;
+    if names.iter().any(|name| !policy.is_valid(name)) {
+        return Err(YggdrasilError::new(YggdrasilErrorKind::BadRequest));
     }
 
     let mut summaries = Vec::new();
@@ -85,9 +90,13 @@ where
         return Ok(summaries);
     }
 
-    let profiles = minecraft_profile_repo::list_by_names(state.reader_db(), &missed_names)
-        .await
-        .map_err(YggdrasilError::from)?;
+    let profiles = minecraft_profile_repo::list_by_names(
+        state.reader_db(),
+        &missed_names,
+        policy.allows_non_ascii(),
+    )
+    .await
+    .map_err(YggdrasilError::from)?;
     for profile in profiles.iter().map(profile_summary) {
         cache::set_profile_name_summary(state, &profile).await;
         summaries.push(profile);

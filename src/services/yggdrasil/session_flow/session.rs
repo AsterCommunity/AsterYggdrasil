@@ -147,6 +147,13 @@ async fn has_joined_inner<S>(
 where
     S: YggdrasilSessionForwardRuntimeState,
 {
+    let policy = state.runtime_config().yggdrasil().profile_name_policy;
+    if !policy.is_valid(username) {
+        return Err(YggdrasilError::with_detail(
+            YggdrasilErrorKind::BadRequest,
+            policy.invalid_message(),
+        ));
+    }
     let servers = enabled_session_forward_servers(state).await?;
     if servers.is_empty() {
         return local_has_joined(state, username, server_id, ip).await;
@@ -311,6 +318,7 @@ where
     S: YggdrasilSessionForwardRuntimeState,
 {
     let server_id_hash = sha256_hex(server_id.as_bytes());
+    let profile_name_policy = state.runtime_config().yggdrasil().profile_name_policy;
     for upstream in weighted_forward_order(servers) {
         // No lock: the time leaves the database.
         let checked_at = state
@@ -341,6 +349,7 @@ where
                     username,
                     server_id,
                     ip,
+                    profile_name_policy,
                 )
                 .await;
                 let status = match &result {
@@ -700,6 +709,7 @@ async fn query_forward_server(
     username: &str,
     server_id: &str,
     ip: Option<&str>,
+    profile_name_policy: crate::config::yggdrasil::ProfileNamePolicy,
 ) -> std::result::Result<Option<YggdrasilProfile>, String> {
     let base_url = upstream
         .base_url
@@ -753,6 +763,11 @@ async fn query_forward_server(
     profile
         .validate()
         .map_err(|error| format!("invalid profile body: {error}"))?;
+    if !profile_name_policy.is_valid(&profile.name) {
+        return Err(
+            "invalid profile body: profile name does not match the effective policy".into(),
+        );
+    }
     Ok(Some(profile))
 }
 

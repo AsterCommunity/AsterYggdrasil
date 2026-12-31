@@ -10,8 +10,8 @@ mod common;
 use actix_web::test;
 use aster_yggdrasil::config::branding::BRANDING_TITLE;
 use aster_yggdrasil::config::yggdrasil::{
-    YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY,
-    YGGDRASIL_SKIN_DOMAINS, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
+    YGGDRASIL_PROFILE_NAME_POLICY, YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY,
+    YGGDRASIL_SIGNATURE_PUBLIC_KEY, YGGDRASIL_SKIN_DOMAINS, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
 };
 use serde_json::Value;
 
@@ -211,6 +211,58 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
     assert_eq!(resp.status(), 400);
     let body: Value = test::read_body_json(resp).await;
     assert_eq!(body["code"], "config.validation_failed");
+}
+
+#[actix_web::test]
+async fn admin_config_refuses_profile_name_policy_tightening_with_unicode_profiles() {
+    let state = common::setup().await;
+    let app = create_test_app!(state.clone());
+    let token = setup_admin!(app);
+
+    let req = crate::common::request::put()
+        .uri(&format!(
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_PROFILE_NAME_POLICY.key()
+        ))
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({ "value": "unicode" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    let req = crate::common::request::post()
+        .uri("/api/v1/me/minecraft-profiles")
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({ "name": "中文名" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+
+    let req = crate::common::request::put()
+        .uri(&format!(
+            "/api/v1/admin/config/{}",
+            YGGDRASIL_PROFILE_NAME_POLICY.key()
+        ))
+        .insert_header(common::bearer_header(&token))
+        .set_json(serde_json::json!({ "value": "minecraft" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["code"], "config.validation_failed");
+    assert!(
+        body["msg"]
+            .as_str()
+            .is_some_and(|message| message.contains("rename them first"))
+    );
+    assert_eq!(
+        state
+            .runtime_config()
+            .yggdrasil()
+            .profile_name_policy
+            .as_str(),
+        "unicode"
+    );
 }
 
 #[actix_web::test]
