@@ -10,7 +10,7 @@
 | 材质预览 LRU(`preview::cache`) | storage key(hash + 渲染指纹) | 1h,64 MiB 预算 | 无需失效:身份解析先于缓存查询,仅当 hash 解析不到任何材质记录**且**不匹配内置默认皮肤时,预览才 404 |
 | blob 反查(`state.cache()`) | `minecraft-texture:blob:{hash}` | 600s | `invalidate_texture_hash_caches`,外加**命中自校验**:命中后用一条走索引的查询确认该 hash 仍解析到缓存中的 storage key;不一致时删除条目并从数据库重新回填。失效丢失或与写入竞争最多多一次读;删除提交之后才开始的反查不会返回错值(提交前已完成校验的在途请求可能以它看到的 key 结束);读取对象返回不存在时,也会清掉条目并重新解析一次 hash |
 | profile properties(textures property) | Forge 组缓存:组 `com.astercosm.yggdrasil.profile-properties`、子键 profile_id;叶键含 `profile.updated_at` 版本戳、签名选择与策略指纹（包含全局上传开关） | 300s | `invalidate_profile_properties`(整组失效)**加** `touch_by_id` 版本戳(双保险) |
-| profile 名字摘要 | `yggdrasil:profile-name-summary:{name}` | 300s | 改名同清旧名与新名;删除档案时清除其名字 |
+| profile 名字摘要 | `yggdrasil:profile-name-summary:{name_key}`（`FoldedName` 生成的 32 位十六进制键） | 300s | 改名时清除新旧名称，删除档案时清除当前名称 |
 | session 转发服务器 | `yggdrasil:session-forward:enabled:v1`(固定键) | 60s | 管理端配置变更时调用 `session_flow::invalidate_session_forward_server_cache`(内部清 `cache::invalidate_session_forward_servers`) |
 | join session | `yggdrasil:join:{server_id}` | 30s | 短 TTL 自过期;记录携带 launcher 会话 sid,`hasJoined` 回查会话仍存活 |
 | 验证码挑战 | `auth:captcha:{id}` | 策略 TTL | 自过期;错误次数预算走 GCRA 桶(`com.astercosm.yggdrasil.captcha-attempts`)原子扣减 |

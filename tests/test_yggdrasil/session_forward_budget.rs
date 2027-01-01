@@ -276,6 +276,51 @@ async fn yggdrasil_forwarded_texture_refuses_streamed_body_over_budget() {
 }
 
 #[actix_web::test]
+async fn forwarded_profile_names_must_be_safe_even_under_a_permissive_regex() {
+    let state = setup_yggdrasil_with_memory_cache().await;
+    crate::common::store_setting(
+        &state,
+        aster_yggdrasil::config::yggdrasil::YGGDRASIL_PROFILE_NAME_POLICY.key(),
+        "(?s).+",
+    )
+    .await;
+    let (mock, handle) =
+        start_mock_budget_server(MockUpstreamTexture::Png(png_texture(64, 64))).await;
+    insert_remote_upstream(&state, "profile spelling", mock.base_url.clone()).await;
+    let app = create_test_app!(state);
+    for (name, status) in [
+        ("Budget\u{202e}User", 204),
+        ("Budget\nUser", 204),
+        ("BudgetUser", 200),
+    ] {
+        mock.set_profile(serde_json::json!({
+            "id": "53535353535353535353535353535353",
+            "name": name,
+        }));
+        let request = crate::common::request::get()
+            .uri("/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username=BudgetUser&serverId=remote-name")
+            .to_request();
+        assert_eq!(test::call_service(&app, request).await.status(), status);
+    }
+    mock.set_profile(serde_json::json!({
+        "id": "53535353535353535353535353535353",
+        "name": "e\u{301}".repeat(16),
+    }));
+    let composed = "é".repeat(16);
+    let request = crate::common::request::get()
+        .uri(&format!(
+            "/api/yggdrasil/sessionserver/session/minecraft/hasJoined?username={}&serverId=remote-nfc",
+            urlencoding::encode(&composed)
+        ))
+        .to_request();
+    let resp = test::call_service(&app, request).await;
+    assert_eq!(resp.status(), 200);
+    let body: Value = test::read_body_json(resp).await;
+    assert_eq!(body["name"], composed);
+    handle.stop(true).await;
+}
+
+#[actix_web::test]
 async fn yggdrasil_has_joined_refuses_oversized_upstream_profile_body() {
     let state = setup_yggdrasil_with_memory_cache().await;
     let profile_id = "53535353535353535353535353535353";

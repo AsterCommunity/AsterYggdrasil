@@ -59,7 +59,7 @@ Yggdrasil 协议端点不使用项目 API envelope。`/api/v1` 仍然返回：
 - `meta.feature.non_email_login`: 来自 `yggdrasil_allow_profile_name_login`。
 - `meta.feature.enable_profile_key`: 来自 `yggdrasil_enable_profile_key`。
 - `meta.feature.enable_mojang_anti_features`: 来自 `yggdrasil_enable_mojang_anti_features`。
-- `meta.feature.username_check`: 当前固定为 `true`，让 authlib-injector 保持用户名字符检查；Aster 当前 profile name 规则也是 3-16 位 ASCII 字母、数字、下划线。
+- `meta.feature.username_check` 由[名称规则](#名称规则)推导。正则允许的字符全部在 `[A-Za-z0-9_]` 内时为 `true`，允许汉字或连字符等其他字符时为 `false`。
 - `skinDomains`: 默认 Mojang 域名、配置域名和当前公开材质 URL host 的合集。
 - `signaturePublickey`: 用于验证 `textures` property 签名的 RSA 公钥。
 
@@ -140,9 +140,15 @@ session-forward 让本站的 profile 在合适条件下引用上游会话服务�
 | --- | --- | --- | --- | --- |
 | `POST` | `/api/yggdrasil/api/profiles/minecraft` | 无 | `200` + `YggdrasilProfile[]` | `400` + `YggdrasilErrorBody` |
 
-请求体是 profile name 数组。当前限制最多 100 个名称，名称必须符合 Minecraft profile name 规则：3-16 位 ASCII 字母、数字、下划线。
+请求体是玩家名数组，最多 100 个。每个名字都要符合当前命名规则。
 
 未命中的名称不会出现在响应数组里。
+
+### 名称规则
+
+`yggdrasil_profile_name_policy` 是匹配完整玩家名的 Rust 正则，默认 `[A-Za-z0-9_]{3,16}`。服务器从解析后的字符范围推导 `meta.feature.username_check`，包括转义、分支、字符类和大小写标志。元数据只包含布尔值。[authlib-injector 规范](https://github.com/yushijinhun/authlib-injector/blob/develop/wiki/src/zh/Yggdrasil-服务端技术规范.md#功能选项)规定该字段缺省为 `false`，协议使用 UTF-8。
+
+为兼容 [BungeeCord](https://github.com/SpigotMC/BungeeCord/blob/master/proxy/src/main/java/net/md_5/bungee/util/AllowedCharacters.java)，玩家名须占 1–16 个 UTF-16 码元，且不能包含空白或 `§`。创建和改名先清除 Unicode 类别 Cc、Cf、Zl、Zp 的字符，做 NFC 归一化，再校验并检查唯一性。协议请求和转发上游返回的玩家名含这些控制或分隔字符时，会被直接拒绝。
 
 ## Texture API
 
@@ -238,7 +244,7 @@ authlib-injector 明确要求材质上传/删除缺失或错误 token 返回 `40
 | DTO | 字段 | 类型 | 语义 |
 | --- | --- | --- | --- |
 | `YggdrasilProfile` | `id` | string | 无横线 Minecraft UUID。当前 profile UUID 是创建 profile 时生成并持久化的值。 |
-| `YggdrasilProfile` | `name` | string | Minecraft profile name，3-16 位 ASCII 字母、数字、下划线。 |
+| `YggdrasilProfile` | `name` | string | profile name，按当前 `yggdrasil_profile_name_policy` 完整匹配，并满足 1-16 个 UTF-16 码元、无空白和 `§`。 |
 | `YggdrasilProfile` | `properties` | array? | profile 附加属性。authenticate/refresh 的 profile 摘要通常不带材质；session profile 会带材质相关 property。 |
 | `YggdrasilProfileProperty` | `name` | string | 属性名。当前主要是 `textures` 和 `uploadableTextures`。 |
 | `YggdrasilProfileProperty` | `value` | string | 属性值。`textures` 是 base64(JSON)，`uploadableTextures` 是逗号分隔能力值。 |
@@ -317,7 +323,7 @@ authlib-injector 明确要求材质上传/删除缺失或错误 token 返回 `40
 | `YggdrasilMeta` | `feature.non_email_login` | bool | 是否支持非邮箱登录标识。当前对应 profile name login。 |
 | `YggdrasilMeta` | `feature.enable_profile_key` | bool | 是否由服务端处理 Minecraft profile key 证书端点。 |
 | `YggdrasilMeta` | `feature.enable_mojang_anti_features` | bool | 是否由服务端处理 Mojang anti-features/policy 端点。 |
-| `YggdrasilMeta` | `feature.username_check` | bool | 是否让 authlib-injector 启用用户名字符检查。当前固定 true，因为 Aster profile name 已限制为 Mojang 合法字符；未来如果支持自定义命名规则，需要重新评估这个 flag。 |
+| `YggdrasilMeta` | `feature.username_check` | bool | 是否启用 authlib-injector 用户名检查，见[名称规则](#名称规则)。 |
 | `YggdrasilMetaLinks` | `homepage` | string | 站点首页 URL。 |
 | `YggdrasilMetaLinks` | `register` | string? | 注册入口 URL。注册关闭时省略。 |
 
@@ -389,6 +395,7 @@ Minecraft services 端点是例外：非内部错误统一映射成 `401 { "path
 | `yggdrasil_server_name` | metadata `meta.serverName`。 |
 | `yggdrasil_implementation_name` | metadata `meta.implementationName`，默认 `AsterYggdrasil`。 |
 | `yggdrasil_allow_profile_name_login` | 允许 profile name 登录，同时驱动 `feature.non_email_login`。 |
+| `yggdrasil_profile_name_policy` | 玩家名正则，默认 `[A-Za-z0-9_]{3,16}`。新规则必须匹配所有已有档案名。 |
 | `yggdrasil_allow_skin_upload` | 控制 Yggdrasil skin 上传能力，并实时决定 `uploadableTextures` property。 |
 | `yggdrasil_allow_cape_upload` | 控制 Yggdrasil cape 上传能力，并实时决定 `uploadableTextures` property。 |
 | `yggdrasil_enable_profile_key` | 开启 `/minecraftservices/player/certificates`，并声明 `feature.enable_profile_key`。 |

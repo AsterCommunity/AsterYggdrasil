@@ -11,6 +11,7 @@ mod common;
 
 use aster_forge_api::PageLimit;
 use aster_yggdrasil::api::error_code::AsterErrorCode;
+use aster_yggdrasil::config::yggdrasil::YGGDRASIL_PROFILE_NAME_POLICY;
 use aster_yggdrasil::db::repository::minecraft_profile_repo;
 use aster_yggdrasil::runtime::AppState;
 use aster_yggdrasil::services::user::ResourceWriter;
@@ -78,10 +79,15 @@ async fn changing_only_the_case_of_ones_own_name_is_allowed() {
 
     assert_eq!(renamed.profile.name, "NOTCH");
     assert_eq!(renamed.old_name, "Notch");
-    let found = minecraft_profile_repo::find_by_name(state.writer_db(), "notch")
-        .await
-        .unwrap()
-        .expect("the renamed profile is found in any case");
+    let policy = state.runtime_config().yggdrasil();
+    let found = minecraft_profile_repo::find_by_name(
+        state.writer_db(),
+        "notch",
+        &policy.profile_name_policy,
+    )
+    .await
+    .unwrap()
+    .expect("the renamed profile is found in any case");
     assert_eq!(found.name, "NOTCH");
     assert_eq!(found.name_key, minecraft_profile_repo::name_key("Notch"));
 }
@@ -100,8 +106,9 @@ async fn lookups_ignore_ascii_case_only() {
         .await
         .unwrap();
 
+    let policy = &state.runtime_config().yggdrasil().profile_name_policy;
     for name in ["Steve", "steve", "STEVE"] {
-        let found = minecraft_profile_repo::find_by_name(state.writer_db(), name)
+        let found = minecraft_profile_repo::find_by_name(state.writer_db(), name, policy)
             .await
             .unwrap()
             .expect("found ignoring case");
@@ -112,14 +119,14 @@ async fn lookups_ignore_ascii_case_only() {
         );
     }
     assert!(
-        minecraft_profile_repo::find_by_name(state.writer_db(), "\u{17F}teve")
+        minecraft_profile_repo::find_by_name(state.writer_db(), "\u{17F}teve", policy)
             .await
             .unwrap()
             .is_none()
     );
 
     let names = ["STEVE", "Alex_2", "\u{17F}teve", "nobody"].map(str::to_owned);
-    let ids: Vec<i64> = minecraft_profile_repo::list_by_names(state.writer_db(), &names)
+    let ids: Vec<i64> = minecraft_profile_repo::list_by_names(state.writer_db(), &names, policy)
         .await
         .unwrap()
         .iter()
@@ -156,6 +163,7 @@ async fn the_admin_name_filter_ignores_ascii_case_only() {
             },
             PageLimit::new(10, 100),
             None,
+            &state.runtime_config().yggdrasil().profile_name_policy,
         )
         .await
         .unwrap()
@@ -166,6 +174,42 @@ async fn the_admin_name_filter_ignores_ascii_case_only() {
     };
     assert_eq!(listed("STEVE").await, [steve.id]);
     assert_eq!(listed("\u{17F}teve").await, Vec::<i64>::new());
+}
+
+#[actix_web::test]
+async fn stale_profile_name_policy_cannot_override_a_committed_restriction() {
+    let (admin, peer, _guard) = common::setup_instance_pair().await;
+    let owner_id = owner(&peer, "rule-owner").await;
+    let profile = yggdrasil::create_profile(&peer, owner_id, "Allowed")
+        .await
+        .unwrap();
+    common::store_setting(&admin, YGGDRASIL_PROFILE_NAME_POLICY.key(), "[A-Za-z]+").await;
+    assert!(
+        peer.runtime_config()
+            .yggdrasil()
+            .profile_name_policy
+            .is_valid("Player1")
+    );
+
+    let create = yggdrasil::create_profile(&peer, owner_id, "Player1")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        create.api_error_code(),
+        AsterErrorCode::MinecraftProfileNameInvalid
+    );
+    let rename = yggdrasil::rename_profile(&peer, ResourceWriter::Owner, profile, "Player2")
+        .await
+        .unwrap_err();
+    assert_eq!(
+        rename.api_error_code(),
+        AsterErrorCode::MinecraftProfileNameInvalid
+    );
+    let stored = minecraft_profile_repo::list_by_user(admin.writer_db(), owner_id)
+        .await
+        .unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].name, "Allowed");
 }
 
 /// The database itself refuses a second row with a name key already taken, past every check of

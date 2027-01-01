@@ -12,6 +12,7 @@ use crate::{
     texture_multipart_body,
 };
 use actix_web::{http::header, test};
+use aster_yggdrasil::config::yggdrasil::YGGDRASIL_PROFILE_NAME_POLICY;
 use aster_yggdrasil::services::ops::audit;
 use serde_json::Value;
 
@@ -217,6 +218,78 @@ async fn minecraft_profile_management_validates_names_and_lists_profiles() {
     let body: Value = test::read_body_json(resp).await;
     let items = body["data"]["items"].as_array().unwrap();
     assert_eq!(items[0]["name"], "Xy1");
+}
+
+#[actix_web::test]
+async fn profile_name_policy_canonicalizes_writes_and_rejects_unsafe_lookups() {
+    let state = setup_yggdrasil_with_memory_cache().await;
+    let app = create_test_app!(state.clone());
+    let access = setup_admin!(app);
+    common::store_setting(
+        &state,
+        YGGDRASIL_PROFILE_NAME_POLICY.key(),
+        r"[\p{L}0-9_-]{2,16}",
+    )
+    .await;
+
+    let profile_id = create_profile!(app, &access, "测\u{feff}试玩家");
+    let name = "测试玩家";
+    let req = crate::common::request::get()
+        .uri(&format!(
+            "/api/yggdrasil/api/users/profiles/minecraft/{}",
+            urlencoding::encode(name)
+        ))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let found: Value = test::read_body_json(resp).await;
+    assert_eq!(found["id"], profile_id);
+    assert_eq!(found["name"], name);
+
+    for (input, code) in [
+        ("测试\u{200b}玩家", "minecraft_profile.name_taken"),
+        ("\t\u{85}\u{202e}", "minecraft_profile.name_invalid"),
+        ("wrong!", "minecraft_profile.name_invalid"),
+    ] {
+        let req = crate::common::request::post()
+            .uri("/api/v1/me/minecraft-profiles")
+            .insert_header(common::bearer_header(&access))
+            .set_json(serde_json::json!({ "name": input }))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 400);
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(body["code"], code);
+    }
+    let req = crate::common::request::put()
+        .uri(&format!("/api/v1/me/minecraft-profiles/{profile_id}/name"))
+        .insert_header(common::bearer_header(&access))
+        .set_json(serde_json::json!({ "name": "Cafe\u{301}\r\n-01" }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let renamed: Value = test::read_body_json(resp).await;
+    assert_eq!(renamed["data"]["name"], "Café-01");
+    assert_eq!(renamed["data"]["id"], profile_id);
+
+    let req = crate::common::request::post()
+        .uri("/api/yggdrasil/api/profiles/minecraft")
+        .set_json(serde_json::json!([name, "CAFE\u{301}-01"]))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let profiles: Value = test::read_body_json(resp).await;
+    assert_eq!(
+        profiles,
+        serde_json::json!([{"id": profile_id, "name": "Café-01"}])
+    );
+
+    let req = crate::common::request::post()
+        .uri("/api/yggdrasil/api/profiles/minecraft")
+        .set_json(serde_json::json!(["Café\0-01"]))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
 }
 
 #[actix_web::test]

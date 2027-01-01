@@ -8,6 +8,7 @@ use crate::{
     setup_yggdrasil, setup_yggdrasil_with_memory_cache,
 };
 use actix_web::{HttpMessage, test};
+use aster_yggdrasil::config::yggdrasil::YGGDRASIL_PROFILE_NAME_POLICY;
 use aster_yggdrasil::services::ops::audit::AuditRequestInfo;
 use aster_yggdrasil::services::yggdrasil::session_flow;
 use aster_yggdrasil_protocol::{YggdrasilJoinReq, YggdrasilTokenReq};
@@ -125,6 +126,57 @@ fn audit_info() -> AuditRequestInfo {
         ip_address: None,
         user_agent: None,
     }
+}
+
+#[actix_web::test]
+async fn unicode_profile_names_can_join_and_be_verified() {
+    let state = setup_yggdrasil_with_memory_cache().await;
+    common::store_setting(
+        &state,
+        YGGDRASIL_PROFILE_NAME_POLICY.key(),
+        r"[A-Za-z0-9_\p{Han}]{2,16}",
+    )
+    .await;
+    let app = create_test_app!(state.clone());
+    let access = setup_admin!(app);
+    let name = "测试玩家";
+    let profile = create_profile!(app, &access, "测\u{202e}试玩\n家");
+    let _other = create_profile!(app, &access, "AnotherPlayer");
+    let login = ygg_login!(app, name, "unicode-join-client");
+
+    let req = crate::common::request::post()
+        .uri("/api/yggdrasil/sessionserver/session/minecraft/join")
+        .peer_addr("127.0.0.1:23456".parse().unwrap())
+        .set_json(serde_json::json!({
+            "accessToken": login.access_token,
+            "selectedProfile": profile,
+            "serverId": "unicode-server"
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 204);
+
+    let endpoint = "/api/yggdrasil/sessionserver/session/minecraft/hasJoined";
+    let encoded = urlencoding::encode(name);
+    let req = crate::common::request::get()
+        .uri(&format!(
+            "{endpoint}?username={encoded}%00&serverId=unicode-server"
+        ))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 400);
+
+    let req = crate::common::request::get()
+        .uri(&format!(
+            "{endpoint}?username={encoded}&serverId=unicode-server"
+        ))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_eq!(resp.status(), 200);
+    let joined: Value = test::read_body_json(resp).await;
+    assert_eq!(joined["name"], name);
+    assert_eq!(joined["id"], profile);
+    assert_default_skin_textures(&decode_textures_property(&joined), &profile, name);
 }
 
 #[actix_web::test]

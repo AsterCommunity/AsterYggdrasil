@@ -107,7 +107,7 @@ pub struct YggdrasilMeta {
     /// endpoints (privileges, profanity filter, blocklist, bans) are served.
     #[serde(rename = "feature.enable_mojang_anti_features")]
     pub feature_enable_mojang_anti_features: bool,
-    /// `feature.username_check`: the server enforces the profile name charset.
+    /// Whether authlib-injector should keep vanilla username character checks enabled.
     #[serde(rename = "feature.username_check")]
     pub feature_username_check: bool,
 }

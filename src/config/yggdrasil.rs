@@ -24,6 +24,10 @@ use crate::config::definitions::{
 use crate::config::setting_error::{SettingValueError, SettingValueProblem};
 use crate::config::site_url::{self, PUBLIC_SITE_URL};
 
+mod profile_name;
+
+pub use profile_name::ProfileNamePolicy;
+
 aster_forge_config::define_config_group! {
     /// The Yggdrasil protocol settings.
     pub group Yggdrasil: ConfigGroup<Product>;
@@ -42,6 +46,12 @@ aster_forge_config::define_config_group! {
         .i18n("settings_item_yggdrasil_allow_profile_name_login_label", "settings_item_yggdrasil_allow_profile_name_login_desc")
         .in_category(CONFIG_CATEGORY_YGGDRASIL_AUTH)
         .described("Allow launcher login using Minecraft profile names");
+    /// Profile name validation rule shared by profile writes, lookups, and
+    /// authlib-injector's `feature.username_check`.
+    pub const YGGDRASIL_PROFILE_NAME_POLICY: ProfileNamePolicy = ("yggdrasil_profile_name_policy", ProfileNamePolicy::default)
+        .i18n("settings_item_yggdrasil_profile_name_policy_label", "settings_item_yggdrasil_profile_name_policy_desc")
+        .in_category(CONFIG_CATEGORY_YGGDRASIL_AUTH)
+        .described("Full-match regular expression for player names and authlib-injector username checks");
     /// Allow Minecraft profiles to upload skin textures.
     pub const YGGDRASIL_ALLOW_SKIN_UPLOAD: Switch = ("yggdrasil_allow_skin_upload", || Switch::from(true))
         .i18n("settings_item_yggdrasil_allow_skin_upload_label", "settings_item_yggdrasil_allow_skin_upload_desc")
@@ -174,6 +184,9 @@ pub struct RuntimeYggdrasilPolicy {
     pub implementation_name: String,
     /// Whether launcher login by profile name is allowed.
     pub allow_profile_name_login: bool,
+    /// Profile name validation rule used by every profile endpoint and
+    /// authlib-injector metadata.
+    pub profile_name_policy: ProfileNamePolicy,
     /// Whether skin uploads are accepted.
     pub allow_skin_upload: bool,
     /// Whether cape uploads are accepted.
@@ -247,6 +260,7 @@ impl RuntimeYggdrasilPolicy {
             server_name: YGGDRASIL_SERVER_NAME.read(values)?,
             implementation_name: YGGDRASIL_IMPLEMENTATION_NAME.read(values)?,
             allow_profile_name_login: YGGDRASIL_ALLOW_PROFILE_NAME_LOGIN.read(values)?.get(),
+            profile_name_policy: YGGDRASIL_PROFILE_NAME_POLICY.read(values)?,
             allow_skin_upload: YGGDRASIL_ALLOW_SKIN_UPLOAD.read(values)?.get(),
             allow_cape_upload: YGGDRASIL_ALLOW_CAPE_UPLOAD.read(values)?.get(),
             enable_profile_key: YGGDRASIL_ENABLE_PROFILE_KEY.read(values)?.get(),

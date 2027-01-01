@@ -13,6 +13,7 @@ description: "运行时配置的 yggdrasil 组：协议策略、上传开关、t
 yggdrasil_server_name
 yggdrasil_implementation_name
 yggdrasil_allow_profile_name_login
+yggdrasil_profile_name_policy
 yggdrasil_allow_skin_upload
 yggdrasil_allow_cape_upload
 yggdrasil_enable_profile_key
@@ -33,6 +34,7 @@ yggdrasil_signature_private_key
 | `yggdrasil_server_name` | `AsterYggdrasil` | authlib-injector metadata 中的服务器名 |
 | `yggdrasil_implementation_name` | `AsterYggdrasil` | authlib-injector metadata 中的 implementationName（`implementationVersion` 固定 `1.0.0`，不代表部署版本） |
 | `yggdrasil_allow_profile_name_login` | `true` | 允许用 Minecraft 档案名登录启动器 |
+| `yggdrasil_profile_name_policy` | `[A-Za-z0-9_]{3,16}` | 玩家名匹配规则（Rust 正则，自动全名匹配），同时决定 metadata 的 `meta.feature.username_check`，见下文[玩家名规则](#玩家名规则) |
 | `yggdrasil_allow_skin_upload` | `true` | 允许档案上传皮肤 |
 | `yggdrasil_allow_cape_upload` | `true` | 允许档案上传披风 |
 | `yggdrasil_enable_profile_key` | `true` | 暴露 authlib-injector profile key 支持并提供玩家证书端点 |
@@ -48,6 +50,16 @@ yggdrasil_signature_private_key
 | `yggdrasil_signature_private_key` | 空（密封存储） | 签名材质用的 RSA 私钥（PEM），只走轮换 action，见下文[签名密钥](#签名密钥) |
 
 签名密钥对（`yggdrasil_signature_private_key`、`yggdrasil_signature_public_key`）不能通过普通配置更新接口直接写入。管理员应使用 Yggdrasil 配置 action 轮换签名 key；轮换会同时更新 public/private key 的 runtime snapshot，并通过 Forge config sync 发布 reload hint。
+
+## 玩家名规则
+
+在管理后台的 Yggdrasil 设置中，填写匹配完整玩家名的 [Rust 正则表达式](https://docs.rs/regex/latest/regex/#syntax)。默认值为 `[A-Za-z0-9_]{3,16}`。要同时允许汉字，可改为 `[A-Za-z0-9_\p{Han}]{2,16}`。
+
+表达式须非空，最多 1024 字节，编译后的 NFA 上限为 1 MiB。保存时，服务器会检查所有现有玩家名。如果有名字不符合新规则，先给这些档案改名，再保存规则。
+
+创建或改名时，服务器会清除控制字符、格式字符、行分隔符和段落分隔符，再做 NFC 归一化、校验和查重。玩家名须占 1–16 个 UTF-16 码元，且不能包含空白或 `§`。
+
+正则的字符范围完全落在 `[A-Za-z0-9_]` 内时，`meta.feature.username_check` 为 `true`。允许汉字、连字符等其他字符时，该值为 `false`。更改规则后，请让启动器重新获取元数据。
 
 ## public base URL
 

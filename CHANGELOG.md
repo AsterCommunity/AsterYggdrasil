@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Player names** — Administrators can set `yggdrasil_profile_name_policy` to a full-name regex. The default is `[A-Za-z0-9_]{3,16}`. The server normalizes names before saving them and derives authlib-injector’s username check from the allowed characters. (#325)
+
 ## [v0.1.0-beta.6] - 2026-12-30
 
 ### Added

@@ -1,7 +1,7 @@
 {
 	"minecraft_profile_delete_forbidden": "当前玩家身份不能删除",
 	"minecraft_profile_limit_exceeded": "玩家身份数量已达上限",
-	"minecraft_profile_name_invalid": "玩家名需为 3-16 位字母、数字或下划线",
+	"minecraft_profile_name_invalid": "玩家名不符合本站的命名规则，请换一个名字",
 	"minecraft_profile_name_taken": "玩家名已被占用",
 	"minecraft_profile_not_found": "玩家身份不存在",
 	"minecraft_profile_uuid_invalid": "玩家身份 UUID 无效"

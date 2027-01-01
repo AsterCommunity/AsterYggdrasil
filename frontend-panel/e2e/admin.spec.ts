@@ -6,6 +6,8 @@ import {
 	apiGet,
 	apiPut,
 	apiSession,
+	createMinecraftProfileViaApi,
+	csrfHeaders,
 	deleteUserViaApi,
 	expectOk,
 	findUserByUsername,
@@ -193,6 +195,54 @@ test.describe("admin console", () => {
 				await apiPut(admin, configUrl, { value: original });
 			}
 			await admin.dispose();
+		}
+	});
+
+	test("saves a player name regex and displays the normalized Chinese name", async ({
+		page,
+	}) => {
+		const configUrl = "/api/v1/admin/config/yggdrasil_profile_name_policy";
+		const original = expectOk<{ value: string }>(
+			await apiGet(page.request, configUrl),
+		).value;
+		const pattern = String.raw`[A-Za-z0-9_\p{Han}]{2,16}`;
+		let profileId: string | undefined;
+		try {
+			await page.goto("/app/admin/settings/yggdrasil");
+			const input = page.getByLabel("Player name regex", { exact: true });
+			await expect(input).toHaveValue(original);
+			await input.fill(pattern);
+			await page
+				.getByTestId("settings-save-bar")
+				.getByRole("button", { name: "Save changes" })
+				.click();
+			await expect
+				.poll(
+					async () =>
+						expectOk<{ value: string }>(await apiGet(page.request, configUrl))
+							.value,
+				)
+				.toBe(pattern);
+			const profile = await createMinecraftProfileViaApi(
+				page.request,
+				"测试\u200b玩家",
+			);
+			profileId = profile.id;
+			await page.goto("/app/account/profiles");
+			await expect(
+				page.getByTestId(`profile-card-${profile.id}`),
+			).toContainText("测试玩家");
+		} finally {
+			if (profileId) {
+				const deleted = await page.request.delete(
+					`/api/v1/me/minecraft-profiles/${profileId}`,
+					{
+						headers: await csrfHeaders(page.request),
+					},
+				);
+				expect(deleted.status()).toBe(204);
+			}
+			expectOk(await apiPut(page.request, configUrl, { value: original }));
 		}
 	});
 

@@ -24,9 +24,7 @@ pub fn metadata<S: RuntimeConfigRuntimeState>(state: &S) -> YggdrasilMetaResp {
             feature_non_email_login: policy.allow_profile_name_login,
             feature_enable_profile_key: policy.enable_profile_key,
             feature_enable_mojang_anti_features: policy.enable_mojang_anti_features,
-            // TODO(profile-name-policy): drive this from the effective profile
-            // name rule when custom profile name validation is supported.
-            feature_username_check: true,
+            feature_username_check: policy.profile_name_policy.requires_username_check(),
         },
         skin_domains: policy.skin_domains.clone(),
         signature_publickey,

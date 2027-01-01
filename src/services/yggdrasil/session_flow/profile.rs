@@ -1,7 +1,10 @@
 use crate::api::error_code::AsterErrorCode;
+use crate::config::yggdrasil::{ProfileNamePolicy, YGGDRASIL_PROFILE_NAME_POLICY};
 use crate::db::repository::{minecraft_profile_repo, yggdrasil_session_repo};
 use crate::errors::{AsterError, Result};
-use crate::runtime::{CacheRuntimeState, DatabaseRuntimeState, TextureStorageRuntimeState};
+use crate::runtime::{
+    CacheRuntimeState, DatabaseRuntimeState, RuntimeConfigRuntimeState, TextureStorageRuntimeState,
+};
 use crate::services::commit_effects::CommitEffects;
 use crate::services::user::ResourceWriter;
 use crate::services::{texture, user};
@@ -9,9 +12,7 @@ use aster_forge_db::clock::WaitBound;
 use aster_forge_db::transaction::{InTransaction, with_transaction_effects};
 use aster_yggdrasil_model::entities::minecraft_profile;
 use aster_yggdrasil_model::types::permission::capability;
-use aster_yggdrasil_protocol::{
-    MINECRAFT_PROFILE_NAME_INVALID_MESSAGE, YggdrasilProfile, minecraft_profile_name_is_valid,
-};
+use aster_yggdrasil_protocol::YggdrasilProfile;
 use serde::Serialize;
 
 /// Outcome of deleting a Minecraft profile: the profile snapshot plus the
@@ -77,6 +78,7 @@ async fn map_profile_name_conflict<S>(
     error: AsterError,
     name: &str,
     profile_id: Option<i64>,
+    policy: &ProfileNamePolicy,
 ) -> AsterError
 where
     S: DatabaseRuntimeState,
@@ -84,10 +86,41 @@ where
     if error.database_error_kind() != Some(aster_forge_db::DatabaseErrorKind::UniqueConstraint) {
         return error;
     }
-    match minecraft_profile_repo::find_by_name(state.writer_db(), name).await {
+    match minecraft_profile_repo::find_by_name(state.writer_db(), name, policy).await {
         Ok(Some(existing)) if Some(existing.id) != profile_id => profile_name_taken_error(),
         _ => error,
     }
+}
+
+fn invalid_profile_name(policy: &ProfileNamePolicy) -> AsterError {
+    AsterError::validation_error_code(
+        AsterErrorCode::MinecraftProfileNameInvalid,
+        policy.invalid_message(),
+    )
+}
+
+/// Serialize writes with the admin compatibility scan. A stale node checks
+/// the committed rule if another node changed it before the lock was granted.
+async fn check_name_under_lock(
+    state: &impl RuntimeConfigRuntimeState,
+    txn: &impl InTransaction,
+    policy: &ProfileNamePolicy,
+    name: &str,
+) -> Result<()> {
+    let stored = state
+        .system_config()
+        .lock_key_in(txn, YGGDRASIL_PROFILE_NAME_POLICY.key())
+        .await?;
+    if stored.value != policy.as_str() {
+        let current = stored
+            .value
+            .parse::<ProfileNamePolicy>()
+            .map_err(|error| AsterError::config_error(error.to_string()))?;
+        if !current.is_valid(name) {
+            return Err(invalid_profile_name(&current));
+        }
+    }
+    Ok(())
 }
 
 /// Projects a profile row into the minimal Yggdrasil profile shape
@@ -112,25 +145,22 @@ pub fn profile_info(profile: &minecraft_profile::Model) -> MinecraftProfileInfo 
     }
 }
 
-/// Creates a Minecraft profile for the user: name is validated (3-16 ASCII
-/// letters/digits/underscores) and must be unique among live profiles; the
-/// UUID is a fresh random unhyphenated UUID.
+/// Creates a profile with a normalized, unique player name and a fresh random UUID.
 pub async fn create_profile<S>(
     state: &S,
     user_id: i64,
     name: &str,
 ) -> Result<minecraft_profile::Model>
 where
-    S: DatabaseRuntimeState + crate::runtime::MetricsRuntimeState,
+    S: DatabaseRuntimeState + RuntimeConfigRuntimeState + crate::runtime::MetricsRuntimeState,
 {
     tracing::debug!(user_id, name_len = name.len(), "creating minecraft profile");
     user::ban::ensure_user_not_banned(state, user_id, capability::profile::MANAGE).await?;
-    if !minecraft_profile_name_is_valid(name) {
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::MinecraftProfileNameInvalid,
-            MINECRAFT_PROFILE_NAME_INVALID_MESSAGE,
-        ));
-    }
+    let policy = &state.runtime_config().yggdrasil().profile_name_policy;
+    let normalized = policy
+        .normalize_new_name(name)
+        .ok_or_else(|| invalid_profile_name(policy))?;
+    let name = normalized.as_str();
     // Name-uniqueness check and insert share one writer transaction: the
     // unique index is the hard backstop for a concurrent collision, and it
     // surfaces as the friendly "name taken" error instead of a raw DB
@@ -145,15 +175,15 @@ where
                 .await?
                 .and_then(|owner| owner.user_group_id);
             user::group::ensure_profile_slot_in(txn, user_id, group_id).await?;
-            // No lock: the owner row above is the transaction's only lock; the reading comes
-            // after the transaction began and only dates the new row. No decision reads it:
+            check_name_under_lock(state, txn, policy, name).await?;
+            // The timestamp only dates the insert after the owner and policy locks. No decision reads it:
             // the name check is the unique index's. An insert that waits for a concurrent
             // same-name insert either fails on the index or, if that one rolls back, lands with
             // the stamp taken before the wait; nothing compares that stamp.
             let now = state
                 .clock()
                 .now_unlocked(WaitBound::RowLocksOf("a Minecraft profile transaction"))?;
-            if minecraft_profile_repo::find_by_name(txn, name)
+            if minecraft_profile_repo::find_by_name(txn, name, policy)
                 .await?
                 .is_some()
             {
@@ -178,7 +208,7 @@ where
     .await;
     let profile = match profile {
         Ok(profile) => profile,
-        Err(error) => return Err(map_profile_name_conflict(state, error, name, None).await),
+        Err(error) => return Err(map_profile_name_conflict(state, error, name, None, policy).await),
     };
     tracing::debug!(
         user_id,
@@ -304,8 +334,8 @@ pub(crate) async fn delete_profile_on(
     })
 }
 
-/// User-facing rename: checks ban status and name validity, verifies the
-/// profile belongs to the user, then delegates to [`rename_profile`]. `None`
+/// User-facing rename: checks ban status and ownership, then delegates
+/// name validation and the write to [`rename_profile`]. `None`
 /// when the UUID does not belong to this user.
 pub async fn rename_profile_for_user<S>(
     state: &S,
@@ -316,6 +346,7 @@ pub async fn rename_profile_for_user<S>(
 where
     S: CacheRuntimeState
         + DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
         + TextureStorageRuntimeState
         + crate::runtime::MetricsRuntimeState,
 {
@@ -326,12 +357,6 @@ where
         "renaming minecraft profile for user"
     );
     user::ban::ensure_user_not_banned(state, user_id, capability::profile::MANAGE).await?;
-    if !minecraft_profile_name_is_valid(new_name) {
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::MinecraftProfileNameInvalid,
-            MINECRAFT_PROFILE_NAME_INVALID_MESSAGE,
-        ));
-    }
     let Some(profile) =
         minecraft_profile_repo::find_by_uuid_for_user(state.reader_db(), uuid, user_id).await?
     else {
@@ -359,14 +384,16 @@ pub async fn rename_profile<S>(
     new_name: &str,
 ) -> Result<RenameMinecraftProfileResult>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState + TextureStorageRuntimeState,
+    S: CacheRuntimeState
+        + DatabaseRuntimeState
+        + RuntimeConfigRuntimeState
+        + TextureStorageRuntimeState,
 {
-    if !minecraft_profile_name_is_valid(new_name) {
-        return Err(AsterError::validation_error_code(
-            crate::api::error_code::AsterErrorCode::MinecraftProfileNameInvalid,
-            MINECRAFT_PROFILE_NAME_INVALID_MESSAGE,
-        ));
-    }
+    let policy = &state.runtime_config().yggdrasil().profile_name_policy;
+    let normalized = policy
+        .normalize_new_name(new_name)
+        .ok_or_else(|| invalid_profile_name(policy))?;
+    let new_name = normalized.as_str();
     if profile.name == new_name {
         tracing::debug!(
             profile_id = profile.id,
@@ -383,7 +410,7 @@ where
     // Cheap writer-side pre-check before any cache churn: a name already
     // taken by another profile fails here without evicting token cache
     // entries. The in-transaction re-check below still guards races.
-    let name_taken = minecraft_profile_repo::find_by_name(state.writer_db(), new_name)
+    let name_taken = minecraft_profile_repo::find_by_name(state.writer_db(), new_name, policy)
         .await?
         .is_some_and(|existing| existing.id != profile.id);
     if name_taken {
@@ -394,6 +421,7 @@ where
         CommitEffects::new(state),
         async |txn, effects| -> Result<_> {
             writer.ensure_in(txn, &[profile.user_id]).await?;
+            check_name_under_lock(state, txn, policy, new_name).await?;
             effects.invalidate_profile_name(&profile.name);
             effects.invalidate_profile_name(new_name);
             // The name actually being replaced is read on the locked row: a
@@ -419,7 +447,7 @@ where
             // Name-uniqueness is re-checked inside the rename transaction; the
             // unique index backstops a concurrent collision and keeps the
             // friendly name-taken error instead of a raw DB error.
-            let existing = minecraft_profile_repo::find_by_name(txn, new_name).await?;
+            let existing = minecraft_profile_repo::find_by_name(txn, new_name, policy).await?;
             if existing.is_some_and(|existing| existing.id != profile.id) {
                 tracing::debug!(
                     profile_id = profile.id,
@@ -452,7 +480,7 @@ where
     match result {
         Ok(result) => Ok(result),
         Err(error) => {
-            Err(map_profile_name_conflict(state, error, new_name, Some(profile.id)).await)
+            Err(map_profile_name_conflict(state, error, new_name, Some(profile.id), policy).await)
         }
     }
 }

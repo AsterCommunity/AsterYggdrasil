@@ -1,5 +1,7 @@
 use super::*;
-use crate::config::yggdrasil::{YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY};
+use crate::config::yggdrasil::{
+    ProfileNamePolicy, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SIGNATURE_PUBLIC_KEY,
+};
 use crate::runtime::test_support::secret_keys;
 use aster_forge_crypto::MasterKey;
 use rsa::pkcs1v15::{Signature, VerifyingKey};
@@ -11,6 +13,7 @@ fn policy_with_keys(public_key: &str, private_key: SealedSecret) -> RuntimeYggdr
         server_name: "AsterYggdrasil".to_string(),
         implementation_name: "AsterYggdrasil".to_string(),
         allow_profile_name_login: true,
+        profile_name_policy: ProfileNamePolicy::default(),
         allow_skin_upload: true,
         allow_cape_upload: true,
         enable_profile_key: true,

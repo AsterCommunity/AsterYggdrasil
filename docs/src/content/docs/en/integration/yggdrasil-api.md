@@ -57,6 +57,7 @@ Metadata includes:
 - `meta.implementationName`: implementation name, from `yggdrasil_implementation_name`, default `AsterYggdrasil`.
 - `meta.implementationVersion`: the fixed implementation identifier `1.0.0`; it does not represent the deployment version.
 - `meta.feature.non_email_login`: whether non-email login is allowed, controlled by `yggdrasil_allow_profile_name_login`.
+- `meta.feature.username_check` enables authlib-injector username checks when the [player name rule](/en/reference/config/runtime/yggdrasil/#player-name-rule) only permits characters in `[A-Za-z0-9_]`.
 - `skinDomains`: texture URL domain allowlist.
 - `signaturePublickey`: RSA public key used to verify signed profile properties.
 
@@ -101,7 +102,7 @@ GET  /api/yggdrasil/sessionserver/session/minecraft/profile/{uuid}
 POST /api/yggdrasil/api/profiles/minecraft
 ```
 
-Looks up profiles by profile name. The request body is an array of names, and the response follows the protocol shape.
+Submit an array of player names. Each name must match the site's rule. The server rejects names containing control characters.
 
 ## Texture API
 

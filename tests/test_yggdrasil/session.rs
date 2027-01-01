@@ -610,6 +610,26 @@ async fn yggdrasil_rejects_invalid_credentials_agent_client_token_and_bad_profil
             "clientToken": "reject-client",
             "selectedProfile": {
                 "id": profile,
+                "name": "bad-name"
+            }
+        }))
+        .to_request();
+    let resp = test::call_service(&app, req).await;
+    assert_ygg_error(
+        resp,
+        400,
+        "IllegalArgumentException",
+        "profile name must be 3-16 ASCII letters",
+    )
+    .await;
+
+    let req = crate::common::request::post()
+        .uri("/api/yggdrasil/authserver/refresh")
+        .set_json(serde_json::json!({
+            "accessToken": login.access_token,
+            "clientToken": "reject-client",
+            "selectedProfile": {
+                "id": profile,
                 "name": "RejectUser"
             }
         }))

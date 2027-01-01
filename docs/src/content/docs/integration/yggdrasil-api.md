@@ -57,6 +57,7 @@ metadata 包含：
 - `meta.implementationName`: 实现名称，来自 `yggdrasil_implementation_name`，默认 `AsterYggdrasil`。
 - `meta.implementationVersion`: 固定的实现标识 `1.0.0`，不代表部署版本。
 - `meta.feature.non_email_login`: 是否允许非邮箱标识登录，当前由 `yggdrasil_allow_profile_name_login` 控制。
+- [玩家名规则](/reference/config/runtime/yggdrasil/#玩家名规则)只允许 `[A-Za-z0-9_]` 内的字符时，`meta.feature.username_check` 为 `true`，authlib-injector 会保留用户名检查。
 - `skinDomains`: 材质 URL 域名白名单。
 - `signaturePublickey`: 用于验证 profile properties 签名的 RSA 公钥。
 
@@ -101,7 +102,7 @@ GET  /api/yggdrasil/sessionserver/session/minecraft/profile/{uuid}
 POST /api/yggdrasil/api/profiles/minecraft
 ```
 
-按 profile name 批量查询 profile。请求体是名称数组，响应按协议返回匹配项。
+请求体是玩家名数组。每个名字都要符合站点规则。服务器会拒绝含控制字符的名字。
 
 ## Texture API
 

@@ -13,6 +13,7 @@ Common keys:
 yggdrasil_server_name
 yggdrasil_implementation_name
 yggdrasil_allow_profile_name_login
+yggdrasil_profile_name_policy
 yggdrasil_allow_skin_upload
 yggdrasil_allow_cape_upload
 yggdrasil_enable_profile_key
@@ -33,6 +34,7 @@ yggdrasil_signature_private_key
 | `yggdrasil_server_name` | `AsterYggdrasil` | Server name in the authlib-injector metadata |
 | `yggdrasil_implementation_name` | `AsterYggdrasil` | authlib-injector metadata `implementationName` (`implementationVersion` is fixed at `1.0.0`, not the deployment version) |
 | `yggdrasil_allow_profile_name_login` | `true` | Allow signing into launchers with a Minecraft profile name |
+| `yggdrasil_profile_name_policy` | `[A-Za-z0-9_]{3,16}` | Player name matching rule (Rust regex, full-name match) that also drives metadata `meta.feature.username_check`, see [Player Name Rule](#player-name-rule) below |
 | `yggdrasil_allow_skin_upload` | `true` | Allow skin uploads on profiles |
 | `yggdrasil_allow_cape_upload` | `true` | Allow cape uploads on profiles |
 | `yggdrasil_enable_profile_key` | `true` | Expose authlib-injector profile key support and the player certificate endpoint |
@@ -48,6 +50,16 @@ yggdrasil_signature_private_key
 | `yggdrasil_signature_private_key` | empty (sealed) | RSA private key (PEM) used to sign textures; rotate action only, see [signing keys](#signing-keys) below |
 
 The signing key pair (`yggdrasil_signature_private_key`, `yggdrasil_signature_public_key`) cannot be written through the ordinary config update API. Admins rotate the signing key with the Yggdrasil config action; rotation updates both keys' runtime snapshot and publishes a reload hint through Forge config sync.
+
+## Player Name Rule
+
+In the Yggdrasil settings, enter a [Rust regular expression](https://docs.rs/regex/latest/regex/#syntax) for the entire player name. The default is `[A-Za-z0-9_]{3,16}`. To also allow Chinese characters, use `[A-Za-z0-9_\p{Han}]{2,16}`.
+
+Enter a nonempty expression of up to 1024 bytes. The compiled NFA has a 1 MiB limit. When you save, the server checks all existing names. If any would fail the new rule, rename those profiles first.
+
+On creation and rename, the server removes control and format characters and line and paragraph separators. It then normalizes the name to NFC before validation and duplicate checks. Names must fit in 1–16 UTF-16 code units and exclude whitespace and `§`.
+
+When the expression only allows characters within `[A-Za-z0-9_]`, `meta.feature.username_check` is `true`. Allowing other characters, including Chinese characters or hyphens, sets it to `false`. Have launchers fetch fresh metadata after changing the rule.
 
 ## Public base URL
 

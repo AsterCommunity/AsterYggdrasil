@@ -2,7 +2,7 @@
 
 use super::yggdrasil_error_response;
 use crate::runtime::AppState;
-use crate::services::yggdrasil::session_flow::{self, YggdrasilError, YggdrasilErrorKind};
+use crate::services::yggdrasil::session_flow;
 use actix_web::{HttpResponse, web};
 #[cfg(all(debug_assertions, feature = "openapi"))]
 use aster_yggdrasil_protocol::YggdrasilErrorBody;
@@ -29,13 +29,6 @@ pub async fn profiles_by_names(
         requested_count = body.len(),
         "received yggdrasil profiles by names request"
     );
-    if body
-        .iter()
-        .any(|name| crate::api::dto::validation::validate_minecraft_profile_name(name).is_err())
-    {
-        tracing::debug!("yggdrasil profiles by names request validation failed");
-        return yggdrasil_error_response(YggdrasilError::new(YggdrasilErrorKind::BadRequest));
-    }
     match session_flow::profiles_by_names(state.get_ref(), &body).await {
         Ok(response) => HttpResponse::Ok().json(response),
         Err(error) => yggdrasil_error_response(error),
@@ -67,10 +60,6 @@ pub async fn profile_by_name(state: web::Data<AppState>, path: web::Path<String>
         profile_name_len = name.len(),
         "received yggdrasil profile by name request"
     );
-    if crate::api::dto::validation::validate_minecraft_profile_name(&name).is_err() {
-        tracing::debug!("yggdrasil profile by name request validation failed");
-        return yggdrasil_error_response(YggdrasilError::new(YggdrasilErrorKind::BadRequest));
-    }
     match session_flow::profiles_by_names(state.get_ref(), &[name]).await {
         Ok(summaries) => match summaries.into_iter().next() {
             Some(profile) => HttpResponse::Ok().json(profile),

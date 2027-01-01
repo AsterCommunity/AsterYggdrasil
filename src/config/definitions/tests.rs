@@ -23,8 +23,9 @@ use crate::config::texture_preview::{
     TEXTURE_PREVIEW_BACKGROUND, TEXTURE_PREVIEW_ENGINE,
 };
 use crate::config::yggdrasil::{
-    YGGDRASIL_IMPLEMENTATION_NAME, YGGDRASIL_MAX_TEXTURE_PIXELS, YGGDRASIL_PUBLIC_BASE_URL,
-    YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SKIN_DOMAINS, YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
+    YGGDRASIL_IMPLEMENTATION_NAME, YGGDRASIL_MAX_TEXTURE_PIXELS, YGGDRASIL_PROFILE_NAME_POLICY,
+    YGGDRASIL_PUBLIC_BASE_URL, YGGDRASIL_SIGNATURE_PRIVATE_KEY, YGGDRASIL_SKIN_DOMAINS,
+    YGGDRASIL_TEXTURE_PUBLIC_BASE_URL,
 };
 
 #[test]
@@ -45,11 +46,12 @@ fn deprecated_keys_are_not_registered() {
 
 /// The registry still declares every key earlier releases stored (MANIFEST §13 lists 106
 /// rows), so each stored row stays readable under its key; the address-in-use and the
-/// sign-in-method-added mails add two each, the implementation-name setting adds one, and the
-/// retired cookie switch (`auth_cookie_secure`, now deleted at startup) goes.
+/// sign-in-method-added mails add two each, the implementation-name and profile-name-policy
+/// settings add one each, and the retired cookie switch (`auth_cookie_secure`, now deleted at
+/// startup) goes.
 #[test]
 fn every_earlier_key_is_still_declared() {
-    assert_eq!(CONFIG_REGISTRY.definitions().len(), 111);
+    assert_eq!(CONFIG_REGISTRY.definitions().len(), 112);
     for key in [
         "public_site_url",
         "branding_title",
@@ -72,6 +74,7 @@ fn every_earlier_key_is_still_declared() {
         "mail_outbox_dispatch_interval_secs",
         "yggdrasil_signature_private_key",
         "yggdrasil_signature_public_key",
+        "yggdrasil_profile_name_policy",
     ] {
         assert!(CONFIG_REGISTRY.contains_key(key), "{key}");
     }
@@ -110,6 +113,7 @@ fn the_seeded_defaults_keep_their_stored_form() {
         (TEXTURE_PREVIEW_3D_CENTER_Y.key(), "0.56"),
         (YGGDRASIL_MAX_TEXTURE_PIXELS.key(), "16777216"),
         (YGGDRASIL_IMPLEMENTATION_NAME.key(), "AsterYggdrasil"),
+        (YGGDRASIL_PROFILE_NAME_POLICY.key(), "[A-Za-z0-9_]{3,16}"),
     ] {
         assert_eq!(by_key[key], stored, "{key}");
     }
@@ -152,6 +156,7 @@ fn the_product_setting_types_round_trip() {
     );
     assert_setting_round_trips(&AUTH_CAPTCHA_PRESET, &["readable", "hardened"]);
     assert_setting_round_trips(&AUDIT_LOG_RECORDED_ACTIONS, &[r#"["config_update"]"#]);
+    assert_setting_round_trips(&YGGDRASIL_PROFILE_NAME_POLICY, &[r"^[A-Z_\p{Han}]{2,16}$"]);
     assert_setting_round_trips(&YGGDRASIL_SKIN_DOMAINS, &[r#"["example.com"]"#]);
     assert_setting_round_trips(
         &YGGDRASIL_PUBLIC_BASE_URL,

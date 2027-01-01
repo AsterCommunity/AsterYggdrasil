@@ -314,11 +314,8 @@ pub struct UpdateUserGroupReq {
 pub struct AdminMinecraftProfileListQuery {
     /// Optional filter restricting results to profiles owned by this user.
     pub user_id: Option<i64>,
-    /// Optional profile name filter, ignoring letter case (as player names compare); must be a
-    /// valid profile name.
-    #[validate(custom(
-        function = "crate::api::dto::validation::validate_optional_minecraft_profile_name"
-    ))]
+    /// Optional profile name filter, ignoring letter case under the effective
+    /// profile name policy.
     pub name: Option<String>,
     /// Optional exact profile UUID filter; 32-character unsigned hexadecimal.
     #[validate(custom(

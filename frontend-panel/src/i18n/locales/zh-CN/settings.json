@@ -330,6 +330,8 @@
 	"settings_item_yggdrasil_implementation_name_desc": "通过 authlib-injector metadata 的 implementationName 暴露给启动器的实现名称，默认 AsterYggdrasil；implementationVersion 固定为 1.0.0，不代表部署版本",
 	"settings_item_yggdrasil_allow_profile_name_login_label": "玩家名登录",
 	"settings_item_yggdrasil_allow_profile_name_login_desc": "允许启动器使用 Minecraft 玩家名登录",
+	"settings_item_yggdrasil_profile_name_policy_label": "玩家名正则表达式",
+	"settings_item_yggdrasil_profile_name_policy_desc": "用 Rust 正则匹配完整玩家名。默认 [A-Za-z0-9_]{3,16}。允许中文可用 [A-Za-z0-9_\\p{Han}]{2,16}。超出原版字符范围时自动关闭客户端字符检查。新规则须兼容现有玩家名。",
 	"settings_item_yggdrasil_allow_skin_upload_label": "皮肤上传",
 	"settings_item_yggdrasil_allow_skin_upload_desc": "允许启动器协议端为 Minecraft 玩家身份上传皮肤材质",
 	"settings_item_yggdrasil_allow_cape_upload_label": "披风上传",

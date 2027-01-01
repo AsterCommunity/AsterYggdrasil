@@ -46,7 +46,7 @@ pub async fn profiles_by_names<S>(
     names: &[String],
 ) -> std::result::Result<Vec<YggdrasilProfile>, YggdrasilError>
 where
-    S: CacheRuntimeState + DatabaseRuntimeState,
+    S: CacheRuntimeState + DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
     tracing::debug!(
         requested_count = names.len(),
@@ -61,11 +61,17 @@ where
             YggdrasilErrorKind::TooManyProfilesRequested,
         ));
     }
+    let policy = &state.runtime_config().yggdrasil().profile_name_policy;
+    if names.iter().any(|name| !policy.is_valid(name)) {
+        return Err(YggdrasilError::new(YggdrasilErrorKind::BadRequest));
+    }
 
     let mut summaries = Vec::new();
     let mut missed_names = Vec::new();
     for name in names {
-        if let Some(profile) = cache::get_profile_name_summary(state, name).await {
+        if let Some(profile) = cache::get_profile_name_summary(state, name).await
+            && policy.is_valid(&profile.name)
+        {
             tracing::debug!(
                 name_len = name.len(),
                 "yggdrasil profile name summary cache hit"
@@ -85,7 +91,7 @@ where
         return Ok(summaries);
     }
 
-    let profiles = minecraft_profile_repo::list_by_names(state.reader_db(), &missed_names)
+    let profiles = minecraft_profile_repo::list_by_names(state.reader_db(), &missed_names, policy)
         .await
         .map_err(YggdrasilError::from)?;
     for profile in profiles.iter().map(profile_summary) {

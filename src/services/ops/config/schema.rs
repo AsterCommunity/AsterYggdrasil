@@ -200,4 +200,16 @@ mod tests {
             assert_eq!(option.group, "texture_preview");
         }
     }
+
+    #[test]
+    fn profile_name_policy_accepts_a_free_form_pattern() {
+        use crate::config::yggdrasil::YGGDRASIL_PROFILE_NAME_POLICY;
+        let item = get_schema()
+            .into_iter()
+            .find(|item| item.key == YGGDRASIL_PROFILE_NAME_POLICY.key())
+            .expect("profile name policy config should be in schema");
+
+        assert_eq!(item.value_type, ConfigValueType::String);
+        assert!(item.options.is_empty());
+    }
 }

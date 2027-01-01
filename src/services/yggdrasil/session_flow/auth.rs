@@ -214,7 +214,14 @@ where
     // it and answering nothing the launcher can use.
     let client_token = session.client_token(&state.config().secrets.keys())?;
     let user_id = session.user_id();
+    let policy = state.runtime_config().yggdrasil();
     let selected_profile_id = if let Some(selected) = body.selected_profile.as_ref() {
+        if !policy.profile_name_policy.is_valid(&selected.name) {
+            return Err(YggdrasilError::with_detail(
+                YggdrasilErrorKind::BadRequest,
+                policy.profile_name_policy.invalid_message(),
+            ));
+        }
         if session.selected_profile_id().is_some() {
             return Err(YggdrasilError::new(
                 YggdrasilErrorKind::AccessTokenAlreadyHasProfile,
@@ -234,7 +241,6 @@ where
         session.selected_profile_id()
     };
 
-    let policy = state.runtime_config().yggdrasil();
     let Some(access_token) = token::rotate(
         state,
         &session,

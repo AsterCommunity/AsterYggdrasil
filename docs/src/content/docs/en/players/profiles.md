@@ -25,6 +25,8 @@ This does not conflict with direct Yggdrasil upload: direct upload writes the pr
 
 ## Name Rules
 
+By default, player names contain 3–16 ASCII letters, digits or underscores. A site administrator can [change the rule](/en/reference/config/runtime/yggdrasil/#player-name-rule) to allow other characters, including Chinese. When creating or renaming a profile, the server removes control and formatting characters and normalizes the name to Unicode NFC before checking for duplicates.
+
 Renaming happens on the same `Player identities` page: select a profile, click `Rename`, and enter the new name. The server keeps the original profile UUID, texture bindings, and audit trail; Yggdrasil tokens bound to that profile are marked temporarily invalid, and the launcher refreshes to receive a new token with the new name.
 
 :::caution[Never edit the database directly]
