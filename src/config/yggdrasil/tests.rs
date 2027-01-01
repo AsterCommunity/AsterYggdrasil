@@ -20,7 +20,7 @@ fn the_policy_has_the_declared_defaults() {
         DEFAULT_YGGDRASIL_IMPLEMENTATION_NAME
     );
     assert!(policy.allow_profile_name_login && policy.allow_skin_upload);
-    assert_eq!(policy.profile_name_policy, ProfileNamePolicy::Minecraft);
+    assert_eq!(policy.profile_name_policy.as_str(), "[A-Za-z0-9_]{3,16}");
     assert!(policy.profile_name_policy.requires_username_check());
     assert_eq!(
         policy.max_texture_pixels,
@@ -157,14 +157,67 @@ fn the_token_budget_is_positive() {
 
 #[test]
 fn profile_name_policy_drives_validation_and_username_check() {
-    let policy = RuntimeYggdrasilPolicy::build(&snapshot(&[(
-        YGGDRASIL_PROFILE_NAME_POLICY.key(),
-        "unicode",
-    )]))
-    .unwrap();
-    assert_eq!(policy.profile_name_policy, ProfileNamePolicy::Unicode);
-    assert!(policy.profile_name_policy.is_valid("中文名"));
-    assert!(!policy.profile_name_policy.requires_username_check());
-    assert!("ascii".parse::<ProfileNamePolicy>().is_ok());
-    assert!("invalid".parse::<ProfileNamePolicy>().is_err());
+    for (pattern, accepted, rejected, username_check) in [
+        (r"^[a-zA-Z0-9_]{3,16}$", "Test_1", "中文名", true),
+        (r"[A-Z]{3}|[a-z]{4}", "abcd", "XabcdY", true),
+        (r"(?-u:\w+)", "Ab_c", "Éva", true),
+        (r"[a-z\p{Han}]{2,16}", "测试玩家", "123", false),
+        (r"(?:Alpha|J\x{F6}rg)", "Jörg", "Jorg", false),
+        (r"[a-zA-Z0-9_-]+", "MC-1", "MC.1", false),
+        (r"\w+", "Éva", "a-b", false),
+        (r"(?i)k[a-z]+", "Kate", "K_1", false),
+        (r"(?s).*", "测试玩家", "A\u{202e}B", false),
+    ] {
+        let policy = RuntimeYggdrasilPolicy::build(&snapshot(&[(
+            YGGDRASIL_PROFILE_NAME_POLICY.key(),
+            pattern,
+        )]))
+        .unwrap();
+        let rule = policy.profile_name_policy;
+        assert_eq!(rule.as_str(), pattern);
+        assert!(rule.is_valid(accepted), "{pattern}");
+        assert!(!rule.is_valid(rejected), "{pattern}");
+        assert_eq!(rule.requires_username_check(), username_check, "{pattern}");
+    }
+}
+
+#[test]
+fn profile_name_policy_rejects_invalid_or_excessive_patterns_without_echoing_input() {
+    for invalid in [
+        "",
+        "  ",
+        "[private-test",
+        "x\ny",
+        "a{99999999}",
+        &"a".repeat(1025),
+    ] {
+        let error = invalid.parse::<ProfileNamePolicy>().unwrap_err();
+        assert_eq!(error.setting(), YGGDRASIL_PROFILE_NAME_POLICY.key());
+        assert!(!format!("{error:?} {error}").contains("private-test"));
+    }
+}
+
+#[test]
+fn profile_name_policy_cleans_writes_but_never_maps_control_input_to_a_player() {
+    let rule = "(?s).*".parse::<ProfileNamePolicy>().unwrap();
+    let raw = "\u{feff}Cafe\u{301}\n\t\u{202e}\u{200b}\u{85}\0";
+    assert_eq!(rule.normalize_new_name(raw).as_deref(), Some("Café"));
+    assert!(rule.is_valid("Café"));
+    assert!(!rule.is_valid(raw));
+    assert!(!rule.is_valid(""));
+    assert!(!rule.is_valid("A B"));
+    assert!(!rule.is_valid(&"猫".repeat(17)));
+    assert!(rule.normalize_new_name(&"猫".repeat(17)).is_none());
+    assert!(rule.normalize_new_name("\n\u{200b}").is_none());
+    let vanilla = ProfileNamePolicy::default();
+    assert!(!vanilla.is_valid("Kate"));
+    assert!(vanilla.normalize_new_name("Kate").is_none());
+    assert_eq!(
+        vanilla.normalize_new_name("Ka\u{200b}te").as_deref(),
+        Some("Kate")
+    );
+    let decomposed = "e\u{301}".repeat(16);
+    let composed = "é".repeat(16);
+    assert_eq!(rule.normalize_new_name(&decomposed).unwrap(), composed);
+    assert_eq!(rule.checked_name(&decomposed).unwrap(), composed);
 }

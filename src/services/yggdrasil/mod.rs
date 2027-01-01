@@ -4,7 +4,6 @@ pub mod session_flow;
 pub mod session_forward;
 pub mod signature;
 
-pub(crate) use session_flow::ensure_profile_name_policy_compatible;
 pub use session_flow::{
     DeleteMinecraftProfileResult, LauncherSession, LauncherSignIn, MinecraftProfileInfo,
     RenameMinecraftProfileResult, YggdrasilError, YggdrasilErrorKind, authenticate, create_profile,

@@ -23,7 +23,6 @@ pub use minecraft_services::{
     minecraft_services_privileges, minecraft_services_public_keys, profile_key_certificate,
 };
 pub(crate) use profile::delete_profile_on;
-pub(crate) use profile::ensure_profile_name_policy_compatible;
 pub use profile::{
     DeleteMinecraftProfileResult, MinecraftProfileInfo, RenameMinecraftProfileResult,
     create_profile, delete_profile_as_admin, delete_profile_for_user, profile_info,
@@ -62,7 +61,7 @@ where
             YggdrasilErrorKind::TooManyProfilesRequested,
         ));
     }
-    let policy = state.runtime_config().yggdrasil().profile_name_policy;
+    let policy = &state.runtime_config().yggdrasil().profile_name_policy;
     if names.iter().any(|name| !policy.is_valid(name)) {
         return Err(YggdrasilError::new(YggdrasilErrorKind::BadRequest));
     }
@@ -70,7 +69,9 @@ where
     let mut summaries = Vec::new();
     let mut missed_names = Vec::new();
     for name in names {
-        if let Some(profile) = cache::get_profile_name_summary(state, name).await {
+        if let Some(profile) = cache::get_profile_name_summary(state, name).await
+            && policy.is_valid(&profile.name)
+        {
             tracing::debug!(
                 name_len = name.len(),
                 "yggdrasil profile name summary cache hit"
@@ -90,13 +91,9 @@ where
         return Ok(summaries);
     }
 
-    let profiles = minecraft_profile_repo::list_by_names(
-        state.reader_db(),
-        &missed_names,
-        policy.allows_non_ascii(),
-    )
-    .await
-    .map_err(YggdrasilError::from)?;
+    let profiles = minecraft_profile_repo::list_by_names(state.reader_db(), &missed_names, policy)
+        .await
+        .map_err(YggdrasilError::from)?;
     for profile in profiles.iter().map(profile_summary) {
         cache::set_profile_name_summary(state, &profile).await;
         summaries.push(profile);

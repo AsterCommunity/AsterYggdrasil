@@ -1282,6 +1282,8 @@ dependencies = [
  "parking_lot 0.13.0",
  "rand 0.10.5",
  "rand 0.8.8",
+ "regex-automata",
+ "regex-syntax",
  "reqwest",
  "ring",
  "rsa",
@@ -1380,8 +1382,10 @@ version = "0.1.0-alpha.3"
 dependencies = [
  "base64 0.23.1",
  "http 1.6.0",
+ "icu_normalizer",
  "serde",
  "serde_json",
+ "unicode-properties",
  "utoipa",
  "validator",
 ]

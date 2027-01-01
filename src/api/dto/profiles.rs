@@ -28,8 +28,8 @@ pub struct CurrentMinecraftProfileListQuery {
 #[derive(Debug, Deserialize, Validate)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct CreateMinecraftProfileReq {
-    /// Desired profile name, validated against the effective runtime policy and
-    /// unique among live profiles.
+    /// Desired player name. The server removes control characters and applies NFC
+    /// before checking the full name against the site rule and live profiles.
     pub name: String,
 }
 
@@ -38,7 +38,7 @@ pub struct CreateMinecraftProfileReq {
 #[derive(Debug, Deserialize, Validate)]
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct RenameMinecraftProfileReq {
-    /// New profile name, validated against the effective runtime policy and
-    /// unique among live profiles.
+    /// New player name. The server removes control characters and applies NFC
+    /// before checking the full name against the site rule and live profiles.
     pub name: String,
 }

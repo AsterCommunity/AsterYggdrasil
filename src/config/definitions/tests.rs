@@ -113,7 +113,7 @@ fn the_seeded_defaults_keep_their_stored_form() {
         (TEXTURE_PREVIEW_3D_CENTER_Y.key(), "0.56"),
         (YGGDRASIL_MAX_TEXTURE_PIXELS.key(), "16777216"),
         (YGGDRASIL_IMPLEMENTATION_NAME.key(), "AsterYggdrasil"),
-        (YGGDRASIL_PROFILE_NAME_POLICY.key(), "minecraft"),
+        (YGGDRASIL_PROFILE_NAME_POLICY.key(), "[A-Za-z0-9_]{3,16}"),
     ] {
         assert_eq!(by_key[key], stored, "{key}");
     }
@@ -156,6 +156,7 @@ fn the_product_setting_types_round_trip() {
     );
     assert_setting_round_trips(&AUTH_CAPTCHA_PRESET, &["readable", "hardened"]);
     assert_setting_round_trips(&AUDIT_LOG_RECORDED_ACTIONS, &[r#"["config_update"]"#]);
+    assert_setting_round_trips(&YGGDRASIL_PROFILE_NAME_POLICY, &[r"^[A-Z_\p{Han}]{2,16}$"]);
     assert_setting_round_trips(&YGGDRASIL_SKIN_DOMAINS, &[r#"["example.com"]"#]);
     assert_setting_round_trips(
         &YGGDRASIL_PUBLIC_BASE_URL,

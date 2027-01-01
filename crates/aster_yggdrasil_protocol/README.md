@@ -12,8 +12,8 @@ lifecycle persistence, and signature key management are product
 infrastructure and stay out of scope.
 
 Dependencies are limited to pure wire concerns: `serde`, `serde_json`,
-`base64`, `http`, and `validator` (plus optional feature-gated `utoipa` for
-schema generation). The `http` version matches the one re-exported by
+`base64`, `http`, `icu_normalizer`, `unicode-properties` and `validator` (plus
+optional feature-gated `utoipa` for schema generation). The `http` version matches the one re-exported by
 `actix-web`, so hosts can return `YggdrasilError::status_code()` directly.
 
 Feature flags:

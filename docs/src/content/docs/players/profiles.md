@@ -25,6 +25,8 @@ AsterYggdrasil 把 profile 单独建模，不混在用户表里，所以一个�
 
 ## 名称规则
 
+默认玩家名由 3–16 个英文字母、数字或下划线组成。站点管理员可以[调整命名规则](/reference/config/runtime/yggdrasil/#玩家名规则)，例如允许汉字。创建和改名时，系统会先清除控制字符和不可见的格式字符，再按 Unicode NFC 归一化并检查重名。
+
 改名在账号中心的 `玩家身份` 页完成：选中 profile 点 `重命名`，输入新名字。改名后服务端保留原 profile UUID、材质绑定和审计链路；已绑定该 profile 的 Yggdrasil token 会被标记为暂时失效，启动器通过 refresh 获取带有新名称的新 token。
 
 :::caution[不要直接改数据库]

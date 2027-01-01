@@ -9,8 +9,7 @@ use crate::services::auth::local::AuthUserInfo;
 use crate::services::user::ResourceWriter;
 use crate::services::user::admin as user_admin;
 use crate::services::user::profile::{
-    MinecraftProfileFilters, find_any_profile, list_profiles, list_profiles_for_user,
-    validate_profile_name_filter, validate_profile_uuid,
+    MinecraftProfileFilters, find_any_profile, list_profiles, validate_profile_uuid,
 };
 use crate::services::{ops::audit, texture, yggdrasil::session_flow};
 use actix_web::{HttpMessage, HttpRequest, HttpResponse, web};
@@ -110,7 +109,6 @@ pub async fn list_user_minecraft_profiles(
     query: web::Query<AdminMinecraftProfileListQuery>,
 ) -> Result<HttpResponse> {
     validate_request(&*query)?;
-    validate_profile_name_filter(state.get_ref(), query.name.as_deref())?;
     let user_id = path.into_inner();
     let after_id = parse_id_cursor(query.after_id, "minecraft profile")?;
     let limit = page.limit_or(50, 100);
@@ -121,7 +119,13 @@ pub async fn list_user_minecraft_profiles(
         "admin listing user minecraft profiles"
     );
     user_admin::ensure_user_exists(state.get_ref(), user_id).await?;
-    let slice = list_profiles_for_user(state.get_ref(), user_id, None, limit, after_id).await?;
+    let filters = MinecraftProfileFilters {
+        user_id: Some(user_id),
+        name: query.name.clone(),
+        uuid: query.uuid.clone(),
+        query: query.query.clone(),
+    };
+    let slice = list_profiles(state.get_ref(), filters, limit, after_id).await?;
     let profiles = slice
         .items
         .iter()

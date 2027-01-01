@@ -214,55 +214,59 @@ async fn admin_config_validates_yggdrasil_values_and_auto_covers_texture_domains
 }
 
 #[actix_web::test]
-async fn admin_config_refuses_profile_name_policy_tightening_with_unicode_profiles() {
+async fn admin_profile_name_policy_checks_every_rule_before_it_takes_effect() {
     let state = common::setup().await;
     let app = create_test_app!(state.clone());
     let token = setup_admin!(app);
-
-    let req = crate::common::request::put()
-        .uri(&format!(
-            "/api/v1/admin/config/{}",
-            YGGDRASIL_PROFILE_NAME_POLICY.key()
-        ))
-        .insert_header(common::bearer_header(&token))
-        .set_json(serde_json::json!({ "value": "unicode" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
+    let key = YGGDRASIL_PROFILE_NAME_POLICY.key();
+    let change = |pattern: &str| {
+        crate::common::request::put()
+            .uri(&format!("/api/v1/admin/config/{key}"))
+            .insert_header(common::bearer_header(&token))
+            .set_json(serde_json::json!({ "value": pattern }))
+            .to_request()
+    };
+    let pattern = r"[A-Za-z0-9_\p{Han}]{2,16}";
+    let resp = test::call_service(&app, change(pattern)).await;
     assert_eq!(resp.status(), 200);
-
-    let req = crate::common::request::post()
-        .uri("/api/v1/me/minecraft-profiles")
-        .insert_header(common::bearer_header(&token))
-        .set_json(serde_json::json!({ "name": "中文名" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
+    let updated: Value = test::read_body_json(resp).await;
+    assert_eq!(updated["data"]["config"]["value"], pattern);
+    for name in ["测试玩家一", "Owner1"] {
+        let req = crate::common::request::post()
+            .uri("/api/v1/me/minecraft-profiles")
+            .insert_header(common::bearer_header(&token))
+            .set_json(serde_json::json!({ "name": name }))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+    }
+    for rejected in ["[bad-pattern", "[A-Za-z0-9_]{3,16}", r"[\p{Han}a-zA-Z]+"] {
+        let resp = test::call_service(&app, change(rejected)).await;
+        assert_eq!(resp.status(), 400);
+        let body: Value = test::read_body_json(resp).await;
+        assert_eq!(body["code"], "config.validation_failed");
+        assert!(!body["msg"].as_str().unwrap().contains(rejected));
+        assert_eq!(
+            state
+                .runtime_config()
+                .yggdrasil()
+                .profile_name_policy
+                .as_str(),
+            pattern
+        );
+        assert_eq!(
+            state
+                .system_config()
+                .find(key)
+                .await
+                .unwrap()
+                .unwrap()
+                .value,
+            pattern
+        );
+    }
+    let resp = test::call_service(&app, change(r"[\p{L}0-9]{5,10}")).await;
     assert_eq!(resp.status(), 200);
-
-    let req = crate::common::request::put()
-        .uri(&format!(
-            "/api/v1/admin/config/{}",
-            YGGDRASIL_PROFILE_NAME_POLICY.key()
-        ))
-        .insert_header(common::bearer_header(&token))
-        .set_json(serde_json::json!({ "value": "minecraft" }))
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 400);
-    let body: Value = test::read_body_json(resp).await;
-    assert_eq!(body["code"], "config.validation_failed");
-    assert!(
-        body["msg"]
-            .as_str()
-            .is_some_and(|message| message.contains("rename them first"))
-    );
-    assert_eq!(
-        state
-            .runtime_config()
-            .yggdrasil()
-            .profile_name_policy
-            .as_str(),
-        "unicode"
-    );
 }
 
 #[actix_web::test]

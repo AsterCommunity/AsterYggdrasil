@@ -22,8 +22,10 @@ openapi = ["dep:utoipa"]
 [dependencies]
 base64 = { workspace = true }
 http = { workspace = true }
+icu_normalizer = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+unicode-properties = { workspace = true }
 validator = { workspace = true }
 utoipa = { workspace = true, optional = true }
 

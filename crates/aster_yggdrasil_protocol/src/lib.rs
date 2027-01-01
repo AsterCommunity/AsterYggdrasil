@@ -58,7 +58,4 @@ pub use textures::{
     TexturesPropertyValue, TexturesPropertyValueItem, TexturesPropertyValueMetadata,
     encode_textures_property_value,
 };
-pub use validation::{
-    MINECRAFT_PROFILE_NAME_INVALID_MESSAGE, PROFILE_NAME_INVALID_MESSAGE,
-    minecraft_profile_name_is_valid, profile_name_is_valid,
-};
+pub use validation::{MINECRAFT_PROFILE_NAME_INVALID_MESSAGE, minecraft_profile_name_is_valid};

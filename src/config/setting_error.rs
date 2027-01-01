@@ -106,4 +106,9 @@ pub enum SettingValueProblem {
         /// The switch that is on.
         switch: &'static str,
     },
+    /// The player name expression must compile within the configured resource limits.
+    #[error(
+        "must be a nonempty Rust regular expression of at most 1024 bytes that compiles within 1 MiB"
+    )]
+    InvalidProfileNamePattern,
 }

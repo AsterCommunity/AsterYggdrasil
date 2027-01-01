@@ -19,5 +19,5 @@ pub use info::{
 };
 pub use minecraft::{
     MinecraftProfileFilters, count_profiles_for_users, find_any_profile, find_owned_profile,
-    list_profiles, list_profiles_for_user, validate_profile_name_filter, validate_profile_uuid,
+    list_profiles, list_profiles_for_user, validate_profile_uuid,
 };

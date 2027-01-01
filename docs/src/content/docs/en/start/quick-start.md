@@ -99,7 +99,7 @@ ALI-capable launchers can take just the site address and discover the real Yggdr
 
 Sign in with the admin account and open the `Player identities` page in the account center to create a profile. The profile is the identity launchers and servers actually see: player name, UUID and texture properties all live on it.
 
-Naming a character takes no admin action — type a name on the page (3–16 ASCII letters, digits or `_`) and it exists.
+Enter a name to create the profile. The default allows 3–16 ASCII letters, digits or underscores. Administrators can [change the naming rule](/en/reference/config/runtime/yggdrasil/#player-name-rule).
 
 The name can change later: a rename keeps the UUID, the texture bindings and the audit trail, and bound launcher tokens are temporarily invalidated so launchers pick up the new name after re-login. One line you should not cross: **never edit the database directly** — launcher caches, allowlists and the audit trail all reference that name, and bypassing the API leaves them out of sync.
 

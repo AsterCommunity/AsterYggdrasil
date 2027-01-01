@@ -124,23 +124,22 @@ async fn yggdrasil_metadata_username_check_follows_profile_name_policy() {
     let metadata: Value = test::read_body_json(resp).await;
     assert_eq!(metadata["meta"]["feature.username_check"], true);
 
-    common::store_setting(&state, YGGDRASIL_PROFILE_NAME_POLICY.key(), "unicode").await;
-    let req = crate::common::request::get()
-        .uri("/api/yggdrasil/")
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let metadata: Value = test::read_body_json(resp).await;
-    assert_eq!(metadata["meta"]["feature.username_check"], false);
-
-    common::store_setting(&state, YGGDRASIL_PROFILE_NAME_POLICY.key(), "minecraft").await;
-    let req = crate::common::request::get()
-        .uri("/api/yggdrasil/")
-        .to_request();
-    let resp = test::call_service(&app, req).await;
-    assert_eq!(resp.status(), 200);
-    let metadata: Value = test::read_body_json(resp).await;
-    assert_eq!(metadata["meta"]["feature.username_check"], true);
+    for (pattern, expected) in [
+        (r"^[a-zA-Z0-9_\p{Han}]{2,16}$", false),
+        (r"[a-z]{3,8}|J\x{f6}rg", false),
+        (r"(?:MC_)?[A-Z][a-z0-9]{2,7}", true),
+    ] {
+        common::store_setting(&state, YGGDRASIL_PROFILE_NAME_POLICY.key(), pattern).await;
+        let req = crate::common::request::get()
+            .uri("/api/yggdrasil/")
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 200);
+        let changed: Value = test::read_body_json(resp).await;
+        let mut expected_metadata = metadata.clone();
+        expected_metadata["meta"]["feature.username_check"] = Value::Bool(expected);
+        assert_eq!(changed, expected_metadata, "{pattern}");
+    }
 }
 
 #[actix_web::test]

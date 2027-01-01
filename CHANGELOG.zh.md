@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **玩家名规则** — 管理员可通过 `yggdrasil_profile_name_policy` 设置玩家名正则，默认值为 `[A-Za-z0-9_]{3,16}`。服务器保存前会清理和归一化名字，并根据允许的字符范围决定是否启用 authlib-injector 的用户名检查。 (#325)
+
 ## [v0.1.0-beta.6] - 2026-12-30
 
 ### Added

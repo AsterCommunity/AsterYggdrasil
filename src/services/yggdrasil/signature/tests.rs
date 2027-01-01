@@ -13,7 +13,7 @@ fn policy_with_keys(public_key: &str, private_key: SealedSecret) -> RuntimeYggdr
         server_name: "AsterYggdrasil".to_string(),
         implementation_name: "AsterYggdrasil".to_string(),
         allow_profile_name_login: true,
-        profile_name_policy: ProfileNamePolicy::Minecraft,
+        profile_name_policy: ProfileNamePolicy::default(),
         allow_skin_upload: true,
         allow_cape_upload: true,
         enable_profile_key: true,

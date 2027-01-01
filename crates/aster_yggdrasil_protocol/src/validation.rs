@@ -2,11 +2,13 @@
 //!
 //! These rules describe the Yggdrasil/authlib-injector wire contract itself:
 //! blank-string rejection, unsigned (dash-less) UUID shape, the single valid
-//! agent name, and the canonical Minecraft profile name charset. Hosts may
-//! layer stricter product policy on top; relaxing the profile name charset to
-//! Unicode is an explicit host policy that must advertise
-//! `feature.username_check = false`.
+//! agent name, and the bounds on a name sent to game servers. Hosts choose
+//! their own naming rule and advertise whether the vanilla check is compatible.
 
+use std::borrow::Cow;
+
+use icu_normalizer::ComposingNormalizerBorrowed;
+use unicode_properties::{GeneralCategory, UnicodeGeneralCategory};
 use validator::ValidationError;
 
 /// Rejects strings that are empty or contain only whitespace.
@@ -53,31 +55,63 @@ pub fn validate_yggdrasil_agent_name(value: &str) -> Result<(), ValidationError>
 pub const MINECRAFT_PROFILE_NAME_INVALID_MESSAGE: &str =
     "profile name must be 3-16 ASCII letters, numbers, or underscores";
 
-/// Client-facing message for a host that accepts non-ASCII profile names.
-pub const PROFILE_NAME_INVALID_MESSAGE: &str =
-    "profile name must be 3-16 letters, numbers, or underscores";
-
-/// Whether `name` matches the canonical Minecraft profile name rule:
-/// 3-16 ASCII letters, numbers, or underscores.
-pub fn minecraft_profile_name_is_valid(name: &str) -> bool {
-    (3..=16).contains(&name.len())
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+/// The vanilla character range enforced by online-mode proxies.
+pub fn minecraft_profile_name_character(character: char) -> bool {
+    character.is_ascii_alphanumeric() || character == '_'
 }
 
-/// Whether `name` matches the effective profile name rule. The canonical
-/// Minecraft rule rejects non-ASCII characters; hosts that advertise
-/// `feature.username_check = false` may opt into 3-16 Unicode letters,
-/// numbers, or underscores.
-pub fn profile_name_is_valid(name: &str, allow_non_ascii: bool) -> bool {
-    if !allow_non_ascii {
-        return minecraft_profile_name_is_valid(name);
-    }
-    (3..=16).contains(&name.chars().count())
-        && name
+/// Whether a name matches Minecraft's 3-16 ASCII letters, numbers, or underscores.
+pub fn minecraft_profile_name_is_valid(name: &str) -> bool {
+    (3..=MAX_PROFILE_NAME_UTF16_UNITS).contains(&name.len())
+        && name.chars().all(minecraft_profile_name_character)
+}
+
+/// Control, formatting and line-breaking characters must never reach a game identity.
+pub fn is_profile_name_control(character: char) -> bool {
+    matches!(
+        character.general_category(),
+        GeneralCategory::Control
+            | GeneralCategory::Format
+            | GeneralCategory::LineSeparator
+            | GeneralCategory::ParagraphSeparator
+    )
+}
+
+/// Maximum player name length as measured by Java's String.length().
+const MAX_PROFILE_NAME_UTF16_UNITS: usize = 16;
+
+/// A single NFC scalar can decompose into up to four scalars. Bound the
+/// normalization input without cutting off a valid decomposed name.
+pub const MAX_DECOMPOSED_PROFILE_NAME_CHARS: usize = 4 * MAX_PROFILE_NAME_UTF16_UNITS;
+
+/// Even with the vanilla character check disabled, BungeeCord requires a
+/// nonempty name within the Java length limit and forbids spaces and §.
+pub fn normalized_profile_name(name: &str) -> Option<Cow<'_, str>> {
+    if name.is_empty()
+        || name
             .chars()
-            .all(|character| character.is_alphanumeric() || character == '_')
+            .nth(MAX_DECOMPOSED_PROFILE_NAME_CHARS)
+            .is_some()
+        || name.chars().any(|character| {
+            character.is_whitespace() || character == '§' || is_profile_name_control(character)
+        })
+    {
+        return None;
+    }
+    let normalized = ComposingNormalizerBorrowed::new_nfc().normalize(name);
+    normalized
+        .encode_utf16()
+        .nth(MAX_PROFILE_NAME_UTF16_UNITS)
+        .is_none()
+        .then_some(normalized)
+}
+
+/// Base validation for wire names before applying the host's naming rule.
+pub fn validate_profile_name(value: &str) -> Result<(), ValidationError> {
+    if normalized_profile_name(value).is_some() {
+        return Ok(());
+    }
+    Err(message_validation_error("invalid profile name"))
 }
 
 /// Validator form of [`minecraft_profile_name_is_valid`].
@@ -105,7 +139,7 @@ pub fn message_validation_error(message: impl Into<String>) -> ValidationError {
 #[cfg(test)]
 mod tests {
     use super::{
-        minecraft_profile_name_is_valid, profile_name_is_valid, validate_minecraft_profile_name,
+        minecraft_profile_name_is_valid, normalized_profile_name, validate_minecraft_profile_name,
         validate_non_blank, validate_optional_non_blank, validate_unsigned_uuid,
         validate_yggdrasil_agent_name,
     };
@@ -153,16 +187,34 @@ mod tests {
     }
 
     #[test]
-    fn profile_name_rule_can_opt_into_unicode() {
-        for valid in ["中文名", "猫猫_1", "Notch"] {
-            assert!(profile_name_is_valid(valid, true), "{valid} should pass");
+    fn wire_names_obey_java_length_and_reject_invisible_controls() {
+        for valid in ["测试玩家", "猫猫_1", "Notch", &"𠀀".repeat(8)] {
+            assert_eq!(normalized_profile_name(valid).as_deref(), Some(valid));
         }
-        for invalid in ["a猫", "猫猫猫猫猫猫猫猫猫猫猫猫猫猫猫猫猫", "bad-name"] {
+        assert_eq!(
+            normalized_profile_name(&"e\u{301}".repeat(16)).unwrap(),
+            "é".repeat(16)
+        );
+        for invalid in [
+            "",
+            "a b",
+            "a§b",
+            "a\0b",
+            "a\rb",
+            "a\nb",
+            "a\tb",
+            "a\u{7f}b",
+            "a\u{85}b",
+            "a\u{200b}b",
+            "a\u{202e}b",
+            "a\u{2028}b",
+            "a\u{2029}b",
+            &"𠀀".repeat(9),
+        ] {
             assert!(
-                !profile_name_is_valid(invalid, true),
-                "{invalid} should fail"
+                normalized_profile_name(invalid).is_none(),
+                "{invalid:?} should fail"
             );
         }
-        assert!(!profile_name_is_valid("中文名", false));
     }
 }

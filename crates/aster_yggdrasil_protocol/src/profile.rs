@@ -34,6 +34,7 @@ pub struct YggdrasilProfile {
     #[validate(custom(function = "crate::validation::validate_unsigned_uuid"))]
     pub id: String,
     /// Player name accepted by the server's effective profile name policy.
+    #[validate(custom(function = "crate::validation::validate_profile_name"))]
     pub name: String,
     /// Signed profile properties; omitted when the lookup was made unsigned.
     #[validate(nested)]

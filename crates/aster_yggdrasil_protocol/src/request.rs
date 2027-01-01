@@ -116,6 +116,7 @@ pub struct YggdrasilJoinReq {
 #[cfg_attr(all(debug_assertions, feature = "openapi"), derive(ToSchema))]
 pub struct YggdrasilHasJoinedQuery {
     /// Player name whose join is being verified by the game server.
+    #[validate(custom(function = "crate::validation::validate_profile_name"))]
     pub username: String,
     /// Server identifier the player reported during the join handshake.
     #[validate(custom(function = "crate::validation::validate_non_blank"))]

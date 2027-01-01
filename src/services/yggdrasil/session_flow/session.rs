@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::time::Duration;
 use validator::Validate;
 
+use crate::config::yggdrasil::ProfileNamePolicy;
 use crate::db::repository::{minecraft_profile_repo, yggdrasil_session_forward_server_repo};
 use crate::runtime::{
     AccountRuntimeState, AppConfigRuntimeState, CacheRuntimeState, DatabaseRuntimeState,
@@ -147,18 +148,24 @@ async fn has_joined_inner<S>(
 where
     S: YggdrasilSessionForwardRuntimeState,
 {
-    let policy = state.runtime_config().yggdrasil().profile_name_policy;
-    if !policy.is_valid(username) {
-        return Err(YggdrasilError::with_detail(
-            YggdrasilErrorKind::BadRequest,
-            policy.invalid_message(),
-        ));
-    }
+    let policy = &state.runtime_config().yggdrasil().profile_name_policy;
+    let username = policy.checked_name(username).ok_or_else(|| {
+        YggdrasilError::with_detail(YggdrasilErrorKind::BadRequest, policy.invalid_message())
+    })?;
     let servers = enabled_session_forward_servers(state).await?;
     if servers.is_empty() {
-        return local_has_joined(state, username, server_id, ip).await;
+        return local_has_joined(state, &username, server_id, ip).await;
     }
-    orchestrated_has_joined(state, servers, username, server_id, ip, &request_info).await
+    orchestrated_has_joined(
+        state,
+        servers,
+        &username,
+        server_id,
+        ip,
+        &request_info,
+        policy,
+    )
+    .await
 }
 
 pub(crate) async fn invalidate_session_forward_server_cache<S>(state: &S)
@@ -313,12 +320,12 @@ async fn orchestrated_has_joined<S>(
     server_id: &str,
     ip: Option<&str>,
     request_info: &audit::AuditRequestInfo,
+    profile_name_policy: &ProfileNamePolicy,
 ) -> std::result::Result<Option<YggdrasilProfile>, YggdrasilError>
 where
     S: YggdrasilSessionForwardRuntimeState,
 {
     let server_id_hash = sha256_hex(server_id.as_bytes());
-    let profile_name_policy = state.runtime_config().yggdrasil().profile_name_policy;
     for upstream in weighted_forward_order(servers) {
         // No lock: the time leaves the database.
         let checked_at = state
@@ -709,7 +716,7 @@ async fn query_forward_server(
     username: &str,
     server_id: &str,
     ip: Option<&str>,
-    profile_name_policy: crate::config::yggdrasil::ProfileNamePolicy,
+    profile_name_policy: &ProfileNamePolicy,
 ) -> std::result::Result<Option<YggdrasilProfile>, String> {
     let base_url = upstream
         .base_url
@@ -758,16 +765,17 @@ async fn query_forward_server(
     let body = read_forwarded_body(response)
         .await
         .map_err(|error| format!("upstream profile body rejected: {error}"))?;
-    let profile = serde_json::from_slice::<YggdrasilProfile>(&body)
-        .map_err(|error| format!("invalid profile JSON: {error}"))?;
+    let mut profile = serde_json::from_slice::<YggdrasilProfile>(&body)
+        .map_err(|_| "invalid profile JSON".to_owned())?;
     profile
         .validate()
-        .map_err(|error| format!("invalid profile body: {error}"))?;
-    if !profile_name_policy.is_valid(&profile.name) {
-        return Err(
-            "invalid profile body: profile name does not match the effective policy".into(),
-        );
-    }
+        .map_err(|_| "invalid profile body".to_owned())?;
+    profile.name = profile_name_policy
+        .checked_name(&profile.name)
+        .ok_or_else(|| {
+            "invalid profile body: profile name does not match the effective policy".to_owned()
+        })?
+        .into_owned();
     Ok(Some(profile))
 }
 

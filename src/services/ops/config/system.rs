@@ -6,6 +6,7 @@ use crate::config::yggdrasil::{
     ProfileNamePolicy, YGGDRASIL_PROFILE_NAME_POLICY, YGGDRASIL_SIGNATURE_PRIVATE_KEY,
     YGGDRASIL_SIGNATURE_PUBLIC_KEY,
 };
+use crate::db::repository::minecraft_profile_repo;
 use crate::errors::{AsterError, Result};
 use crate::runtime::{
     CaptchaRuntimeState, ConfigSyncRuntimeState, MetricsRuntimeState, RuntimeConfigRuntimeState,
@@ -387,8 +388,15 @@ async fn save_config(
             key,
             storage_value.as_str(),
         )?;
-        if key == YGGDRASIL_PROFILE_NAME_POLICY.key() {
-            let policy = storage_value
+        let request = SystemConfigUpsert {
+            value: storage_value,
+            visibility,
+            sensitivity: None,
+            updated_by,
+        };
+        let saved = if key == YGGDRASIL_PROFILE_NAME_POLICY.key() {
+            let policy = request
+                .value
                 .as_str()
                 .parse::<ProfileNamePolicy>()
                 .map_err(|error| {
@@ -397,19 +405,20 @@ async fn save_config(
                         error.to_string(),
                     )
                 })?;
-            crate::services::yggdrasil::ensure_profile_name_policy_compatible(state, policy)
-                .await?;
-        }
-
-        let saved = state
-            .system_config()
-            .upsert(SystemConfigUpsert {
-                value: storage_value,
-                visibility,
-                sensitivity: None,
-                updated_by,
+            aster_forge_db::transaction::with_transaction(state.writer_db(), async |txn| {
+                let saved = state.system_config().upsert_in(txn, request).await?;
+                if minecraft_profile_repo::has_name_outside_policy(txn, &policy).await? {
+                    return Err(AsterError::validation_error_code(
+                        crate::api::error_code::AsterErrorCode::ConfigValidationFailed,
+                        "existing profile names do not match the proposed rule; rename them first",
+                    ));
+                }
+                Ok(saved)
             })
-            .await?;
+            .await?
+        } else {
+            state.system_config().upsert(request).await?
+        };
         state.runtime_config().values().apply(saved.clone());
         state.accounts().refresh_flow_policy(state.runtime_config());
         crate::services::auth::captcha::refresh_policy(state);

@@ -3274,8 +3274,8 @@ export interface components {
              */
             after_id?: number | null;
             /**
-             * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
-             *     valid profile name.
+             * @description Optional profile name filter, ignoring letter case under the effective
+             *     profile name policy.
              */
             name?: string | null;
             /**
@@ -4216,8 +4216,8 @@ export interface components {
         /** @description Request body for creating a Minecraft profile for the current user. */
         CreateMinecraftProfileReq: {
             /**
-             * @description Desired profile name; 3-16 ASCII letters, digits or underscores, unique
-             *     among live profiles.
+             * @description Desired player name. The server removes control characters and applies NFC
+             *     before checking the full name against the site rule and live profiles.
              */
             name: string;
         };
@@ -5535,7 +5535,7 @@ export interface components {
             items: {
                 /** @description Unsigned (dash-less) lowercase profile UUID, 32 hex characters. */
                 id: string;
-                /** @description Player name, 3-16 ASCII letters, numbers, or underscores. */
+                /** @description Player name accepted by the server's effective profile name policy. */
                 name: string;
                 /** @description Signed profile properties; omitted when the lookup was made unsigned. */
                 properties?: components["schemas"]["YggdrasilProfileProperty"][] | null;
@@ -6991,8 +6991,8 @@ export interface components {
          */
         RenameMinecraftProfileReq: {
             /**
-             * @description New profile name; 3-16 ASCII letters, digits or underscores, unique
-             *     among live profiles.
+             * @description New player name. The server removes control characters and applies NFC
+             *     before checking the full name against the site rule and live profiles.
              */
             name: string;
         };
@@ -7987,7 +7987,7 @@ export interface components {
             "feature.enable_profile_key": boolean;
             /** @description `feature.non_email_login`: accounts can log in with a non-email name. */
             "feature.non_email_login": boolean;
-            /** @description `feature.username_check`: the server enforces the profile name charset. */
+            /** @description Whether authlib-injector should keep vanilla username character checks enabled. */
             "feature.username_check": boolean;
             /** @description Server implementation identifier, for example `AsterYggdrasil`. */
             implementationName: string;
@@ -8022,7 +8022,7 @@ export interface components {
         YggdrasilProfile: {
             /** @description Unsigned (dash-less) lowercase profile UUID, 32 hex characters. */
             id: string;
-            /** @description Player name, 3-16 ASCII letters, numbers, or underscores. */
+            /** @description Player name accepted by the server's effective profile name policy. */
             name: string;
             /** @description Signed profile properties; omitted when the lookup was made unsigned. */
             properties?: components["schemas"]["YggdrasilProfileProperty"][] | null;
@@ -9523,8 +9523,8 @@ export interface operations {
                 /** @description Optional filter restricting results to profiles owned by this user. */
                 user_id?: number | null;
                 /**
-                 * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
-                 *     valid profile name.
+                 * @description Optional profile name filter, ignoring letter case under the effective
+                 *     profile name policy.
                  */
                 name?: string | null;
                 /** @description Optional exact profile UUID filter; 32-character unsigned hexadecimal. */
@@ -13593,8 +13593,8 @@ export interface operations {
                 /** @description Optional filter restricting results to profiles owned by this user. */
                 user_id?: number | null;
                 /**
-                 * @description Optional profile name filter, ignoring letter case (as player names compare); must be a
-                 *     valid profile name.
+                 * @description Optional profile name filter, ignoring letter case under the effective
+                 *     profile name policy.
                  */
                 name?: string | null;
                 /** @description Optional exact profile UUID filter; 32-character unsigned hexadecimal. */
@@ -17289,7 +17289,7 @@ export interface operations {
                         data?: {
                             /** @description Unsigned (dash-less) lowercase profile UUID, 32 hex characters. */
                             id: string;
-                            /** @description Player name, 3-16 ASCII letters, numbers, or underscores. */
+                            /** @description Player name accepted by the server's effective profile name policy. */
                             name: string;
                             /** @description Signed profile properties; omitted when the lookup was made unsigned. */
                             properties?: components["schemas"]["YggdrasilProfileProperty"][] | null;
@@ -17404,7 +17404,7 @@ export interface operations {
                         data?: {
                             /** @description Unsigned (dash-less) lowercase profile UUID, 32 hex characters. */
                             id: string;
-                            /** @description Player name, 3-16 ASCII letters, numbers, or underscores. */
+                            /** @description Player name accepted by the server's effective profile name policy. */
                             name: string;
                             /** @description Signed profile properties; omitted when the lookup was made unsigned. */
                             properties?: components["schemas"]["YggdrasilProfileProperty"][] | null;

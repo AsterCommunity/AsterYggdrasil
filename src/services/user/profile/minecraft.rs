@@ -95,21 +95,6 @@ where
     .await
 }
 
-/// Validates an optional admin profile-name filter against the effective rule.
-pub fn validate_profile_name_filter<S: RuntimeConfigRuntimeState>(
-    state: &S,
-    name: Option<&str>,
-) -> Result<()> {
-    let policy = state.runtime_config().yggdrasil().profile_name_policy;
-    if name.is_some_and(|name| !policy.is_valid(name)) {
-        return Err(AsterError::validation_error_code(
-            AsterErrorCode::MinecraftProfileNameInvalid,
-            policy.invalid_message(),
-        ));
-    }
-    Ok(())
-}
-
 /// Cursor-paginated profile listing with explicit filters (admin surfaces).
 pub async fn list_profiles<S>(
     state: &S,
@@ -120,16 +105,18 @@ pub async fn list_profiles<S>(
 where
     S: DatabaseRuntimeState + RuntimeConfigRuntimeState,
 {
-    let policy = state.runtime_config().yggdrasil().profile_name_policy;
-    validate_profile_name_filter(state, filters.name.as_deref())?;
-    minecraft_profile_repo::list_cursor(
-        state.reader_db(),
-        filters,
-        limit,
-        after_id,
-        policy.allows_non_ascii(),
-    )
-    .await
+    let policy = &state.runtime_config().yggdrasil().profile_name_policy;
+    if filters
+        .name
+        .as_deref()
+        .is_some_and(|name| !policy.is_valid(name))
+    {
+        return Err(AsterError::validation_error_code(
+            AsterErrorCode::MinecraftProfileNameInvalid,
+            policy.invalid_message(),
+        ));
+    }
+    minecraft_profile_repo::list_cursor(state.reader_db(), filters, limit, after_id, policy).await
 }
 
 /// Counts live Minecraft profiles per user id; users without profiles are
